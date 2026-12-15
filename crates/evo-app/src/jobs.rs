@@ -1,0 +1,194 @@
+//! ジョブの実行 (05 §6.2、ADR-0035)。ジョブごとにスレッドを起こし、結果をイベントで返す。
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Sender;
+
+use evo_core::jobs::{
+    DiffResult, DiffSource, ExternalState, FileRecord, JobKind, JobOutcome, JobRequest, LoadError,
+    ReplaceAllError, ServiceEvent,
+};
+use evo_core::search::{MATCH_CAP, Matches};
+use evo_platform::{FileSystem, FsErrorKind, ProcessIdentity};
+use evo_text::Text;
+use evo_ui::Message;
+
+use crate::load::{LoadProgress, load, load_simple};
+use crate::recovery::scan_leftovers;
+use crate::util::{hash_file, same_stamp, stamp};
+
+/// ジョブに渡す環境。
+#[derive(Clone)]
+pub struct JobEnv {
+    /// ファイルシステム
+    pub fs: Arc<dyn FileSystem>,
+    /// 「保存中」の印の場所
+    pub markers: PathBuf,
+    /// スワップの場所
+    pub swaps: PathBuf,
+    /// このプロセス
+    pub me: ProcessIdentity,
+    /// 結果の送り先
+    pub tx: Sender<ServiceEvent>,
+    /// ループを起こす
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl std::fmt::Debug for JobEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JobEnv")
+            .field("markers", &self.markers)
+            .finish()
+    }
+}
+
+struct Progress<'a> {
+    env: &'a JobEnv,
+    req: &'a JobRequest,
+}
+
+impl LoadProgress for Progress<'_> {
+    fn progress(&mut self, done: u64, total: u64, preview: Option<Text>) {
+        let _ = self.env.tx.send(ServiceEvent::Progress {
+            id: self.req.id,
+            doc: self.req.doc,
+            done,
+            total,
+            preview,
+        });
+        (self.env.wake)();
+    }
+}
+
+/// ジョブをスレッドで実行する。
+pub fn spawn(env: JobEnv, req: JobRequest, cancel: Arc<AtomicBool>) {
+    let name = format!("evo-job-{}", req.id.0);
+    let r = std::thread::Builder::new().name(name).spawn(move || {
+        let outcome = run(&env, &req, &cancel);
+        let _ = env.tx.send(ServiceEvent::JobDone {
+            id: req.id,
+            doc: req.doc,
+            version: req.version,
+            outcome,
+        });
+        (env.wake)();
+    });
+    if let Err(e) = r {
+        log::error!("ジョブのスレッドを起こせない: {e}");
+    }
+}
+
+/// ジョブを実行する (試験では直接呼ぶ)。
+pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
+    let fs = env.fs.as_ref();
+    match &req.kind {
+        JobKind::Load(l) => {
+            let mut p = Progress { env, req };
+            match load(fs, l, cancel, &mut p) {
+                Ok(mut loaded) => {
+                    loaded.other_process =
+                        crate::swap::open_elsewhere(fs, &env.swaps, &l.path, env.me);
+                    if l.reload_from.is_none()
+                        && let Some(dir) = l.path.parent()
+                    {
+                        let left = scan_leftovers(fs, dir, Some(&l.path));
+                        if !left.is_empty() {
+                            let _ = env.tx.send(ServiceEvent::Recovery(left));
+                        }
+                    }
+                    JobOutcome::Loaded(Box::new(loaded))
+                }
+                Err(None) => JobOutcome::Cancelled,
+                Err(Some(e)) => {
+                    if e == LoadError::NotFound
+                        && let Some(dir) = l.path.parent()
+                    {
+                        let left = scan_leftovers(fs, dir, Some(&l.path));
+                        if !left.is_empty() {
+                            let _ = env.tx.send(ServiceEvent::Recovery(left));
+                        }
+                    }
+                    JobOutcome::LoadFailed(e)
+                }
+            }
+        }
+        JobKind::Save(s) => match crate::save::save(fs, s, &env.markers) {
+            Ok(saved) => JobOutcome::Saved(saved),
+            Err(f) => JobOutcome::SaveFailed(f),
+        },
+        JobKind::CheckExternal { path, record } => JobOutcome::External(check(fs, path, record)),
+        JobKind::Search {
+            text,
+            query,
+            cache_bytes,
+        } => match query.compile(*cache_bytes) {
+            Ok(s) => JobOutcome::Matches(s.find_all(text, MATCH_CAP)),
+            Err(_) => JobOutcome::Matches(Matches::default()),
+        },
+        JobKind::ReplaceAll {
+            text,
+            query,
+            replacement,
+            eol,
+            cache_bytes,
+        } => JobOutcome::ReplaceAll(match query.compile(*cache_bytes) {
+            Ok(s) => s
+                .replace_all(text, replacement, *eol, MATCH_CAP)
+                .map_err(ReplaceAllError::TooMany),
+            Err(e) => Err(ReplaceAllError::Pattern(e.0)),
+        }),
+        JobKind::Diff { text, other } => {
+            let (path, enc, title) = match other {
+                DiffSource::Saved { path, encoding } => {
+                    (path.clone(), Some(*encoding), "diff-title-saved")
+                }
+                DiffSource::File(p) => (p.clone(), None, "diff-title-file"),
+                _ => return JobOutcome::DiffFailed(Message::new("diff-failed-unknown")),
+            };
+            match load_simple(fs, &path, enc) {
+                Ok(l) => {
+                    let view = evo_core::diff::build_view(&l.text, text);
+                    JobOutcome::Diff(Box::new(DiffResult {
+                        view,
+                        title: Message::new(title).arg("path", show(&path)),
+                    }))
+                }
+                Err(None) => JobOutcome::Cancelled,
+                Err(Some(e)) => JobOutcome::DiffFailed(
+                    Message::new("diff-failed").arg("path", show(&path)).arg(
+                        "reason",
+                        match e {
+                            LoadError::NotFound => "not-found".to_owned(),
+                            LoadError::Binary => "binary".to_owned(),
+                            LoadError::Denied(_) => "denied".to_owned(),
+                            _ => "other".to_owned(),
+                        },
+                    ),
+                ),
+            }
+        }
+        _ => JobOutcome::Cancelled,
+    }
+}
+
+fn show(p: &Path) -> String {
+    evo_core::sanitize::sanitize(&p.to_string_lossy())
+}
+
+/// 外部の変更を確かめる。ハッシュはほかの値がすべて同じで、時刻の粗いファイルシステムのときだけ取る。
+pub fn check(fs: &dyn FileSystem, path: &Path, record: &FileRecord) -> ExternalState {
+    let m = match fs.metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind == FsErrorKind::NotFound => return ExternalState::Missing,
+        Err(_) => return ExternalState::Unchanged,
+    };
+    let now = stamp(&m);
+    if !same_stamp(&now, &record.stamp) {
+        return ExternalState::Changed(now);
+    }
+    if now.coarse_time && hash_file(fs, path).is_ok_and(|h| h != record.hash) {
+        return ExternalState::Changed(now);
+    }
+    ExternalState::Unchanged
+}

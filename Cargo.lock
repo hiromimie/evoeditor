@@ -198,8 +198,11 @@ version = "0.1.0-dev"
 dependencies = [
  "evo-core",
  "evo-platform",
+ "evo-testkit",
  "evo-text",
  "evo-ui",
+ "log",
+ "toml",
 ]
 
 [[package]]
@@ -231,11 +234,7 @@ dependencies = [
 name = "evo-testkit"
 version = "0.1.0-dev"
 dependencies = [
- "evo-app",
- "evo-core",
  "evo-platform",
- "evo-text",
- "evo-ui",
 ]
 
 [[package]]

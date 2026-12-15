@@ -14,7 +14,9 @@ mod win;
 
 use std::path::{Path, PathBuf};
 
-pub use fs::{FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle};
+pub use fs::{
+    FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle, now_file_time,
+};
 pub use terminal::{
     Key, KeyMods, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
 };

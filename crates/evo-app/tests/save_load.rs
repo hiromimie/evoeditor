@@ -1,0 +1,434 @@
+//! 保存と読み込みの手順の試験 (04 §5.4、09 §2.3)。失敗はエラーコード単位で注入する。
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use evo_app::load::{load, load_simple};
+use evo_app::save::save;
+use evo_app::util::parse_side_file;
+use evo_core::encoding::TextEncoding;
+use evo_core::jobs::{FileRecord, LoadError, LoadRequest, SaveFailKind, SaveRequest};
+use evo_platform::{FileSystem, FsErrorKind};
+use evo_testkit::{FakeFs, Fault, Op};
+use evo_text::Text;
+
+const DIR: &str = r"C:\w";
+const FILE: &str = r"C:\w\a.txt";
+const MARKERS: &str = r"C:\local\markers";
+
+fn setup(content: &[u8]) -> (FakeFs, FileRecord) {
+    let fs = FakeFs::new();
+    fs.mkdir(DIR);
+    fs.mkdir(MARKERS);
+    fs.put(FILE, content);
+    let l = load_simple(&fs, Path::new(FILE), None).unwrap();
+    (fs, l.record)
+}
+
+fn req(text: &str, record: Option<FileRecord>) -> SaveRequest {
+    SaveRequest {
+        path: PathBuf::from(FILE),
+        text: Text::from_str(text),
+        encoding: TextEncoding::Utf8,
+        bom: false,
+        record,
+        overwrite_external: false,
+        recreate_missing: false,
+        clear_readonly: false,
+        replace_existing: false,
+    }
+}
+
+/// フォルダに残った一時ファイルとバックアップ。
+fn leftovers(fs: &FakeFs) -> Vec<(String, bool)> {
+    fs.names_in(DIR)
+        .into_iter()
+        .filter_map(|n| parse_side_file(&Path::new(DIR).join(&n)).map(|(_, bak)| (n, bak)))
+        .collect()
+}
+
+#[test]
+fn save_replaces_and_cleans_up() {
+    let (fs, rec) = setup(b"old");
+    let saved = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert!(leftovers(&fs).is_empty());
+    assert!(saved.notes.is_empty());
+    // 比べる値を取り直している: 続けて保存しても外部の変更と誤らない
+    save(&fs, &req("newer", Some(saved.record)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "newer");
+}
+
+#[test]
+fn encodes_with_bom_and_legacy() {
+    let (fs, rec) = setup(b"x");
+    let mut r = req("日本\r\n", Some(rec));
+    r.encoding = TextEncoding::from_label("shift_jis").unwrap();
+    let s = save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get(FILE).unwrap(), b"\x93\xfa\x96\x7b\r\n");
+    let mut r = req("a", Some(s.record));
+    r.encoding = TextEncoding::Utf16Le;
+    r.bom = true;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get(FILE).unwrap(), b"\xff\xfea\x00");
+}
+
+#[test]
+fn unencodable_removes_temp() {
+    let (fs, rec) = setup(b"old");
+    let mut r = req("ab😀", Some(rec));
+    r.encoding = TextEncoding::from_label("shift_jis").unwrap();
+    let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::Unencodable(2));
+    assert_eq!(fs.get_string(FILE).unwrap(), "old");
+    assert!(leftovers(&fs).is_empty());
+}
+
+#[test]
+fn temp_create_failure_leaves_original() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::CreateNew, FsErrorKind::AccessDenied));
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-denied");
+    assert_eq!(
+        f.kind,
+        SaveFailKind::Plain {
+            suggest_save_as: true
+        }
+    );
+    assert_eq!(fs.get_string(FILE).unwrap(), "old");
+}
+
+#[test]
+fn disk_full_and_flush_failure_remove_temp() {
+    for op in [Op::Write, Op::Flush] {
+        let (fs, rec) = setup(b"old");
+        fs.inject(Fault::once(op, FsErrorKind::DiskFull).on(".tmp"));
+        let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+        assert_eq!(f.message.id, "save-failed-disk-full", "{op:?}");
+        assert_eq!(fs.get_string(FILE).unwrap(), "old");
+        assert!(leftovers(&fs).is_empty(), "{op:?}");
+    }
+}
+
+#[test]
+fn sharing_violation_is_retried() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::Replace, FsErrorKind::Sharing).times(2));
+    save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert!(leftovers(&fs).is_empty());
+}
+
+#[test]
+fn replace_errors_follow_the_table() {
+    // ERROR_UNABLE_TO_REMOVE_REPLACED と ERROR_UNABLE_TO_MOVE_REPLACEMENT: 元のまま、一時ファイルは消す
+    for kind in [
+        FsErrorKind::ReplaceUnableToRemove,
+        FsErrorKind::ReplaceUnableToMove,
+        FsErrorKind::AccessDenied,
+    ] {
+        let (fs, rec) = setup(b"old");
+        fs.inject(Fault::once(Op::Replace, kind).times(100));
+        let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+        assert!(matches!(f.kind, SaveFailKind::Plain { .. }), "{kind:?}");
+        assert_eq!(fs.get_string(FILE).unwrap(), "old", "{kind:?}");
+        assert!(leftovers(&fs).is_empty(), "{kind:?}");
+    }
+}
+
+#[test]
+fn replace_move2_restores_original() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::Replace, FsErrorKind::ReplaceUnableToMove2));
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-restored");
+    assert_eq!(fs.get_string(FILE).unwrap(), "old");
+    assert!(leftovers(&fs).is_empty());
+}
+
+#[test]
+fn replace_move2_keeps_both_when_restore_fails() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::Replace, FsErrorKind::ReplaceUnableToMove2));
+    fs.inject(Fault::once(Op::Rename, FsErrorKind::AccessDenied));
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-move2");
+    assert!(fs.get(FILE).is_none());
+    let left = leftovers(&fs);
+    assert_eq!(left.len(), 2, "旧版と新しい内容の両方を残す");
+}
+
+#[test]
+fn external_change_is_detected() {
+    let (fs, rec) = setup(b"old");
+    fs.put(FILE, b"other");
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::ExternalChanged);
+    assert_eq!(fs.get_string(FILE).unwrap(), "other");
+    assert!(leftovers(&fs).is_empty());
+    // 利用者が上書きを選べば書く
+    let mut r = req("new", Some(rec));
+    r.overwrite_external = true;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+}
+
+#[test]
+fn hash_only_difference_is_detected() {
+    // 大きさと時刻が同じで中身だけが違う (時刻の粗いファイルシステム)
+    let (fs, rec) = setup(b"old");
+    fs.put(FILE, b"OLD");
+    fs.set_modified(FILE, rec.stamp.modified.unwrap());
+    let mut r = rec;
+    r.stamp.file_id = fs.metadata(Path::new(FILE)).unwrap().file_id;
+    let f = save(&fs, &req("new", Some(r)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::ExternalChanged);
+}
+
+#[test]
+fn change_just_before_replace_keeps_backup() {
+    let (fs, rec) = setup(b"old");
+    // 2回目の確かめ (置き換えの直前) の後、置き換えの瞬間に外部で書かれる
+    fs.before(Op::Replace, "a.txt", |fs| fs.put(FILE, b"sneaky"));
+    let saved = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert_eq!(saved.notes.len(), 1);
+    assert_eq!(saved.notes[0].message.id, "save-note-overwrote-external");
+    let left = leftovers(&fs);
+    assert_eq!(left.len(), 1);
+    assert!(left[0].1, "旧版 (.bak) を残す");
+    let bak = Path::new(DIR).join(&left[0].0);
+    assert_eq!(fs.get_string(bak).unwrap(), "sneaky");
+}
+
+#[test]
+fn original_missing() {
+    let (fs, rec) = setup(b"old");
+    fs.remove(Path::new(FILE)).unwrap();
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::OriginalMissing);
+    assert!(fs.get(FILE).is_none());
+    let mut r = req("new", Some(rec));
+    r.recreate_missing = true;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    // 置き換えの時点で消えていた (ERROR_FILE_NOT_FOUND)
+    let (fs, rec) = setup(b"old");
+    fs.before(Op::Replace, "a.txt", |fs| {
+        fs.remove(Path::new(FILE)).unwrap();
+    });
+    let mut r = req("new", Some(rec));
+    r.overwrite_external = true;
+    let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::OriginalMissing);
+    assert!(leftovers(&fs).is_empty());
+}
+
+#[test]
+fn readonly_and_exists_and_reserved() {
+    let (fs, rec) = setup(b"old");
+    fs.set_ro(FILE, true);
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::ReadOnlyFile);
+    let mut r = req("new", Some(rec));
+    r.clear_readonly = true;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert!(!fs.metadata(Path::new(FILE)).unwrap().readonly);
+
+    // 名前を付けて保存の先にファイルがある
+    let f = save(&fs, &req("x", None), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.kind, SaveFailKind::Exists);
+    let mut r = req("x", None);
+    r.replace_existing = true;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "x");
+
+    if cfg!(windows) {
+        let mut r = req("x", None);
+        r.path = PathBuf::from(r"C:\w\CON.txt");
+        let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
+        assert_eq!(f.message.id, "save-failed-reserved");
+    }
+}
+
+#[test]
+fn new_file_in_missing_folder() {
+    let fs = FakeFs::new();
+    let mut r = req("x", None);
+    r.path = PathBuf::from(r"C:\nope\a.txt");
+    let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-no-folder");
+}
+
+#[test]
+fn hard_link_is_written_directly() {
+    let (fs, rec) = setup(b"old content");
+    fs.set_links(FILE, 2);
+    let id = fs.metadata(Path::new(FILE)).unwrap().file_id;
+    save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert_eq!(
+        fs.metadata(Path::new(FILE)).unwrap().file_id,
+        id,
+        "ID が変わらない"
+    );
+    assert!(leftovers(&fs).is_empty());
+    assert!(fs.names_in(MARKERS).is_empty(), "印を消す");
+}
+
+#[test]
+fn direct_write_failure_keeps_marker_and_backup() {
+    let (fs, rec) = setup(b"old content");
+    fs.set_links(FILE, 2);
+    fs.inject(
+        Fault::once(Op::Write, FsErrorKind::DiskFull)
+            .on("a.txt")
+            .skip(0),
+    );
+    // 一時ファイルではなく本体への書き込みだけを失敗させる
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-direct");
+    let left = leftovers(&fs);
+    assert_eq!(left.len(), 1);
+    assert!(left[0].1);
+    assert_eq!(fs.names_in(MARKERS).len(), 1);
+    // 次の起動で印を見つける
+    let items = evo_app::recovery::scan_markers(&fs, Path::new(MARKERS));
+    assert_eq!(items.len(), 1);
+    match &items[0] {
+        evo_core::jobs::RecoveryItem::Marker { state, .. } => {
+            assert_eq!(*state, evo_core::jobs::MarkerState::Incomplete);
+        }
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn backup_failure_stops_direct_write() {
+    let (fs, rec) = setup(b"old");
+    fs.set_links(FILE, 2);
+    fs.inject(Fault::once(Op::Copy, FsErrorKind::DiskFull));
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-backup");
+    assert_eq!(fs.get_string(FILE).unwrap(), "old");
+    assert!(fs.names_in(MARKERS).is_empty());
+}
+
+#[test]
+fn unknown_replace_error_falls_back_to_direct() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::Replace, FsErrorKind::Other));
+    save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert!(leftovers(&fs).is_empty());
+}
+
+#[test]
+fn backup_delete_failure_is_success_with_note() {
+    let (fs, rec) = setup(b"old");
+    fs.inject(Fault::once(Op::Remove, FsErrorKind::Sharing).on(".bak"));
+    let s = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(s.notes[0].message.id, "save-note-backup-left");
+}
+
+// ---- 読み込み ----
+
+#[test]
+fn load_detects_and_records() {
+    let fs = FakeFs::new();
+    fs.put(r"C:\w\sj.txt", b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x95\xb6\x8f\xcd\r\n\x82\xa0\x82\xa2\x82\xa4\x82\xa6\x82\xa8\r\n");
+    let l = load_simple(&fs, Path::new(r"C:\w\sj.txt"), None).unwrap();
+    assert_eq!(l.encoding.name(), "Shift_JIS");
+    assert_eq!(
+        l.text.to_string_lossless(),
+        "日本語の文章\r\nあいうえお\r\n"
+    );
+    assert_eq!(l.eols.crlf, 2);
+    assert_eq!(l.roundtrip_error, None);
+
+    fs.put(r"C:\w\bom.txt", b"\xef\xbb\xbfabc");
+    let l = load_simple(&fs, Path::new(r"C:\w\bom.txt"), None).unwrap();
+    assert!(l.bom);
+    assert_eq!(l.text.to_string_lossless(), "abc");
+}
+
+#[test]
+fn load_errors() {
+    let fs = FakeFs::new();
+    fs.mkdir(r"C:\w\dir");
+    let e = |p: &str| load_simple(&fs, Path::new(p), None).unwrap_err().unwrap();
+    assert_eq!(e(r"C:\w\none.txt"), LoadError::NotFound);
+    assert_eq!(e(r"C:\w\dir"), LoadError::IsDirectory);
+    fs.put(r"C:\w\bin", &[0u8, 1, 2, 0, 0, 3, 0, 0, 0, 0, 0, 7]);
+    let r = LoadRequest {
+        path: PathBuf::from(r"C:\w\bin"),
+        encoding: None,
+        allow_binary: false,
+        allow_other_encoding: false,
+        reload_from: None,
+    };
+    assert_eq!(
+        load(&fs, &r, &AtomicBool::new(false), &mut ()).unwrap_err(),
+        Some(LoadError::Binary)
+    );
+    fs.inject(Fault::once(Op::OpenRead, FsErrorKind::Sharing));
+    assert_eq!(e(r"C:\w\bin"), LoadError::Locked);
+}
+
+#[test]
+fn load_roundtrip_failure_is_reported() {
+    let fs = FakeFs::new();
+    // 先頭は UTF-8 として正しく、後ろの塊に不正なバイトがある
+    let mut data = "あ".repeat(400_000).into_bytes();
+    data.extend_from_slice(b"\xff\xfe tail");
+    fs.put(r"C:\w\big.txt", &data);
+    let l = load_simple(&fs, Path::new(r"C:\w\big.txt"), None).unwrap();
+    assert_eq!(l.encoding, TextEncoding::Utf8);
+    assert_eq!(l.roundtrip_error, Some(1_200_000));
+}
+
+#[test]
+fn load_aborts_when_changed() {
+    let fs = FakeFs::new();
+    fs.put(r"C:\w\big.txt", &vec![b'a'; 5 << 20]);
+    // 2つ目の塊を読む前に外部で書き換わる
+    let fs2 = fs.clone();
+    struct P(FakeFs, bool);
+    impl evo_app::load::LoadProgress for P {
+        fn progress(&mut self, _: u64, _: u64, _: Option<Text>) {
+            if !self.1 {
+                self.1 = true;
+                self.0.put(r"C:\w\big.txt", b"short");
+            }
+        }
+    }
+    let r = LoadRequest {
+        path: PathBuf::from(r"C:\w\big.txt"),
+        encoding: None,
+        allow_binary: false,
+        allow_other_encoding: false,
+        reload_from: None,
+    };
+    let e = load(&fs, &r, &AtomicBool::new(false), &mut P(fs2, false)).unwrap_err();
+    assert_eq!(e, Some(LoadError::ChangedDuringLoad));
+}
+
+#[test]
+fn reload_gives_minimal_changes() {
+    let fs = FakeFs::new();
+    fs.put(FILE, b"a\nB\nc\n");
+    let r = LoadRequest {
+        path: PathBuf::from(FILE),
+        encoding: None,
+        allow_binary: false,
+        allow_other_encoding: false,
+        reload_from: Some(Text::from_str("a\nb\nc\n")),
+    };
+    let l = load(&fs, &r, &AtomicBool::new(false), &mut ()).unwrap();
+    let cs = l.reload_changes.unwrap();
+    let mut t = Text::from_str("a\nb\nc\n");
+    cs.apply(&mut t);
+    assert_eq!(t.to_string_lossless(), "a\nB\nc\n");
+}

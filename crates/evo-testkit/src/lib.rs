@@ -1,1 +1,629 @@
-//! evo-testkit (M0 の骨組み)。
+//! 試験の道具 (09 §2)。
+//!
+//! - `FakeFs`: メモリ上のファイルシステム。操作ごとにエラーコード単位の失敗を注入できる (09 §2.3)。
+//! - `ManualClock`: 手で進める時計。
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use evo_platform::{FileSystem, FsError, FsErrorKind, FsResult, Meta, ReadHandle, WriteHandle};
+
+/// 操作の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    /// 読むために開く
+    OpenRead,
+    /// 書くために開く
+    OpenWrite,
+    /// 新しく作る
+    CreateNew,
+    /// 書く
+    Write,
+    /// flush
+    Flush,
+    /// 長さを合わせる
+    Truncate,
+    /// メタデータ
+    Metadata,
+    /// 置き換え
+    Replace,
+    /// 名前を変える
+    Rename,
+    /// コピー
+    Copy,
+    /// 消す
+    Remove,
+    /// フォルダを作る
+    CreateDir,
+    /// 読み取り専用の属性
+    SetReadonly,
+    /// 暗号化
+    Encrypt,
+}
+
+/// 注入する失敗。
+#[derive(Debug, Clone)]
+pub struct Fault {
+    /// 操作
+    pub op: Op,
+    /// パスにこの文字列を含むときだけ (小文字で比べる)
+    pub path_contains: Option<String>,
+    /// 失敗の種類
+    pub kind: FsErrorKind,
+    /// 最初の何回を見送るか
+    pub skip: usize,
+    /// 何回失敗させるか
+    pub times: usize,
+}
+
+impl Fault {
+    /// その操作を1回失敗させる。
+    pub fn once(op: Op, kind: FsErrorKind) -> Self {
+        Self {
+            op,
+            path_contains: None,
+            kind,
+            skip: 0,
+            times: 1,
+        }
+    }
+
+    /// パスで絞る。
+    pub fn on(mut self, part: &str) -> Self {
+        self.path_contains = Some(part.to_lowercase());
+        self
+    }
+
+    /// 回数を変える。
+    pub fn times(mut self, n: usize) -> Self {
+        self.times = n;
+        self
+    }
+
+    /// 最初の n 回を見送る。
+    pub fn skip(mut self, n: usize) -> Self {
+        self.skip = n;
+        self
+    }
+}
+
+type Hook = Box<dyn FnOnce(&FakeFs) + Send>;
+
+#[derive(Debug, Clone)]
+struct Node {
+    name: PathBuf,
+    data: Vec<u8>,
+    id: u128,
+    modified: u64,
+    readonly: bool,
+    links: u32,
+    encrypted: bool,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    files: BTreeMap<String, Node>,
+    dirs: BTreeSet<String>,
+    next_id: u128,
+    clock: u64,
+    faults: Vec<Fault>,
+    log: Vec<(Op, PathBuf)>,
+    coarse: bool,
+}
+
+/// メモリ上のファイルシステム。パスは大文字と小文字を区別しない (Windows と同じ)。
+#[derive(Clone, Default)]
+pub struct FakeFs {
+    state: Arc<Mutex<State>>,
+    hooks: Arc<Mutex<Vec<(Op, String, Hook)>>>,
+}
+
+impl std::fmt::Debug for FakeFs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeFs").finish()
+    }
+}
+
+fn key(p: &Path) -> String {
+    p.to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+fn err(kind: FsErrorKind) -> FsError {
+    FsError {
+        kind,
+        code: None,
+        message: format!("injected {kind:?}"),
+    }
+}
+
+impl FakeFs {
+    /// 空のファイルシステム。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// フォルダを作る (親もすべて)。
+    pub fn mkdir(&self, p: impl AsRef<Path>) {
+        let mut s = self.lock();
+        let mut cur = Some(p.as_ref());
+        while let Some(c) = cur {
+            if !c.as_os_str().is_empty() {
+                s.dirs.insert(key(c));
+            }
+            cur = c.parent();
+        }
+    }
+
+    /// ファイルを置く (フォルダも作る)。
+    pub fn put(&self, p: impl AsRef<Path>, data: &[u8]) {
+        let p = p.as_ref();
+        if let Some(parent) = p.parent() {
+            self.mkdir(parent);
+        }
+        let mut s = self.lock();
+        s.clock += 1;
+        s.next_id += 1;
+        let (id, clock) = (s.next_id, s.clock);
+        let k = key(p);
+        match s.files.get_mut(&k) {
+            Some(n) => {
+                n.data = data.to_vec();
+                n.modified = clock;
+            }
+            None => {
+                s.files.insert(
+                    k,
+                    Node {
+                        name: p.to_path_buf(),
+                        data: data.to_vec(),
+                        id,
+                        modified: clock,
+                        readonly: false,
+                        links: 1,
+                        encrypted: false,
+                    },
+                );
+            }
+        }
+    }
+
+    /// 中身。
+    pub fn get(&self, p: impl AsRef<Path>) -> Option<Vec<u8>> {
+        self.lock()
+            .files
+            .get(&key(p.as_ref()))
+            .map(|n| n.data.clone())
+    }
+
+    /// 中身を UTF-8 として。
+    pub fn get_string(&self, p: impl AsRef<Path>) -> Option<String> {
+        self.get(p)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    /// フォルダの中のファイルの名前 (小文字)。
+    pub fn names_in(&self, dir: impl AsRef<Path>) -> Vec<String> {
+        let d = key(dir.as_ref());
+        self.lock()
+            .files
+            .iter()
+            .filter(|(k, _)| Path::new(k.as_str()).parent().map(key) == Some(d.clone()))
+            .map(|(k, _)| {
+                Path::new(k.as_str())
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// 失敗を注入する。
+    pub fn inject(&self, f: Fault) {
+        self.lock().faults.push(f);
+    }
+
+    /// その操作の直前に一度だけ関数を呼ぶ (外部の変更を差し込む)。
+    pub fn before(&self, op: Op, path_contains: &str, f: impl FnOnce(&FakeFs) + Send + 'static) {
+        self.hooks.lock().unwrap_or_else(|e| e.into_inner()).push((
+            op,
+            path_contains.to_lowercase(),
+            Box::new(f),
+        ));
+    }
+
+    /// 読み取り専用の属性を付ける。
+    pub fn set_ro(&self, p: impl AsRef<Path>, ro: bool) {
+        if let Some(n) = self.lock().files.get_mut(&key(p.as_ref())) {
+            n.readonly = ro;
+        }
+    }
+
+    /// ハードリンクの数を変える。
+    pub fn set_links(&self, p: impl AsRef<Path>, links: u32) {
+        if let Some(n) = self.lock().files.get_mut(&key(p.as_ref())) {
+            n.links = links;
+        }
+    }
+
+    /// 時刻の粗いファイルシステムにする。
+    pub fn set_coarse(&self, coarse: bool) {
+        self.lock().coarse = coarse;
+    }
+
+    /// 中身を変えずに更新時刻だけを戻す (時刻の粗いファイルシステムの再現)。
+    pub fn set_modified(&self, p: impl AsRef<Path>, t: u64) {
+        if let Some(n) = self.lock().files.get_mut(&key(p.as_ref())) {
+            n.modified = t;
+        }
+    }
+
+    /// 操作の記録。
+    pub fn log(&self) -> Vec<(Op, PathBuf)> {
+        self.lock().log.clone()
+    }
+
+    fn check(&self, op: Op, p: &Path) -> FsResult<()> {
+        let k = key(p);
+        let hook = {
+            let mut hooks = self.hooks.lock().unwrap_or_else(|e| e.into_inner());
+            hooks
+                .iter()
+                .position(|(o, part, _)| *o == op && k.contains(part.as_str()))
+                .map(|i| hooks.remove(i).2)
+        };
+        if let Some(h) = hook {
+            h(self);
+        }
+        let mut s = self.lock();
+        s.log.push((op, p.to_path_buf()));
+        for f in s.faults.iter_mut() {
+            if f.op != op || f.times == 0 {
+                continue;
+            }
+            if let Some(part) = &f.path_contains
+                && !k.contains(part.as_str())
+            {
+                continue;
+            }
+            if f.skip > 0 {
+                f.skip -= 1;
+                continue;
+            }
+            f.times -= 1;
+            return Err(err(f.kind));
+        }
+        Ok(())
+    }
+
+    fn parent_exists(s: &State, p: &Path) -> bool {
+        match p.parent() {
+            Some(d) if !d.as_os_str().is_empty() => s.dirs.contains(&key(d)),
+            _ => true,
+        }
+    }
+
+    fn meta_of(s: &State, n: &Node) -> Meta {
+        Meta {
+            size: n.data.len() as u64,
+            modified: Some(n.modified),
+            file_id: Some((1, n.id)),
+            links: n.links,
+            readonly: n.readonly,
+            is_dir: false,
+            encrypted: n.encrypted,
+            coarse_time: s.coarse,
+        }
+    }
+}
+
+struct FakeHandle {
+    fs: FakeFs,
+    key: String,
+    pos: usize,
+}
+
+impl ReadHandle for FakeHandle {
+    fn read(&mut self, buf: &mut [u8]) -> FsResult<usize> {
+        let s = self.fs.lock();
+        let n = s
+            .files
+            .get(&self.key)
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        let rest = n.data.get(self.pos..).unwrap_or(&[]);
+        let len = rest.len().min(buf.len());
+        buf[..len].copy_from_slice(&rest[..len]);
+        self.pos += len;
+        Ok(len)
+    }
+
+    fn meta(&self) -> FsResult<Meta> {
+        let s = self.fs.lock();
+        let n = s
+            .files
+            .get(&self.key)
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        Ok(FakeFs::meta_of(&s, n))
+    }
+}
+
+impl WriteHandle for FakeHandle {
+    fn write_all(&mut self, buf: &[u8]) -> FsResult<()> {
+        let name = PathBuf::from(&self.key);
+        self.fs.check(Op::Write, &name)?;
+        let mut s = self.fs.lock();
+        s.clock += 1;
+        let clock = s.clock;
+        let n = s
+            .files
+            .get_mut(&self.key)
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        let end = self.pos + buf.len();
+        if n.data.len() < end {
+            n.data.resize(end, 0);
+        }
+        n.data[self.pos..end].copy_from_slice(buf);
+        n.modified = clock;
+        self.pos = end;
+        Ok(())
+    }
+
+    fn flush(&mut self) -> FsResult<()> {
+        self.fs.check(Op::Flush, &PathBuf::from(&self.key))
+    }
+
+    fn truncate_here(&mut self) -> FsResult<()> {
+        self.fs.check(Op::Truncate, &PathBuf::from(&self.key))?;
+        let mut s = self.fs.lock();
+        if let Some(n) = s.files.get_mut(&self.key) {
+            n.data.truncate(self.pos);
+        }
+        Ok(())
+    }
+
+    fn meta(&self) -> FsResult<Meta> {
+        ReadHandle::meta(self)
+    }
+}
+
+impl FileSystem for FakeFs {
+    fn open_read(&self, path: &Path) -> FsResult<Box<dyn ReadHandle>> {
+        self.check(Op::OpenRead, path)?;
+        let k = key(path);
+        let s = self.lock();
+        if s.dirs.contains(&k) {
+            return Err(err(FsErrorKind::IsDirectory));
+        }
+        if !s.files.contains_key(&k) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        Ok(Box::new(FakeHandle {
+            fs: self.clone(),
+            key: k,
+            pos: 0,
+        }))
+    }
+
+    fn open_write(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        self.check(Op::OpenWrite, path)?;
+        let k = key(path);
+        let s = self.lock();
+        let n = s.files.get(&k).ok_or_else(|| err(FsErrorKind::NotFound))?;
+        if n.readonly {
+            return Err(err(FsErrorKind::AccessDenied));
+        }
+        Ok(Box::new(FakeHandle {
+            fs: self.clone(),
+            key: k,
+            pos: 0,
+        }))
+    }
+
+    fn create_new(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        self.check(Op::CreateNew, path)?;
+        let k = key(path);
+        let mut s = self.lock();
+        if s.files.contains_key(&k) || s.dirs.contains(&k) {
+            return Err(err(FsErrorKind::Exists));
+        }
+        if !Self::parent_exists(&s, path) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        s.clock += 1;
+        s.next_id += 1;
+        let node = Node {
+            name: path.to_path_buf(),
+            data: Vec::new(),
+            id: s.next_id,
+            modified: s.clock,
+            readonly: false,
+            links: 1,
+            encrypted: false,
+        };
+        s.files.insert(k.clone(), node);
+        drop(s);
+        Ok(Box::new(FakeHandle {
+            fs: self.clone(),
+            key: k,
+            pos: 0,
+        }))
+    }
+
+    fn metadata(&self, path: &Path) -> FsResult<Meta> {
+        self.check(Op::Metadata, path)?;
+        let k = key(path);
+        let s = self.lock();
+        if s.dirs.contains(&k) {
+            return Ok(Meta {
+                is_dir: true,
+                ..Meta::default()
+            });
+        }
+        let n = s.files.get(&k).ok_or_else(|| err(FsErrorKind::NotFound))?;
+        Ok(Self::meta_of(&s, n))
+    }
+
+    fn replace(&self, target: &Path, replacement: &Path, backup: &Path) -> FsResult<()> {
+        let fault = self.check(Op::Replace, target);
+        let (t, r, b) = (key(target), key(replacement), key(backup));
+        let mut s = self.lock();
+        if let Err(e) = fault {
+            if e.kind == FsErrorKind::ReplaceUnableToMove2 {
+                // 元のファイルはバックアップの名前へ移り、一時ファイルは残る
+                if let Some(mut n) = s.files.remove(&t) {
+                    n.name = backup.to_path_buf();
+                    s.files.insert(b, n);
+                }
+            }
+            return Err(e);
+        }
+        if !s.files.contains_key(&t) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        let Some(mut new) = s.files.remove(&r) else {
+            return Err(err(FsErrorKind::NotFound));
+        };
+        let mut old = s.files.remove(&t).expect("確かめた");
+        // 属性は元のものを保つ。ID は一時ファイルのものになる
+        new.readonly = old.readonly;
+        new.encrypted = old.encrypted;
+        new.name = old.name.clone();
+        old.name = backup.to_path_buf();
+        s.files.insert(t, new);
+        s.files.insert(b, old);
+        Ok(())
+    }
+
+    fn rename(&self, from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
+        self.check(Op::Rename, to)?;
+        let (f, t) = (key(from), key(to));
+        let mut s = self.lock();
+        if !overwrite && s.files.contains_key(&t) {
+            return Err(err(FsErrorKind::Exists));
+        }
+        if !Self::parent_exists(&s, to) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        let mut n = s
+            .files
+            .remove(&f)
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        n.name = to.to_path_buf();
+        s.files.insert(t, n);
+        Ok(())
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> FsResult<()> {
+        self.check(Op::Copy, to)?;
+        let mut s = self.lock();
+        let src = s
+            .files
+            .get(&key(from))
+            .cloned()
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        s.next_id += 1;
+        s.clock += 1;
+        let node = Node {
+            name: to.to_path_buf(),
+            id: s.next_id,
+            modified: src.modified,
+            links: 1,
+            ..src
+        };
+        s.files.insert(key(to), node);
+        Ok(())
+    }
+
+    fn remove(&self, path: &Path) -> FsResult<()> {
+        self.check(Op::Remove, path)?;
+        self.lock()
+            .files
+            .remove(&key(path))
+            .map(|_| ())
+            .ok_or_else(|| err(FsErrorKind::NotFound))
+    }
+
+    fn create_dir_all(&self, path: &Path, _private: bool) -> FsResult<()> {
+        self.check(Op::CreateDir, path)?;
+        self.mkdir(path);
+        Ok(())
+    }
+
+    fn list_files(&self, dir: &Path) -> FsResult<Vec<PathBuf>> {
+        let d = key(dir);
+        let s = self.lock();
+        if !s.dirs.contains(&d) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        Ok(s.files
+            .iter()
+            .filter(|(k, _)| Path::new(k.as_str()).parent().map(key).as_deref() == Some(&d))
+            .map(|(_, n)| n.name.clone())
+            .collect())
+    }
+
+    fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()> {
+        self.check(Op::SetReadonly, path)?;
+        let mut s = self.lock();
+        let n = s
+            .files
+            .get_mut(&key(path))
+            .ok_or_else(|| err(FsErrorKind::NotFound))?;
+        n.readonly = readonly;
+        Ok(())
+    }
+
+    fn final_path(&self, path: &Path) -> FsResult<PathBuf> {
+        let s = self.lock();
+        s.files
+            .get(&key(path))
+            .map(|n| n.name.clone())
+            .ok_or_else(|| err(FsErrorKind::NotFound))
+    }
+
+    fn encrypt(&self, path: &Path) -> FsResult<()> {
+        self.check(Op::Encrypt, path)?;
+        if let Some(n) = self.lock().files.get_mut(&key(path)) {
+            n.encrypted = true;
+        }
+        Ok(())
+    }
+}
+
+/// 手で進める時計。
+#[derive(Debug, Clone)]
+pub struct ManualClock(Arc<Mutex<Instant>>);
+
+impl Default for ManualClock {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now())))
+    }
+}
+
+impl ManualClock {
+    /// 作る。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 今。
+    pub fn now(&self) -> Instant {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 進める。
+    pub fn advance(&self, d: Duration) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) += d;
+    }
+
+    /// `evo_app::Clock` として渡す関数。
+    pub fn as_fn(&self) -> impl Fn() -> Instant + Send + 'static {
+        let c = self.clone();
+        move || c.now()
+    }
+}

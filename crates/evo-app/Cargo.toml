@@ -14,6 +14,11 @@ evo-text.workspace = true
 evo-ui.workspace = true
 evo-core.workspace = true
 evo-platform.workspace = true
+log = { version = "0.4.35", features = ["std"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+evo-testkit.workspace = true
 
 [lints]
 workspace = true

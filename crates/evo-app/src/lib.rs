@@ -1,1 +1,361 @@
-//! evo-app (M0 の骨組み)。
+//! evoeditor の `Host` の実装と、ジョブ・スワップ・タイマーの実行 (02 §3、ADR-0035)。
+//!
+//! Core は I/O を持たない。ここで Core の出したサービス向けの効果を実行し、結果を
+//! イベントとして Core に返す。フロントエンド (evo-tui) は `Host` だけを見る。
+
+pub mod config;
+pub mod jobs;
+pub mod load;
+pub mod logger;
+pub mod recovery;
+pub mod save;
+pub mod swap;
+pub mod util;
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use evo_core::commands::{Keymap, Registry, UserBinding};
+use evo_core::jobs::{JobId, ServiceEffect, ServiceEvent, TimerId};
+use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
+use evo_platform::{Dirs, FileSystem, ProcessIdentity};
+use evo_ui::{
+    Capabilities, CommandRequest, Effect, Event, Host, Invoker, Message, Notice, ShellModel, Value,
+    ViewModel, ViewRequest, Waker,
+};
+
+pub use evo_core::encoding::TextEncoding;
+pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
+
+/// 時計 (試験では手で進める)。
+pub type Clock = Box<dyn Fn() -> Instant + Send>;
+
+/// 起動に要るもの。
+pub struct AppOptions {
+    /// ファイルシステム
+    pub fs: Arc<dyn FileSystem>,
+    /// 置き場所
+    pub dirs: Dirs,
+    /// 設定
+    pub settings: Settings,
+    /// 利用者のキー割り当て
+    pub binds: Vec<UserBinding>,
+    /// 設定を読んだときの警告
+    pub warnings: Vec<Message>,
+    /// フロントエンドの能力
+    pub capabilities: Capabilities,
+    /// 時計
+    pub clock: Clock,
+}
+
+impl std::fmt::Debug for AppOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppOptions")
+            .field("dirs", &self.dirs)
+            .finish()
+    }
+}
+
+#[derive(Default)]
+struct WakerSlot(Mutex<Option<Arc<dyn Waker>>>);
+
+impl WakerSlot {
+    fn wake(&self) {
+        if let Some(w) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            w.notify();
+        }
+    }
+}
+
+/// `Host` の実装。
+pub struct App {
+    core: Core,
+    layout: CellLayout,
+    fs: Arc<dyn FileSystem>,
+    dirs: Dirs,
+    me: ProcessIdentity,
+    tx: Sender<ServiceEvent>,
+    rx: Receiver<ServiceEvent>,
+    waker: Arc<WakerSlot>,
+    timers: BinaryHeap<Reverse<(Instant, TimerId)>>,
+    cancels: HashMap<JobId, Arc<AtomicBool>>,
+    swap: swap::SwapHandle,
+    clock: Clock,
+    jobs_enabled: bool,
+}
+
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App").field("dirs", &self.dirs).finish()
+    }
+}
+
+impl App {
+    /// 作る。スワップのスレッドを起こす。
+    pub fn new(opts: AppOptions) -> Self {
+        let mut keymap = Keymap::defaults();
+        let mut warnings = opts.warnings;
+        let registry = Registry::new();
+        for w in keymap.apply_user(&registry, &opts.binds) {
+            warnings.push(Message::new("config-bad-binding").arg("what", w));
+        }
+        let layout = CellLayout(evo_text::layout::CellMeasure {
+            ambiguous_wide: opts.settings.ambiguous_width == AmbiguousWidth::Wide,
+        });
+        let core = Core::new(opts.settings, keymap, opts.capabilities);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = Arc::new(WakerSlot::default());
+        let me = ProcessIdentity::current();
+        let w2 = waker.clone();
+        let swap = swap::spawn(
+            opts.fs.clone(),
+            opts.dirs.swap(),
+            me,
+            tx.clone(),
+            Arc::new(move || w2.wake()),
+        );
+        for w in warnings {
+            let _ = tx.send(ServiceEvent::Notice(Notice::warning(w)));
+        }
+        Self {
+            core,
+            layout,
+            fs: opts.fs,
+            dirs: opts.dirs,
+            me,
+            tx,
+            rx,
+            waker,
+            timers: BinaryHeap::new(),
+            cancels: HashMap::new(),
+            swap,
+            clock: opts.clock,
+            jobs_enabled: true,
+        }
+    }
+
+    /// ループを起こす手段を渡す。
+    pub fn set_waker(&self, waker: Arc<dyn Waker>) {
+        *self.waker.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(waker);
+    }
+
+    /// 次のタイマーの時刻。ループはこの時刻までに `handle` を呼ぶ。
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.timers.peek().map(|Reverse((at, _))| *at)
+    }
+
+    /// スワップのスレッドへの窓口 (閉じるときに書き終えるのを待つ。06 §6.2)。
+    pub fn swap_handle(&self) -> swap::SwapHandle {
+        self.swap.clone()
+    }
+
+    /// 未保存の文書があるか。
+    pub fn has_unsaved(&self) -> bool {
+        self.core.has_unsaved()
+    }
+
+    /// Core (試験と問い合わせ用)。
+    pub fn core(&self) -> &Core {
+        &self.core
+    }
+
+    /// 置き場所。
+    pub fn dirs(&self) -> &Dirs {
+        &self.dirs
+    }
+
+    /// 起動時の復旧の候補を探して Core に渡す (04 §8.2 の手順 4 と 6)。
+    pub fn startup_recovery(&mut self, expire_days: u64) {
+        let fs = self.fs.clone();
+        let mut items = recovery::scan_leftovers(fs.as_ref(), &self.dirs.config, None);
+        items.extend(recovery::scan_markers(fs.as_ref(), &self.dirs.markers()));
+        let (swaps, notices) = recovery::scan_swaps(fs.as_ref(), &self.dirs.swap(), expire_days);
+        items.extend(swaps);
+        for n in notices {
+            let _ = self.tx.send(ServiceEvent::Notice(n));
+        }
+        if !items.is_empty() {
+            let _ = self.tx.send(ServiceEvent::Recovery(items));
+        }
+    }
+
+    /// 引数のファイルを開く要求を作る (04 §8.1)。
+    pub fn open_event(path: &Path, encoding: Option<&str>) -> Event {
+        let mut args = vec![("path", Value::String(path.to_string_lossy().into_owned()))];
+        if let Some(e) = encoding {
+            args.push(("encoding", Value::String(e.to_owned())));
+        }
+        Event::Command(
+            CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),
+        )
+    }
+
+    /// 知らせを入れる (起動時の警告など)。
+    pub fn notify(&self, notice: Notice) {
+        let _ = self.tx.send(ServiceEvent::Notice(notice));
+    }
+
+    /// 試験用: ジョブをスレッドで走らせずに、`take_jobs` で取り出せるようにする。
+    #[doc(hidden)]
+    pub fn disable_job_threads(&mut self) {
+        self.jobs_enabled = false;
+    }
+
+    fn job_env(&self) -> jobs::JobEnv {
+        let w = self.waker.clone();
+        jobs::JobEnv {
+            fs: self.fs.clone(),
+            markers: self.dirs.markers(),
+            swaps: self.dirs.swap(),
+            me: self.me,
+            tx: self.tx.clone(),
+            wake: Arc::new(move || w.wake()),
+        }
+    }
+
+    fn feed(&mut self, ev: CoreEvent, out: &mut Vec<Effect>) {
+        let now = (self.clock)();
+        let effects = {
+            let env = Env {
+                layout: &self.layout,
+                now,
+            };
+            self.core.handle(ev, &env)
+        };
+        for e in effects {
+            match e {
+                CoreEffect::Ui(u) => out.push(u),
+                CoreEffect::Service(s) => self.service(s),
+                _ => {}
+            }
+        }
+    }
+
+    fn service(&mut self, s: ServiceEffect) {
+        match s {
+            ServiceEffect::Job(req) => {
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.cancels.insert(req.id, cancel.clone());
+                let env = self.job_env();
+                if self.jobs_enabled {
+                    jobs::spawn(env, req, cancel);
+                } else {
+                    let outcome = jobs::run(&env, &req, &cancel);
+                    let _ = self.tx.send(ServiceEvent::JobDone {
+                        id: req.id,
+                        doc: req.doc,
+                        version: req.version,
+                        outcome,
+                    });
+                }
+            }
+            ServiceEffect::CancelJob(id) => {
+                if let Some(c) = self.cancels.remove(&id) {
+                    c.store(true, Ordering::Relaxed);
+                }
+            }
+            ServiceEffect::Timer { id, at } => self.timers.push(Reverse((at, id))),
+            ServiceEffect::Swap(req) => self.swap.send(req),
+            ServiceEffect::Recovery(action) => {
+                if let Some(n) = recovery::execute(self.fs.as_ref(), &action) {
+                    let _ = self.tx.send(ServiceEvent::Notice(n));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Host for App {
+    fn handle(&mut self, events: Vec<Event>) -> Vec<Effect> {
+        let mut out = Vec::new();
+        // ジョブの結果とシェルの通知を先に入れる
+        while let Ok(ev) = self.rx.try_recv() {
+            if let ServiceEvent::JobDone { id, .. } = &ev {
+                self.cancels.remove(id);
+            }
+            self.feed(CoreEvent::Service(ev), &mut out);
+        }
+        let now = (self.clock)();
+        while let Some(Reverse((at, id))) = self.timers.peek().copied() {
+            if at > now {
+                break;
+            }
+            self.timers.pop();
+            self.feed(CoreEvent::Service(ServiceEvent::Timer(id)), &mut out);
+        }
+        for e in events {
+            self.feed(CoreEvent::Ui(e), &mut out);
+        }
+        // 試験でジョブをその場で走らせたときの結果
+        if !self.jobs_enabled {
+            while let Ok(ev) = self.rx.try_recv() {
+                self.feed(CoreEvent::Service(ev), &mut out);
+            }
+        }
+        merge_redraws(out)
+    }
+
+    fn view(&mut self, request: &ViewRequest) -> ViewModel {
+        let env = Env {
+            layout: &self.layout,
+            now: (self.clock)(),
+        };
+        self.core.view(request, &env)
+    }
+
+    fn shell(&mut self) -> ShellModel {
+        self.core.shell()
+    }
+}
+
+/// 再描画の効果を1つにまとめる。
+fn merge_redraws(effects: Vec<Effect>) -> Vec<Effect> {
+    let mut out = Vec::with_capacity(effects.len());
+    let mut redraw: Option<Vec<evo_ui::ViewId>> = None;
+    for e in effects {
+        match e {
+            Effect::Redraw(v) => {
+                redraw = Some(match redraw {
+                    None => v,
+                    Some(prev) if prev.is_empty() || v.is_empty() => Vec::new(),
+                    Some(mut prev) => {
+                        for x in v {
+                            if !prev.contains(&x) {
+                                prev.push(x);
+                            }
+                        }
+                        prev
+                    }
+                });
+            }
+            other => out.push(other),
+        }
+    }
+    if let Some(r) = redraw {
+        out.push(Effect::Redraw(r));
+    }
+    out
+}
+
+/// 起動時の置き場所の準備 (04 §8.2 の手順 4 と 5)。設定の場所に書けるかを返す。
+pub fn prepare_dirs(fs: &dyn FileSystem, dirs: &Dirs) -> bool {
+    let writable = evo_platform::is_writable_dir(fs, &dirs.config);
+    let _ = fs.create_dir_all(&dirs.local, true);
+    let _ = fs.create_dir_all(&dirs.swap(), true);
+    let _ = fs.create_dir_all(&dirs.markers(), true);
+    writable
+}
+
+/// 閉じるときに、渡し済みのスワップを書き終えるまで待つ上限 (06 §6.2)。
+pub const CLOSE_WAIT: Duration = Duration::from_secs(3);
+
+/// 設定の場所のパス (表示用)。
+pub fn config_path(dirs: &Dirs) -> PathBuf {
+    dirs.config.clone()
+}

@@ -10,10 +10,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-evo-text.workspace = true
-evo-ui.workspace = true
-evo-core.workspace = true
-evo-app.workspace = true
 evo-platform.workspace = true
 
 [lints]

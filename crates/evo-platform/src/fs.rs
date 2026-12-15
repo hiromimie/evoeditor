@@ -425,6 +425,20 @@ impl FileSystem for OsFs {
     }
 }
 
+/// 今の時刻を `Meta::modified` と同じ単位で返す。
+pub fn now_file_time() -> u64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let units = since.as_secs() * 10_000_000 + u64::from(since.subsec_nanos()) / 100;
+    if cfg!(windows) {
+        // 1601 年からの 100 ナノ秒
+        units + 11_644_473_600 * 10_000_000
+    } else {
+        units
+    }
+}
+
 /// `\\?\` の形を、利用者に見せる形へ戻す。
 pub fn strip_verbatim(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
