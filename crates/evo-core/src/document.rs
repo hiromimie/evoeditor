@@ -1,0 +1,247 @@
+//! 文書とビュー (04 §1.4、05 §2.3。ADR-0035)。
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+
+use evo_text::{ChangeSet, Eol, Selection, Text};
+use evo_ui::{Message, ViewId};
+
+use crate::diff::LineKind;
+use crate::encoding::TextEncoding;
+use crate::history::History;
+use crate::jobs::{DocId, FileRecord, JobId};
+
+/// 位置の写像に使う、最近の変更セットの数。
+const RECENT_CHANGES: usize = 64;
+
+/// 差分の一時ビューの1行: 種類と、(前の本文, 後の本文) の行番号。
+pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
+
+/// 文書の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocState {
+    /// 使える
+    Ready,
+    /// 読み込み中 (読み取り専用。ADR-0046)
+    Loading {
+        /// 読み込みのジョブ
+        job: JobId,
+        /// 読んだバイト数
+        done: u64,
+        /// 全体
+        total: u64,
+    },
+}
+
+/// 読み取り専用の理由。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// 往復の確認に失敗した (NFR-104)。保存できない
+    RoundTrip {
+        /// 行 (1 から)
+        line: u64,
+        /// 列 (1 から、書記素単位)
+        column: u64,
+    },
+    /// ほかのプロセスが編集中 (ADR-0044)。利用者が明示すれば編集できる
+    OtherProcess,
+    /// 読み込みを中止した (04 §4.4)。保存もスワップもできない
+    LoadAborted,
+    /// 差分の一時ビュー
+    Diff,
+}
+
+impl ReadOnly {
+    /// 状態表示の文言。
+    pub fn message(&self) -> Message {
+        match self {
+            ReadOnly::RoundTrip { line, column } => Message::new("status-readonly-roundtrip")
+                .arg("line", *line)
+                .arg("column", *column),
+            ReadOnly::OtherProcess => Message::new("status-readonly-other-process"),
+            ReadOnly::LoadAborted => Message::new("status-readonly-load-aborted"),
+            ReadOnly::Diff => Message::new("status-readonly-diff"),
+        }
+    }
+
+    /// 保存してよいか。
+    pub fn allows_save(&self) -> bool {
+        matches!(self, ReadOnly::OtherProcess)
+    }
+}
+
+/// 文書。
+#[derive(Debug, Clone)]
+pub struct Document {
+    /// ID
+    pub id: DocId,
+    /// 本文
+    pub text: Text,
+    /// undo の履歴
+    pub history: History,
+    /// 版番号 (編集のたびに1つ上げる。戻さない)
+    pub version: u64,
+    /// パス (名前のない新規の文書は `None`)
+    pub path: Option<PathBuf>,
+    /// 開いたときの記録 (新規は `None`)
+    pub record: Option<FileRecord>,
+    /// 文字コード (保存に使う。04 §4.5)
+    pub encoding: TextEncoding,
+    /// BOM
+    pub bom: bool,
+    /// 新しく入力する改行 (04 §8.5)
+    pub eol: Eol,
+    /// 開いたときに改行が混在していたか
+    pub eol_mixed: bool,
+    /// 文字コードの推定の確信が低い
+    pub low_confidence: bool,
+    /// 状態
+    pub state: DocState,
+    /// 読み取り専用の理由
+    pub read_only: Option<ReadOnly>,
+    /// 保存した時点の履歴の状態の番号 (04 §3)
+    pub saved_state: Option<u64>,
+    /// 走っている保存のジョブと、そのときの履歴の状態の番号
+    pub saving: Option<(JobId, u64)>,
+    /// 最近の変更セット (当てた後の版番号と組で。ジョブの結果の位置を写す)
+    pub recent: VecDeque<(u64, ChangeSet)>,
+    /// 最後にスワップを書いた版番号
+    pub swapped_version: Option<u64>,
+    /// 最後に編集した時刻
+    pub last_edit: Option<std::time::Instant>,
+    /// スワップを書けない
+    pub swap_unavailable: bool,
+    /// 差分の一時ビューの行の種類と行番号
+    pub diff_lines: Option<Vec<DiffLineInfo>>,
+    /// 差分の見出し
+    pub diff_title: Option<Message>,
+    /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
+    pub ignored_external: Option<crate::jobs::FileStamp>,
+}
+
+impl Document {
+    /// 新しい空の文書 (04 §8.4 の既定)。
+    pub fn new(id: DocId, eol: Eol, max_entries: usize, max_bytes: u64) -> Self {
+        Self {
+            id,
+            text: Text::new(),
+            history: History::new(max_entries, max_bytes),
+            version: 0,
+            path: None,
+            record: None,
+            encoding: TextEncoding::Utf8,
+            bom: false,
+            eol,
+            eol_mixed: false,
+            low_confidence: false,
+            state: DocState::Ready,
+            read_only: None,
+            saved_state: Some(0),
+            saving: None,
+            recent: VecDeque::new(),
+            swapped_version: None,
+            last_edit: None,
+            swap_unavailable: false,
+            diff_lines: None,
+            diff_title: None,
+            ignored_external: None,
+        }
+    }
+
+    /// 未保存の変更があるか。
+    pub fn is_modified(&self) -> bool {
+        self.diff_lines.is_none() && self.saved_state != Some(self.history.state_id())
+    }
+
+    /// 読み込み中か。
+    pub fn is_loading(&self) -> bool {
+        matches!(self.state, DocState::Loading { .. })
+    }
+
+    /// 編集できるか。
+    pub fn is_editable(&self) -> bool {
+        !self.is_loading() && self.read_only.is_none()
+    }
+
+    /// 本文に変更セットを当て、版番号を上げる (履歴には入れない)。
+    pub fn apply(&mut self, cs: &ChangeSet) {
+        cs.apply(&mut self.text);
+        self.version += 1;
+        self.recent.push_back((self.version, cs.clone()));
+        while self.recent.len() > RECENT_CHANGES {
+            self.recent.pop_front();
+        }
+    }
+
+    /// `from` の版から今の版までの変更セットを順に返す。足りなければ `None` (結果は捨てる)。
+    pub fn changes_since(&self, from: u64) -> Option<Vec<&ChangeSet>> {
+        if from == self.version {
+            return Some(Vec::new());
+        }
+        let first = self.recent.front()?.0;
+        if from + 1 < first {
+            return None;
+        }
+        Some(
+            self.recent
+                .iter()
+                .filter(|(v, _)| *v > from)
+                .map(|(_, c)| c)
+                .collect(),
+        )
+    }
+
+    /// 本文を置き換える (開き直し。履歴は捨てる。04 §4.5)。
+    pub fn reset_text(&mut self, text: Text, max_entries: usize, max_bytes: u64) {
+        self.text = text;
+        self.version += 1;
+        self.recent.clear();
+        self.history = History::new(max_entries, max_bytes);
+        self.saved_state = Some(self.history.state_id());
+    }
+
+    /// ファイル名 (表示用)。
+    pub fn file_name(&self) -> Option<String> {
+        self.path
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned())
+    }
+}
+
+/// ビュー。
+#[derive(Debug, Clone)]
+pub struct View {
+    /// ID
+    pub id: ViewId,
+    /// 表示する文書
+    pub doc: DocId,
+    /// 選択
+    pub selection: Selection,
+    /// 先頭に見えている論理行 (05 §4.3。v0.1 は折り返さない)
+    pub scroll_line: usize,
+    /// 横のスクロール (計測の単位)
+    pub scroll_col: u32,
+    /// 上下移動で保つ列 (計測の単位)
+    pub sticky_col: Option<u32>,
+    /// IME の未確定文字列と、その中のカーソル (バイト)
+    pub preedit: Option<(String, usize)>,
+    /// マウスで選択中か
+    pub dragging: bool,
+}
+
+impl View {
+    /// 作る。
+    pub fn new(id: ViewId, doc: DocId) -> Self {
+        Self {
+            id,
+            doc,
+            selection: Selection::point(0),
+            scroll_line: 0,
+            scroll_col: 0,
+            sticky_col: None,
+            preedit: None,
+            dragging: false,
+        }
+    }
+}

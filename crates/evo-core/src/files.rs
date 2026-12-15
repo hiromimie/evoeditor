@@ -1,0 +1,1149 @@
+//! 開く、保存、読み直し、文字コードと改行、差分、復旧 (04 §4〜§8)。
+
+use std::path::PathBuf;
+
+use evo_text::{ChangeSet, Edit, Eol, Origin, Selection, Text};
+use evo_ui::{InputKind, Message, Notice, Value};
+
+use crate::core::{AfterSave, Core, Env, JobPurpose};
+use crate::document::{DocState, ReadOnly, View};
+use crate::encoding::TextEncoding;
+use crate::history::GroupKind;
+use crate::jobs::{
+    DiffResult, DiffSource, DocId, ExternalState, JobId, JobKind, JobOutcome, LoadError,
+    LoadRequest, Loaded, MarkerState, RecoveryAction, RecoveryItem, SaveFailKind, SaveFailure,
+    SaveRequest, Saved,
+};
+use crate::sanitize::sanitize;
+use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState, Pending};
+
+/// 上限を超えた1行のバイト数 (ADR-0033。M1 で見直す)。
+pub const LONG_LINE_BYTES: usize = 100_000;
+
+impl Core {
+    // ---- 開く (04 §8.3) ----
+
+    pub(crate) fn cmd_open(&mut self, args: &Value, env: &Env<'_>) {
+        let enc = args
+            .get("encoding")
+            .and_then(Value::as_str)
+            .and_then(TextEncoding::from_label);
+        if let Some(p) = args.get("path").and_then(Value::as_str) {
+            self.request_open(PathBuf::from(p), enc, env);
+            return;
+        }
+        let start = self
+            .main()
+            .path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|d| {
+                let mut s = d.to_string_lossy().into_owned();
+                if !s.is_empty() && !s.ends_with(['\\', '/']) {
+                    s.push(std::path::MAIN_SEPARATOR);
+                }
+                s
+            })
+            .unwrap_or_default();
+        self.open_input(InputState::new(
+            InputKind::OpenPath,
+            InputPurpose::Open,
+            vec![Field::new("input-path", start)],
+        ));
+    }
+
+    pub(crate) fn request_open(&mut self, path: PathBuf, enc: Option<TextEncoding>, env: &Env<'_>) {
+        if self.recovery_active || !self.recovery.is_empty() {
+            // 復元するかを先に尋ねる (04 §8.2 の手順 7)
+            self.deferred_open = Some((path, enc));
+            return;
+        }
+        if self.main().is_modified() && !self.main().is_loading() {
+            self.ask_save_before(Pending::Open(path, enc), env);
+            return;
+        }
+        self.open_now(path, enc, env);
+    }
+
+    /// 今の文書を閉じて、新しい文書で開く。
+    pub(crate) fn open_now(&mut self, path: PathBuf, enc: Option<TextEncoding>, env: &Env<'_>) {
+        self.close_diff(env);
+        self.replace_main_document();
+        let req = LoadRequest {
+            path,
+            encoding: enc,
+            allow_binary: false,
+            allow_other_encoding: false,
+            reload_from: None,
+        };
+        self.load_with(req);
+    }
+
+    /// 編集する文書を新しい空の文書に入れ替える。
+    pub(crate) fn replace_main_document(&mut self) {
+        let old = self.main_doc;
+        if let DocState::Loading { job, .. } = self.main().state {
+            self.cancel_job(job);
+        }
+        if let Some(j) = self.main().saving.map(|s| s.0) {
+            // 走っている保存は最後まで行う (結果は捨てる)
+            self.jobs.remove(&j);
+        }
+        let doc = self.new_document();
+        self.main_doc = doc;
+        self.docs.remove(&old);
+        let vid = self.view;
+        self.views.insert(vid, View::new(vid, doc));
+        self.main_view_state = None;
+        self.search.matches = None;
+        self.search.count_job = None;
+        self.search.origin = None;
+    }
+
+    /// 読み込みのジョブを出す (編集する文書へ)。
+    pub(crate) fn load_with(&mut self, req: LoadRequest) {
+        let doc = self.main_doc;
+        self.last_load = Some(req.clone());
+        let job = self.start_job(doc, JobKind::Load(req.clone()), JobPurpose::Open);
+        let d = self.main_mut();
+        d.path = Some(req.path);
+        d.state = DocState::Loading {
+            job,
+            done: 0,
+            total: 0,
+        };
+        self.redraw = true;
+    }
+
+    fn apply_loaded(&mut self, l: Loaded) {
+        let max_entries = self.settings.undo_max_entries;
+        let max_bytes = self.settings.undo_max_bytes;
+        let default_eol = self.settings.eol_default;
+        let large =
+            l.text.len_bytes() > crate::LARGE_FILE_BYTES || l.max_line_len > LONG_LINE_BYTES;
+        let roundtrip = l
+            .roundtrip_error
+            .map(|pos| crate::render::line_col(&l.text, pos));
+        let d = self.main_mut();
+        d.reset_text(l.text, max_entries, max_bytes);
+        d.encoding = l.encoding;
+        d.bom = l.bom;
+        d.eol = l.eols.dominant(default_eol);
+        d.eol_mixed = l.eols.is_mixed();
+        d.record = Some(l.record);
+        d.low_confidence = l.low_confidence;
+        d.state = DocState::Ready;
+        d.ignored_external = None;
+        d.read_only = if let Some((line, column)) = roundtrip {
+            Some(ReadOnly::RoundTrip { line, column })
+        } else if l.other_process {
+            Some(ReadOnly::OtherProcess)
+        } else {
+            None
+        };
+        let vid = self.view;
+        if let Some(v) = self.views.get_mut(&vid) {
+            v.selection = Selection::point(0);
+            v.scroll_line = 0;
+            v.scroll_col = 0;
+        }
+        if let Some((line, column)) = roundtrip {
+            self.warn(
+                Message::new("notice-roundtrip-failed")
+                    .arg("line", line)
+                    .arg("column", column),
+            );
+        } else if l.other_process {
+            self.warn(Message::new("notice-other-process"));
+        } else if l.low_confidence {
+            self.warn(Message::new("notice-low-confidence").arg("encoding", l.encoding.name()));
+        }
+        if large {
+            self.notice_info(Message::new("notice-large-file"));
+        }
+    }
+
+    fn load_failed(&mut self, e: LoadError) {
+        let path = self.main().path.clone();
+        let name = path
+            .as_ref()
+            .map(|p| sanitize(&p.to_string_lossy()))
+            .unwrap_or_default();
+        let req = self.last_load.clone();
+        match e {
+            LoadError::NotFound => {
+                // 存在しないパスは新規ファイルとして開く (04 §8.3)
+                let d = self.main_mut();
+                d.state = DocState::Ready;
+                d.text = Text::new();
+                d.record = None;
+                self.notice_info(Message::new("notice-new-file").arg("path", name));
+            }
+            LoadError::Binary => {
+                self.reset_failed_load();
+                if let Some(mut r) = req {
+                    r.allow_binary = true;
+                    self.push_confirm(ConfirmState::new(
+                        Message::new("confirm-binary").arg("path", name),
+                        vec![
+                            ("choice-open-as-text", ConfirmAction::LoadWith(Box::new(r))),
+                            ("choice-dont-open", ConfirmAction::Cancel),
+                        ],
+                    ));
+                }
+            }
+            LoadError::ConfirmEncoding(enc) => {
+                self.reset_failed_load();
+                if let Some(mut r) = req {
+                    r.allow_other_encoding = true;
+                    r.encoding = Some(enc);
+                    self.push_confirm(ConfirmState::new(
+                        Message::new("confirm-other-encoding")
+                            .arg("path", name)
+                            .arg("encoding", enc.name()),
+                        vec![
+                            ("choice-open", ConfirmAction::LoadWith(Box::new(r))),
+                            ("choice-dont-open", ConfirmAction::Cancel),
+                        ],
+                    ));
+                }
+            }
+            LoadError::ChangedDuringLoad => {
+                let d = self.main_mut();
+                d.state = DocState::Ready;
+                d.read_only = Some(ReadOnly::LoadAborted);
+                self.warn(Message::new("notice-load-changed").arg("path", name));
+            }
+            other => {
+                self.reset_failed_load();
+                let m = match other {
+                    LoadError::IsDirectory => Message::new("notice-open-directory"),
+                    LoadError::Denied(s) => {
+                        Message::new("notice-open-denied").arg("reason", sanitize(&s))
+                    }
+                    LoadError::Locked => Message::new("notice-open-locked"),
+                    LoadError::ReservedName => Message::new("notice-open-reserved"),
+                    LoadError::Other(s) => {
+                        Message::new("notice-open-failed").arg("reason", sanitize(&s))
+                    }
+                    _ => Message::new("notice-open-failed").arg("reason", ""),
+                };
+                self.notify(Notice::error(m.arg("path", name)));
+            }
+        }
+    }
+
+    /// 開けなかった文書を、名前のない空の文書に戻す。
+    fn reset_failed_load(&mut self) {
+        let d = self.main_mut();
+        d.state = DocState::Ready;
+        d.path = None;
+        d.text = Text::new();
+        d.record = None;
+    }
+
+    // ---- 保存 (04 §5) ----
+
+    pub(crate) fn cmd_save(&mut self, then: Option<AfterSave>, env: &Env<'_>) {
+        if !self.can_save() {
+            return;
+        }
+        if self.main().saving.is_some() {
+            // 保存のジョブは文書ごとに1つ。前のジョブが終わるまで待たせる (ADR-0044)
+            self.save_queued = Some(then);
+            return;
+        }
+        let Some(path) = self.main().path.clone() else {
+            self.cmd_save_as(&Value::Null, then, env);
+            return;
+        };
+        let doc = self.main();
+        let req = SaveRequest {
+            path,
+            text: doc.text.clone(),
+            encoding: doc.encoding,
+            bom: doc.bom,
+            record: doc.record,
+            overwrite_external: false,
+            recreate_missing: false,
+            clear_readonly: false,
+            replace_existing: false,
+        };
+        self.start_save(req, then);
+    }
+
+    fn can_save(&mut self) -> bool {
+        let doc = self.main();
+        if doc.is_loading() {
+            self.notice_info(Message::new("notice-save-loading"));
+            return false;
+        }
+        if let Some(r) = &doc.read_only
+            && !r.allows_save()
+        {
+            let m = r.message();
+            self.warn(Message::new("notice-save-readonly").arg("reason", m));
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn cmd_save_as(&mut self, args: &Value, then: Option<AfterSave>, env: &Env<'_>) {
+        let _ = env;
+        if !self.can_save() {
+            return;
+        }
+        if let Some(p) = args.get("path").and_then(Value::as_str) {
+            self.save_to(PathBuf::from(p), then, false);
+            return;
+        }
+        let start = self
+            .main()
+            .path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.open_input(InputState::new(
+            InputKind::SavePath,
+            InputPurpose::SaveAs(then),
+            vec![Field::new("input-path", start)],
+        ));
+    }
+
+    /// 名前を付けて保存。
+    pub(crate) fn save_to(
+        &mut self,
+        path: PathBuf,
+        then: Option<AfterSave>,
+        replace_existing: bool,
+    ) {
+        if !self.can_save() {
+            return;
+        }
+        if self.main().saving.is_some() {
+            self.notice_info(Message::new("notice-save-busy"));
+            return;
+        }
+        let doc = self.main();
+        let same = doc.path.as_ref() == Some(&path);
+        let req = SaveRequest {
+            record: if same { doc.record } else { None },
+            path,
+            text: doc.text.clone(),
+            encoding: doc.encoding,
+            bom: doc.bom,
+            overwrite_external: false,
+            recreate_missing: false,
+            clear_readonly: false,
+            replace_existing: replace_existing || same,
+        };
+        self.start_save(req, then);
+    }
+
+    fn start_save(&mut self, req: SaveRequest, then: Option<AfterSave>) {
+        let doc_id = self.main_doc;
+        let state = self.main().history.state_id();
+        self.last_save = Some((req.clone(), then.clone()));
+        let job = self.start_job(doc_id, JobKind::Save(req), JobPurpose::Save { then });
+        self.main_mut().saving = Some((job, state));
+        self.redraw = true;
+    }
+
+    /// 前回の保存の要求を、利用者の選んだ扱いで出し直す。
+    pub(crate) fn save_with(&mut self, f: impl FnOnce(&mut SaveRequest)) {
+        let Some((mut req, then)) = self.last_save.clone() else {
+            return;
+        };
+        // 本文は今のものにする
+        let doc = self.main();
+        req.text = doc.text.clone();
+        req.encoding = doc.encoding;
+        req.bom = doc.bom;
+        f(&mut req);
+        self.start_save(req, then);
+    }
+
+    fn saved(
+        &mut self,
+        job: JobId,
+        version: u64,
+        s: Saved,
+        then: Option<AfterSave>,
+        env: &Env<'_>,
+    ) {
+        let path = self.last_save.as_ref().map(|(r, _)| r.path.clone());
+        let d = self.main_mut();
+        let state = match d.saving.take() {
+            Some((j, state)) if j == job => state,
+            _ => return,
+        };
+        // 保存した時点を履歴の位置で記録する (ADR-0044)
+        d.saved_state = Some(state);
+        d.record = Some(s.record);
+        let renamed = path.is_some() && d.path != path;
+        if let Some(p) = path {
+            d.path = Some(p);
+        }
+        let id = d.id;
+        if renamed {
+            // 名前を付けて保存したら、古いスワップを消す
+            self.delete_swap(id, u64::MAX);
+        } else {
+            self.delete_swap(id, version);
+        }
+        for n in s.notes {
+            self.notify(n);
+        }
+        self.notice_info(Message::new("notice-saved"));
+        match then {
+            Some(AfterSave::Quit) => {
+                if !self.main().is_modified() {
+                    self.finish_quit();
+                } else {
+                    self.ask_save_before(Pending::Quit, env);
+                }
+                return;
+            }
+            Some(AfterSave::Open(p, enc)) => {
+                self.open_now(p, enc, env);
+                return;
+            }
+            None => {}
+        }
+        if let Some(q) = self.save_queued.take() {
+            self.cmd_save(q, env);
+        }
+    }
+
+    fn save_failed(&mut self, job: JobId, f: SaveFailure) {
+        let d = self.main_mut();
+        if !matches!(d.saving, Some((j, _)) if j == job) {
+            return;
+        }
+        d.saving = None;
+        self.save_queued = None;
+        let name = self
+            .last_save
+            .as_ref()
+            .map(|(r, _)| sanitize(&r.path.to_string_lossy()))
+            .unwrap_or_default();
+        match f.kind {
+            SaveFailKind::Unencodable(pos) => {
+                let (line, column) = crate::render::line_col(&self.main().text, pos);
+                let enc = self.main().encoding.name();
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-unencodable")
+                        .arg("encoding", enc)
+                        .arg("line", line)
+                        .arg("column", column),
+                    vec![
+                        ("choice-goto", ConfirmAction::GotoPos(pos)),
+                        ("choice-save-utf8", ConfirmAction::SaveAsUtf8),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                ));
+            }
+            SaveFailKind::ExternalChanged => {
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-external-changed-save").arg("path", name),
+                    vec![
+                        ("choice-show-diff", ConfirmAction::ShowSavedDiff),
+                        ("choice-overwrite", ConfirmAction::SaveOverwrite),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                ));
+            }
+            SaveFailKind::OriginalMissing => {
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-original-missing").arg("path", name),
+                    vec![
+                        ("choice-recreate", ConfirmAction::SaveRecreate),
+                        ("choice-save-as", ConfirmAction::SaveAs),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                ));
+            }
+            SaveFailKind::ReadOnlyFile => {
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-readonly-file").arg("path", name),
+                    vec![
+                        ("choice-clear-readonly", ConfirmAction::SaveClearReadonly),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                ));
+            }
+            SaveFailKind::Exists => {
+                if let Some((req, then)) = self.last_save.clone() {
+                    self.push_confirm(ConfirmState::new(
+                        Message::new("confirm-replace-existing").arg("path", name),
+                        vec![
+                            (
+                                "choice-overwrite",
+                                ConfirmAction::SaveReplaceExisting(req.path, then),
+                            ),
+                            ("choice-cancel", ConfirmAction::Cancel),
+                        ],
+                    ));
+                }
+            }
+            SaveFailKind::Plain { suggest_save_as } => {
+                self.notify(Notice::error(f.message));
+                if suggest_save_as {
+                    self.notice_info_keep(Message::new("notice-suggest-save-as"));
+                }
+            }
+        }
+    }
+
+    /// Notice を出すが、ステータスの文言は前のものを残す。
+    fn notice_info_keep(&mut self, m: Message) {
+        self.emit_ui(evo_ui::Effect::Notice(Notice::info(m)));
+    }
+
+    // ---- 読み直しと開き直し (04 §3、§4.5) ----
+
+    pub(crate) fn cmd_reload(&mut self) {
+        let doc = self.main();
+        let Some(path) = doc.path.clone() else {
+            self.notice_info(Message::new("notice-no-file"));
+            return;
+        };
+        if doc.is_loading() {
+            return;
+        }
+        let req = LoadRequest {
+            path,
+            encoding: Some(doc.encoding),
+            allow_binary: true,
+            allow_other_encoding: true,
+            reload_from: Some(doc.text.clone()),
+        };
+        let id = doc.id;
+        self.start_job(id, JobKind::Load(req), JobPurpose::Reload);
+    }
+
+    fn reloaded(&mut self, version: u64, l: Loaded, env: &Env<'_>) {
+        if version != self.main().version {
+            self.warn(Message::new("notice-reload-stale"));
+            return;
+        }
+        let Some(cs) = l.reload_changes.clone() else {
+            return;
+        };
+        let roundtrip = l
+            .roundtrip_error
+            .map(|pos| crate::render::line_col(&l.text, pos));
+        let sel = self.cur_view().selection.map(&cs);
+        self.main_mut().history.seal();
+        // 1回のトランザクションにし、undo で戻せる (04 §3)
+        let cs = cs.with_origin(Origin::External);
+        self.apply_change(cs, sel, GroupKind::Other, env);
+        self.main_mut().history.seal();
+        let d = self.main_mut();
+        d.record = Some(l.record);
+        d.saved_state = Some(d.history.state_id());
+        d.ignored_external = None;
+        d.encoding = l.encoding;
+        d.bom = l.bom;
+        d.read_only = roundtrip.map(|(line, column)| ReadOnly::RoundTrip { line, column });
+        let (id, v) = (d.id, d.version);
+        self.delete_swap(id, v);
+        self.notice_info(Message::new("notice-reloaded"));
+    }
+
+    pub(crate) fn cmd_reopen_with_encoding(&mut self, args: &Value, env: &Env<'_>) {
+        if self.main().path.is_none() {
+            self.notice_info(Message::new("notice-no-file"));
+            return;
+        }
+        if let Some(e) = args.get("encoding").and_then(Value::as_str) {
+            match TextEncoding::parse_with_bom(e) {
+                Some((enc, _)) => self.reopen_with(enc, env),
+                None => self.warn(Message::new("notice-unknown-encoding").arg("name", sanitize(e))),
+            }
+            return;
+        }
+        let cur = self.main().encoding.label();
+        self.open_input(InputState::new(
+            InputKind::Encoding,
+            InputPurpose::Reopen,
+            vec![Field::new("input-encoding", cur)],
+        ));
+    }
+
+    pub(crate) fn reopen_with(&mut self, enc: TextEncoding, _env: &Env<'_>) {
+        if self.main().is_modified() {
+            self.push_confirm(ConfirmState::new(
+                Message::new("confirm-reopen-discard").arg("encoding", enc.name()),
+                vec![
+                    ("choice-reopen-discard", ConfirmAction::Reopen(enc)),
+                    ("choice-cancel", ConfirmAction::Cancel),
+                ],
+            ));
+            return;
+        }
+        self.reopen_now(enc);
+    }
+
+    pub(crate) fn reopen_now(&mut self, enc: TextEncoding) {
+        let Some(path) = self.main().path.clone() else {
+            return;
+        };
+        let req = LoadRequest {
+            path,
+            encoding: Some(enc),
+            allow_binary: true,
+            allow_other_encoding: true,
+            reload_from: None,
+        };
+        let doc = self.main_doc;
+        self.last_load = Some(req.clone());
+        let job = self.start_job(doc, JobKind::Load(req), JobPurpose::Reopen);
+        self.main_mut().state = DocState::Loading {
+            job,
+            done: 0,
+            total: 0,
+        };
+    }
+
+    pub(crate) fn cmd_set_save_encoding(&mut self, args: &Value, _env: &Env<'_>) {
+        if let Some(e) = args.get("encoding").and_then(Value::as_str) {
+            match TextEncoding::parse_with_bom(e) {
+                Some((enc, bom)) => {
+                    let bom = args.get("bom").and_then(Value::as_bool).or(bom);
+                    self.set_save_encoding(enc, bom);
+                }
+                None => self.warn(Message::new("notice-unknown-encoding").arg("name", sanitize(e))),
+            }
+            return;
+        }
+        let d = self.main();
+        let cur = if d.bom {
+            format!("{}-bom", d.encoding.label())
+        } else {
+            d.encoding.label()
+        };
+        self.open_input(InputState::new(
+            InputKind::Encoding,
+            InputPurpose::SaveEncoding,
+            vec![Field::new("input-encoding", cur)],
+        ));
+    }
+
+    pub(crate) fn set_save_encoding(&mut self, enc: TextEncoding, bom: Option<bool>) {
+        let d = self.main_mut();
+        d.encoding = enc;
+        d.bom = bom.unwrap_or(false) && enc.supports_bom();
+        let label = if d.bom {
+            format!("{} (BOM)", enc.name())
+        } else {
+            enc.name().to_string()
+        };
+        self.notice_info(Message::new("notice-save-encoding").arg("encoding", label));
+    }
+
+    // ---- 改行 (04 §8.5、ADR-0048) ----
+
+    pub(crate) fn cmd_set_eol(&mut self, args: &Value, env: &Env<'_>) {
+        let eol = args
+            .get("eol")
+            .and_then(Value::as_str)
+            .and_then(Eol::from_name);
+        let align = args.get("align").and_then(Value::as_bool);
+        match (eol, align) {
+            (Some(e), Some(a)) => self.set_eol(e, a, env),
+            (Some(e), None) => self.ask_eol_align(e),
+            (None, _) => {
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-choose-eol"),
+                    vec![
+                        ("choice-eol-crlf", ConfirmAction::ChooseEol(Eol::CrLf)),
+                        ("choice-eol-lf", ConfirmAction::ChooseEol(Eol::Lf)),
+                        ("choice-eol-cr", ConfirmAction::ChooseEol(Eol::Cr)),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                ));
+            }
+        }
+    }
+
+    pub(crate) fn ask_eol_align(&mut self, eol: Eol) {
+        self.push_confirm(ConfirmState::new(
+            Message::new("confirm-eol-align").arg("eol", eol.name()),
+            vec![
+                ("choice-eol-align-all", ConfirmAction::SetEol(eol, true)),
+                ("choice-eol-new-only", ConfirmAction::SetEol(eol, false)),
+                ("choice-cancel", ConfirmAction::Cancel),
+            ],
+        ));
+    }
+
+    pub(crate) fn set_eol(&mut self, eol: Eol, align: bool, env: &Env<'_>) {
+        if align {
+            if !self.cur_doc().is_editable() {
+                self.read_only_notice();
+                return;
+            }
+            let text = self.main().text.clone();
+            let mut edits = Vec::new();
+            for line in 0..text.len_lines() {
+                if let Some(e) = text.line_eol(line)
+                    && e != eol
+                {
+                    edits.push(Edit::new(
+                        text.line_end(line)..text.line_end_with_eol(line),
+                        eol.as_str(),
+                    ));
+                }
+            }
+            if !edits.is_empty() {
+                let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+                let sel = self.cur_view().selection.map(&cs);
+                self.main_mut().history.seal();
+                // 改行だけを変える1回の編集 (undo 1回で戻せる。ADR-0048)
+                self.apply_change(cs, sel, GroupKind::Other, env);
+                self.main_mut().history.seal();
+            }
+            self.main_mut().eol_mixed = false;
+        }
+        self.main_mut().eol = eol;
+        self.notice_info(Message::new("notice-eol-set").arg("eol", eol.name()));
+    }
+
+    // ---- 読み込みの取り消し、編集の許可 ----
+
+    pub(crate) fn cmd_cancel_load(&mut self) {
+        if !self.main().is_loading() {
+            return;
+        }
+        // 取り消した文書は閉じる (04 §4.4)
+        self.replace_main_document();
+        self.notice_info(Message::new("notice-load-cancelled"));
+    }
+
+    pub(crate) fn cmd_enable_editing(&mut self) {
+        if matches!(self.main().read_only, Some(ReadOnly::OtherProcess)) {
+            self.main_mut().read_only = None;
+            self.notice_info(Message::new("notice-editing-enabled"));
+        } else if self.main().read_only.is_some() {
+            self.warn(Message::new("notice-cannot-enable-editing"));
+        }
+    }
+
+    // ---- 外部の変更 (NFR-106) ----
+
+    pub(crate) fn check_external(&mut self) {
+        let doc = self.main();
+        if doc.is_loading() || doc.saving.is_some() {
+            return;
+        }
+        let (Some(path), Some(record)) = (doc.path.clone(), doc.record) else {
+            return;
+        };
+        if self
+            .jobs
+            .values()
+            .any(|p| matches!(p, JobPurpose::CheckExternal))
+        {
+            return;
+        }
+        let id = doc.id;
+        self.start_job(
+            id,
+            JobKind::CheckExternal { path, record },
+            JobPurpose::CheckExternal,
+        );
+    }
+
+    fn external_checked(&mut self, s: ExternalState) {
+        let name = self
+            .main()
+            .path
+            .as_ref()
+            .map(|p| sanitize(&p.to_string_lossy()))
+            .unwrap_or_default();
+        match s {
+            ExternalState::Unchanged => {}
+            ExternalState::Changed(stamp) => {
+                if self.main().ignored_external == Some(stamp) {
+                    return;
+                }
+                self.main_mut().ignored_external = Some(stamp);
+                self.push_confirm(ConfirmState::new(
+                    Message::new("confirm-external-changed").arg("path", name),
+                    vec![
+                        ("choice-reload", ConfirmAction::Reload),
+                        ("choice-show-diff", ConfirmAction::ShowSavedDiff),
+                        ("choice-ignore", ConfirmAction::IgnoreExternal(stamp)),
+                    ],
+                ));
+            }
+            ExternalState::Missing => {
+                let missing = crate::jobs::FileStamp {
+                    size: u64::MAX,
+                    ..Default::default()
+                };
+                if self.main().ignored_external == Some(missing) {
+                    return;
+                }
+                self.main_mut().ignored_external = Some(missing);
+                self.warn(Message::new("notice-file-missing").arg("path", name));
+            }
+        }
+    }
+
+    // ---- 差分 (04 §7.1) ----
+
+    pub(crate) fn cmd_diff_saved(&mut self) {
+        let doc = self.main();
+        let Some(path) = doc.path.clone() else {
+            self.notice_info(Message::new("notice-no-file"));
+            return;
+        };
+        let (id, text, encoding) = (doc.id, doc.text.clone(), doc.encoding);
+        self.start_job(
+            id,
+            JobKind::Diff {
+                text,
+                other: DiffSource::Saved { path, encoding },
+            },
+            JobPurpose::Diff,
+        );
+    }
+
+    pub(crate) fn cmd_diff_file(&mut self, args: &Value) {
+        if let Some(p) = args.get("path").and_then(Value::as_str) {
+            self.start_diff_file(PathBuf::from(p));
+            return;
+        }
+        self.open_input(InputState::new(
+            InputKind::DiffPath,
+            InputPurpose::DiffFile,
+            vec![Field::new("input-path", String::new())],
+        ));
+    }
+
+    pub(crate) fn start_diff_file(&mut self, path: PathBuf) {
+        let doc = self.main();
+        let (id, text) = (doc.id, doc.text.clone());
+        self.start_job(
+            id,
+            JobKind::Diff {
+                text,
+                other: DiffSource::File(path),
+            },
+            JobPurpose::Diff,
+        );
+    }
+
+    fn open_diff(&mut self, r: DiffResult, env: &Env<'_>) {
+        self.close_diff(env);
+        let id = self.new_document();
+        let lines: Vec<_> = r
+            .view
+            .kinds
+            .iter()
+            .copied()
+            .zip(r.view.numbers.iter().copied())
+            .collect();
+        let summary = Message::new("notice-diff-summary")
+            .arg("added", r.view.added)
+            .arg("removed", r.view.removed);
+        if let Some(d) = self.docs.get_mut(&id) {
+            d.text = r.view.text;
+            d.read_only = Some(ReadOnly::Diff);
+            d.diff_lines = Some(lines);
+            d.diff_title = Some(r.title);
+        }
+        self.main_view_state = Some(self.cur_view().clone());
+        let vid = self.view;
+        self.views.insert(vid, View::new(vid, id));
+        self.notice_info(summary);
+    }
+
+    pub(crate) fn close_diff(&mut self, env: &Env<'_>) {
+        let cur = self.cur_view().doc;
+        if self.docs.get(&cur).is_none_or(|d| d.diff_lines.is_none()) {
+            return;
+        }
+        self.docs.remove(&cur);
+        let vid = self.view;
+        let restored = self
+            .main_view_state
+            .take()
+            .unwrap_or_else(|| View::new(vid, self.main_doc));
+        self.views.insert(vid, restored);
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
+    // ---- ジョブの結果 ----
+
+    pub(crate) fn job_done(
+        &mut self,
+        id: JobId,
+        doc: DocId,
+        version: u64,
+        purpose: JobPurpose,
+        outcome: JobOutcome,
+        env: &Env<'_>,
+    ) {
+        if !self.docs.contains_key(&doc) {
+            return; // 閉じた文書
+        }
+        match (purpose, outcome) {
+            (_, JobOutcome::Cancelled) => {}
+            (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
+                if doc == self.main_doc {
+                    self.apply_loaded(*l);
+                    if self.search.highlight {
+                        self.recount();
+                    }
+                }
+            }
+            (JobPurpose::Open, JobOutcome::LoadFailed(e)) => {
+                if doc == self.main_doc {
+                    self.load_failed(e);
+                }
+            }
+            (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {
+                self.main_mut().state = DocState::Ready;
+                let m = match e {
+                    LoadError::Denied(s) | LoadError::Other(s) => {
+                        Message::new("notice-open-failed").arg("reason", sanitize(&s))
+                    }
+                    _ => Message::new("notice-open-failed").arg("reason", ""),
+                };
+                self.notify(Notice::error(m.arg("path", "")));
+            }
+            (JobPurpose::Reload, JobOutcome::Loaded(l)) => self.reloaded(version, *l, env),
+            (JobPurpose::Reload, JobOutcome::LoadFailed(e)) => {
+                let m = match e {
+                    LoadError::NotFound => Message::new("notice-file-missing").arg("path", ""),
+                    LoadError::Denied(s) | LoadError::Other(s) => {
+                        Message::new("notice-open-failed")
+                            .arg("reason", sanitize(&s))
+                            .arg("path", "")
+                    }
+                    _ => Message::new("notice-open-failed")
+                        .arg("reason", "")
+                        .arg("path", ""),
+                };
+                self.notify(Notice::error(m));
+            }
+            (JobPurpose::Save { then }, JobOutcome::Saved(s)) => {
+                self.saved(id, version, s, then, env)
+            }
+            (JobPurpose::Save { .. }, JobOutcome::SaveFailed(f)) => self.save_failed(id, f),
+            (JobPurpose::CheckExternal, JobOutcome::External(s)) => self.external_checked(s),
+            (JobPurpose::Count, JobOutcome::Matches(m)) => {
+                if self.search.count_job == Some(id) {
+                    self.matches_done(version, m);
+                }
+            }
+            (JobPurpose::ReplaceAll, JobOutcome::ReplaceAll(r)) => {
+                self.replace_all_done(version, r, env);
+            }
+            (JobPurpose::Diff, JobOutcome::Diff(r)) => self.open_diff(*r, env),
+            (JobPurpose::Diff, JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
+            _ => {}
+        }
+    }
+
+    // ---- 復旧 (04 §5.2、§5.5、§6) ----
+
+    pub(crate) fn recovery_found(&mut self, items: Vec<RecoveryItem>, env: &Env<'_>) {
+        self.recovery.extend(items);
+        if !self.recovery_active {
+            self.next_recovery(env);
+        }
+    }
+
+    pub(crate) fn next_recovery(&mut self, env: &Env<'_>) {
+        self.recovery_active = false;
+        while let Some(item) = self.recovery.pop_front() {
+            if self.ask_recovery(item) {
+                self.recovery_active = true;
+                return;
+            }
+        }
+        if let Some((path, enc)) = self.deferred_open.take() {
+            // 復元した文書と同じファイルなら開き直さない
+            if self.main().path.as_ref() != Some(&path) {
+                self.request_open(path, enc, env);
+            }
+        }
+    }
+
+    /// 確認を出したら true。
+    fn ask_recovery(&mut self, item: RecoveryItem) -> bool {
+        match item {
+            RecoveryItem::Swap {
+                ref swap,
+                ref original,
+                ref text,
+                ref original_text,
+                ..
+            } => {
+                let name = original
+                    .as_ref()
+                    .map(|p| sanitize(&p.to_string_lossy()))
+                    .unwrap_or_default();
+                let mut details = Vec::new();
+                if let Some(orig) = original_text {
+                    let v = crate::diff::build_view(orig, text);
+                    details.push(format!("+{} -{}", v.added, v.removed));
+                    for (i, k) in v.kinds.iter().enumerate() {
+                        if details.len() > 8 {
+                            break;
+                        }
+                        let mark = match k {
+                            crate::diff::LineKind::Added => '+',
+                            crate::diff::LineKind::Removed => '-',
+                            crate::diff::LineKind::Same => continue,
+                        };
+                        let line = v
+                            .text
+                            .slice_to_string(v.text.line_start(i)..v.text.line_end(i));
+                        let short: String = line.chars().take(60).collect();
+                        details.push(format!("{mark} {}", sanitize(&short)));
+                    }
+                }
+                let message = if original.is_some() {
+                    Message::new("confirm-recover-swap").arg("path", name)
+                } else {
+                    Message::new("confirm-recover-swap-untitled")
+                };
+                let swap = swap.clone();
+                let mut c = ConfirmState::new(
+                    message,
+                    vec![
+                        ("choice-restore", ConfirmAction::RestoreSwap(Box::new(item))),
+                        (
+                            "choice-discard",
+                            ConfirmAction::Recovery(RecoveryAction::Delete(swap)),
+                        ),
+                    ],
+                )
+                .details(details);
+                c.cancel = ConfirmAction::Later;
+                self.push_confirm(c);
+                true
+            }
+            RecoveryItem::Marker {
+                marker,
+                target,
+                backup,
+                state,
+            } => {
+                let name = sanitize(&target.to_string_lossy());
+                match state {
+                    MarkerState::Completed => {
+                        self.emit(crate::jobs::ServiceEffect::Recovery(
+                            RecoveryAction::CleanupMarker { marker, backup },
+                        ));
+                        self.notice_info(Message::new("notice-marker-completed").arg("path", name));
+                        false
+                    }
+                    MarkerState::BackupMissing => {
+                        self.warn(Message::new("notice-marker-no-backup").arg("path", name));
+                        false
+                    }
+                    MarkerState::Incomplete => {
+                        let b = sanitize(&backup.to_string_lossy());
+                        self.push_confirm(ConfirmState::new(
+                            Message::new("confirm-marker-incomplete")
+                                .arg("path", name)
+                                .arg("backup", b),
+                            vec![
+                                (
+                                    "choice-restore-backup",
+                                    ConfirmAction::Recovery(RecoveryAction::RestoreMarker {
+                                        marker: marker.clone(),
+                                        backup,
+                                        target,
+                                    }),
+                                ),
+                                (
+                                    "choice-keep-current",
+                                    ConfirmAction::Recovery(RecoveryAction::DropMarker(marker)),
+                                ),
+                                ("choice-later", ConfirmAction::Later),
+                            ],
+                        ));
+                        true
+                    }
+                }
+            }
+            RecoveryItem::Leftover {
+                path,
+                original,
+                backup,
+            } => {
+                let p = sanitize(&path.to_string_lossy());
+                let o = sanitize(&original.to_string_lossy());
+                let mut choices = Vec::new();
+                if backup {
+                    choices.push((
+                        "choice-restore-backup",
+                        ConfirmAction::Recovery(RecoveryAction::RestoreBackup {
+                            backup: path.clone(),
+                            target: original,
+                        }),
+                    ));
+                }
+                choices.push((
+                    "choice-delete",
+                    ConfirmAction::Recovery(RecoveryAction::Delete(path)),
+                ));
+                choices.push(("choice-keep", ConfirmAction::Later));
+                let id = if backup {
+                    "confirm-leftover-backup"
+                } else {
+                    "confirm-leftover-tmp"
+                };
+                self.push_confirm(ConfirmState::new(
+                    Message::new(id).arg("path", p).arg("original", o),
+                    choices,
+                ));
+                true
+            }
+        }
+    }
+
+    pub(crate) fn restore_swap(&mut self, item: RecoveryItem, env: &Env<'_>) {
+        let RecoveryItem::Swap {
+            swap,
+            original,
+            text,
+            meta,
+            original_record,
+            ..
+        } = item
+        else {
+            return;
+        };
+        self.close_diff(env);
+        self.replace_main_document();
+        let default_eol = self.settings.eol_default;
+        let counts = text.count_eols();
+        let d = self.main_mut();
+        d.text = text;
+        d.version += 1;
+        d.path = original;
+        d.record = original_record;
+        d.encoding = meta.encoding;
+        d.bom = meta.bom;
+        d.eol = counts.dominant(default_eol);
+        d.eol_mixed = counts.is_mixed();
+        // 復元した内容は未保存として扱う
+        d.saved_state = None;
+        d.last_edit = Some(env.now);
+        self.emit(crate::jobs::ServiceEffect::Recovery(
+            RecoveryAction::Delete(swap),
+        ));
+        self.schedule_swap(env);
+        self.notice_info(Message::new("notice-swap-restored"));
+        self.redraw = true;
+    }
+}

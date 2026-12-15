@@ -1,6 +1,31 @@
-//! evo-core: 編集の芯。I/O を持たない状態機械 (02 §2)。
+//! evo-core: 編集の芯。I/O とスレッドを持たない状態機械 (02 §2、05 §2.2)。
+//!
+//! フロントエンドからの入力とサービスからのイベントを受け、効果を返す。
+//! 文字コード (evo-encoding) と行単位の差分 (evo-diff) は、切り出すまでここに置く (02 §1.2)。
 
 pub mod commands;
+mod core;
+pub mod diff;
+mod document;
+mod edit;
 pub mod encoding;
+mod files;
+mod find;
+pub mod history;
+pub mod jobs;
 pub mod keys;
+mod query;
+mod render;
+pub mod sanitize;
+pub mod search;
 pub mod settings;
+mod ui;
+
+pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
+pub use document::{DocState, Document, ReadOnly, View};
+pub use files::LONG_LINE_BYTES;
+pub use query::{DocumentInfo, Query, QueryResult};
+pub use render::line_col;
+
+/// 上限を超えたファイルの大きさ (UTF-8 にした後。ADR-0033。M1 で見直す)。
+pub const LARGE_FILE_BYTES: usize = 10 * 1024 * 1024;

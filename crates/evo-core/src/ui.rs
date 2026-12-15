@@ -1,0 +1,584 @@
+//! 入力欄、確認、メニュー、ヘルプ (05 §7)。
+
+use std::path::PathBuf;
+
+use evo_text::Eol;
+use evo_ui::{ClipboardRequest, Effect, InputKind, Message, Value};
+
+use crate::commands::{Context, MenuGroupId};
+use crate::core::{AfterSave, Core, Env};
+use crate::encoding::TextEncoding;
+use crate::jobs::{FileStamp, LoadRequest, RecoveryAction, RecoveryItem};
+
+/// 入力欄の1つの欄。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Field {
+    pub label: &'static str,
+    pub text: String,
+    pub cursor: usize,
+}
+
+impl Field {
+    pub fn new(label: &'static str, text: String) -> Self {
+        let cursor = text.len();
+        Self {
+            label,
+            text,
+            cursor,
+        }
+    }
+}
+
+/// 入力欄の目的。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InputPurpose {
+    Find,
+    Replace,
+    Open,
+    SaveAs(Option<AfterSave>),
+    DiffFile,
+    Reopen,
+    SaveEncoding,
+}
+
+/// 入力欄の状態。
+#[derive(Debug, Clone)]
+pub(crate) struct InputState {
+    pub kind: InputKind,
+    pub purpose: InputPurpose,
+    pub fields: Vec<Field>,
+    pub active: usize,
+    pub candidate: Option<usize>,
+    /// パターンの誤りなど
+    pub error: Option<String>,
+}
+
+impl InputState {
+    pub fn new(kind: InputKind, purpose: InputPurpose, fields: Vec<Field>) -> Self {
+        Self {
+            kind,
+            purpose,
+            fields,
+            active: 0,
+            candidate: None,
+            error: None,
+        }
+    }
+
+    /// 改行を入れてよいか (検索の文字列だけ)。
+    pub fn allows_newline(&self) -> bool {
+        matches!(self.purpose, InputPurpose::Find | InputPurpose::Replace)
+    }
+
+    pub fn field(&mut self) -> &mut Field {
+        &mut self.fields[self.active]
+    }
+
+    pub fn candidates(&self) -> Vec<String> {
+        match self.purpose {
+            InputPurpose::Reopen | InputPurpose::SaveEncoding => {
+                let prefix = self.fields[0].text.to_ascii_lowercase();
+                crate::encoding::ENCODING_CANDIDATES
+                    .iter()
+                    .filter(|c| self.candidate.is_some() || c.starts_with(prefix.trim()))
+                    .map(|c| (*c).to_string())
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// 確認の後に続ける操作。
+#[derive(Debug, Clone)]
+pub(crate) enum Pending {
+    Quit,
+    Open(PathBuf, Option<TextEncoding>),
+}
+
+/// 確認の選択肢を選んだときの操作。
+#[derive(Debug, Clone)]
+pub(crate) enum ConfirmAction {
+    Cancel,
+    SaveThen(Pending),
+    DiscardThen(Pending),
+    Reopen(TextEncoding),
+    LoadWith(Box<LoadRequest>),
+    GotoPos(usize),
+    SaveAsUtf8,
+    ShowSavedDiff,
+    SaveOverwrite,
+    SaveRecreate,
+    SaveAs,
+    SaveClearReadonly,
+    SaveReplaceExisting(PathBuf, Option<AfterSave>),
+    Reload,
+    IgnoreExternal(FileStamp),
+    ChooseEol(Eol),
+    SetEol(Eol, bool),
+    Recovery(RecoveryAction),
+    RestoreSwap(Box<RecoveryItem>),
+    Later,
+}
+
+/// 確認の状態。
+#[derive(Debug, Clone)]
+pub(crate) struct ConfirmState {
+    pub message: Message,
+    pub details: Vec<String>,
+    pub choices: Vec<(Message, ConfirmAction)>,
+    pub selected: usize,
+    /// Esc で選ぶもの
+    pub cancel: ConfirmAction,
+}
+
+impl ConfirmState {
+    pub fn new(message: Message, choices: Vec<(&str, ConfirmAction)>) -> Self {
+        let cancel = choices
+            .last()
+            .map(|c| c.1.clone())
+            .unwrap_or(ConfirmAction::Cancel);
+        Self {
+            message,
+            details: Vec::new(),
+            choices: choices
+                .into_iter()
+                .map(|(id, a)| (Message::new(id), a))
+                .collect(),
+            selected: 0,
+            cancel,
+        }
+    }
+
+    pub fn details(mut self, d: Vec<String>) -> Self {
+        self.details = d;
+        self
+    }
+}
+
+/// メニューの状態。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MenuState {
+    pub open: usize,
+    pub selected: usize,
+}
+
+/// ヘルプの状態。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HelpState {
+    pub scroll: u32,
+}
+
+impl Core {
+    pub(crate) fn push_confirm(&mut self, c: ConfirmState) {
+        self.confirms.push_back(c);
+        self.redraw = true;
+    }
+
+    /// 未保存の文書を、続ける操作の前に確かめる (04 §8.3、§8.6)。
+    pub(crate) fn ask_save_before(&mut self, then: Pending, _env: &Env<'_>) {
+        let name = self
+            .main()
+            .file_name()
+            .map(|n| crate::sanitize::sanitize(&n));
+        let message = match name {
+            Some(n) => Message::new("confirm-unsaved").arg("name", n),
+            None => Message::new("confirm-unsaved-untitled"),
+        };
+        self.push_confirm(ConfirmState::new(
+            message,
+            vec![
+                ("choice-save", ConfirmAction::SaveThen(then.clone())),
+                ("choice-discard", ConfirmAction::DiscardThen(then)),
+                ("choice-cancel", ConfirmAction::Cancel),
+            ],
+        ));
+    }
+
+    // ---- 入力欄 ----
+
+    pub(crate) fn open_input(&mut self, input: InputState) {
+        self.input = Some(input);
+        self.redraw = true;
+    }
+
+    pub(crate) fn input_insert(&mut self, s: &str, env: &Env<'_>) {
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        input.candidate = None;
+        let f = input.field();
+        f.text.insert_str(f.cursor, s);
+        f.cursor += s.len();
+        self.input_changed(env);
+    }
+
+    pub(crate) fn input_select_all(&mut self) {
+        // 欄の中の全選択は持たないので、カーソルを末尾へ置く
+        if let Some(i) = self.input.as_mut() {
+            let f = i.field();
+            f.cursor = f.text.len();
+        }
+    }
+
+    pub(crate) fn input_copy(&mut self, cut: bool, env: &Env<'_>) {
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        let text = input.field().text.clone();
+        if text.is_empty() {
+            return;
+        }
+        if cut {
+            let f = input.field();
+            f.text.clear();
+            f.cursor = 0;
+        }
+        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
+        if cut {
+            self.input_changed(env);
+        }
+    }
+
+    fn input_changed(&mut self, env: &Env<'_>) {
+        self.redraw = true;
+        let Some(input) = self.input.as_ref() else {
+            return;
+        };
+        if matches!(input.purpose, InputPurpose::Find | InputPurpose::Replace) {
+            let pattern = input.fields[0].text.clone();
+            let replacement = input.fields.get(1).map(|f| f.text.clone());
+            self.search.query.pattern = pattern;
+            if let Some(r) = replacement {
+                self.search.replacement = r;
+            }
+            if input.active == 0 {
+                self.incremental_search(env);
+            }
+        }
+    }
+
+    pub(crate) fn input_command(&mut self, id: &str, env: &Env<'_>) {
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        let f = &mut input.fields[input.active];
+        let prev = |s: &str, at: usize| s[..at].char_indices().last().map_or(0, |(i, _)| i);
+        let next = |s: &str, at: usize| s[at..].chars().next().map_or(at, |c| at + c.len_utf8());
+        match id {
+            "input.cursor_left" => f.cursor = prev(&f.text, f.cursor),
+            "input.cursor_right" => f.cursor = next(&f.text, f.cursor),
+            "input.cursor_start" => f.cursor = 0,
+            "input.cursor_end" => f.cursor = f.text.len(),
+            "input.delete_backward" => {
+                let p = prev(&f.text, f.cursor);
+                f.text.replace_range(p..f.cursor, "");
+                f.cursor = p;
+                input.candidate = None;
+                self.input_changed(env);
+            }
+            "input.delete_forward" => {
+                let n = next(&f.text, f.cursor);
+                f.text.replace_range(f.cursor..n, "");
+                input.candidate = None;
+                self.input_changed(env);
+            }
+            "input.next_field" | "input.prev_field" => {
+                let n = input.fields.len();
+                input.active = if id == "input.next_field" {
+                    (input.active + 1) % n
+                } else {
+                    (input.active + n - 1) % n
+                };
+            }
+            "input.candidate_prev" | "input.candidate_next" => {
+                let list = input.candidates();
+                if !list.is_empty() {
+                    let len = list.len();
+                    let i = match (input.candidate, id) {
+                        (None, "input.candidate_next") => 0,
+                        (None, _) => len - 1,
+                        (Some(i), "input.candidate_next") => (i + 1) % len,
+                        (Some(i), _) => (i + len - 1) % len,
+                    };
+                    input.candidate = Some(i);
+                    let f = input.field();
+                    f.text = list[i].clone();
+                    f.cursor = f.text.len();
+                }
+            }
+            "input.cancel" => {
+                let purpose = input.purpose.clone();
+                self.input = None;
+                if matches!(purpose, InputPurpose::Find | InputPurpose::Replace) {
+                    self.search.origin = None;
+                }
+            }
+            "input.accept" => self.input_accept(false, env),
+            "input.accept_previous" => self.input_accept(true, env),
+            _ => {}
+        }
+        self.redraw = true;
+    }
+
+    fn input_accept(&mut self, previous: bool, env: &Env<'_>) {
+        let Some(input) = self.input.clone() else {
+            return;
+        };
+        let text = input.fields[0].text.clone();
+        match input.purpose {
+            InputPurpose::Find => self.find_step(!previous, env),
+            InputPurpose::Replace => {
+                if input.active == 1 && !previous {
+                    self.replace_one(env);
+                } else {
+                    self.find_step(!previous, env);
+                }
+            }
+            InputPurpose::Open => {
+                if text.trim().is_empty() {
+                    return;
+                }
+                self.input = None;
+                self.request_open(PathBuf::from(text.trim()), None, env);
+            }
+            InputPurpose::SaveAs(then) => {
+                if text.trim().is_empty() {
+                    return;
+                }
+                self.input = None;
+                self.save_to(PathBuf::from(text.trim()), then, false);
+            }
+            InputPurpose::DiffFile => {
+                if text.trim().is_empty() {
+                    return;
+                }
+                self.input = None;
+                self.start_diff_file(PathBuf::from(text.trim()));
+            }
+            InputPurpose::Reopen | InputPurpose::SaveEncoding => {
+                let Some((enc, bom)) = TextEncoding::parse_with_bom(&text) else {
+                    if let Some(i) = self.input.as_mut() {
+                        i.error = Some(crate::sanitize::sanitize(&text));
+                    }
+                    self.redraw = true;
+                    return;
+                };
+                self.input = None;
+                if input.purpose == InputPurpose::Reopen {
+                    self.reopen_with(enc, env);
+                } else {
+                    self.set_save_encoding(enc, bom);
+                }
+            }
+        }
+    }
+
+    // ---- 確認 ----
+
+    pub(crate) fn confirm_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
+        let Some(c) = self.confirms.front_mut() else {
+            return;
+        };
+        let n = c.choices.len().max(1);
+        match id {
+            "confirm.prev" => c.selected = (c.selected + n - 1) % n,
+            "confirm.next" => c.selected = (c.selected + 1) % n,
+            "confirm.accept" => {
+                if let Some(i) = args.get("index").and_then(Value::as_i64) {
+                    c.selected = (i.max(0) as usize).min(n - 1);
+                }
+                let action = c.choices.get(c.selected).map(|x| x.1.clone());
+                self.confirms.pop_front();
+                if let Some(a) = action {
+                    self.confirm_action(a, env);
+                }
+            }
+            "confirm.cancel" => {
+                let a = c.cancel.clone();
+                self.confirms.pop_front();
+                self.confirm_action(a, env);
+            }
+            _ => {}
+        }
+        self.redraw = true;
+    }
+
+    /// 選択肢の頭文字のキーで選ぶ (Y / N など)。v0.1 は数字だけ。
+    pub(crate) fn confirm_hotkey(&mut self, c: char, env: &Env<'_>) {
+        if let Some(d) = c.to_digit(10)
+            && d >= 1
+        {
+            let args = Value::object([("index", Value::Int(i64::from(d) - 1))]);
+            self.confirm_command("confirm.accept", &args, env);
+        }
+    }
+
+    fn confirm_action(&mut self, a: ConfirmAction, env: &Env<'_>) {
+        match a {
+            ConfirmAction::Cancel => {}
+            ConfirmAction::Later => self.next_recovery(env),
+            ConfirmAction::SaveThen(p) => {
+                let then = match p {
+                    Pending::Quit => AfterSave::Quit,
+                    Pending::Open(path, enc) => AfterSave::Open(path, enc),
+                };
+                self.cmd_save(Some(then), env);
+            }
+            ConfirmAction::DiscardThen(p) => {
+                let doc = self.main();
+                let (id, v) = (doc.id, doc.version);
+                self.delete_swap(id, v);
+                match p {
+                    Pending::Quit => self.finish_quit(),
+                    Pending::Open(path, enc) => self.open_now(path, enc, env),
+                }
+            }
+            ConfirmAction::Reopen(enc) => self.reopen_now(enc),
+            ConfirmAction::LoadWith(req) => self.load_with(*req),
+            ConfirmAction::GotoPos(pos) => {
+                let pos = crate::core::snap(&self.main().text, pos);
+                self.cur_view_mut().selection = evo_text::Selection::point(pos);
+                self.ensure_visible(env);
+            }
+            ConfirmAction::SaveAsUtf8 => {
+                self.main_mut().encoding = TextEncoding::Utf8;
+                self.cmd_save(None, env);
+            }
+            ConfirmAction::ShowSavedDiff => self.cmd_diff_saved(),
+            ConfirmAction::SaveOverwrite => self.save_with(|r| r.overwrite_external = true),
+            ConfirmAction::SaveRecreate => self.save_with(|r| r.recreate_missing = true),
+            ConfirmAction::SaveClearReadonly => self.save_with(|r| r.clear_readonly = true),
+            ConfirmAction::SaveAs => self.cmd_save_as(&Value::Null, None, env),
+            ConfirmAction::SaveReplaceExisting(path, then) => self.save_to(path, then, true),
+            ConfirmAction::Reload => self.cmd_reload(),
+            ConfirmAction::IgnoreExternal(stamp) => self.main_mut().ignored_external = Some(stamp),
+            ConfirmAction::ChooseEol(eol) => self.ask_eol_align(eol),
+            ConfirmAction::SetEol(eol, align) => self.set_eol(eol, align, env),
+            ConfirmAction::Recovery(action) => {
+                self.emit(crate::jobs::ServiceEffect::Recovery(action));
+                self.next_recovery(env);
+            }
+            ConfirmAction::RestoreSwap(item) => {
+                self.restore_swap(*item, env);
+                self.next_recovery(env);
+            }
+        }
+    }
+
+    // ---- メニューとヘルプ (05 §7.1.1) ----
+
+    pub(crate) fn open_menu(&mut self) {
+        if self.menu.is_some() {
+            self.menu = None;
+        } else {
+            self.help = None;
+            self.menu = Some(MenuState {
+                open: 0,
+                selected: 0,
+            });
+        }
+        self.redraw = true;
+    }
+
+    pub(crate) fn toggle_help(&mut self) {
+        if self.help.is_some() {
+            self.help = None;
+        } else {
+            self.menu = None;
+            self.help = Some(HelpState { scroll: 0 });
+        }
+        self.redraw = true;
+    }
+
+    /// メニューの見出しごとの項目 (登録簿の並び順)。
+    pub(crate) fn menu_items(&self, group: MenuGroupId) -> Vec<String> {
+        self.registry
+            .all()
+            .iter()
+            .filter(|s| s.menu == Some(group))
+            .map(|s| s.id.clone())
+            .collect()
+    }
+
+    pub(crate) fn menu_command(&mut self, id: &str, env: &Env<'_>) {
+        if let Some(h) = self.help.as_mut() {
+            match id {
+                "menu.up" => h.scroll = h.scroll.saturating_sub(1),
+                "menu.down" => h.scroll += 1,
+                "menu.page_up" => h.scroll = h.scroll.saturating_sub(self.rows),
+                "menu.page_down" => h.scroll += self.rows,
+                "menu.close" | "menu.accept" => self.help = None,
+                _ => {}
+            }
+            self.redraw = true;
+            return;
+        }
+        let Some(mut m) = self.menu else {
+            return;
+        };
+        let groups = MenuGroupId::ALL.len();
+        let count = self.menu_items(MenuGroupId::ALL[m.open]).len().max(1);
+        match id {
+            "menu.left" => {
+                m.open = (m.open + groups - 1) % groups;
+                m.selected = 0;
+            }
+            "menu.right" => {
+                m.open = (m.open + 1) % groups;
+                m.selected = 0;
+            }
+            "menu.up" => m.selected = (m.selected + count - 1) % count,
+            "menu.down" => m.selected = (m.selected + 1) % count,
+            "menu.page_up" => m.selected = 0,
+            "menu.page_down" => m.selected = count - 1,
+            "menu.close" => {
+                self.menu = None;
+                self.redraw = true;
+                return;
+            }
+            "menu.accept" => {
+                let items = self.menu_items(MenuGroupId::ALL[m.open]);
+                self.menu = None;
+                if let Some(cmd) = items.get(m.selected) {
+                    let req = evo_ui::CommandRequest::user(cmd.clone(), evo_ui::Invoker::Palette);
+                    self.command(req, env);
+                }
+                self.redraw = true;
+                return;
+            }
+            _ => {}
+        }
+        self.menu = Some(m);
+        self.redraw = true;
+    }
+
+    /// メニューで文字を押したら、その文字で始まる見出しを開く。
+    pub(crate) fn menu_hotkey(&mut self, _c: char, _env: &Env<'_>) {}
+
+    // ---- Esc ----
+
+    pub(crate) fn view_cancel(&mut self, env: &Env<'_>) {
+        if self.cur_doc().diff_lines.is_some() {
+            self.close_diff(env);
+            return;
+        }
+        if self.search.highlight {
+            self.search.highlight = false;
+            self.redraw = true;
+            return;
+        }
+        // 選択を解く
+        let v = self.cur_view_mut();
+        let p = v.selection.primary();
+        v.selection = evo_text::Selection::point(p.head);
+        self.notice = None;
+        self.redraw = true;
+    }
+
+    /// 文脈の名前 (試験とヘルプ用)。
+    #[allow(dead_code)]
+    pub(crate) fn context_name(&self) -> &'static str {
+        Context::name(self.context())
+    }
+}

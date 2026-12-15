@@ -1,0 +1,358 @@
+//! 編集とカーソルのコマンド (05 §3.3)。
+
+use evo_text::layout::{column_of, pos_at_column};
+use evo_text::{ChangeSet, Edit, Origin, Range, Selection, WordClass, word_class};
+use evo_ui::{ClipboardRequest, CommandRequest, Effect, Message, Notice, Value};
+
+use crate::core::{Core, Env, edit_origin, snap};
+use crate::history::GroupKind;
+
+impl Core {
+    pub(crate) fn undo(&mut self, env: &Env<'_>) {
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let doc = self.main_mut();
+        let Some((cs, sel)) = doc.history.undo() else {
+            self.info("notice-nothing-to-undo");
+            return;
+        };
+        doc.apply(&cs);
+        doc.last_edit = Some(env.now);
+        self.after_change(&cs, sel, env);
+        self.after_history_move();
+    }
+
+    pub(crate) fn redo(&mut self, env: &Env<'_>) {
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let doc = self.main_mut();
+        let Some((cs, sel)) = doc.history.redo() else {
+            self.info("notice-nothing-to-redo");
+            return;
+        };
+        doc.apply(&cs);
+        doc.last_edit = Some(env.now);
+        self.after_change(&cs, sel, env);
+        self.after_history_move();
+    }
+
+    /// undo / redo で保存した時点に戻ったら、スワップを消す。
+    fn after_history_move(&mut self) {
+        let doc = self.main();
+        if !doc.is_modified() {
+            let (id, v) = (doc.id, doc.version);
+            self.delete_swap(id, v);
+        }
+    }
+
+    pub(crate) fn copy(&mut self, cut: bool, env: &Env<'_>) {
+        if self.context() == crate::commands::Context::Input {
+            self.input_copy(cut, env);
+            return;
+        }
+        let sel = self.cur_view().selection.clone();
+        let text = &self.cur_doc().text;
+        let parts: Vec<String> = sel
+            .ranges()
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| text.slice_to_string(r.as_std()))
+            .collect();
+        if parts.is_empty() {
+            // 選択がないときは何もしない (05 §3.3)
+            return;
+        }
+        let eol = self.main().eol;
+        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(
+            parts.join(eol.as_str()),
+        )));
+        if cut {
+            if self.cur_doc().is_editable() {
+                self.replace_selection("", GroupKind::Other, Origin::User, env);
+            } else {
+                self.read_only_notice();
+            }
+        }
+    }
+
+    pub(crate) fn newline(&mut self, env: &Env<'_>) {
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let eol = self.main().eol.as_str().to_string();
+        self.main_mut().history.seal();
+        self.replace_selection(&eol, GroupKind::Other, Origin::User, env);
+    }
+
+    pub(crate) fn delete(&mut self, forward: bool, word: bool, env: &Env<'_>) {
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let sel = self.cur_view().selection.clone();
+        let text = self.main().text.clone();
+        let mut edits = Vec::new();
+        for r in sel.ranges() {
+            if !r.is_empty() {
+                edits.push(Edit::new(r.as_std(), ""));
+                continue;
+            }
+            let h = r.head;
+            let other = match (forward, word) {
+                (true, false) => evo_text::next_grapheme_boundary(&text, h),
+                (false, false) => evo_text::prev_grapheme_boundary(&text, h),
+                (true, true) => evo_text::next_word_boundary(&text, h),
+                (false, true) => evo_text::prev_word_boundary(&text, h),
+            };
+            if other != h {
+                edits.push(Edit::new(h.min(other)..h.max(other), ""));
+            }
+        }
+        if edits.is_empty() {
+            return;
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let after = Selection::new(
+            sel.ranges()
+                .iter()
+                .map(|r| {
+                    let p = cs.map_pos(r.start(), evo_text::Assoc::Before);
+                    Range::point(p)
+                })
+                .collect(),
+            sel.primary_index(),
+        );
+        // 削除は続けて押したときにまとめる (入力と同じ扱い)
+        self.apply_change(cs, after, GroupKind::Typing, env);
+    }
+
+    pub(crate) fn indent(&mut self, outdent: bool, env: &Env<'_>) {
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let sel = self.cur_view().selection.clone();
+        let text = self.main().text.clone();
+        let tab = self.settings.tab_width.max(1) as usize;
+        let unit: String = if self.settings.insert_spaces {
+            " ".repeat(tab)
+        } else {
+            "\t".into()
+        };
+        let p = sel.primary();
+        let multi_line = !p.is_empty() && text.line_of(p.start()) != text.line_of(p.end());
+        if !outdent && !multi_line {
+            // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる
+            let s = if self.settings.insert_spaces {
+                let opts = self.display_options();
+                let col = column_of(&text, p.start(), &opts, env.layout.measure()) as usize;
+                " ".repeat(tab - col % tab)
+            } else {
+                "\t".into()
+            };
+            self.main_mut().history.seal();
+            self.replace_selection(&s, GroupKind::Other, Origin::User, env);
+            return;
+        }
+        // 選択した行の頭に入れる、または頭から1段消す
+        let first = text.line_of(p.start());
+        let mut last = text.line_of(p.end());
+        if last > first && p.end() == text.line_start(last) {
+            last -= 1; // 次の行の頭で終わる選択は、その行を含めない
+        }
+        let mut edits = Vec::new();
+        for line in first..=last {
+            let start = text.line_start(line);
+            let end = text.line_end(line);
+            if outdent {
+                let mut i = start;
+                while i < end && i - start < tab {
+                    match text.byte(i) {
+                        b'\t' => {
+                            i += 1;
+                            break;
+                        }
+                        b' ' => i += 1,
+                        _ => break,
+                    }
+                }
+                if i > start {
+                    edits.push(Edit::new(start..i, ""));
+                }
+            } else if end > start {
+                edits.push(Edit::new(start..start, unit.clone()));
+            }
+        }
+        if edits.is_empty() {
+            return;
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let anchor_assoc = evo_text::Assoc::Before;
+        let after = Selection::single(Range::new(
+            cs.map_pos(p.anchor, anchor_assoc),
+            cs.map_pos(p.head, evo_text::Assoc::After),
+        ));
+        self.main_mut().history.seal();
+        self.apply_change(cs, after, GroupKind::Other, env);
+    }
+
+    /// `edit.apply` (ADR-0045): 変更セットと元にした版番号を受け取り、版が古ければ断る。
+    pub(crate) fn cmd_apply(&mut self, req: &CommandRequest, env: &Env<'_>) {
+        let args = &req.args;
+        let version = args.get("version").and_then(Value::as_i64);
+        let doc = self.main();
+        if version != Some(doc.version as i64) {
+            self.warn(Message::new("notice-apply-stale"));
+            return;
+        }
+        if !doc.is_editable() {
+            self.read_only_notice();
+            return;
+        }
+        let len = doc.text.len_bytes();
+        let mut edits = Vec::new();
+        if let Some(Value::Array(items)) = args.get("edits") {
+            for it in items {
+                let s = it.get("start").and_then(Value::as_i64);
+                let e = it.get("end").and_then(Value::as_i64);
+                let t = it.get("text").and_then(Value::as_str);
+                match (s, e, t) {
+                    (Some(s), Some(e), Some(t))
+                        if 0 <= s
+                            && s <= e
+                            && (e as usize) <= len
+                            && doc.text.is_char_boundary(s as usize)
+                            && doc.text.is_char_boundary(e as usize) =>
+                    {
+                        edits.push(Edit::new(s as usize..e as usize, t));
+                    }
+                    _ => {
+                        self.warn(Message::new("notice-apply-invalid"));
+                        return;
+                    }
+                }
+            }
+        }
+        edits.sort_by_key(|e| e.range.start);
+        if edits.windows(2).any(|w| w[0].range.end > w[1].range.start) {
+            self.warn(Message::new("notice-apply-invalid"));
+            return;
+        }
+        let cs = ChangeSet::from_edits(&doc.text, edit_origin(req.origin), edits);
+        let sel = self.cur_view().selection.map(&cs);
+        self.main_mut().history.seal();
+        self.apply_change(cs, sel, GroupKind::Other, env);
+        self.main_mut().history.seal();
+    }
+
+    /// カーソルの移動と選択 (`cursor.*`、`select.*`)。
+    pub(crate) fn cursor_command(&mut self, id: &str, env: &Env<'_>) {
+        let (extend, what) = match id.split_once('.') {
+            Some(("select", w)) => (true, w),
+            Some((_, w)) => (false, w),
+            None => return,
+        };
+        let text = self.cur_doc().text.clone();
+        let opts = self.display_options();
+        let m = env.layout.measure();
+        let rows = self.rows.max(2) as usize - 1;
+        let sel = self.cur_view().selection.clone();
+        let sticky = self.cur_view().sticky_col;
+        let mut new_sticky = None;
+        let len = text.len_bytes();
+        let ranges: Vec<Range> = sel
+            .ranges()
+            .iter()
+            .map(|r| {
+                let h = r.head.min(len);
+                // 選択があるときの左右は、選択の端へ縮める
+                if !extend && !r.is_empty() {
+                    match what {
+                        "left" => return Range::point(r.start()),
+                        "right" => return Range::point(r.end()),
+                        _ => {}
+                    }
+                }
+                let vertical = |delta: isize, sticky: Option<u32>, new_sticky: &mut Option<u32>| {
+                    let line = text.line_of(h) as isize;
+                    let col = sticky.unwrap_or_else(|| column_of(&text, h, &opts, m));
+                    *new_sticky = Some(col);
+                    let target = line + delta;
+                    if target < 0 {
+                        return 0;
+                    }
+                    let last = text.len_lines().saturating_sub(1) as isize;
+                    if target > last {
+                        return len;
+                    }
+                    pos_at_column(&text, target as usize, col, &opts, m)
+                };
+                let head = match what {
+                    "left" => evo_text::prev_grapheme_boundary(&text, h),
+                    "right" => evo_text::next_grapheme_boundary(&text, h),
+                    "up" => vertical(-1, sticky, &mut new_sticky),
+                    "down" => vertical(1, sticky, &mut new_sticky),
+                    "page_up" => vertical(-(rows as isize), sticky, &mut new_sticky),
+                    "page_down" => vertical(rows as isize, sticky, &mut new_sticky),
+                    "line_start" => {
+                        // 行頭の空白の後ろと、行の先頭を行き来する
+                        let line = text.line_of(h);
+                        let start = text.line_start(line);
+                        let end = text.line_end(line);
+                        let mut first = start;
+                        while first < end && matches!(text.byte(first), b' ' | b'\t') {
+                            first += 1;
+                        }
+                        if h == first { start } else { first }
+                    }
+                    "line_end" => text.line_end(text.line_of(h)),
+                    "word_left" => evo_text::prev_word_boundary(&text, h),
+                    "word_right" => evo_text::next_word_boundary(&text, h),
+                    "doc_start" => 0,
+                    "doc_end" => len,
+                    _ => h,
+                };
+                let head = snap(&text, head);
+                if extend {
+                    Range::new(r.anchor, head)
+                } else {
+                    Range::point(head)
+                }
+            })
+            .collect();
+        let primary = sel.primary_index();
+        {
+            let v = self.cur_view_mut();
+            v.selection = Selection::new(ranges, primary);
+            v.sticky_col = new_sticky;
+        }
+        if matches!(what, "page_up" | "page_down") {
+            let v = self.cur_view_mut();
+            let delta = rows;
+            if what == "page_up" {
+                v.scroll_line = v.scroll_line.saturating_sub(delta);
+            } else {
+                let last = text.len_lines().saturating_sub(1);
+                v.scroll_line = (v.scroll_line + delta).min(last);
+            }
+        }
+        self.main_mut().history.seal();
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
+    /// 単語の境界にある文字の種類 (ダブルクリックの選択などに使う)。
+    #[allow(dead_code)]
+    pub(crate) fn word_at(&self, pos: usize) -> Option<WordClass> {
+        self.cur_doc().text.char_at(pos).map(word_class)
+    }
+
+    pub(crate) fn notice_info(&mut self, m: Message) {
+        self.notify(Notice::info(m));
+    }
+}

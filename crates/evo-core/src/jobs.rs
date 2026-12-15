@@ -1,0 +1,488 @@
+//! サービス向けの効果とイベント (05 §3.2、§6.2。ADR-0035)。
+//!
+//! 境界の版番号 (CONTRACT_VERSION) の対象外。evo-app が実行し、結果をイベントで返す。
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use evo_text::{ChangeSet, Eol, EolCounts, Text};
+use evo_ui::{Message, Notice};
+
+use crate::diff::DiffView;
+use crate::encoding::TextEncoding;
+use crate::search::{Matches, SearchQuery};
+
+/// 文書の ID。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DocId(pub u64);
+
+/// ジョブの番号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JobId(pub u64);
+
+/// タイマーの番号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TimerId(pub u64);
+
+/// 外部の変更を比べる値 (04 §5.1 の表)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FileStamp {
+    /// 更新時刻 (100 ナノ秒単位など、プラットフォームの値)
+    pub modified: Option<u64>,
+    /// 大きさ (バイト)
+    pub size: u64,
+    /// ボリュームのシリアル番号とファイル ID。信用できないファイルシステムでは `None` (ADR-0044)
+    pub file_id: Option<(u64, u128)>,
+    /// 時刻の精度が粗いファイルシステム (FAT など) か
+    pub coarse_time: bool,
+}
+
+/// 開いたとき (または保存したとき) の記録。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FileRecord {
+    /// 比べる値
+    pub stamp: FileStamp,
+    /// 内容のハッシュ (xxh3)
+    pub hash: u64,
+}
+
+/// サービス向けの効果。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum ServiceEffect {
+    /// ジョブを起動する
+    Job(JobRequest),
+    /// ジョブを取り消す
+    CancelJob(JobId),
+    /// その時刻に `ServiceEvent::Timer` で起こす
+    Timer {
+        /// 番号
+        id: TimerId,
+        /// 時刻
+        at: Instant,
+    },
+    /// スワップ用のスレッドへの依頼 (届いた順に実行する。ADR-0044)
+    Swap(SwapRequest),
+    /// 復旧の操作 (起動時の確認の結果)
+    Recovery(RecoveryAction),
+}
+
+/// ジョブの要求。
+#[derive(Debug, Clone)]
+pub struct JobRequest {
+    /// 番号
+    pub id: JobId,
+    /// 対象の文書
+    pub doc: DocId,
+    /// 元にした版番号
+    pub version: u64,
+    /// 中身
+    pub kind: JobKind,
+}
+
+/// ジョブの種類。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum JobKind {
+    /// 読み込み (04 §4)
+    Load(LoadRequest),
+    /// 保存 (04 §5)
+    Save(SaveRequest),
+    /// 外部の変更を確かめる (NFR-106)
+    CheckExternal {
+        /// パス
+        path: PathBuf,
+        /// 記録
+        record: FileRecord,
+    },
+    /// 一致を数える
+    Search {
+        /// 本文の写し
+        text: Text,
+        /// 条件
+        query: SearchQuery,
+        /// 正規表現のキャッシュの上限
+        cache_bytes: usize,
+    },
+    /// すべて置換の変更セットを作る (04 §7)
+    ReplaceAll {
+        /// 本文の写し
+        text: Text,
+        /// 条件
+        query: SearchQuery,
+        /// 置換の文字列
+        replacement: String,
+        /// 文書の改行
+        eol: Eol,
+        /// 正規表現のキャッシュの上限
+        cache_bytes: usize,
+    },
+    /// 差分 (04 §7.1)
+    Diff {
+        /// 今の本文の写し
+        text: Text,
+        /// 比べる相手
+        other: DiffSource,
+    },
+}
+
+/// 読み込みの要求。
+#[derive(Debug, Clone)]
+pub struct LoadRequest {
+    /// パス
+    pub path: PathBuf,
+    /// 利用者が指定した文字コード (判定の段 0)
+    pub encoding: Option<TextEncoding>,
+    /// テキストでないと判断しても開く (利用者が「テキストとして開く」を選んだ)
+    pub allow_binary: bool,
+    /// 日本語以外の文字コードと判定しても開く (利用者が確認した)
+    pub allow_other_encoding: bool,
+    /// 読み直しのときの、今の本文の写し。結果に最小の差分の変更セットを付ける (ADR-0040)
+    pub reload_from: Option<Text>,
+}
+
+/// 保存の要求。
+#[derive(Debug, Clone)]
+pub struct SaveRequest {
+    /// 保存先
+    pub path: PathBuf,
+    /// 本文の写し
+    pub text: Text,
+    /// 文字コード
+    pub encoding: TextEncoding,
+    /// BOM を書くか
+    pub bom: bool,
+    /// 開いたときの記録 (外部の変更を確かめる)。新規と名前を付けて保存は `None`
+    pub record: Option<FileRecord>,
+    /// 外部の変更を確かめずに上書きする (利用者が選んだ)
+    pub overwrite_external: bool,
+    /// 元のファイルが消えていても、同じパスに作る (利用者が選んだ)
+    pub recreate_missing: bool,
+    /// 読み取り専用の属性を外して保存する (利用者が選んだ)
+    pub clear_readonly: bool,
+    /// 名前を付けて保存で、既にあるファイルを上書きしてよい (利用者が確認した)
+    pub replace_existing: bool,
+}
+
+/// 差分の相手。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum DiffSource {
+    /// 保存済みの内容 (同じ文字コードで読む)
+    Saved {
+        /// パス
+        path: PathBuf,
+        /// 文字コード
+        encoding: TextEncoding,
+    },
+    /// 別のファイル (文字コードは判定する)
+    File(PathBuf),
+}
+
+/// スワップ用のスレッドへの依頼。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum SwapRequest {
+    /// 書く
+    Write {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 本文の写し
+        text: Text,
+        /// 記録
+        meta: SwapMeta,
+    },
+    /// 消す (書いた版が `up_to` 以下のときだけ。ADR-0044)
+    Delete {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        up_to: u64,
+    },
+}
+
+/// スワップに書く記録 (04 §6 の「中身」)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwapMeta {
+    /// 元のパス (名前のない文書は `None`)
+    pub path: Option<PathBuf>,
+    /// 文字コード
+    pub encoding: TextEncoding,
+    /// BOM
+    pub bom: bool,
+    /// 元の内容のハッシュ
+    pub original_hash: Option<u64>,
+}
+
+/// 起動時に見つかった、復旧の候補。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum RecoveryItem {
+    /// 残っていたスワップ (生きているプロセスのものは除いてある)
+    Swap {
+        /// スワップのパス
+        swap: PathBuf,
+        /// 元のパス
+        original: Option<PathBuf>,
+        /// スワップの本文
+        text: Text,
+        /// 記録
+        meta: SwapMeta,
+        /// 元のファイルの今の本文 (読めたとき。diff を見せる)
+        original_text: Option<Text>,
+        /// 元のファイルの今の記録
+        original_record: Option<FileRecord>,
+    },
+    /// 「保存中」の印 (04 §5.2)
+    Marker {
+        /// 印のパス
+        marker: PathBuf,
+        /// 対象のパス
+        target: PathBuf,
+        /// バックアップのパス
+        backup: PathBuf,
+        /// 状態
+        state: MarkerState,
+    },
+    /// 残った一時ファイルかバックアップ (04 §5.5)
+    Leftover {
+        /// パス
+        path: PathBuf,
+        /// 名前から分かる元のパス
+        original: PathBuf,
+        /// バックアップ (.bak) か。偽なら一時ファイル (.tmp)
+        backup: bool,
+    },
+}
+
+/// 「保存中」の印の状態 (04 §5.2 の表)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkerState {
+    /// 書き終えていた
+    Completed,
+    /// 途中まで書かれている、消えている
+    Incomplete,
+    /// バックアップがない
+    BackupMissing,
+}
+
+/// 復旧の操作。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RecoveryAction {
+    /// ファイルを消す (スワップ、一時ファイル、バックアップ)
+    Delete(PathBuf),
+    /// バックアップを対象へ戻す (原子的に置き換える)
+    RestoreBackup {
+        /// バックアップ
+        backup: PathBuf,
+        /// 対象
+        target: PathBuf,
+    },
+    /// 印とバックアップを片付ける (書き終えていた)
+    CleanupMarker {
+        /// 印
+        marker: PathBuf,
+        /// バックアップ
+        backup: PathBuf,
+    },
+    /// 印だけを消す (今のままにする。バックアップは残す)
+    DropMarker(PathBuf),
+    /// バックアップから戻して、印を消す
+    RestoreMarker {
+        /// 印
+        marker: PathBuf,
+        /// バックアップ
+        backup: PathBuf,
+        /// 対象
+        target: PathBuf,
+    },
+}
+
+/// サービスからのイベント。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum ServiceEvent {
+    /// ジョブの結果
+    JobDone {
+        /// 番号
+        id: JobId,
+        /// 文書
+        doc: DocId,
+        /// 元にした版番号
+        version: u64,
+        /// 結果
+        outcome: JobOutcome,
+    },
+    /// ジョブの途中経過 (シェルの通知)
+    Progress {
+        /// 番号
+        id: JobId,
+        /// 文書
+        doc: DocId,
+        /// 済んだ量 (バイト)
+        done: u64,
+        /// 全体の量
+        total: u64,
+        /// 読み込みの最初の塊の本文 (最初の画面を出すため。ADR-0046)
+        preview: Option<Text>,
+    },
+    /// タイマー
+    Timer(TimerId),
+    /// スワップを書けたか (NFR-108)
+    SwapStatus {
+        /// 文書
+        doc: DocId,
+        /// 書けたか
+        ok: bool,
+    },
+    /// 起動時に見つかった復旧の候補
+    Recovery(Vec<RecoveryItem>),
+    /// 利用者に知らせること (設定の警告など)
+    Notice(Notice),
+}
+
+/// ジョブの結果。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum JobOutcome {
+    /// 読み込めた
+    Loaded(Box<Loaded>),
+    /// 読み込めなかった
+    LoadFailed(LoadError),
+    /// 保存できた
+    Saved(Saved),
+    /// 保存できなかった
+    SaveFailed(SaveFailure),
+    /// 外部の変更の確かめ
+    External(ExternalState),
+    /// 一致
+    Matches(Matches),
+    /// すべて置換の変更セットと件数。`Err` は上限を超えた (ADR-0048) か、パターンの誤り
+    ReplaceAll(Result<(ChangeSet, usize), ReplaceAllError>),
+    /// 差分
+    Diff(Box<DiffResult>),
+    /// 差分を作れなかった (文言)
+    DiffFailed(Message),
+    /// 取り消された
+    Cancelled,
+}
+
+/// すべて置換ができなかった理由。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplaceAllError {
+    /// 一致が上限を超えた
+    TooMany(usize),
+    /// パターンの誤り
+    Pattern(String),
+}
+
+/// 読み込んだ結果。
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    /// 本文
+    pub text: Text,
+    /// 文字コード
+    pub encoding: TextEncoding,
+    /// BOM
+    pub bom: bool,
+    /// 改行の内訳
+    pub eols: EolCounts,
+    /// 記録
+    pub record: FileRecord,
+    /// 確信が低い (04 §4.2)
+    pub low_confidence: bool,
+    /// 往復が一致しなかった最初の本文の位置 (読み取り専用で開く。NFR-104)
+    pub roundtrip_error: Option<usize>,
+    /// ほかのプロセスが同じファイルを編集中 (ADR-0044)
+    pub other_process: bool,
+    /// 最も長い行のバイト数 (上限の Notice に使う。ADR-0033)
+    pub max_line_len: usize,
+    /// 読み直しのときの、最小の差分の変更セット
+    pub reload_changes: Option<ChangeSet>,
+}
+
+/// 読み込めなかった理由。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LoadError {
+    /// ない (新規ファイルとして開く)
+    NotFound,
+    /// フォルダ
+    IsDirectory,
+    /// 権限がない (OS の文。制御文字を除く前のもの)
+    Denied(String),
+    /// ほかのプロセスがロックしている
+    Locked,
+    /// 予約名 (`CON` など)
+    ReservedName,
+    /// テキストでない (04 §4.3)
+    Binary,
+    /// 日本語以外の文字コードと判定した。開いてよいか確かめる
+    ConfirmEncoding(TextEncoding),
+    /// 読み込み中に外部で変更された (04 §4.4)
+    ChangedDuringLoad,
+    /// その他 (OS の文)
+    Other(String),
+}
+
+/// 保存できた結果。
+#[derive(Debug, Clone)]
+pub struct Saved {
+    /// 新しい記録
+    pub record: FileRecord,
+    /// 知らせること (バックアップを消せなかった、旧版を残した など)
+    pub notes: Vec<Notice>,
+}
+
+/// 保存できなかった結果。
+#[derive(Debug, Clone)]
+pub struct SaveFailure {
+    /// 種類
+    pub kind: SaveFailKind,
+    /// 伝える文言 (元のファイルがどうなったかを含む。04 §5.3)
+    pub message: Message,
+}
+
+/// 保存の失敗の種類 (利用者に選ばせる分岐)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SaveFailKind {
+    /// 知らせるだけ。`suggest_save_as` なら名前を付けて保存を勧める
+    Plain {
+        /// 名前を付けて保存を勧めるか
+        suggest_save_as: bool,
+    },
+    /// 表せない文字 (本文のバイト位置)
+    Unencodable(usize),
+    /// 外部で変更されていた (NFR-106)
+    ExternalChanged,
+    /// 元のファイルが消えていた
+    OriginalMissing,
+    /// 読み取り専用の属性
+    ReadOnlyFile,
+    /// 名前を付けて保存の先に、既にファイルがある
+    Exists,
+}
+
+/// 外部の変更の確かめの結果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalState {
+    /// 変わっていない
+    Unchanged,
+    /// 変わった (新しい比べる値)
+    Changed(FileStamp),
+    /// 消えた
+    Missing,
+}
+
+/// 差分の結果。
+#[derive(Debug, Clone)]
+pub struct DiffResult {
+    /// 表示
+    pub view: DiffView,
+    /// 見出し
+    pub title: Message,
+}

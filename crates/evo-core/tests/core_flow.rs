@@ -1,0 +1,675 @@
+//! Core の流れの試験 (09 §2)。サービスの結果は試験が手で返す。
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use evo_core::commands::Keymap;
+use evo_core::encoding::TextEncoding;
+use evo_core::jobs::{
+    FileRecord, JobKind, JobOutcome, JobRequest, LoadError, Loaded, SaveFailKind, SaveFailure,
+    Saved, ServiceEffect, ServiceEvent, SwapRequest,
+};
+use evo_core::settings::Settings;
+use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
+use evo_text::{EolCounts, Text};
+use evo_ui::{
+    Capabilities, CommandRequest, Decoration, Effect, Event, ImeEvent, Invoker, KeyCode, KeyEvent,
+    Message, Modifiers, PasteSource, StatusItem, Value, ViewRequest,
+};
+
+struct H {
+    core: Core,
+    now: Instant,
+    layout: CellLayout,
+    effects: Vec<CoreEffect>,
+}
+
+impl H {
+    fn new() -> Self {
+        Self::with(Settings::default())
+    }
+
+    fn with(settings: Settings) -> Self {
+        Self {
+            core: Core::new(settings, Keymap::defaults(), Capabilities::default()),
+            now: Instant::now(),
+            layout: CellLayout::default(),
+            effects: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, e: CoreEvent) -> Vec<CoreEffect> {
+        let env = Env {
+            layout: &self.layout,
+            now: self.now,
+        };
+        let out = self.core.handle(e, &env);
+        self.effects.extend(out.clone());
+        out
+    }
+
+    fn ui(&mut self, e: Event) -> Vec<CoreEffect> {
+        self.send(CoreEvent::Ui(e))
+    }
+
+    fn key(&mut self, code: KeyCode, mods: Modifiers) -> Vec<CoreEffect> {
+        self.ui(Event::Key(KeyEvent::new(code, mods)))
+    }
+
+    fn typ(&mut self, s: &str) {
+        for c in s.chars() {
+            self.key(KeyCode::Char(c), Modifiers::NONE);
+        }
+    }
+
+    fn cmd(&mut self, id: &str) -> Vec<CoreEffect> {
+        self.ui(Event::Command(CommandRequest::user(id, Invoker::Palette)))
+    }
+
+    fn cmd_args(&mut self, id: &str, args: Value) -> Vec<CoreEffect> {
+        self.ui(Event::Command(
+            CommandRequest::user(id, Invoker::External).with_args(args),
+        ))
+    }
+
+    fn text(&self) -> String {
+        let d = self.core.document(self.core.main_document()).unwrap();
+        d.text.to_string_lossless()
+    }
+
+    fn modified(&self) -> bool {
+        self.core
+            .document(self.core.main_document())
+            .unwrap()
+            .is_modified()
+    }
+
+    fn jobs(out: &[CoreEffect]) -> Vec<JobRequest> {
+        out.iter()
+            .filter_map(|e| match e {
+                CoreEffect::Service(ServiceEffect::Job(j)) => Some(j.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn done(&mut self, j: &JobRequest, outcome: JobOutcome) -> Vec<CoreEffect> {
+        self.send(CoreEvent::Service(ServiceEvent::JobDone {
+            id: j.id,
+            doc: j.doc,
+            version: j.version,
+            outcome,
+        }))
+    }
+
+    fn confirm_message(&self) -> Option<String> {
+        self.core.shell().confirm.map(|c| c.message.id)
+    }
+
+    fn choose(&mut self, index: i64) -> Vec<CoreEffect> {
+        self.cmd_args(
+            "confirm.accept",
+            Value::object([("index", Value::Int(index))]),
+        )
+    }
+}
+
+fn loaded(text: &str) -> JobOutcome {
+    let t = Text::from_str(text);
+    let mut eols = EolCounts::default();
+    let mut cr = false;
+    eols.scan(text.as_bytes(), &mut cr);
+    JobOutcome::Loaded(Box::new(Loaded {
+        text: t,
+        encoding: TextEncoding::Utf8,
+        bom: false,
+        eols,
+        record: FileRecord::default(),
+        low_confidence: false,
+        roundtrip_error: None,
+        other_process: false,
+        max_line_len: 10,
+        reload_changes: None,
+    }))
+}
+
+fn has_quit(out: &[CoreEffect]) -> bool {
+    out.iter()
+        .any(|e| matches!(e, CoreEffect::Ui(Effect::Quit)))
+}
+
+#[test]
+fn typing_undo_redo_groups() {
+    let mut h = H::new();
+    h.typ("abc");
+    assert_eq!(h.text(), "abc");
+    assert!(h.modified());
+    // 空白はまとまりを切る
+    h.typ(" de");
+    h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    assert_eq!(h.text(), "abc ");
+    h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    assert_eq!(h.text(), "abc");
+    h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    assert_eq!(h.text(), "");
+    assert!(!h.modified());
+    h.key(KeyCode::Char('y'), Modifiers::CTRL);
+    assert_eq!(h.text(), "abc");
+    // 1秒あくと別のまとまり
+    h.now += Duration::from_secs(2);
+    h.key(KeyCode::Char('z'), Modifiers::CTRL_SHIFT);
+    assert_eq!(h.text(), "abc ");
+}
+
+#[test]
+fn newline_uses_document_eol_and_paste_normalizes() {
+    let mut h = H::new();
+    h.typ("a");
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "a\r\n");
+    h.ui(Event::Paste {
+        text: "x\ny\rz".into(),
+        source: PasteSource::Bracketed,
+    });
+    assert_eq!(h.text(), "a\r\nx\r\ny\r\nz");
+    // 貼り付けは1回で戻る
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a\r\n");
+}
+
+#[test]
+fn ime_commit_is_one_edit_and_preedit_is_virtual() {
+    let mut h = H::new();
+    h.ui(Event::Ime(ImeEvent::Preedit {
+        text: "にほん".into(),
+        cursor: Some(3),
+    }));
+    assert_eq!(h.text(), "");
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 5,
+        },
+        &env,
+    );
+    let seg = &vm.lines[0].segments[0];
+    assert!(seg.is_virtual);
+    assert_eq!(seg.text, "にほん");
+    assert!(seg.decorations.contains(&Decoration::Preedit));
+    h.ui(Event::Ime(ImeEvent::Commit {
+        text: "日本".into(),
+    }));
+    assert_eq!(h.text(), "日本");
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "");
+}
+
+#[test]
+fn control_chars_are_virtual() {
+    let mut h = H::new();
+    h.ui(Event::Paste {
+        text: "a\u{1b}b\u{202e}c".into(),
+        source: PasteSource::Clipboard,
+    });
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 5,
+        },
+        &env,
+    );
+    let texts: Vec<&str> = vm.lines[0]
+        .segments
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect();
+    assert_eq!(texts, ["a", "^[", "b", "<U+202E>", "c"]);
+    for s in &vm.lines[0].segments {
+        assert!(!evo_core::sanitize::has_control(&s.text));
+    }
+}
+
+#[test]
+fn save_flow_records_history_position() {
+    let mut h = H::new();
+    h.typ("hello");
+    let out = h.cmd("file.save");
+    // 名前がないので、名前を付けて保存の欄が出る
+    assert!(H::jobs(&out).is_empty());
+    assert!(h.core.shell().input.is_some());
+    h.typ("C:\\x\\a.txt");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let jobs = H::jobs(&out);
+    assert_eq!(jobs.len(), 1);
+    let JobKind::Save(req) = &jobs[0].kind else {
+        panic!("保存のジョブ");
+    };
+    assert_eq!(req.path, PathBuf::from("C:\\x\\a.txt"));
+    assert_eq!(req.text.to_string_lossless(), "hello");
+    // 保存中に編集を続ける
+    h.now += Duration::from_secs(2);
+    h.typ("!");
+    h.done(
+        &jobs[0],
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    // 保存した版より後の編集があるので、変更ありのまま
+    assert!(h.modified());
+    h.cmd("edit.undo");
+    assert!(!h.modified());
+    let shell = h.core.shell();
+    assert!(shell.status.contains(&StatusItem::FileName("a.txt".into())));
+}
+
+#[test]
+fn second_save_waits_for_first() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.save_as",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let first = H::jobs(&h.effects.clone()).pop().unwrap();
+    h.effects.clear();
+    h.typ("x");
+    let out = h.cmd("file.save");
+    assert!(H::jobs(&out).is_empty(), "前の保存が終わるまで待つ");
+    let out = h.done(
+        &first,
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    assert_eq!(H::jobs(&out).len(), 1, "待たせた保存を出す");
+}
+
+#[test]
+fn quit_asks_and_failed_save_keeps_running() {
+    let mut h = H::new();
+    let out = h.cmd("app.quit");
+    assert!(has_quit(&out), "未保存の文書がなければそのまま終わる");
+
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, loaded("abc"));
+    h.typ("x");
+    let out = h.cmd("app.quit");
+    assert!(!has_quit(&out));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-unsaved"));
+    // 保存する → 失敗 → 終了しない
+    let out = h.choose(0);
+    let save = H::jobs(&out).pop().unwrap();
+    let out = h.done(
+        &save,
+        JobOutcome::SaveFailed(SaveFailure {
+            kind: SaveFailKind::Plain {
+                suggest_save_as: true,
+            },
+            message: Message::new("save-failed-access-denied"),
+        }),
+    );
+    assert!(!has_quit(&out));
+    // 保存しない → スワップを消して終わる
+    h.cmd("app.quit");
+    let out = h.choose(1);
+    assert!(has_quit(&out));
+}
+
+#[test]
+fn open_missing_file_is_new_and_binary_asks() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\new.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, JobOutcome::LoadFailed(LoadError::NotFound));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.path, Some(PathBuf::from("C:\\new.txt")));
+    assert!(!d.is_loading());
+
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\b.bin"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, JobOutcome::LoadFailed(LoadError::Binary));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-binary"));
+    let out = h.choose(0);
+    let again = H::jobs(&out).pop().unwrap();
+    let JobKind::Load(req) = again.kind else {
+        panic!()
+    };
+    assert!(req.allow_binary);
+}
+
+#[test]
+fn loading_is_read_only_and_save_is_refused() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.send(CoreEvent::Service(ServiceEvent::Progress {
+        id: load.id,
+        doc: load.doc,
+        done: 10,
+        total: 100,
+        preview: Some(Text::from_str("first chunk")),
+    }));
+    h.typ("x");
+    assert_eq!(h.text(), "first chunk");
+    h.effects.clear();
+    let out = h.cmd("file.save");
+    assert!(H::jobs(&out).is_empty());
+    h.done(&load, loaded("first chunk and more"));
+    h.typ("x");
+    assert_eq!(h.text(), "xfirst chunk and more");
+}
+
+#[test]
+fn set_eol_align_is_one_undo() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, loaded("a\r\nb\nc\rd"));
+    h.cmd_args("file.set_eol", Value::object([("eol", Value::from("lf"))]));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-eol-align"));
+    h.choose(0);
+    assert_eq!(h.text(), "a\nb\nc\nd");
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a\r\nb\nc\rd");
+}
+
+#[test]
+fn reload_applies_minimal_changes_and_is_undoable() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, loaded("a\nb\nc\n"));
+    h.effects.clear();
+    let out = h.cmd("file.reload");
+    let job = H::jobs(&out).pop().unwrap();
+    let JobKind::Load(req) = &job.kind else {
+        panic!()
+    };
+    let before = req.reload_from.clone().unwrap();
+    let after = Text::from_str("a\nB\nc\n");
+    let hunks = evo_core::diff::diff_lines(&before, &after);
+    let cs =
+        evo_core::diff::changeset_from_hunks(&before, &after, &hunks, evo_text::Origin::External);
+    let JobOutcome::Loaded(mut l) = loaded("a\nB\nc\n") else {
+        panic!()
+    };
+    l.reload_changes = Some(cs);
+    h.done(&job, JobOutcome::Loaded(l));
+    assert_eq!(h.text(), "a\nB\nc\n");
+    assert!(!h.modified());
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a\nb\nc\n");
+    assert!(h.modified());
+}
+
+#[test]
+fn search_counts_and_replace_all_cap() {
+    let mut h = H::new();
+    h.ui(Event::Paste {
+        text: "foo bar foo".into(),
+        source: PasteSource::Clipboard,
+    });
+    let out = h.cmd_args(
+        "search.find",
+        Value::object([("query", Value::from("foo"))]),
+    );
+    let job = H::jobs(&out).pop().unwrap();
+    let JobKind::Search { text, query, .. } = &job.kind else {
+        panic!()
+    };
+    let m = query
+        .compile(1 << 20)
+        .unwrap()
+        .find_all(text, evo_core::search::MATCH_CAP);
+    h.done(&job, JobOutcome::Matches(m));
+    let shell = h.core.shell();
+    assert!(shell.status.iter().any(|s| matches!(
+        s,
+        StatusItem::Search {
+            total: 2,
+            capped: false,
+            ..
+        }
+    )));
+    // 上限を超えたら一つも置換しない
+    let out = h.cmd("search.replace_all");
+    let job = H::jobs(&out).pop().unwrap();
+    let out = h.done(
+        &job,
+        JobOutcome::ReplaceAll(Err(evo_core::jobs::ReplaceAllError::TooMany(100_000))),
+    );
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Notice(n)) if n.message.id == "notice-replace-all-too-many"
+    )));
+    assert_eq!(h.text(), "foo bar foo");
+}
+
+#[test]
+fn replace_all_stale_is_discarded() {
+    let mut h = H::new();
+    h.ui(Event::Paste {
+        text: "aaa".into(),
+        source: PasteSource::Clipboard,
+    });
+    h.cmd_args(
+        "search.replace",
+        Value::object([
+            ("query", Value::from("a")),
+            ("replacement", Value::from("b")),
+        ]),
+    );
+    h.cmd("input.cancel");
+    let out = h.cmd("search.replace_all");
+    let job = H::jobs(&out).pop().unwrap();
+    let JobKind::ReplaceAll {
+        text,
+        query,
+        replacement,
+        eol,
+        ..
+    } = &job.kind
+    else {
+        panic!()
+    };
+    let r = query
+        .compile(1 << 20)
+        .unwrap()
+        .replace_all(text, replacement, *eol, 100)
+        .unwrap();
+    h.cmd("cursor.doc_end");
+    h.typ("x"); // 置換の途中で編集
+    h.done(&job, JobOutcome::ReplaceAll(Ok(r.clone())));
+    assert_eq!(h.text(), "aaax");
+    // 版が同じなら1回で当て、undo 1回で戻る
+    let out = h.cmd("search.replace_all");
+    let job = H::jobs(&out).pop().unwrap();
+    let JobKind::ReplaceAll { text, .. } = &job.kind else {
+        panic!()
+    };
+    let r = query
+        .compile(1 << 20)
+        .unwrap()
+        .replace_all(text, "b", evo_text::Eol::CrLf, 100)
+        .unwrap();
+    h.done(&job, JobOutcome::ReplaceAll(Ok(r)));
+    assert_eq!(h.text(), "bbbx");
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "aaax");
+}
+
+#[test]
+fn swap_timer_writes_after_idle_and_save_deletes() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.save_as",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let save = H::jobs(&h.effects).pop().unwrap();
+    h.done(
+        &save,
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    h.effects.clear();
+    let out = h.ui(Event::Paste {
+        text: "x".into(),
+        source: PasteSource::Clipboard,
+    });
+    let timer = out
+        .iter()
+        .find_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Timer { id, at }) => Some((*id, *at)),
+            _ => None,
+        })
+        .expect("スワップのタイマー");
+    h.now = timer.1;
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timer.0)));
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::Swap(SwapRequest::Write { .. }))
+    )));
+    let out = h.cmd("file.save");
+    let save = H::jobs(&out).pop().unwrap();
+    let out = h.done(
+        &save,
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::Swap(SwapRequest::Delete { .. }))
+    )));
+}
+
+#[test]
+fn excluded_files_get_no_swap() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\p\\.env"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, loaded("KEY=1"));
+    h.effects.clear();
+    let out = h.ui(Event::Paste {
+        text: "x".into(),
+        source: PasteSource::Clipboard,
+    });
+    assert!(
+        !out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::Timer { .. })))
+    );
+}
+
+#[test]
+fn edit_apply_rejects_stale_version() {
+    let mut h = H::new();
+    h.typ("abc");
+    let v = h.core.document(h.core.main_document()).unwrap().version as i64;
+    let edits = Value::Array(vec![Value::object([
+        ("start", Value::Int(1)),
+        ("end", Value::Int(2)),
+        ("text", Value::from("X")),
+    ])]);
+    h.cmd_args(
+        "edit.apply",
+        Value::object([("version", Value::Int(v - 1)), ("edits", edits.clone())]),
+    );
+    assert_eq!(h.text(), "abc");
+    h.cmd_args(
+        "edit.apply",
+        Value::object([("version", Value::Int(v)), ("edits", edits)]),
+    );
+    assert_eq!(h.text(), "aXc");
+}
+
+#[test]
+fn menu_and_help_are_generated_from_registry() {
+    let mut h = H::new();
+    h.key(KeyCode::F(10), Modifiers::NONE);
+    let shell = h.core.shell();
+    let menu = shell.menu.expect("メニュー");
+    assert_eq!(menu.groups.len(), 5);
+    let save = menu.groups[0]
+        .items
+        .iter()
+        .find(|i| i.command == "file.save")
+        .unwrap();
+    assert_eq!(save.key.as_deref(), Some("Ctrl+S"));
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(h.core.shell().menu.is_none());
+    h.key(KeyCode::F(1), Modifiers::NONE);
+    let help = h.core.shell().help.expect("ヘルプ");
+    assert!(
+        help.rows
+            .iter()
+            .any(|r| r.command == "file.reopen_with_encoding" && r.keys.is_empty())
+    );
+    h.key(KeyCode::F(1), Modifiers::NONE);
+    assert!(h.core.shell().help.is_none());
+}
+
+#[test]
+fn diff_view_is_read_only_and_closes() {
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    let load = H::jobs(&h.effects).pop().unwrap();
+    h.done(&load, loaded("a\nb\n"));
+    h.typ("x");
+    let out = h.cmd("diff.with_saved");
+    let job = H::jobs(&out).pop().unwrap();
+    let view = evo_core::diff::build_view(&Text::from_str("a\nb\n"), &Text::from_str("xa\nb\n"));
+    h.done(
+        &job,
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title: Message::new("diff-title-saved"),
+        })),
+    );
+    let shell = h.core.shell();
+    assert!(matches!(shell.status[0], StatusItem::DiffTitle(_)));
+    h.typ("y");
+    assert_eq!(h.text(), "xa\nb\n");
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.typ("y");
+    assert_eq!(h.text(), "xya\nb\n");
+}
