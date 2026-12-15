@@ -7,6 +7,7 @@
 //! evo-layout を切り出すまでは、折り返しと表示桁の計算を [`layout`] に置く (02 §1.2)。
 
 mod change;
+pub mod colcache;
 mod eol;
 mod grapheme;
 pub mod layout;

@@ -1,6 +1,5 @@
 //! 編集とカーソルのコマンド (05 §3.3)。
 
-use evo_text::layout::{column_of, pos_at_column};
 use evo_text::{ChangeSet, Edit, Origin, Range, Selection, WordClass, word_class};
 use evo_ui::{ClipboardRequest, CommandRequest, Effect, Message, Notice, Value};
 
@@ -150,7 +149,11 @@ impl Core {
             // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる
             let s = if self.settings.insert_spaces {
                 let opts = self.display_options();
-                let col = column_of(&text, p.start(), &opts, env.layout.measure()) as usize;
+                let col = self
+                    .main()
+                    .cols(&opts)
+                    .column_at(&text, p.start(), &opts, env.layout.measure())
+                    .col as usize;
                 " ".repeat(tab - col % tab)
             } else {
                 "\t".into()
@@ -264,6 +267,8 @@ impl Core {
         let sel = self.cur_view().selection.clone();
         let sticky = self.cur_view().sticky_col;
         let mut new_sticky = None;
+        let doc = self.cur_doc();
+        let mut cols = doc.cols(&opts);
         let len = text.len_bytes();
         let ranges: Vec<Range> = sel
             .ranges()
@@ -278,20 +283,21 @@ impl Core {
                         _ => {}
                     }
                 }
-                let vertical = |delta: isize, sticky: Option<u32>, new_sticky: &mut Option<u32>| {
-                    let line = text.line_of(h) as isize;
-                    let col = sticky.unwrap_or_else(|| column_of(&text, h, &opts, m));
-                    *new_sticky = Some(col);
-                    let target = line + delta;
-                    if target < 0 {
-                        return 0;
-                    }
-                    let last = text.len_lines().saturating_sub(1) as isize;
-                    if target > last {
-                        return len;
-                    }
-                    pos_at_column(&text, target as usize, col, &opts, m)
-                };
+                let mut vertical =
+                    |delta: isize, sticky: Option<u32>, new_sticky: &mut Option<u32>| {
+                        let line = text.line_of(h) as isize;
+                        let col = sticky.unwrap_or_else(|| cols.column_at(&text, h, &opts, m).col);
+                        *new_sticky = Some(col);
+                        let target = line + delta;
+                        if target < 0 {
+                            return 0;
+                        }
+                        let last = text.len_lines().saturating_sub(1) as isize;
+                        if target > last {
+                            return len;
+                        }
+                        cols.pos_at_column(&text, target as usize, col, &opts, m)
+                    };
                 let head = match what {
                     "left" => evo_text::prev_grapheme_boundary(&text, h),
                     "right" => evo_text::next_grapheme_boundary(&text, h),
@@ -325,6 +331,7 @@ impl Core {
                 }
             })
             .collect();
+        drop(cols);
         let primary = sel.primary_index();
         {
             let v = self.cur_view_mut();

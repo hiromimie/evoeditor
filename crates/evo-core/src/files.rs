@@ -175,7 +175,7 @@ impl Core {
                 // 存在しないパスは新規ファイルとして開く (04 §8.3)
                 let d = self.main_mut();
                 d.state = DocState::Ready;
-                d.text = Text::new();
+                d.set_text(Text::new());
                 d.record = None;
                 self.notice_info(Message::new("notice-new-file").arg("path", name));
             }
@@ -238,7 +238,7 @@ impl Core {
         let d = self.main_mut();
         d.state = DocState::Ready;
         d.path = None;
-        d.text = Text::new();
+        d.set_text(Text::new());
         d.record = None;
     }
 
@@ -850,7 +850,7 @@ impl Core {
             .arg("added", r.view.added)
             .arg("removed", r.view.removed);
         if let Some(d) = self.docs.get_mut(&id) {
-            d.text = r.view.text;
+            d.set_text(r.view.text);
             d.read_only = Some(ReadOnly::Diff);
             d.diff_lines = Some(lines);
             d.diff_title = Some(r.title);
@@ -1128,7 +1128,7 @@ impl Core {
         let default_eol = self.settings.eol_default;
         let counts = text.count_eols();
         let d = self.main_mut();
-        d.text = text;
+        d.set_text(text);
         d.version += 1;
         d.path = original;
         d.record = original_record;

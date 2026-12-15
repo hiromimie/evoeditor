@@ -68,3 +68,17 @@ pub(crate) fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
     // SAFETY: on_ctrl は 'static な関数。
     unsafe { SetConsoleCtrlHandler(Some(on_ctrl), 1) != 0 }
 }
+
+/// (ワーキングセットの最大値、今のコミットの大きさ) をバイトで返す。
+pub(crate) fn memory() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    let mut c = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: 疑似ハンドルと、大きさを入れた構造体を渡す。構造体は呼び出しの間だけ書かれる。
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+    (ok != 0).then_some((c.PeakWorkingSetSize as u64, c.PagefileUsage as u64))
+}

@@ -70,6 +70,15 @@ impl ReadOnly {
     }
 }
 
+/// 長い行の目印と、それを作ったときの本文と設定。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ColState {
+    epoch: u64,
+    version: u64,
+    opts: Option<evo_text::layout::DisplayOptions>,
+    cache: evo_text::colcache::ColumnCache,
+}
+
 /// 文書。
 #[derive(Debug, Clone)]
 pub struct Document {
@@ -81,6 +90,10 @@ pub struct Document {
     pub history: History,
     /// 版番号 (編集のたびに1つ上げる。戻さない)
     pub version: u64,
+    /// 本文を丸ごと差し替えた回数 (長い行の目印を捨てる判断に使う)
+    pub(crate) text_epoch: u64,
+    /// 長い行の表示桁の目印 (NFR-205)
+    pub(crate) cols: std::cell::RefCell<ColState>,
     /// パス (名前のない新規の文書は `None`)
     pub path: Option<PathBuf>,
     /// 開いたときの記録 (新規は `None`)
@@ -127,6 +140,8 @@ impl Document {
             text: Text::new(),
             history: History::new(max_entries, max_bytes),
             version: 0,
+            text_epoch: 0,
+            cols: Default::default(),
             path: None,
             record: None,
             encoding: TextEncoding::Utf8,
@@ -191,9 +206,40 @@ impl Document {
         )
     }
 
+    /// 本文を丸ごと差し替える (版番号は変えない。目印は捨てる)。
+    pub(crate) fn set_text(&mut self, text: Text) {
+        self.text = text;
+        self.text_epoch += 1;
+    }
+
+    /// 長い行の表示桁の目印。本文と表示の設定に合わせてから返す。
+    pub(crate) fn cols(
+        &self,
+        opts: &evo_text::layout::DisplayOptions,
+    ) -> std::cell::RefMut<'_, evo_text::colcache::ColumnCache> {
+        let mut st = self.cols.borrow_mut();
+        let stale_opts = st.opts.as_ref() != Some(opts);
+        if stale_opts || st.epoch != self.text_epoch {
+            st.cache.clear();
+        } else if st.version != self.version {
+            match self.changes_since(st.version) {
+                Some(cs) => {
+                    for c in cs {
+                        st.cache.apply(c);
+                    }
+                }
+                None => st.cache.clear(),
+            }
+        }
+        st.opts = Some(*opts);
+        st.epoch = self.text_epoch;
+        st.version = self.version;
+        std::cell::RefMut::map(st, |s| &mut s.cache)
+    }
+
     /// 本文を置き換える (開き直し。履歴は捨てる。04 §4.5)。
     pub fn reset_text(&mut self, text: Text, max_entries: usize, max_bytes: u64) {
-        self.text = text;
+        self.set_text(text);
         self.version += 1;
         self.recent.clear();
         self.history = History::new(max_entries, max_bytes);

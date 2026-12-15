@@ -198,6 +198,18 @@ impl ProcessIdentity {
     }
 }
 
+/// メモリの使用量 (ワーキングセットの最大値、コミットの大きさ。バイト)。測れなければ `None` (09 §5)。
+pub fn memory_usage() -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    {
+        win::process::memory()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。
 /// 渡した関数は別のスレッドで呼ばれ、数秒のうちに戻らなければならない。
 pub fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {

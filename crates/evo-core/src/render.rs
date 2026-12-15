@@ -158,6 +158,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     opts.hash(&mut opts_hash);
     let opts_h = opts_hash.finish();
 
+    let mut cols = doc.cols(&opts);
     let mut lines = Vec::new();
     for line in first..(first + rows).min(total) {
         let start = text.line_start(line);
@@ -187,14 +188,15 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         };
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         opts_h.hash(&mut hasher);
-        for chunk in text.chunks(start..end) {
-            chunk.hash(&mut hasher);
-        }
+        // 長い行は、見えている桁の近くの目印から並べる (NFR-205)
+        let (from, from_col) = cols.seek(text, line, left, &opts, m);
+        let mut seen_end = from;
         let mut buf = String::new();
-        layout_range(text, start..end, 0, &opts, m, |g| {
+        layout_range(text, from..end, from_col, &opts, m, |g| {
             if g.col >= right {
                 return false;
             }
+            seen_end = g.start + g.len;
             if !preedit_done && g.start >= primary.head {
                 preedit_done = emit_preedit(&mut b, g.start);
             }
@@ -284,6 +286,11 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         if let Some(k) = line_decorations.first() {
             k.hash(&mut hasher);
         }
+        // 行の版は、描いた範囲の本文と始まりの桁から作る (長い行でも行全体をなぞらない)
+        (from, from_col, left, end - start).hash(&mut hasher);
+        for chunk in text.chunks(from..seen_end.max(from)) {
+            chunk.hash(&mut hasher);
+        }
         lines.push(DisplayLine {
             line: line as u64,
             range: start..end,
@@ -365,7 +372,12 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
             capped,
         });
     }
-    let (line, column) = line_col(&doc.text, view.selection.primary().head);
+    let head = view.selection.primary().head.min(doc.text.len_bytes());
+    let line = doc.text.line_of(head) as u64 + 1;
+    let column = doc
+        .cols(&core.display_options())
+        .graphemes_at(&doc.text, head)
+        + 1;
     items.push(StatusItem::Position { line, column });
     items
 }

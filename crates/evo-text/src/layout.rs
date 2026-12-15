@@ -274,33 +274,66 @@ pub fn layout_range(
     m: &dyn Measure,
     mut f: impl FnMut(PlacedGlyph) -> bool,
 ) {
+    const BLOCK: usize = 64 * 1024;
     let mut col = start_col;
     let mut pos = range.start;
-    // 塊の切れ目で書記素が切れないように、書記素の境界で区切った文字列を順に作る
+    // 本文を 64KB ほどの文字列に区切って書記素に分ける。区切りで書記素が切れないように、
+    // 最後の書記素は次の区切りで数え直す (ロープを書記素ごとにたどるより速い)
     let mut buf = String::new();
     while pos < range.end {
-        let next = crate::grapheme::next_grapheme_boundary(text, pos).min(range.end);
-        if next <= pos {
-            break;
+        let mut bend = (pos + BLOCK).min(range.end);
+        while bend < range.end && !text.is_char_boundary(bend) {
+            bend += 1;
         }
+        let last_block = bend == range.end;
         buf.clear();
-        for chunk in text.chunks(pos..next) {
+        for chunk in text.chunks(pos..bend) {
             buf.push_str(chunk);
         }
-        let glyph = classify(&buf, opts);
-        let width = glyph_width(&buf, &glyph, col, opts, m);
-        let placed = PlacedGlyph {
-            start: pos,
-            len: next - pos,
-            glyph,
-            col,
-            width,
-        };
-        col += width;
-        if !f(placed) {
-            return;
+        let mut consumed = 0;
+        let mut iter = buf.grapheme_indices(true).peekable();
+        while let Some((i, g)) = iter.next() {
+            if !last_block && iter.peek().is_none() {
+                break;
+            }
+            let glyph = classify(g, opts);
+            let width = glyph_width(g, &glyph, col, opts, m);
+            let placed = PlacedGlyph {
+                start: pos + i,
+                len: g.len(),
+                glyph,
+                col,
+                width,
+            };
+            col += width;
+            if !f(placed) {
+                return;
+            }
+            consumed = i + g.len();
         }
-        pos = next;
+        if consumed == 0 {
+            // 区切りより長い書記素: 1つだけ境界を求めて進む
+            let next = crate::grapheme::next_grapheme_boundary(text, pos).min(range.end);
+            if next <= pos {
+                break;
+            }
+            let g = text.slice_to_string(pos..next);
+            let glyph = classify(&g, opts);
+            let width = glyph_width(&g, &glyph, col, opts, m);
+            let placed = PlacedGlyph {
+                start: pos,
+                len: next - pos,
+                glyph,
+                col,
+                width,
+            };
+            col += width;
+            if !f(placed) {
+                return;
+            }
+            consumed = next - pos;
+        }
+        pos += consumed;
     }
 }
 
@@ -433,5 +466,30 @@ mod tests {
         assert_eq!(column_of(&t, 6, &o, &m), 8);
         assert_eq!(pos_at_column(&t, 0, 5, &o, &m), 2);
         assert_eq!(pos_at_column(&t, 0, 100, &o, &m), 7);
+    }
+
+    #[test]
+    fn block_layout_matches_grapheme_walk() {
+        // 区切り (64KB) をまたぐ結合文字、絵文字、CRLF を含む長い行
+        let unit = "ab\u{0301}c👨\u{200D}👩\u{200D}👧日本\t🇯🇵x";
+        let mut s = String::new();
+        while s.len() < 200_000 {
+            s.push_str(unit);
+        }
+        let t = Text::from_str(&s);
+        let o = opts();
+        let m = CellMeasure::default();
+        let mut starts = Vec::new();
+        layout_range(&t, 0..t.len_bytes(), 0, &o, &m, |g| {
+            starts.push(g.start);
+            true
+        });
+        let mut expect = Vec::new();
+        let mut p = 0;
+        while p < t.len_bytes() {
+            expect.push(p);
+            p = crate::grapheme::next_grapheme_boundary(&t, p);
+        }
+        assert_eq!(starts, expect);
     }
 }

@@ -782,7 +782,11 @@ impl Core {
             .head
             .min(text.len_bytes());
         let line = text.line_of(head);
-        let col = evo_text::layout::column_of(&text, head, &opts, env.layout.measure());
+        let col = self
+            .cur_doc()
+            .cols(&opts)
+            .column_at(&text, head, &opts, env.layout.measure())
+            .col;
         let v = self.cur_view_mut();
         if line < v.scroll_line {
             v.scroll_line = line;
@@ -928,7 +932,7 @@ impl Core {
                 {
                     d.state = DocState::Loading { job, done, total };
                     if let Some(p) = preview {
-                        d.text = p;
+                        d.set_text(p);
                     }
                     self.redraw = true;
                 }

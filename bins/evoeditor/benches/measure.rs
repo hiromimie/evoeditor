@@ -1,0 +1,354 @@
+//! 速度とメモリの実測 (09 §5、ADR-0026、ADR-0039)。
+//!
+//! `cargo bench -p evoeditor --bench measure` で回す。場面ごとに自分を子プロセスとして
+//! 起こし、メモリの最大値が場面どうしで混ざらないようにする。生成するファイルは
+//! `EVO_TMP` (なければ OS の一時フォルダ) の下の `bench\` に置く (ADR-0042)。
+//! 1GB の場面は `--1gb` を付けたときだけ回す。
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use evo_app::ui::{
+    Capabilities, Event, Host, KeyCode, KeyEvent, Modifiers, PointerButton, PointerEvent,
+    PointerKind, ShellModel, StatusItem, ViewModel, ViewRequest, Waker,
+};
+use evo_app::{App, AppOptions, Settings};
+use evo_platform::{Dirs, FileSystem, OsFs};
+use evo_tui::{CellMeasure, Frontend, Lang};
+
+const MB: usize = 1024 * 1024;
+
+fn work_dir() -> PathBuf {
+    let base = std::env::var_os("EVO_TMP").map_or_else(std::env::temp_dir, PathBuf::from);
+    let d = base.join("bench");
+    std::fs::create_dir_all(&d).expect("作業用のフォルダを作れる");
+    d
+}
+
+/// 日本語と ASCII の混ざった行を `size` バイトほど書く。`lines` が偽なら1行にする。
+fn generate(path: &Path, size: usize, lines: bool) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() as usize >= size) {
+        return;
+    }
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("作れる"));
+    let unit_lines = "日本語のテキストと ASCII text が混ざった行です。0123456789 abcdefghij\r\n";
+    let unit_one = "日本語のテキストと ASCII text が混ざった行です。0123456789 abcdefghij ";
+    let unit = if lines { unit_lines } else { unit_one };
+    let mut written = 0;
+    let mut i = 0usize;
+    while written < size {
+        // 改行の混在も少し入れる
+        let u = if lines && i.is_multiple_of(97) {
+            unit_lines.trim_end_matches("\r\n").to_owned() + "\n"
+        } else {
+            unit.to_owned()
+        };
+        f.write_all(u.as_bytes()).expect("書ける");
+        written += u.len();
+        i += 1;
+    }
+    f.flush().expect("書ける");
+}
+
+struct ChanWaker(Mutex<mpsc::Sender<()>>);
+
+impl Waker for ChanWaker {
+    fn notify(&self) {
+        let _ = self.0.lock().map(|s| s.send(()));
+    }
+}
+
+struct Run {
+    app: App,
+    fe: Frontend,
+    rx: mpsc::Receiver<()>,
+}
+
+impl Run {
+    fn new() -> Self {
+        let dir = work_dir().join("dirs");
+        let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
+        let dirs = Dirs::at(dir.join("evoeditor-config"), dir.join("local"));
+        evo_app::prepare_dirs(fs.as_ref(), &dirs);
+        let app = App::new(AppOptions {
+            fs,
+            dirs,
+            settings: Settings::default(),
+            binds: Vec::new(),
+            warnings: Vec::new(),
+            capabilities: Capabilities::default(),
+            clock: Box::new(Instant::now),
+        });
+        let (tx, rx) = mpsc::channel();
+        app.set_waker(Arc::new(ChanWaker(Mutex::new(tx))));
+        let fe = Frontend::new(Lang::Ja, CellMeasure::default(), 120, 40);
+        Self { app, fe, rx }
+    }
+
+    fn frame(&mut self) -> usize {
+        self.fe.render(&mut self.app).len()
+    }
+
+    fn shell(&mut self) -> ShellModel {
+        self.app.shell()
+    }
+
+    fn view(&mut self) -> ViewModel {
+        let editor = self.app.shell().editor;
+        self.app.view(&ViewRequest {
+            view: editor,
+            rows: 38,
+        })
+    }
+
+    fn loading(&mut self) -> bool {
+        self.shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Loading { .. }))
+    }
+
+    /// 本文の最初の行が出るまで回す。
+    fn until_text(&mut self) {
+        loop {
+            let _ = self.app.handle(Vec::new());
+            let vm = self.view();
+            if vm.lines.first().is_some_and(|l| !l.segments.is_empty()) {
+                return;
+            }
+            let _ = self.rx.recv_timeout(Duration::from_millis(50));
+        }
+    }
+
+    /// 読み込みが終わるまで回す。
+    fn until_loaded(&mut self) {
+        loop {
+            let _ = self.app.handle(Vec::new());
+            if !self.loading() {
+                return;
+            }
+            let _ = self.rx.recv_timeout(Duration::from_millis(50));
+        }
+    }
+}
+
+fn ms(d: Duration) -> String {
+    format!("{:.1} ms", d.as_secs_f64() * 1000.0)
+}
+
+fn mem() -> String {
+    match evo_platform::memory_usage() {
+        Some((peak, commit)) => format!(
+            "最大 {:.1} MB / コミット {:.1} MB",
+            peak as f64 / MB as f64,
+            commit as f64 / MB as f64
+        ),
+        None => "測れない".to_owned(),
+    }
+}
+
+fn key(c: char) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(c), Modifiers::NONE))
+}
+
+fn open(path: &Path) -> Event {
+    App::open_event(path, None)
+}
+
+/// 中ほどへ移って1文字入れ、次の表示モデルが出るまでの時間。
+fn edit_middle(r: &mut Run, size: usize) -> (Duration, Duration) {
+    let view = r.shell().editor;
+    let p = |kind| {
+        Event::Pointer(PointerEvent {
+            kind,
+            button: PointerButton::Left,
+            mods: Modifiers::NONE,
+            view,
+            pos: size / 2,
+        })
+    };
+    let t = Instant::now();
+    let _ = r
+        .app
+        .handle(vec![p(PointerKind::Press), p(PointerKind::Release)]);
+    let _ = r.view();
+    let jump = t.elapsed();
+    // 何回か入れて最も遅いものを取る
+    let mut worst = Duration::ZERO;
+    for _ in 0..20 {
+        let t = Instant::now();
+        let _ = r.app.handle(vec![key('x')]);
+        let _ = r.view();
+        worst = worst.max(t.elapsed());
+    }
+    (jump, worst)
+}
+
+fn scenario(name: &str) {
+    let dir = work_dir();
+    match name {
+        "empty" => {
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.view();
+            let vm_t = t.elapsed();
+            r.frame();
+            let first = t.elapsed();
+            println!(
+                "| 空の文書で起動 | 表示モデル {} / 最初の画面 {} | {} |",
+                ms(vm_t),
+                ms(first),
+                mem()
+            );
+        }
+        "1mb" => {
+            let p = dir.join("1mb.txt");
+            generate(&p, MB, true);
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            let vm_t = t.elapsed();
+            r.frame();
+            let first = t.elapsed();
+            r.until_loaded();
+            let all = t.elapsed();
+            println!(
+                "| 1MB を開く | 表示モデル {} / 最初の画面 {} / 読み終わり {} | {} |",
+                ms(vm_t),
+                ms(first),
+                ms(all),
+                mem()
+            );
+        }
+        "100mb" => {
+            let p = dir.join("100mb.txt");
+            generate(&p, 100 * MB, true);
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            r.frame();
+            let first = t.elapsed();
+            r.until_loaded();
+            let all = t.elapsed();
+            let (jump, worst) = edit_middle(&mut r, 100 * MB);
+            let t2 = Instant::now();
+            r.frame();
+            let draw = t2.elapsed();
+            println!(
+                "| 100MB (行あり) | 最初の画面 {} / 読み終わり {} / 中ほどへ {} / 入力から表示モデル (最悪) {} / 端末への書き出し {} | {} |",
+                ms(first),
+                ms(all),
+                ms(jump),
+                ms(worst),
+                ms(draw),
+                mem()
+            );
+        }
+        "100mb-1line" => {
+            let p = dir.join("100mb-1line.txt");
+            generate(&p, 100 * MB, false);
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            r.frame();
+            let first = t.elapsed();
+            r.until_loaded();
+            let all = t.elapsed();
+            let (jump, worst) = edit_middle(&mut r, 100 * MB);
+            println!(
+                "| 100MB が1行 | 最初の画面 {} / 読み終わり {} / 中ほどへ {} / 入力から表示モデル (最悪) {} | {} |",
+                ms(first),
+                ms(all),
+                ms(jump),
+                ms(worst),
+                mem()
+            );
+        }
+        "1gb" => {
+            let p = dir.join("1gb.txt");
+            generate(&p, 1024 * MB, true);
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            r.frame();
+            let first = t.elapsed();
+            r.until_loaded();
+            let all = t.elapsed();
+            println!(
+                "| 1GB (行あり) | 最初の画面 {} / 読み終わり {} | {} |",
+                ms(first),
+                ms(all),
+                mem()
+            );
+        }
+        "long-edit" => {
+            let mut r = Run::new();
+            let mut samples = Vec::new();
+            for round in 0..30 {
+                for _ in 0..2000 {
+                    let _ = r.app.handle(vec![key('a')]);
+                }
+                let _ = r.app.handle(vec![Event::Paste {
+                    text: "貼り付けた日本語\n".repeat(200),
+                    source: evo_app::ui::PasteSource::Bracketed,
+                }]);
+                for _ in 0..500 {
+                    let _ = r.app.handle(vec![Event::Key(KeyEvent::new(
+                        KeyCode::Char('z'),
+                        Modifiers::CTRL,
+                    ))]);
+                }
+                r.frame();
+                if round % 10 == 9 {
+                    samples.push(evo_platform::memory_usage().map_or(0, |(_, c)| c / MB as u64));
+                }
+            }
+            println!(
+                "| 長い編集 (入力、貼り付け、undo を繰り返す) | コミットの推移 {:?} MB | {} |",
+                samples,
+                mem()
+            );
+        }
+        other => panic!("知らない場面: {other}"),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(pos) = args.iter().position(|a| a == "--scenario") {
+        scenario(&args[pos + 1]);
+        return;
+    }
+    let mut list = vec!["empty", "1mb", "100mb", "100mb-1line", "long-edit"];
+    if args.iter().any(|a| a == "--1gb") {
+        list.push("1gb");
+    }
+    let exe = std::env::current_exe().expect("自分のパス");
+    println!("| 場面 | 時間 | メモリ |");
+    println!("|---|---|---|");
+    for s in list {
+        let out = std::process::Command::new(&exe)
+            .args(["--scenario", s])
+            .output()
+            .expect("子プロセスを起こせる");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text.lines().find(|l| l.starts_with('|'));
+        match line {
+            Some(l) => println!("{l}"),
+            None => println!(
+                "| {s} | 失敗 | {} |",
+                String::from_utf8_lossy(&out.stderr)
+                    .lines()
+                    .last()
+                    .unwrap_or("")
+            ),
+        }
+    }
+}
