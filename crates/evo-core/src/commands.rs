@@ -1,0 +1,549 @@
+//! コマンドの登録簿とキー割り当て (05 §3、ADR-0040、ADR-0043、ADR-0045、ADR-0046)。
+//!
+//! 登録簿は Core に一つだけ置く。各コマンドは ID、名前の文言 ID、メニューの置き場所、
+//! 引数のスキーマ (JSON Schema) を持つ。メニューと F1 のヘルプは、ここと今のキー割り当てから作る。
+
+use std::collections::BTreeMap;
+
+use evo_ui::Value;
+
+use crate::keys::KeyChord;
+
+/// キー割り当てが効く先 (05 §3.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Context {
+    /// 編集の領域
+    Editor,
+    /// 入力欄
+    Input,
+    /// 確認
+    Confirm,
+    /// メニュー (とヘルプ)
+    Menu,
+}
+
+impl Context {
+    /// `when` の名前から。
+    pub fn from_name(s: &str) -> Option<Self> {
+        match s {
+            "editor" => Some(Context::Editor),
+            "input" => Some(Context::Input),
+            "confirm" => Some(Context::Confirm),
+            "menu" => Some(Context::Menu),
+            _ => None,
+        }
+    }
+
+    /// `when` の名前。
+    pub fn name(self) -> &'static str {
+        match self {
+            Context::Editor => "editor",
+            Context::Input => "input",
+            Context::Confirm => "confirm",
+            Context::Menu => "menu",
+        }
+    }
+}
+
+/// メニューの見出し (05 §7.1.1)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MenuGroupId {
+    /// ファイル
+    File,
+    /// 編集
+    Edit,
+    /// 検索
+    Search,
+    /// 表示
+    View,
+    /// ヘルプ
+    Help,
+}
+
+impl MenuGroupId {
+    /// 並び順。
+    pub const ALL: [MenuGroupId; 5] = [
+        MenuGroupId::File,
+        MenuGroupId::Edit,
+        MenuGroupId::Search,
+        MenuGroupId::View,
+        MenuGroupId::Help,
+    ];
+
+    /// 見出しの文言 ID。
+    pub fn label_id(self) -> &'static str {
+        match self {
+            MenuGroupId::File => "menu-file",
+            MenuGroupId::Edit => "menu-edit",
+            MenuGroupId::Search => "menu-search",
+            MenuGroupId::View => "menu-view",
+            MenuGroupId::Help => "menu-help",
+        }
+    }
+}
+
+/// コマンドの説明。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    /// ID (`edit.undo` など。有償版は `pro.*`)
+    pub id: String,
+    /// メニューの置き場所
+    pub menu: Option<MenuGroupId>,
+    /// 引数のスキーマ (JSON Schema)。引数がなければ `None`
+    pub args_schema: Option<String>,
+    /// ヘルプとメニューに出すか (入力欄の中のカーソル移動などは出さない)
+    pub listed: bool,
+    /// 拡張が登録したコマンドか (実行は evo-app に任せる。ADR-0045)
+    pub extension: bool,
+}
+
+impl CommandSpec {
+    /// 名前の文言 ID (`cmd-file-save` の形)。
+    pub fn label_id(&self) -> String {
+        command_label_id(&self.id)
+    }
+}
+
+/// コマンド ID から名前の文言 ID を作る。
+pub fn command_label_id(id: &str) -> String {
+    format!("cmd-{}", id.replace(['.', '_'], "-"))
+}
+
+/// (ID、メニュー、引数のスキーマ、ヘルプとメニューに出すか)
+type Builtin = (
+    &'static str,
+    Option<MenuGroupId>,
+    Option<&'static str>,
+    bool,
+);
+
+const ENCODING_ARGS: &str =
+    r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
+const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
+const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
+const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
+const TEXT_ARGS: &str =
+    r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
+const APPLY_ARGS: &str = r#"{"type":"object","properties":{"version":{"type":"integer"},"edits":{"type":"array","items":{"type":"object","properties":{"start":{"type":"integer"},"end":{"type":"integer"},"text":{"type":"string"}},"required":["start","end","text"]}}},"required":["version","edits"]}"#;
+const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
+
+use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
+
+/// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
+const BUILTINS: &[Builtin] = &[
+    // ファイル
+    ("file.open", Some(MF), Some(PATH_ARGS), true),
+    ("file.save", Some(MF), None, true),
+    ("file.save_as", Some(MF), Some(PATH_ARGS), true),
+    ("file.reload", Some(MF), None, true),
+    (
+        "file.reopen_with_encoding",
+        Some(MF),
+        Some(ENCODING_ARGS),
+        true,
+    ),
+    (
+        "file.set_save_encoding",
+        Some(MF),
+        Some(SAVE_ENCODING_ARGS),
+        true,
+    ),
+    ("file.set_eol", Some(MF), Some(EOL_ARGS), true),
+    ("file.cancel_load", Some(MF), None, true),
+    ("file.enable_editing", Some(MF), None, true),
+    ("app.quit", Some(MF), None, true),
+    // 編集
+    ("edit.undo", Some(ME), None, true),
+    ("edit.redo", Some(ME), None, true),
+    ("edit.cut", Some(ME), None, true),
+    ("edit.copy", Some(ME), None, true),
+    ("edit.paste", Some(ME), None, true),
+    ("edit.select_all", Some(ME), None, true),
+    ("edit.indent", Some(ME), None, true),
+    ("edit.outdent", Some(ME), None, true),
+    ("edit.newline", None, None, true),
+    ("edit.delete_backward", None, None, true),
+    ("edit.delete_forward", None, None, true),
+    ("edit.delete_word_backward", None, None, true),
+    ("edit.delete_word_forward", None, None, true),
+    ("edit.insert_text", None, Some(TEXT_ARGS), false),
+    ("edit.apply", None, Some(APPLY_ARGS), false),
+    // 検索
+    ("search.find", Some(MS), Some(FIND_ARGS), true),
+    ("search.replace", Some(MS), Some(FIND_ARGS), true),
+    ("search.next", Some(MS), None, true),
+    ("search.previous", Some(MS), None, true),
+    ("search.replace_one", None, None, true),
+    ("search.replace_all", Some(MS), None, true),
+    ("search.toggle_case", None, None, true),
+    ("search.toggle_word", None, None, true),
+    ("search.toggle_regex", None, None, true),
+    // 表示
+    ("diff.with_saved", Some(MV), None, true),
+    ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
+    ("view.close_diff", Some(MV), None, true),
+    // ヘルプ
+    ("help.show", Some(MH), None, true),
+    ("menu.open", None, None, true),
+    // カーソルと選択
+    ("cursor.left", None, None, true),
+    ("cursor.right", None, None, true),
+    ("cursor.up", None, None, true),
+    ("cursor.down", None, None, true),
+    ("cursor.line_start", None, None, true),
+    ("cursor.line_end", None, None, true),
+    ("cursor.page_up", None, None, true),
+    ("cursor.page_down", None, None, true),
+    ("cursor.word_left", None, None, true),
+    ("cursor.word_right", None, None, true),
+    ("cursor.doc_start", None, None, true),
+    ("cursor.doc_end", None, None, true),
+    ("select.left", None, None, true),
+    ("select.right", None, None, true),
+    ("select.up", None, None, true),
+    ("select.down", None, None, true),
+    ("select.line_start", None, None, true),
+    ("select.line_end", None, None, true),
+    ("select.page_up", None, None, true),
+    ("select.page_down", None, None, true),
+    ("select.word_left", None, None, true),
+    ("select.word_right", None, None, true),
+    ("select.doc_start", None, None, true),
+    ("select.doc_end", None, None, true),
+    ("view.cancel", None, None, false),
+    // 入力欄、確認、メニューの中の操作 (一覧には出さない)
+    ("input.accept", None, None, false),
+    ("input.accept_previous", None, None, false),
+    ("input.cancel", None, None, false),
+    ("input.next_field", None, None, false),
+    ("input.prev_field", None, None, false),
+    ("input.cursor_left", None, None, false),
+    ("input.cursor_right", None, None, false),
+    ("input.cursor_start", None, None, false),
+    ("input.cursor_end", None, None, false),
+    ("input.delete_backward", None, None, false),
+    ("input.delete_forward", None, None, false),
+    ("input.candidate_prev", None, None, false),
+    ("input.candidate_next", None, None, false),
+    ("confirm.prev", None, None, false),
+    ("confirm.next", None, None, false),
+    ("confirm.accept", None, None, false),
+    ("confirm.cancel", None, None, false),
+    ("menu.left", None, None, false),
+    ("menu.right", None, None, false),
+    ("menu.up", None, None, false),
+    ("menu.down", None, None, false),
+    ("menu.page_up", None, None, false),
+    ("menu.page_down", None, None, false),
+    ("menu.accept", None, None, false),
+    ("menu.close", None, None, false),
+];
+
+/// 既定のキー割り当て (05 §3.3。ADR-0036、ADR-0046)。
+const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
+    (Context::Editor, "ctrl+s", "file.save"),
+    (Context::Editor, "ctrl+shift+s", "file.save_as"),
+    (Context::Editor, "ctrl+o", "file.open"),
+    (Context::Editor, "ctrl+z", "edit.undo"),
+    (Context::Editor, "ctrl+y", "edit.redo"),
+    (Context::Editor, "ctrl+shift+z", "edit.redo"),
+    (Context::Editor, "ctrl+f", "search.find"),
+    (Context::Editor, "ctrl+h", "search.replace"),
+    (Context::Editor, "f3", "search.next"),
+    (Context::Editor, "shift+f3", "search.previous"),
+    (Context::Editor, "ctrl+a", "edit.select_all"),
+    (Context::Editor, "ctrl+c", "edit.copy"),
+    (Context::Editor, "ctrl+x", "edit.cut"),
+    (Context::Editor, "ctrl+v", "edit.paste"),
+    (Context::Editor, "f10", "menu.open"),
+    (Context::Editor, "alt", "menu.open"),
+    (Context::Editor, "f1", "help.show"),
+    (Context::Editor, "ctrl+q", "app.quit"),
+    (Context::Editor, "left", "cursor.left"),
+    (Context::Editor, "right", "cursor.right"),
+    (Context::Editor, "up", "cursor.up"),
+    (Context::Editor, "down", "cursor.down"),
+    (Context::Editor, "home", "cursor.line_start"),
+    (Context::Editor, "end", "cursor.line_end"),
+    (Context::Editor, "pageup", "cursor.page_up"),
+    (Context::Editor, "pagedown", "cursor.page_down"),
+    (Context::Editor, "ctrl+left", "cursor.word_left"),
+    (Context::Editor, "ctrl+right", "cursor.word_right"),
+    (Context::Editor, "ctrl+home", "cursor.doc_start"),
+    (Context::Editor, "ctrl+end", "cursor.doc_end"),
+    (Context::Editor, "shift+left", "select.left"),
+    (Context::Editor, "shift+right", "select.right"),
+    (Context::Editor, "shift+up", "select.up"),
+    (Context::Editor, "shift+down", "select.down"),
+    (Context::Editor, "shift+home", "select.line_start"),
+    (Context::Editor, "shift+end", "select.line_end"),
+    (Context::Editor, "shift+pageup", "select.page_up"),
+    (Context::Editor, "shift+pagedown", "select.page_down"),
+    (Context::Editor, "ctrl+shift+left", "select.word_left"),
+    (Context::Editor, "ctrl+shift+right", "select.word_right"),
+    (Context::Editor, "ctrl+shift+home", "select.doc_start"),
+    (Context::Editor, "ctrl+shift+end", "select.doc_end"),
+    (Context::Editor, "backspace", "edit.delete_backward"),
+    (Context::Editor, "delete", "edit.delete_forward"),
+    (
+        Context::Editor,
+        "ctrl+backspace",
+        "edit.delete_word_backward",
+    ),
+    (Context::Editor, "ctrl+delete", "edit.delete_word_forward"),
+    (Context::Editor, "enter", "edit.newline"),
+    (Context::Editor, "tab", "edit.indent"),
+    (Context::Editor, "shift+tab", "edit.outdent"),
+    (Context::Editor, "esc", "view.cancel"),
+    (Context::Input, "enter", "input.accept"),
+    (Context::Input, "shift+enter", "input.accept_previous"),
+    (Context::Input, "esc", "input.cancel"),
+    (Context::Input, "tab", "input.next_field"),
+    (Context::Input, "shift+tab", "input.prev_field"),
+    (Context::Input, "left", "input.cursor_left"),
+    (Context::Input, "right", "input.cursor_right"),
+    (Context::Input, "home", "input.cursor_start"),
+    (Context::Input, "end", "input.cursor_end"),
+    (Context::Input, "backspace", "input.delete_backward"),
+    (Context::Input, "delete", "input.delete_forward"),
+    (Context::Input, "up", "input.candidate_prev"),
+    (Context::Input, "down", "input.candidate_next"),
+    (Context::Input, "ctrl+v", "edit.paste"),
+    (Context::Input, "alt+c", "search.toggle_case"),
+    (Context::Input, "alt+w", "search.toggle_word"),
+    (Context::Input, "alt+r", "search.toggle_regex"),
+    (Context::Input, "f3", "search.next"),
+    (Context::Input, "shift+f3", "search.previous"),
+    (Context::Input, "ctrl+alt+enter", "search.replace_all"),
+    (Context::Input, "alt+a", "search.replace_all"),
+    (Context::Input, "ctrl+q", "app.quit"),
+    (Context::Confirm, "left", "confirm.prev"),
+    (Context::Confirm, "up", "confirm.prev"),
+    (Context::Confirm, "shift+tab", "confirm.prev"),
+    (Context::Confirm, "right", "confirm.next"),
+    (Context::Confirm, "down", "confirm.next"),
+    (Context::Confirm, "tab", "confirm.next"),
+    (Context::Confirm, "enter", "confirm.accept"),
+    (Context::Confirm, "esc", "confirm.cancel"),
+    (Context::Menu, "left", "menu.left"),
+    (Context::Menu, "right", "menu.right"),
+    (Context::Menu, "up", "menu.up"),
+    (Context::Menu, "down", "menu.down"),
+    (Context::Menu, "pageup", "menu.page_up"),
+    (Context::Menu, "pagedown", "menu.page_down"),
+    (Context::Menu, "enter", "menu.accept"),
+    (Context::Menu, "esc", "menu.close"),
+    (Context::Menu, "f10", "menu.close"),
+    (Context::Menu, "alt", "menu.close"),
+    (Context::Menu, "f1", "menu.close"),
+];
+
+/// コマンドの登録簿。
+#[derive(Debug, Clone)]
+pub struct Registry {
+    specs: Vec<CommandSpec>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Registry {
+    /// v0.1 のコマンドを入れた登録簿。
+    pub fn new() -> Self {
+        let specs = BUILTINS
+            .iter()
+            .map(|(id, menu, schema, listed)| CommandSpec {
+                id: (*id).to_owned(),
+                menu: *menu,
+                args_schema: schema.map(str::to_owned),
+                listed: *listed,
+                extension: false,
+            })
+            .collect();
+        Self { specs }
+    }
+
+    /// 拡張がコマンドを登録する。同じ ID があれば断る。
+    pub fn register(&mut self, mut spec: CommandSpec) -> Result<(), String> {
+        if self.get(&spec.id).is_some() {
+            return Err(spec.id);
+        }
+        spec.extension = true;
+        self.specs.push(spec);
+        Ok(())
+    }
+
+    /// ID で探す。
+    pub fn get(&self, id: &str) -> Option<&CommandSpec> {
+        self.specs.iter().find(|s| s.id == id)
+    }
+
+    /// すべて (登録順)。
+    pub fn all(&self) -> &[CommandSpec] {
+        &self.specs
+    }
+}
+
+/// キー割り当ての1件。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Binding {
+    /// コマンド ID
+    pub command: String,
+    /// 引数
+    pub args: Value,
+}
+
+/// 利用者の割り当て (`keymap.toml` の `[[bind]]`) を読んだもの。
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserBinding {
+    /// `key`
+    pub key: String,
+    /// `command` (空なら既定を外す)
+    pub command: String,
+    /// `when` (省略は editor)
+    pub when: Option<String>,
+    /// `args`
+    pub args: Value,
+}
+
+/// キー割り当て。
+#[derive(Debug, Clone, Default)]
+pub struct Keymap {
+    map: BTreeMap<(Context, KeyChord), Binding>,
+}
+
+impl Keymap {
+    /// 既定の割り当て。
+    pub fn defaults() -> Self {
+        let mut map = BTreeMap::new();
+        for (ctx, key, cmd) in DEFAULT_KEYS {
+            let chord = KeyChord::parse(key).expect("既定のキーは読める");
+            map.insert(
+                (*ctx, chord),
+                Binding {
+                    command: (*cmd).to_owned(),
+                    args: Value::Null,
+                },
+            );
+        }
+        Self { map }
+    }
+
+    /// 利用者の割り当てを重ねる。読めないものは警告の文言として返す (05 §3.5)。
+    pub fn apply_user(&mut self, registry: &Registry, binds: &[UserBinding]) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for b in binds {
+            let Some(chord) = KeyChord::parse(&b.key) else {
+                warnings.push(format!("key={}", b.key));
+                continue;
+            };
+            let ctx = match b.when.as_deref() {
+                None => Context::Editor,
+                Some(w) => match Context::from_name(w) {
+                    Some(c) => c,
+                    None => {
+                        warnings.push(format!("when={w}"));
+                        continue;
+                    }
+                },
+            };
+            if b.command.is_empty() {
+                self.map.remove(&(ctx, chord));
+                continue;
+            }
+            if registry.get(&b.command).is_none() {
+                warnings.push(format!("command={}", b.command));
+                continue;
+            }
+            self.map.insert(
+                (ctx, chord),
+                Binding {
+                    command: b.command.clone(),
+                    args: b.args.clone(),
+                },
+            );
+        }
+        warnings
+    }
+
+    /// キーを解決する。
+    pub fn resolve(&self, ctx: Context, chord: &KeyChord) -> Option<&Binding> {
+        self.map.get(&(ctx, *chord))
+    }
+
+    /// コマンドに割り当てたキー (表示用)。引数つきの割り当ては含めない。
+    pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeyChord> {
+        self.map
+            .iter()
+            .filter(|((c, _), b)| *c == ctx && b.command == command && b.args.is_null())
+            .map(|((_, k), _)| *k)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use evo_ui::{KeyCode, KeyEvent, Modifiers};
+
+    #[test]
+    fn defaults_resolve() {
+        let km = Keymap::defaults();
+        let ev = KeyEvent::new(KeyCode::Char('s'), Modifiers::CTRL);
+        let b = km
+            .resolve(Context::Editor, &KeyChord::from_event(&ev))
+            .unwrap();
+        assert_eq!(b.command, "file.save");
+        let reg = Registry::new();
+        for (_, _, cmd) in DEFAULT_KEYS {
+            assert!(reg.get(cmd).is_some(), "{cmd} が登録簿にない");
+        }
+    }
+
+    #[test]
+    fn user_overlay() {
+        let reg = Registry::new();
+        let mut km = Keymap::defaults();
+        let w = km.apply_user(
+            &reg,
+            &[
+                UserBinding {
+                    key: "ctrl+y".into(),
+                    command: String::new(),
+                    when: None,
+                    args: Value::Null,
+                },
+                UserBinding {
+                    key: "ctrl+shift+e".into(),
+                    command: "file.reopen_with_encoding".into(),
+                    when: None,
+                    args: Value::object([("encoding", Value::from("shift_jis"))]),
+                },
+                UserBinding {
+                    key: "ctrl+k".into(),
+                    command: "no.such".into(),
+                    when: None,
+                    args: Value::Null,
+                },
+                UserBinding {
+                    key: "bad+key".into(),
+                    command: "edit.undo".into(),
+                    when: Some("menu".into()),
+                    args: Value::Null,
+                },
+            ],
+        );
+        assert_eq!(w.len(), 2);
+        let y = KeyChord::parse("ctrl+y").unwrap();
+        assert!(km.resolve(Context::Editor, &y).is_none());
+        let e = KeyChord::parse("ctrl+shift+e").unwrap();
+        assert_eq!(
+            km.resolve(Context::Editor, &e).unwrap().command,
+            "file.reopen_with_encoding"
+        );
+        assert_eq!(km.keys_for(Context::Editor, "edit.redo").len(), 1);
+    }
+}
