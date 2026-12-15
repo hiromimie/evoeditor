@@ -30,6 +30,7 @@ use evo_ui::{
 };
 
 pub use evo_core::encoding::TextEncoding;
+pub use evo_core::jobs::{LoadRequest, SaveRequest};
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;

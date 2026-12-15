@@ -283,12 +283,14 @@ dependencies = [
 name = "evoeditor"
 version = "0.1.0-dev"
 dependencies = [
+ "encoding_rs",
  "evo-app",
  "evo-platform",
  "evo-testkit",
  "evo-tui",
  "lexopt",
  "log",
+ "proptest",
 ]
 
 [[package]]

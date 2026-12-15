@@ -1,0 +1,42 @@
+# 週に1回と手動で回す重いジョブ (09 §4 の fuzz-long と bench)。
+name: scheduled
+
+on:
+  schedule:
+    - cron: "0 18 * * 6"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fuzz-long:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - run: cargo +nightly fuzz run roundtrip -- -max_total_time=1200
+      - run: cargo +nightly fuzz run edit_ops -- -max_total_time=1200
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
+  bench:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # CI の速度は揺れるので、結果は記録するだけで合否にしない (09 §5)
+      - run: cargo bench -p evoeditor --bench measure --locked | Tee-Object -FilePath bench.md
+        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench
+          path: bench.md

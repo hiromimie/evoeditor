@@ -1,0 +1,35 @@
+# fuzz (09 §3)。ワークスペースの外に置き、配布物に入れない。cargo-fuzz (nightly) で回す。
+[package]
+name = "evoeditor-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+evo-app = { path = "../crates/evo-app" }
+evo-tui = { path = "../crates/evo-tui" }
+evo-platform = { path = "../crates/evo-platform" }
+evo-testkit = { path = "../crates/evo-testkit" }
+
+# 本体のワークスペースに入れない
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "edit_ops"
+path = "fuzz_targets/edit_ops.rs"
+test = false
+doc = false
+bench = false

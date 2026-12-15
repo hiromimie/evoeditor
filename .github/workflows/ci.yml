@@ -86,5 +86,19 @@ jobs:
       - run: rustup toolchain install
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-about
+          tool: cargo-about,cargo-deny
+      # fuzz/ は別の設定で検査する (libfuzzer-sys の NCSA だけを認める。ADR-0049)
+      - run: cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml check licenses sources
       - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
+
+  fuzz-short:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - run: cargo +nightly fuzz run roundtrip -- -max_total_time=60
+      - run: cargo +nightly fuzz run edit_ops -- -max_total_time=60
