@@ -301,12 +301,11 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
                 }
             }
             StatusItem::Eol { name, mixed } => {
+                let name = name.to_ascii_uppercase();
                 if *mixed {
-                    right.push(
-                        tr.tr(&Message::new("tui-status-eol-mixed").arg("eol", name.as_str())),
-                    );
+                    right.push(tr.tr(&Message::new("tui-status-eol-mixed").arg("eol", name)));
                 } else {
-                    right.push(name.clone());
+                    right.push(name);
                 }
             }
             _ => {}

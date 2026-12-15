@@ -160,8 +160,26 @@ impl Terminal for WinTerminal {
     }
 
     fn is_supported_terminal(&self) -> bool {
-        std::env::var_os("WT_SESSION").is_some()
+        // 疑似コンソール (ConPTY) の上で動く端末 (Windows Terminal など) では、コンソールの
+        // ウィンドウは見えない疑似のもので、クラス名が違う。従来のコンソールだけを外す (ADR-0025)
+        std::env::var_os("WT_SESSION").is_some() || !is_legacy_console_window()
     }
+}
+
+/// コンソールのウィンドウが従来のコンソール (conhost) のものか。
+fn is_legacy_console_window() -> bool {
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    // SAFETY: 引数のない問い合わせ。
+    let hwnd = unsafe { GetConsoleWindow() };
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 64];
+    // SAFETY: hwnd はコンソールのウィンドウ。buf の長さを渡し、書かれた長さだけを読む。
+    let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    let name = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+    name == "ConsoleWindowClass"
 }
 
 impl Drop for WinTerminal {
