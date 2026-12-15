@@ -1,1 +1,42 @@
-//! evo-ui (M0 の骨組み)。
+//! evoeditor の境界型と、フロントエンドから見た窓口の trait [`Host`] (05)。
+//!
+//! 境界にはセルの座標もピクセルも色の値も入れない (05 B1)。位置は文書のバイト位置、
+//! 見た目は装飾の種類で表す。外部のクレートには依存しない (serde は任意の feature)。
+//! 列挙には `#[non_exhaustive]` を付ける (05 B8)。フロントエンドは知らない種類を無視する。
+
+mod event;
+mod host;
+mod message;
+mod shell;
+mod value;
+mod view;
+
+pub use event::{
+    CommandRequest, EditOrigin, Event, ImeEvent, Invoker, KeyCode, KeyEvent, Modifiers,
+    PasteSource, PointerButton, PointerEvent, PointerKind, ScrollAmount,
+};
+pub use host::{Capabilities, ClipboardRequest, ColorDepth, Effect, Host, Waker};
+pub use message::{Message, MessageArg, Notice, Severity};
+pub use shell::{
+    ConfirmModel, HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup,
+    MenuItem, MenuModel, ShellModel, StatusItem,
+};
+pub use value::Value;
+pub use view::{
+    ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, Gutter, ScrollInfo, Segment,
+    ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
+};
+
+/// 境界の契約の版番号 (ADR-0037)。互換を壊す変更で major、追加で minor を上げる。
+/// GUI の試作で境界を確かめるまでは 0.x にする (ADR-0048)。
+pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 1 };
+
+/// 契約の版番号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ContractVersion {
+    /// 互換を壊す変更で上げる
+    pub major: u16,
+    /// 追加で上げる
+    pub minor: u16,
+}

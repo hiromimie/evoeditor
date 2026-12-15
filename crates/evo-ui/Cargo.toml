@@ -10,6 +10,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"], optional = true }
+
+[features]
+# 境界型を直列化する (試験、リモート実行、外部からの操作。05 B2)
+serde = ["dep:serde"]
 
 
 [lints]

@@ -1,0 +1,221 @@
+//! シェルのモデル: 画面全体の構成 (05 §7)。
+
+use crate::message::{Message, Notice};
+use crate::view::ViewId;
+
+/// 画面全体の構成。v0.1 は編集の領域1つ、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ShellModel {
+    /// 編集の領域のビュー
+    pub editor: ViewId,
+    /// ステータスの項目
+    pub status: Vec<StatusItem>,
+    /// 入力欄 (検索、置換、パス)
+    pub input: Option<InputModel>,
+    /// 確認
+    pub confirm: Option<ConfirmModel>,
+    /// 利用者への表示
+    pub notice: Option<Notice>,
+    /// メニュー
+    pub menu: Option<MenuModel>,
+    /// ヘルプ
+    pub help: Option<HelpModel>,
+}
+
+/// ステータスの項目 (05 §7.3)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum StatusItem {
+    /// ファイル名 (制御文字を除いた後のもの)
+    FileName(String),
+    /// 名前のない新規の文書
+    Untitled,
+    /// diff の一時ビュー (見出し)
+    DiffTitle(Message),
+    /// 未保存の変更がある
+    Modified,
+    /// 文字コードと BOM
+    Encoding {
+        /// 文字コードの名前
+        name: String,
+        /// BOM の有無
+        bom: bool,
+    },
+    /// 新しく入力する改行
+    Eol {
+        /// `CRLF`、`LF`、`CR`
+        name: String,
+        /// 改行が混在しているか
+        mixed: bool,
+    },
+    /// 読み取り専用 (理由つき)
+    ReadOnly(Message),
+    /// 読み込み中
+    Loading {
+        /// 読んだバイト数
+        done: u64,
+        /// 全体のバイト数
+        total: u64,
+    },
+    /// 文字コードの推定の確度が低い
+    LowConfidence,
+    /// カーソルの位置 (1 から。列は書記素単位)
+    Position {
+        /// 行
+        line: u64,
+        /// 列
+        column: u64,
+    },
+    /// 検索の一致の数
+    Search {
+        /// 今の一致の番号 (1 から)
+        current: Option<u64>,
+        /// 一致の数
+        total: u64,
+        /// 上限で数えるのをやめたか (ADR-0048)
+        capped: bool,
+    },
+    /// スワップを書けない (NFR-108)
+    SwapUnavailable,
+}
+
+/// 入力欄。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct InputModel {
+    /// 種類
+    pub kind: InputKind,
+    /// 見出し
+    pub title: Message,
+    /// 欄 (置換は2つ)
+    pub fields: Vec<InputField>,
+    /// 入力を受けている欄の番号
+    pub active: usize,
+    /// 切り替え (大文字と小文字の区別など)
+    pub toggles: Vec<InputToggle>,
+    /// 補足
+    pub hint: Option<Message>,
+    /// 候補 (文字コードの名前など)
+    pub candidates: Vec<String>,
+}
+
+/// 入力欄の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum InputKind {
+    /// 検索
+    Find,
+    /// 置換
+    Replace,
+    /// 開くパス
+    OpenPath,
+    /// 保存するパス
+    SavePath,
+    /// 比べるファイルのパス
+    DiffPath,
+    /// 文字コードの名前
+    Encoding,
+}
+
+/// 1つの欄。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct InputField {
+    /// 名前
+    pub label: Message,
+    /// 文字列 (制御文字を除いた後のもの)
+    pub text: String,
+    /// カーソル (バイト)
+    pub cursor: usize,
+}
+
+/// 入力欄の切り替え。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct InputToggle {
+    /// 名前
+    pub label: Message,
+    /// 切り替えるコマンド
+    pub command: String,
+    /// キーの表示
+    pub key: Option<String>,
+    /// 入っているか
+    pub on: bool,
+}
+
+/// 確認 (05 §7.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ConfirmModel {
+    /// 文言
+    pub message: Message,
+    /// 詳しい内容 (diff の要約など。制御文字を除いた後のもの)
+    pub details: Vec<String>,
+    /// 選択肢 (文言とコマンド ID)
+    pub choices: Vec<(Message, String)>,
+    /// 選んでいる選択肢
+    pub selected: usize,
+}
+
+/// メニュー (05 §7.1.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MenuModel {
+    /// 見出しの列 (ファイル / 編集 / 検索 / 表示 / ヘルプ)
+    pub groups: Vec<MenuGroup>,
+    /// 開いている見出し
+    pub open: usize,
+    /// 選んでいる項目
+    pub selected: usize,
+}
+
+/// メニューの見出し。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MenuGroup {
+    /// 名前
+    pub label: Message,
+    /// 項目
+    pub items: Vec<MenuItem>,
+}
+
+/// メニューの項目。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MenuItem {
+    /// 名前
+    pub label: Message,
+    /// コマンド ID
+    pub command: String,
+    /// 今のキー割り当て (`Ctrl+S` など)
+    pub key: Option<String>,
+    /// 使えるか
+    pub enabled: bool,
+}
+
+/// F1 のヘルプ。コマンドの登録簿とキー割り当てから作る (05 §7.1.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct HelpModel {
+    /// 行
+    pub rows: Vec<HelpRow>,
+    /// 先頭に見えている行
+    pub scroll: u32,
+    /// 設定の場所など、末尾に添える行 (制御文字を除いた後のもの)
+    pub footer: Vec<Message>,
+}
+
+/// ヘルプの1行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct HelpRow {
+    /// コマンドの名前
+    pub label: Message,
+    /// コマンド ID
+    pub command: String,
+    /// キー
+    pub keys: Vec<String>,
+}

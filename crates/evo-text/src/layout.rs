@@ -1,0 +1,437 @@
+//! 表示桁と表示の規則 (05 §4.4、ADR-0031)。evo-layout を切り出すまでの置き場所 (02 §1.2)。
+//!
+//! 本文の書記素を、画面にどう出すか (そのまま、タブ、改行、制御文字の表記) に分け、
+//! 計測 trait で幅を数える。コアとフロントエンドが同じ関数を使うので、
+//! コアの問い合わせと描画の結果が一致する (05 B5)。v0.1 は折り返さない (FR-106 は v0.2)。
+
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthChar;
+
+use crate::text::Text;
+
+/// 表示の設定 (06 §6.4)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DisplayOptions {
+    /// タブの幅
+    pub tab_width: u32,
+    /// 東アジアの曖昧幅の文字を全角で数えるか
+    pub ambiguous_wide: bool,
+    /// 双方向テキストの制御文字を `<U+202E>` の形で見せるか
+    pub show_bidi_controls: bool,
+    /// 単独のゼロ幅の文字を `<U+200B>` の形で見せるか
+    pub show_zero_width: bool,
+}
+
+impl Default for DisplayOptions {
+    fn default() -> Self {
+        Self {
+            tab_width: 4,
+            ambiguous_wide: false,
+            show_bidi_controls: true,
+            show_zero_width: true,
+        }
+    }
+}
+
+/// 制御文字の表記の種類 (05 §5 の `ControlChar(kind)`)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ControlKind {
+    /// C0 の制御文字と DEL
+    C0,
+    /// C1 の制御文字と、改行にしない区切りの文字 (U+2028 など)
+    C1,
+    /// 双方向テキストの制御文字
+    Bidi,
+    /// 単独のゼロ幅の文字
+    ZeroWidth,
+    /// 不正な書記素と非文字
+    Invalid,
+}
+
+/// 書記素の見せ方。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Glyph {
+    /// そのまま描く
+    Text,
+    /// タブ (次のタブ位置までの空き)
+    Tab,
+    /// 改行 (描かない。幅 0)
+    Eol,
+    /// 仮想の文字で示す (`^[`、`<U+202E>`、点線の丸を補った文字)
+    Control {
+        /// 描く文字列 (制御文字を含まない)
+        repr: String,
+        /// 種類
+        kind: ControlKind,
+    },
+    /// 設定で隠した文字 (幅 0。方向の制御も効かせない)
+    Hidden,
+}
+
+/// 書記素の見せ方を決める。
+pub fn classify(g: &str, opts: &DisplayOptions) -> Glyph {
+    let mut chars = g.chars();
+    let Some(first) = chars.next() else {
+        return Glyph::Hidden;
+    };
+    let single = chars.next().is_none();
+    match first {
+        '\t' if single => return Glyph::Tab,
+        '\n' if single => return Glyph::Eol,
+        '\r' if single || g == "\r\n" => return Glyph::Eol,
+        _ => {}
+    }
+    if single {
+        if let Some(repr) = c0_repr(first) {
+            return Glyph::Control {
+                repr,
+                kind: ControlKind::C0,
+            };
+        }
+        if ('\u{80}'..='\u{9F}').contains(&first) || matches!(first, '\u{2028}' | '\u{2029}') {
+            return control_u(first, ControlKind::C1);
+        }
+        if is_bidi_control(first) {
+            return if opts.show_bidi_controls {
+                control_u(first, ControlKind::Bidi)
+            } else {
+                Glyph::Hidden
+            };
+        }
+        if is_zero_width(first) {
+            return if opts.show_zero_width {
+                control_u(first, ControlKind::ZeroWidth)
+            } else {
+                Glyph::Hidden
+            };
+        }
+        if is_noncharacter(first) {
+            return control_u(first, ControlKind::Invalid);
+        }
+    }
+    // 書記素の中に制御文字が入ることはない (UAX #29 は制御文字で必ず区切る) が、
+    // 念のため、制御文字を含む書記素は1文字ずつの表記にする
+    if g.chars().any(|c| c.is_control() || is_bidi_control(c)) {
+        let repr: String = g
+            .chars()
+            .map(|c| c0_repr(c).unwrap_or_else(|| format!("<U+{:04X}>", c as u32)))
+            .collect();
+        return Glyph::Control {
+            repr,
+            kind: ControlKind::Invalid,
+        };
+    }
+    // 前に基底の文字がない結合文字 (行頭や制御文字の直後) は、点線の丸を補う
+    if first.width() == Some(0) {
+        return Glyph::Control {
+            repr: format!("\u{25CC}{g}"),
+            kind: ControlKind::Invalid,
+        };
+    }
+    Glyph::Text
+}
+
+fn control_u(c: char, kind: ControlKind) -> Glyph {
+    Glyph::Control {
+        repr: format!("<U+{:04X}>", c as u32),
+        kind,
+    }
+}
+
+/// C0 と DEL の `^@` 形の表記。
+fn c0_repr(c: char) -> Option<String> {
+    let n = c as u32;
+    if n < 0x20 {
+        Some(format!("^{}", char::from_u32(n + 0x40)?))
+    } else if n == 0x7F {
+        Some("^?".to_owned())
+    } else {
+        None
+    }
+}
+
+/// 双方向テキストの制御文字 (05 §4.4)。
+pub fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// 単独で現れたときに見せるゼロ幅の文字。
+fn is_zero_width(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'
+            | '\u{200C}'
+            | '\u{200D}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{FEFF}'
+            | '\u{180E}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
+fn is_noncharacter(c: char) -> bool {
+    let n = c as u32;
+    (0xFDD0..=0xFDEF).contains(&n) || (n & 0xFFFE) == 0xFFFE
+}
+
+/// 計測 trait。TUI はセル幅、GUI はフォントの実測で実装する (ADR-0006)。
+pub trait Measure {
+    /// 描く文字列 (書記素1つか、制御文字の表記) の幅。
+    fn width(&self, s: &str) -> u32;
+    /// タブの1段の幅 (空白の幅 × タブの幅)。
+    fn tab_unit(&self, tab_width: u32) -> u32 {
+        tab_width.max(1)
+    }
+}
+
+/// 端末のセル幅で数える計測 (試験の固定幅の計測にも使う)。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CellMeasure {
+    /// 曖昧幅を全角で数えるか
+    pub ambiguous_wide: bool,
+}
+
+impl CellMeasure {
+    /// 書記素1つの幅。端末は書記素を1つの絵として描く前提で、先頭の文字の幅を使う。
+    pub fn grapheme_width(&self, g: &str) -> u32 {
+        let mut chars = g.chars();
+        let Some(first) = chars.next() else {
+            return 0;
+        };
+        let base = if self.ambiguous_wide {
+            first.width_cjk()
+        } else {
+            first.width()
+        }
+        .unwrap_or(1) as u32;
+        let rest = chars.as_str();
+        if base == 1 && (rest.contains('\u{FE0F}') || is_regional_pair(g)) {
+            return 2;
+        }
+        base.min(2)
+    }
+}
+
+fn is_regional_pair(g: &str) -> bool {
+    g.chars()
+        .filter(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(c))
+        .count()
+        >= 2
+}
+
+impl Measure for CellMeasure {
+    fn width(&self, s: &str) -> u32 {
+        s.graphemes(true).map(|g| self.grapheme_width(g)).sum()
+    }
+}
+
+/// 1つの書記素を並べた結果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedGlyph {
+    /// 本文のバイト位置
+    pub start: usize,
+    /// 本文のバイト数
+    pub len: usize,
+    /// 見せ方
+    pub glyph: Glyph,
+    /// 表示桁の始まり (行の始まりからの計測の単位)
+    pub col: u32,
+    /// 幅
+    pub width: u32,
+}
+
+/// 書記素の幅を求める。
+pub fn glyph_width(
+    g: &str,
+    glyph: &Glyph,
+    col: u32,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+) -> u32 {
+    match glyph {
+        Glyph::Text => m.width(g).max(if g.is_empty() { 0 } else { 1 }),
+        Glyph::Tab => {
+            let unit = m.tab_unit(opts.tab_width);
+            unit - (col % unit)
+        }
+        Glyph::Eol | Glyph::Hidden => 0,
+        Glyph::Control { repr, .. } => m.width(repr),
+    }
+}
+
+/// 本文の範囲 (1行の中) の書記素を順に並べ、`f` に渡す。`f` が false を返したら止める。
+/// `start_col` は範囲の始まりの表示桁 (タブの位置合わせに使う)。改行は `Glyph::Eol` で渡す。
+pub fn layout_range(
+    text: &Text,
+    range: std::ops::Range<usize>,
+    start_col: u32,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+    mut f: impl FnMut(PlacedGlyph) -> bool,
+) {
+    let mut col = start_col;
+    let mut pos = range.start;
+    // 塊の切れ目で書記素が切れないように、書記素の境界で区切った文字列を順に作る
+    let mut buf = String::new();
+    while pos < range.end {
+        let next = crate::grapheme::next_grapheme_boundary(text, pos).min(range.end);
+        if next <= pos {
+            break;
+        }
+        buf.clear();
+        for chunk in text.chunks(pos..next) {
+            buf.push_str(chunk);
+        }
+        let glyph = classify(&buf, opts);
+        let width = glyph_width(&buf, &glyph, col, opts, m);
+        let placed = PlacedGlyph {
+            start: pos,
+            len: next - pos,
+            glyph,
+            col,
+            width,
+        };
+        col += width;
+        if !f(placed) {
+            return;
+        }
+        pos = next;
+    }
+}
+
+/// 行の始まりから `pos` までの表示桁。
+pub fn column_of(text: &Text, pos: usize, opts: &DisplayOptions, m: &dyn Measure) -> u32 {
+    let line = text.line_of(pos);
+    let start = text.line_start(line);
+    let mut col = 0;
+    layout_range(text, start..pos, 0, opts, m, |g| {
+        col = g.col + g.width;
+        true
+    });
+    col
+}
+
+/// 行の中で、表示桁 `col` に当たる書記素の境界 (上下移動の sticky column に使う)。
+/// 書記素の途中に当たれば、その書記素の始まりを返す。
+pub fn pos_at_column(
+    text: &Text,
+    line: usize,
+    col: u32,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+) -> usize {
+    let start = text.line_start(line);
+    let end = text.line_end(line);
+    let mut result = end;
+    layout_range(text, start..end, 0, opts, m, |g| {
+        if g.col + g.width > col {
+            // 書記素の途中に当たれば、その書記素の始まりにする
+            result = g.start;
+            return false;
+        }
+        true
+    });
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> DisplayOptions {
+        DisplayOptions::default()
+    }
+
+    #[test]
+    fn control_reprs() {
+        let o = opts();
+        assert_eq!(
+            classify("\u{1b}", &o),
+            Glyph::Control {
+                repr: "^[".into(),
+                kind: ControlKind::C0
+            }
+        );
+        assert_eq!(
+            classify("\u{7f}", &o),
+            Glyph::Control {
+                repr: "^?".into(),
+                kind: ControlKind::C0
+            }
+        );
+        assert_eq!(
+            classify("\u{85}", &o),
+            Glyph::Control {
+                repr: "<U+0085>".into(),
+                kind: ControlKind::C1
+            }
+        );
+        assert_eq!(
+            classify("\u{202E}", &o),
+            Glyph::Control {
+                repr: "<U+202E>".into(),
+                kind: ControlKind::Bidi
+            }
+        );
+        let hidden = DisplayOptions {
+            show_bidi_controls: false,
+            show_zero_width: false,
+            ..o
+        };
+        assert_eq!(classify("\u{202E}", &hidden), Glyph::Hidden);
+        assert_eq!(classify("\u{200B}", &hidden), Glyph::Hidden);
+        assert_eq!(classify("\t", &o), Glyph::Tab);
+        assert_eq!(classify("\r\n", &o), Glyph::Eol);
+        assert_eq!(classify("あ", &o), Glyph::Text);
+        assert!(matches!(
+            classify("\u{301}", &o),
+            Glyph::Control {
+                kind: ControlKind::Invalid,
+                ..
+            }
+        ));
+        assert!(matches!(
+            classify("\u{FFFE}", &o),
+            Glyph::Control {
+                kind: ControlKind::Invalid,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn widths() {
+        let m = CellMeasure::default();
+        assert_eq!(m.width("a"), 1);
+        assert_eq!(m.width("あ"), 2);
+        assert_eq!(m.width("\u{3000}"), 2);
+        assert_eq!(m.width("e\u{301}"), 1);
+        assert_eq!(m.width("👨\u{200D}👩"), 2);
+        // 曖昧幅
+        assert_eq!(m.width("○"), 1);
+        assert_eq!(
+            CellMeasure {
+                ambiguous_wide: true
+            }
+            .width("○"),
+            2
+        );
+    }
+
+    #[test]
+    fn tabs_and_columns() {
+        let t = Text::from_str("a\tあ\tb\n");
+        let o = opts();
+        let m = CellMeasure::default();
+        assert_eq!(column_of(&t, 2, &o, &m), 4);
+        assert_eq!(column_of(&t, 5, &o, &m), 6);
+        assert_eq!(column_of(&t, 6, &o, &m), 8);
+        assert_eq!(pos_at_column(&t, 0, 5, &o, &m), 2);
+        assert_eq!(pos_at_column(&t, 0, 100, &o, &m), 7);
+    }
+}
