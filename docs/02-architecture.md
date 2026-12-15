@@ -68,6 +68,7 @@ hiromimie/evoeditor-pro (非公開)
 | evo-layout | evo-text の `layout` モジュール | evo-core と evo-tui の両方が使う。evo-tui は evo-core に依存できないので、両者より下に置く |
 | evo-diff、evo-encoding | evo-core のモジュール | I/O を持たず、v0.1 で使うのは主に evo-core と evo-app |
 | evo-i18n | evo-tui のモジュール | 翻訳はフロントエンドが行う (ADR-0012)。evo-gui の試作で共有が要るときに切り出す |
+| (設定と引数の解析) | 型と既定値、キーの文字列の解析は evo-core。TOML の読み込みと警告、雛形の書き出しは evo-app。コマンドラインは bins (lexopt) | 新しいクレートは作らない (確定、ADR-0048) |
 | (文言の置き場所) | evo-i18n (最初は evo-tui のモジュール) の `locales/ja/*.ftl` と `locales/en/*.ftl` | 実行ファイルに埋め込む。文言 ID は `領域-項目-詳細`。見つからなければ英語に戻る。言語は bins が決めて (設定の `ui.language`、`auto` なら `Locale` の OS の言語) evo-tui に渡す。`--help` は OS の言語で出す。日本語と英語のキーの一致は CI で調べる (09 §4、ADR-0046) |
 | evo-workspace、evo-syntax、evo-lsp、evo-vcs | v0.2 以降。始めから別のクレートにする | v0.1 の範囲外 (ADR-0020) |
 | evo-api、evo-ai、evo-automation | 有償版や AI 連携を始める前に作る。始めから別のクレートにする | v0.1 の範囲外 (ADR-0043、ADR-0045) |
@@ -262,7 +263,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 1. evo-text、evo-ui、evo-core の最小版と、ヘッドレスのフロントエンドを作る。
 2. TUI と GUI の試作を同時に作り、同じ表示モデルを `Host` 越しに両方で描く (GUI は捨てる前提でよい。公開側のワークスペースの外に置く。ADR-0045)。
 3. 境界で足りなかった点を直してから、境界型を安定させる。
-4. GPUI の安定性、Windows の IME、アクセシビリティを確かめる (OQ-05)。
+4. GPUI の安定性、Windows の IME、アクセシビリティを確かめる (OQ-05)。2 の GUI と 4 は v0.1 の後、有償版を始める前に行う (ADR-0048)。
 5. §3 のループで、たまった入力をまとめて処理したときに NFR-202 (16ms) に収まるかを測る (ADR-0026、ADR-0040)。
 
 ## 8. 未決事項
