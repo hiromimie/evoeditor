@@ -1,0 +1,538 @@
+//! ファイルシステム (06 §2、§3)。
+//!
+//! 基本の操作だけを持つ。保存と読み込みの手順は evo-app が、この trait の操作を組み合わせて
+//! 行う (04 §5)。evo-testkit の偽物で、操作ごとに失敗を注入できる (09 §2.3)。
+
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// ファイル ID (ボリュームのシリアル番号と ID)。
+pub type FileId = (u64, u128);
+
+/// メタデータ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Meta {
+    /// 大きさ
+    pub size: u64,
+    /// 更新時刻 (Windows では 1601 年からの 100 ナノ秒)
+    pub modified: Option<u64>,
+    /// ファイル ID。信用できないファイルシステムでは `None` (ADR-0044)
+    pub file_id: Option<FileId>,
+    /// ハードリンクの数
+    pub links: u32,
+    /// 読み取り専用の属性
+    pub readonly: bool,
+    /// フォルダ
+    pub is_dir: bool,
+    /// EFS で暗号化されている
+    pub encrypted: bool,
+    /// 時刻の精度が粗いファイルシステム (FAT など)
+    pub coarse_time: bool,
+}
+
+/// 失敗の種類 (04 §5.3 の表の行に対応する)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FsErrorKind {
+    /// ない
+    NotFound,
+    /// 権限がない
+    AccessDenied,
+    /// ほかのプログラムが使っている
+    Sharing,
+    /// 空き容量の不足
+    DiskFull,
+    /// フォルダだった
+    IsDirectory,
+    /// すでにある
+    Exists,
+    /// パスが長すぎる、名前が不正
+    BadPath,
+    /// 予約名 (`CON` など)
+    ReservedName,
+    /// 置き換え: 元のファイルを消せなかった (元のまま)
+    ReplaceUnableToRemove,
+    /// 置き換え: 一時ファイルを移せなかった (両方とも元の名前のまま)
+    ReplaceUnableToMove,
+    /// 置き換え: 元のファイルはバックアップの名前に移り、一時ファイルは元の名前のまま
+    ReplaceUnableToMove2,
+    /// そのほか
+    Other,
+}
+
+/// 失敗。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsError {
+    /// 種類
+    pub kind: FsErrorKind,
+    /// OS のエラーコード
+    pub code: Option<i32>,
+    /// OS のエラー文 (表示の前に制御文字を除く)
+    pub message: String,
+}
+
+impl FsError {
+    /// 作る。
+    pub fn new(kind: FsErrorKind) -> Self {
+        Self {
+            kind,
+            code: None,
+            message: String::new(),
+        }
+    }
+
+    /// io::Error から作る。
+    pub fn from_io(e: &io::Error) -> Self {
+        let code = e.raw_os_error();
+        let kind = match code {
+            Some(2 | 3 | 15 | 53 | 67) => FsErrorKind::NotFound,
+            Some(5 | 19) => FsErrorKind::AccessDenied,
+            Some(32 | 33) => FsErrorKind::Sharing,
+            Some(39 | 112) => FsErrorKind::DiskFull,
+            Some(80 | 183) => FsErrorKind::Exists,
+            Some(123 | 161 | 206) => FsErrorKind::BadPath,
+            Some(1175) => FsErrorKind::ReplaceUnableToRemove,
+            Some(1176) => FsErrorKind::ReplaceUnableToMove,
+            Some(1177) => FsErrorKind::ReplaceUnableToMove2,
+            Some(267) => FsErrorKind::IsDirectory,
+            _ => match e.kind() {
+                io::ErrorKind::NotFound => FsErrorKind::NotFound,
+                io::ErrorKind::PermissionDenied => FsErrorKind::AccessDenied,
+                io::ErrorKind::AlreadyExists => FsErrorKind::Exists,
+                io::ErrorKind::IsADirectory => FsErrorKind::IsDirectory,
+                io::ErrorKind::StorageFull => FsErrorKind::DiskFull,
+                _ => FsErrorKind::Other,
+            },
+        };
+        Self {
+            kind,
+            code,
+            message: e.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for FsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.message.is_empty() {
+            write!(f, "{:?}", self.kind)
+        } else {
+            f.write_str(&self.message)
+        }
+    }
+}
+
+impl std::error::Error for FsError {}
+
+impl From<io::Error> for FsError {
+    fn from(e: io::Error) -> Self {
+        Self::from_io(&e)
+    }
+}
+
+/// 結果。
+pub type FsResult<T> = Result<T, FsError>;
+
+/// 読むためのハンドル。
+pub trait ReadHandle: Send {
+    /// 読む。0 なら終わり。
+    fn read(&mut self, buf: &mut [u8]) -> FsResult<usize>;
+    /// ハンドル経由のメタデータ。
+    fn meta(&self) -> FsResult<Meta>;
+}
+
+/// 書くためのハンドル。
+pub trait WriteHandle: Send {
+    /// すべて書く。
+    fn write_all(&mut self, buf: &[u8]) -> FsResult<()>;
+    /// ディスクへ書き出す (`FlushFileBuffers`)。
+    fn flush(&mut self) -> FsResult<()>;
+    /// 長さを今の位置に合わせる (`SetEndOfFile`)。
+    fn truncate_here(&mut self) -> FsResult<()>;
+    /// ハンドル経由のメタデータ。
+    fn meta(&self) -> FsResult<Meta>;
+}
+
+/// ファイルシステム。
+pub trait FileSystem: Send + Sync {
+    /// 読むために開く (共有モードはすべて許す。06 §3.2)。
+    fn open_read(&self, path: &Path) -> FsResult<Box<dyn ReadHandle>>;
+    /// 既存のファイルを、切り詰めずに書くために開く (直接書く。04 §5.2)。
+    fn open_write(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>>;
+    /// 新しく作る。あれば失敗する。
+    fn create_new(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>>;
+    /// メタデータ (リンクをたどる)。
+    fn metadata(&self, path: &Path) -> FsResult<Meta>;
+    /// あるか。
+    fn exists(&self, path: &Path) -> bool {
+        self.metadata(path).is_ok()
+    }
+    /// `target` を `replacement` で置き換え、元を `backup` に退避する (`ReplaceFileW`)。
+    fn replace(&self, target: &Path, replacement: &Path, backup: &Path) -> FsResult<()>;
+    /// 名前を変える。`overwrite` が偽ならあるときに失敗する。
+    fn rename(&self, from: &Path, to: &Path, overwrite: bool) -> FsResult<()>;
+    /// コピーする。
+    fn copy(&self, from: &Path, to: &Path) -> FsResult<()>;
+    /// 消す。
+    fn remove(&self, path: &Path) -> FsResult<()>;
+    /// フォルダを作る。`private` なら本人だけが使える権限にする (ADR-0030)。
+    fn create_dir_all(&self, path: &Path, private: bool) -> FsResult<()>;
+    /// フォルダの中のファイル (フォルダを除く)。
+    fn list_files(&self, dir: &Path) -> FsResult<Vec<PathBuf>>;
+    /// 読み取り専用の属性を変える。
+    fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()>;
+    /// 実体のパス (シンボリックリンクとジャンクションをたどる)。
+    fn final_path(&self, path: &Path) -> FsResult<PathBuf>;
+    /// EFS で暗号化する。対応しなければ何もしない。
+    fn encrypt(&self, path: &Path) -> FsResult<()>;
+}
+
+/// 予約名か、末尾が点か空白の名前か (06 §3.1)。
+pub fn is_reserved_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if name.ends_with('.') || name.ends_with(' ') {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+        && upper.len() == 4
+        && matches!(upper.chars().nth(3), Some('1'..='9' | '¹' | '²' | '³')))
+}
+
+/// 本物のファイルシステム。
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OsFs;
+
+impl OsFs {
+    /// 作る。
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[derive(Debug)]
+struct OsFile {
+    file: std::fs::File,
+}
+
+impl ReadHandle for OsFile {
+    fn read(&mut self, buf: &mut [u8]) -> FsResult<usize> {
+        use std::io::Read;
+        loop {
+            match self.file.read(buf) {
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    fn meta(&self) -> FsResult<Meta> {
+        file_meta(&self.file)
+    }
+}
+
+impl WriteHandle for OsFile {
+    fn write_all(&mut self, buf: &[u8]) -> FsResult<()> {
+        use std::io::Write;
+        Ok(self.file.write_all(buf)?)
+    }
+
+    fn flush(&mut self) -> FsResult<()> {
+        Ok(self.file.sync_all()?)
+    }
+
+    fn truncate_here(&mut self) -> FsResult<()> {
+        use std::io::Seek;
+        let pos = self.file.stream_position()?;
+        Ok(self.file.set_len(pos)?)
+    }
+
+    fn meta(&self) -> FsResult<Meta> {
+        file_meta(&self.file)
+    }
+}
+
+fn check_reserved(path: &Path) -> FsResult<()> {
+    if cfg!(windows) && is_reserved_name(path) {
+        return Err(FsError::new(FsErrorKind::ReservedName));
+    }
+    Ok(())
+}
+
+impl FileSystem for OsFs {
+    fn open_read(&self, path: &Path) -> FsResult<Box<dyn ReadHandle>> {
+        check_reserved(path)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            o.share_mode(7);
+        }
+        let file = o.open(path)?;
+        if file.metadata()?.is_dir() {
+            return Err(FsError::new(FsErrorKind::IsDirectory));
+        }
+        Ok(Box::new(OsFile { file }))
+    }
+
+    fn open_write(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        check_reserved(path)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            o.share_mode(1);
+        }
+        Ok(Box::new(OsFile {
+            file: o.open(path)?,
+        }))
+    }
+
+    fn create_new(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        check_reserved(path)?;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .read(true)
+            .create_new(true)
+            .open(path)?;
+        Ok(Box::new(OsFile { file }))
+    }
+
+    fn metadata(&self, path: &Path) -> FsResult<Meta> {
+        let mut o = std::fs::OpenOptions::new();
+        o.read(false).write(false);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_READ_ATTRIBUTES、フォルダも開けるよう FILE_FLAG_BACKUP_SEMANTICS
+            o.access_mode(0x80).share_mode(7).custom_flags(0x0200_0000);
+        }
+        #[cfg(not(windows))]
+        {
+            o.read(true);
+        }
+        let file = o.open(path)?;
+        file_meta(&file)
+    }
+
+    fn replace(&self, target: &Path, replacement: &Path, backup: &Path) -> FsResult<()> {
+        #[cfg(windows)]
+        {
+            crate::win::fs::replace_file(target, replacement, backup)
+        }
+        #[cfg(not(windows))]
+        {
+            if !target.exists() {
+                return Err(FsError::new(FsErrorKind::NotFound));
+            }
+            std::fs::hard_link(target, backup)?;
+            std::fs::rename(replacement, target)?;
+            Ok(())
+        }
+    }
+
+    fn rename(&self, from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
+        check_reserved(to)?;
+        #[cfg(windows)]
+        {
+            crate::win::fs::move_file(from, to, overwrite)
+        }
+        #[cfg(not(windows))]
+        {
+            if !overwrite && to.exists() {
+                return Err(FsError::new(FsErrorKind::Exists));
+            }
+            Ok(std::fs::rename(from, to)?)
+        }
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> FsResult<()> {
+        std::fs::copy(from, to)?;
+        Ok(())
+    }
+
+    fn remove(&self, path: &Path) -> FsResult<()> {
+        Ok(std::fs::remove_file(path)?)
+    }
+
+    fn create_dir_all(&self, path: &Path, private: bool) -> FsResult<()> {
+        if path.is_dir() {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        #[cfg(windows)]
+        {
+            crate::win::fs::create_dir(path, private)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = private;
+            match std::fs::create_dir(path) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+                r => Ok(r?),
+            }
+        }
+    }
+
+    fn list_files(&self, dir: &Path) -> FsResult<Vec<PathBuf>> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            if e.file_type()?.is_file() {
+                out.push(e.path());
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()> {
+        let mut p = std::fs::metadata(path)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        p.set_readonly(readonly);
+        Ok(std::fs::set_permissions(path, p)?)
+    }
+
+    fn final_path(&self, path: &Path) -> FsResult<PathBuf> {
+        let p = std::fs::canonicalize(path)?;
+        Ok(strip_verbatim(&p))
+    }
+
+    fn encrypt(&self, path: &Path) -> FsResult<()> {
+        #[cfg(windows)]
+        {
+            crate::win::fs::encrypt(path)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = path;
+            Ok(())
+        }
+    }
+}
+
+/// `\\?\` の形を、利用者に見せる形へ戻す。
+pub fn strip_verbatim(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+fn file_meta(file: &std::fs::File) -> FsResult<Meta> {
+    #[cfg(windows)]
+    {
+        crate::win::fs::handle_meta(file)
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = file.metadata()?;
+        Ok(Meta {
+            size: m.len(),
+            modified: Some((m.mtime() as u64) * 10_000_000 + (m.mtime_nsec() as u64) / 100),
+            file_id: Some((m.dev(), u128::from(m.ino()))),
+            links: m.nlink() as u32,
+            readonly: m.permissions().readonly(),
+            is_dir: m.is_dir(),
+            encrypted: false,
+            coarse_time: false,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserved_names() {
+        for n in ["CON", "con.txt", "NUL", "COM1", "lpt9.log", "a.", "b "] {
+            assert!(is_reserved_name(Path::new(n)), "{n}");
+        }
+        for n in ["CONX", "COM0", "a.txt", "console"] {
+            assert!(!is_reserved_name(Path::new(n)), "{n}");
+        }
+    }
+
+    #[test]
+    fn verbatim() {
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\C:\a\b")),
+            PathBuf::from(r"C:\a\b")
+        );
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\UNC\srv\s\a")),
+            PathBuf::from(r"\\srv\s\a")
+        );
+    }
+
+    #[test]
+    fn os_fs_roundtrip() {
+        let base = std::env::var_os("EVO_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("evo-platform-fs-{}", std::process::id()));
+        let fs = OsFs::new();
+        fs.create_dir_all(&base, true).unwrap();
+        let a = base.join("a.txt");
+        let t = base.join("a.tmp");
+        let b = base.join("a.bak");
+        let mut w = fs.create_new(&a).unwrap();
+        w.write_all(b"old").unwrap();
+        w.flush().unwrap();
+        drop(w);
+        assert!(fs.create_new(&a).is_err());
+        let m1 = fs.metadata(&a).unwrap();
+        assert_eq!(m1.size, 3);
+        assert_eq!(m1.links, 1);
+        let mut w = fs.create_new(&t).unwrap();
+        w.write_all(b"new!").unwrap();
+        w.flush().unwrap();
+        drop(w);
+        fs.replace(&a, &t, &b).unwrap();
+        let mut r = fs.open_read(&a).unwrap();
+        let mut buf = [0u8; 16];
+        let n = r.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"new!");
+        drop(r);
+        assert!(fs.exists(&b));
+        assert!(!fs.exists(&t));
+        let m2 = fs.metadata(&a).unwrap();
+        if m1.file_id.is_some() {
+            assert_ne!(m1.file_id, m2.file_id, "置き換えで ID が変わる");
+        }
+        let e = fs.replace(&base.join("none"), &b, &t).unwrap_err();
+        assert_eq!(e.kind, FsErrorKind::NotFound);
+        assert_eq!(fs.list_files(&base).unwrap().len(), 2);
+        // 直接書く
+        let mut w = fs.open_write(&a).unwrap();
+        w.write_all(b"xy").unwrap();
+        w.truncate_here().unwrap();
+        w.flush().unwrap();
+        drop(w);
+        assert_eq!(fs.metadata(&a).unwrap().size, 2);
+        fs.set_readonly(&a, true).unwrap();
+        assert!(fs.metadata(&a).unwrap().readonly);
+        fs.set_readonly(&a, false).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+}

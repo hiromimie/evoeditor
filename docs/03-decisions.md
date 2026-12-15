@@ -311,6 +311,7 @@
 - **決定**: crossterm は Windows ではコンソールの API で入力を読むため、bracketed paste に対応していない可能性が高い。M1 の最初に実機で確かめる。使えなければ、`ENABLE_VIRTUAL_TERMINAL_INPUT` で VT の入力を受け取り、bracketed paste を含めて自前で解釈する処理を evo-platform の `Terminal` の実装に持つ (ADR-0019 の「足りない箇所は自前に置き換える」の具体)。
 - **注意**: VT の入力に切り替えると、Ctrl+H と Backspace のように区別できないキーの組が出る。M1 の確認に含め、必要ならキー割り当ての既定を見直す。
 - **理由**: 貼り付けが1文字ずつのキー入力として届くと、1MB の貼り付けが約100万回の処理になり、undo も細かく分かれるため。
+- **追記** (2026-12-16): crossterm 0.29 は Windows で `Paste` を出さない (ソースで確かめた)。そこで Windows の `Terminal` は crossterm を使わず、`ENABLE_VIRTUAL_TERMINAL_INPUT` で受け取った列を evo-platform の自前の解釈器 (`vt`) で読む。Alt だけを押して離す操作 (05 §3.3 のメニュー) と、Ctrl+H と Backspace の区別のため、win32-input-mode (`CSI ? 9001 h`) も要求し、届けばその列も解釈する。届かない端末では、Ctrl+H は Backspace と区別できず、Alt だけの操作は F10 で代える。どちらで届くかは実機の確認に含める (docs/manual-checks.md)。Windows 以外は当面 crossterm で読む (型の検査だけ)。
 
 ## ADR-0035 構成とデータの流れ
 
