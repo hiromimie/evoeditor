@@ -159,7 +159,7 @@ pub trait Terminal: Send {
 /// 画面の設定を入れる列 (代替画面、bracketed paste、マウス、フォーカス)。
 pub(crate) const ENTER_SEQ: &str = "\u{1b}[?1049h\u{1b}[?2004h\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h\u{1b}[?1004h\u{1b}[?9001h\u{1b}[H\u{1b}[2J";
 /// 画面の設定を戻す列。
-pub(crate) const LEAVE_SEQ: &str = "\u{1b}[?9001l\u{1b}[?1004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l\u{1b}[?2004l\u{1b}[0m\u{1b}[?25h\u{1b}[0 q\u{1b}[?1049l";
+pub const LEAVE_SEQ: &str = "\u{1b}[?9001l\u{1b}[?1004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l\u{1b}[?2004l\u{1b}[0m\u{1b}[?25h\u{1b}[0 q\u{1b}[?1049l";
 
 /// 端末を開く。
 pub fn open_terminal() -> io::Result<Box<dyn Terminal>> {

@@ -67,11 +67,16 @@ impl LineBuilder {
         decos: Vec<Decoration>,
         is_virtual: bool,
     ) {
+        // 本文と同じ文字列の区間だけをつなぐ (タブの空白はつながない。フロントエンドが
+        // 区間の中の位置を書記素で数えられるように)
         if !is_virtual
+            && text.len() == source.len()
             && let Some(c) = self.cur.as_mut()
             && !c.is_virtual
             && c.decorations == decos
-            && c.source.as_ref().is_some_and(|s| s.end == source.start)
+            && c.source
+                .as_ref()
+                .is_some_and(|s| s.end == source.start && s.len() == c.text.len())
         {
             c.text.push_str(text);
             c.width += width;

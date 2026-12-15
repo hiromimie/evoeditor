@@ -1,5 +1,244 @@
-//! evoeditor の実行ファイル。組み立てだけを行う (02 §1.1)。
+//! evoeditor の実行ファイル。組み立てだけを行う (02 §1.1)。起動の順序は 04 §8.2。
 
-fn main() {
-    println!("evoeditor {}", env!("CARGO_PKG_VERSION"));
+use std::ffi::OsString;
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Instant;
+
+use evo_app::ui::{Capabilities, Host as _, Message, Notice};
+use evo_app::{App, AppOptions, TextEncoding, UiLanguage};
+use evo_platform::{Dirs, FileSystem, OsClipboard, OsFs};
+use evo_tui::{CellMeasure, Lang, Tui, TuiOptions};
+
+const PRODUCT: &str = "evoeditor";
+
+/// コマンドラインの引数 (04 §8.1)。
+#[derive(Debug, Default)]
+struct Args {
+    files: Vec<PathBuf>,
+    encoding: Option<String>,
+    version: bool,
+    help: bool,
+    log: bool,
+}
+
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    use lexopt::prelude::*;
+    let mut p = lexopt::Parser::from_args(args);
+    let mut a = Args::default();
+    while let Some(arg) = p.next().map_err(|e| e.to_string())? {
+        match arg {
+            Long("version") | Short('V') => a.version = true,
+            Long("help") | Short('h') => a.help = true,
+            Long("log") => a.log = true,
+            Long("encoding") => {
+                let v = p.value().map_err(|e| e.to_string())?;
+                a.encoding = Some(v.to_string_lossy().into_owned());
+            }
+            Value(v) => a.files.push(PathBuf::from(v)),
+            other => return Err(other.unexpected().to_string()),
+        }
+    }
+    Ok(a)
+}
+
+fn ui_lang(setting: &UiLanguage) -> Lang {
+    match setting {
+        UiLanguage::Ja => Lang::Ja,
+        UiLanguage::En => Lang::En,
+        _ => Lang::from_tag(evo_platform::system_language().as_deref()),
+    }
+}
+
+fn usage(tr_ja: bool, config: &str) -> String {
+    if tr_ja {
+        format!(
+            "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル]\n\n\
+             オプション:\n  --encoding <名前>  判定をせず、この文字コードで開く (shift_jis、euc-jp、utf-16le など)\n  \
+             --log              PC ごとの場所にログを書く\n  --version          版と設定の場所を出す\n  \
+             --help             この説明を出す\n\n設定の場所: {config}\n",
+            ver = env!("CARGO_PKG_VERSION")
+        )
+    } else {
+        format!(
+            "evoeditor {ver}\n\nUsage: evoeditor [options] [file]\n\n\
+             Options:\n  --encoding <name>  Open with this encoding without detection (shift_jis, euc-jp, utf-16le, ...)\n  \
+             --log              Write a log to the per-PC folder\n  --version          Print the version and the settings folder\n  \
+             --help             Print this help\n\nSettings folder: {config}\n",
+            ver = env!("CARGO_PKG_VERSION")
+        )
+    }
+}
+
+fn main() -> ExitCode {
+    let lang = Lang::from_tag(evo_platform::system_language().as_deref());
+    let ja = lang == Lang::Ja;
+    let dirs = Dirs::detect(PRODUCT);
+    let config_shown = dirs
+        .as_ref()
+        .map(|d| d.config.display().to_string())
+        .unwrap_or_default();
+
+    // 1. 引数
+    let args = match parse_args(std::env::args_os().skip(1)) {
+        Ok(a) => a,
+        Err(e) => {
+            if ja {
+                eprintln!(
+                    "evoeditor: 引数が正しくありません: {e}\n`evoeditor --help` で使い方を見られます。"
+                );
+            } else {
+                eprintln!("evoeditor: invalid argument: {e}\nRun `evoeditor --help` for usage.");
+            }
+            return ExitCode::from(2);
+        }
+    };
+    if args.help {
+        print!("{}", usage(ja, &config_shown));
+        return ExitCode::SUCCESS;
+    }
+    if args.version {
+        println!("evoeditor {}", env!("CARGO_PKG_VERSION"));
+        if ja {
+            println!("設定の場所: {config_shown}");
+        } else {
+            println!("Settings folder: {config_shown}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    if let Some(name) = &args.encoding
+        && TextEncoding::from_label(name).is_none()
+    {
+        if ja {
+            eprintln!("evoeditor: 知らない文字コードです: {name}");
+        } else {
+            eprintln!("evoeditor: unknown encoding: {name}");
+        }
+        return ExitCode::from(2);
+    }
+    let Some(dirs) = dirs else {
+        eprintln!("evoeditor: cannot find the executable folder");
+        return ExitCode::FAILURE;
+    };
+    match run(args, dirs) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("evoeditor: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
+    let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
+
+    // 4. 設定の場所と設定
+    let writable = evo_app::prepare_dirs(fs.as_ref(), &dirs);
+    let (settings, binds, mut warnings) =
+        evo_app::config::load_from(fs.as_ref(), &dirs.config, writable);
+
+    // 5. ログ (--log のときだけ)
+    if args.log
+        && let Err(e) = evo_app::logger::init(&dirs.logs())
+    {
+        warnings.push(
+            Message::new("notice-open-failed")
+                .arg("path", dirs.logs().display().to_string())
+                .arg("reason", e.to_string()),
+        );
+    }
+    log::info!("evoeditor {} を起動", env!("CARGO_PKG_VERSION"));
+
+    let lang = ui_lang(&settings.ui_language);
+    let measure = CellMeasure {
+        ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
+    };
+    let expire = settings.swap_expire_days;
+    let mut app = App::new(AppOptions {
+        fs: fs.clone(),
+        dirs: dirs.clone(),
+        settings,
+        binds,
+        warnings,
+        capabilities: Capabilities::default(),
+        clock: Box::new(Instant::now),
+    });
+    app.set_help_footer(vec![
+        Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
+    ]);
+
+    // 2. panic のフックと、コンソールを閉じる処理 (渡し済みのスワップを書き終えるのを待つ)
+    let swap = app.swap_handle();
+    let swap2 = swap.clone();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        swap2.wait_idle(evo_app::CLOSE_WAIT);
+        let mut out = std::io::stdout();
+        let _ = out.write_all(evo_platform::LEAVE_SEQ.as_bytes());
+        let _ = out.flush();
+        log::error!("panic: {info}");
+        default_hook(info);
+    }));
+    let swap3 = swap.clone();
+    evo_platform::set_close_handler(Box::new(move || {
+        swap3.wait_idle(evo_app::CLOSE_WAIT);
+    }));
+
+    // 3. 端末
+    let mut term = evo_platform::open_terminal()?;
+    if !term.is_supported_terminal() {
+        app.notify(Notice::warning(Message::new("tui-legacy-console")));
+    }
+
+    // 6. 復旧
+    app.startup_recovery(expire);
+
+    // 7. 引数のファイル
+    let mut first_events = Vec::new();
+    if let Some(path) = args.files.first() {
+        first_events.push(App::open_event(path, args.encoding.as_deref()));
+    }
+    if args.files.len() > 1 {
+        let rest: Vec<String> = args.files[1..]
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        log::info!("開かなかった引数: {}", rest.len());
+        app.notify(Notice::warning(
+            Message::new("tui-extra-files").arg("files", rest.join(", ")),
+        ));
+    }
+    let _ = app.handle(first_events);
+
+    // 8. 画面
+    let tui = Tui::new(TuiOptions { lang, measure });
+    app.set_waker(tui.waker());
+    let mut clipboard = OsClipboard::new();
+    let result = tui.run(&mut app, term.as_mut(), &mut clipboard, App::next_deadline);
+    swap.wait_idle(evo_app::CLOSE_WAIT);
+    term.restore();
+    log::info!("終了");
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(v: &[&str]) -> Result<Args, String> {
+        parse_args(v.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn args() {
+        let a = parse(&["--encoding", "shift_jis", "a.txt", "--log"]).unwrap();
+        assert_eq!(a.encoding.as_deref(), Some("shift_jis"));
+        assert_eq!(a.files, vec![PathBuf::from("a.txt")]);
+        assert!(a.log);
+        assert!(parse(&["--nope"]).is_err());
+        assert!(parse(&["--encoding"]).is_err());
+        assert!(parse(&["--version"]).unwrap().version);
+    }
 }

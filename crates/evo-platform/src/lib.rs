@@ -18,7 +18,7 @@ pub use fs::{
     FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle, now_file_time,
 };
 pub use terminal::{
-    Key, KeyMods, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
+    Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
 };
 
 /// クリップボード (06 §5)。

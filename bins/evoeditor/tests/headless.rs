@@ -1,0 +1,179 @@
+//! 端末なしで、アプリと TUI の描画と入力をつないで確かめる (09 §2 の画面の試験)。
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use evo_app::ui::{Capabilities, Host};
+use evo_app::{App, AppOptions, Settings};
+use evo_platform::{Dirs, FileSystem, Key, KeyMods, MouseButton, MouseKind, TermEvent};
+use evo_testkit::FakeFs;
+use evo_tui::screen::CursorState;
+use evo_tui::{CellMeasure, Frontend, Lang};
+
+struct Harness {
+    app: App,
+    fe: Frontend,
+    fs: Arc<FakeFs>,
+}
+
+impl Harness {
+    fn new(lang: Lang, w: u16, h: u16) -> Self {
+        let fs = Arc::new(FakeFs::new());
+        fs.mkdir("C:\\app\\evoeditor-config");
+        fs.mkdir("C:\\local");
+        fs.mkdir("C:\\work");
+        let dyn_fs: Arc<dyn FileSystem> = fs.clone();
+        let dirs = Dirs::at("C:\\app\\evoeditor-config", "C:\\local");
+        evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
+        let mut app = App::new(AppOptions {
+            fs: dyn_fs,
+            dirs,
+            settings: Settings::default(),
+            binds: Vec::new(),
+            warnings: Vec::new(),
+            capabilities: Capabilities::default(),
+            clock: Box::new(Instant::now),
+        });
+        app.disable_job_threads();
+        let fe = Frontend::new(lang, CellMeasure::default(), w, h);
+        let mut hs = Self { app, fe, fs };
+        hs.render();
+        hs
+    }
+
+    fn send(&mut self, evs: Vec<TermEvent>) {
+        let mut out = Vec::new();
+        for e in evs {
+            out.extend(self.fe.map_input(e));
+        }
+        let _ = self.app.handle(out);
+        self.render();
+    }
+
+    fn key(&mut self, k: Key, m: KeyMods) {
+        self.send(vec![TermEvent::Key(k, m)]);
+    }
+
+    fn typ(&mut self, s: &str) {
+        let evs = s
+            .chars()
+            .map(|c| TermEvent::Key(Key::Char(c), KeyMods::default()))
+            .collect();
+        self.send(evs);
+    }
+
+    fn render(&mut self) -> String {
+        self.fe.render(&mut self.app)
+    }
+
+    fn row(&self, y: u16) -> String {
+        self.fe.screen().unwrap().row_text(y)
+    }
+
+    fn all(&self) -> String {
+        let s = self.fe.screen().unwrap();
+        (0..s.height)
+            .map(|y| s.row_text(y))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn cursor(&self) -> CursorState {
+        self.fe.screen().unwrap().cursor
+    }
+}
+
+#[test]
+fn typing_japanese_shows_text_and_cursor() {
+    let mut h = Harness::new(Lang::Ja, 40, 8);
+    h.typ("日本語abc");
+    let row = h.row(0);
+    assert!(row.contains("1  日本語abc"), "{row:?}");
+    // 行番号の欄は 1 桁 + 2 = 3 列。日本語 3 文字 (6 列) と abc (3 列) の後ろ
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 9, 0));
+    let status = h.row(7);
+    assert!(status.contains("新規"), "{status:?}");
+    assert!(status.contains("1 行 7 列"), "{status:?}");
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 4, 0));
+}
+
+#[test]
+fn control_chars_are_not_written_raw() {
+    let mut h = Harness::new(Lang::En, 40, 6);
+    h.send(vec![TermEvent::Paste("a\u{1b}[31mb\u{202e}c".into())]);
+    let out = {
+        h.fe.invalidate();
+        h.render()
+    };
+    // 本文の ESC は記号に置き換わる。出力の ESC は描画の列だけ
+    for part in out.split('\u{1b}').skip(1) {
+        assert!(
+            part.starts_with('[') || part.is_empty(),
+            "unexpected escape: {part:?}"
+        );
+    }
+    assert!(!out.contains('\u{202e}'));
+    assert!(h.row(0).contains('a'), "{}", h.row(0));
+}
+
+#[test]
+fn menu_and_help_are_drawn_from_registry() {
+    let mut h = Harness::new(Lang::Ja, 60, 20);
+    h.key(Key::F(10), KeyMods::default());
+    let top = h.row(0);
+    assert!(
+        top.contains("ファイル") && top.contains("ヘルプ"),
+        "{top:?}"
+    );
+    assert!(h.all().contains("保存"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    h.key(Key::F(1), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("キーの一覧"), "{all}");
+    assert!(all.contains("ctrl+s") || all.contains("Ctrl+S"), "{all}");
+}
+
+#[test]
+fn save_as_flow_writes_file() {
+    let mut h = Harness::new(Lang::En, 60, 10);
+    h.typ("hello");
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    let all = h.all();
+    assert!(all.contains("Save As"), "{all}");
+    h.typ("C:\\work\\a.txt");
+    h.key(Key::Enter, KeyMods::default());
+    assert_eq!(h.fs.get_string("C:\\work\\a.txt").as_deref(), Some("hello"));
+    let status = h.row(9);
+    assert!(status.contains("a.txt"), "{status:?}");
+    assert!(!status.contains("Modified"), "{status:?}");
+}
+
+#[test]
+fn mouse_click_moves_cursor_and_resize_relayouts() {
+    let mut h = Harness::new(Lang::En, 30, 6);
+    h.typ("abcdef");
+    h.send(vec![
+        TermEvent::Mouse {
+            kind: MouseKind::Press,
+            button: MouseButton::Left,
+            mods: KeyMods::default(),
+            col: 3 + 2,
+            row: 0,
+        },
+        TermEvent::Mouse {
+            kind: MouseKind::Release,
+            button: MouseButton::Left,
+            mods: KeyMods::default(),
+            col: 3 + 2,
+            row: 0,
+        },
+    ]);
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 2, 0));
+    h.send(vec![TermEvent::Resize(20, 4)]);
+    assert_eq!(h.fe.screen().unwrap().width, 20);
+    assert!(h.row(3).contains("Ln 1, Col 3"), "{}", h.row(3));
+}

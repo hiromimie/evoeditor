@@ -1,0 +1,633 @@
+//! 表示モデルとシェルのモデルを画面に描く (05 §4、§7)。
+
+use evo_ui::{
+    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
+    InputModel, MenuModel, Message, Notice, Severity, ShellModel, StatusItem, ViewModel,
+};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::i18n::Translator;
+use crate::screen::{Color, CursorState, Screen, Style};
+
+/// 画面の区画。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Layout {
+    /// 編集の領域の上の行
+    pub editor_top: u16,
+    /// 編集の領域の行数
+    pub editor_rows: u16,
+    /// 行番号の欄の幅
+    pub gutter: u16,
+    /// 本文の幅
+    pub text_width: u16,
+    /// 下の区画 (入力欄、確認、知らせ) の上の行
+    pub panel_top: u16,
+    /// 状態表示の行
+    pub status_row: u16,
+}
+
+/// 下の区画の行数を数える。
+fn panel_rows(shell: &ShellModel, height: u16) -> u16 {
+    let mut n = 0u16;
+    if let Some(c) = &shell.confirm {
+        n += 2 + (c.details.len() as u16).min(height / 3);
+    } else if let Some(i) = &shell.input {
+        n += 1 + i.fields.len() as u16;
+    }
+    if shell.notice.is_some() {
+        n += 1;
+    }
+    n.min(height.saturating_sub(2))
+}
+
+/// 区画を決める。
+pub fn layout(shell: &ShellModel, width: u16, height: u16, gutter_digits: u32) -> Layout {
+    let status_row = height.saturating_sub(1);
+    let panel = panel_rows(shell, height);
+    let editor_rows = height.saturating_sub(1 + panel).max(1);
+    let gutter = (gutter_digits as u16 + 2).min(width / 2);
+    Layout {
+        editor_top: 0,
+        editor_rows,
+        gutter,
+        text_width: width.saturating_sub(gutter).max(1),
+        panel_top: editor_rows,
+        status_row,
+    }
+}
+
+fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
+    let mut s = Style::default();
+    for d in line {
+        if let Decoration::DiffLine(k) = d {
+            s.fg = match k {
+                DiffKind::Added => Color::Green,
+                DiffKind::Removed => Color::Red,
+                _ => Color::Yellow,
+            };
+        }
+    }
+    for d in decos {
+        match d {
+            Decoration::Selection => s.reverse = true,
+            Decoration::SearchMatch => {
+                s.bg = Color::Yellow;
+                s.fg = Color::Black;
+            }
+            Decoration::SearchCurrent => {
+                s.bg = Color::Cyan;
+                s.fg = Color::Black;
+                s.bold = true;
+            }
+            Decoration::Preedit => s.underline = true,
+            Decoration::ControlChar(ControlCharKind::Bidi) => {
+                s.bg = Color::Red;
+                s.fg = Color::White;
+                s.bold = true;
+            }
+            Decoration::ControlChar(_) => s.fg = Color::Cyan,
+            Decoration::Whitespace(_) => s.dim = true,
+            _ => {}
+        }
+    }
+    s
+}
+
+/// 1行を描く。
+fn draw_line(scr: &mut Screen, y: u16, lay: &Layout, line: &DisplayLine, digits: u32) {
+    let gstyle = Style {
+        fg: Color::Gray,
+        ..Style::default()
+    };
+    let num = line
+        .gutter
+        .number
+        .map(|n| format!("{n:>w$}", w = digits as usize))
+        .unwrap_or_else(|| " ".repeat(digits as usize));
+    let mark = match line.gutter.diff {
+        Some(DiffKind::Added) => "+",
+        Some(DiffKind::Removed) => "-",
+        Some(_) => "~",
+        None => " ",
+    };
+    let x = scr.put_str(0, y, &num, gstyle, lay.gutter);
+    let x = scr.put_str(x, y, mark, gstyle, lay.gutter);
+    scr.fill(y, x, lay.gutter, Style::default());
+    let max = lay.gutter + lay.text_width;
+    let mut x = lay.gutter;
+    for seg in &line.segments {
+        let st = deco_style(&seg.decorations, &line.line_decorations);
+        x = scr.put_str(x, y, &seg.text, st, max);
+        if x >= max {
+            break;
+        }
+    }
+    let rest = if line.line_decorations.is_empty() {
+        Style::default()
+    } else {
+        deco_style(&[], &line.line_decorations)
+    };
+    scr.fill(y, x, max, rest);
+}
+
+/// 論理位置の画面の列 (本文の領域の中の 0 から)。見つからなければ `None`。
+pub fn column_of(scr: &Screen, line: &DisplayLine, pos: usize) -> Option<u16> {
+    if pos < line.range.start || pos > line.range.end {
+        return None;
+    }
+    let mut col: u32 = 0;
+    for seg in &line.segments {
+        if seg.is_virtual {
+            if let Some(s) = &seg.source
+                && s.start <= pos
+                && pos < s.end
+            {
+                return Some(col as u16);
+            }
+            // 未確定の文字列などは、その後ろにカーソルを置く
+            col += seg.width;
+            continue;
+        }
+        let Some(s) = &seg.source else {
+            col += seg.width;
+            continue;
+        };
+        if pos < s.start {
+            return Some(col as u16);
+        }
+        if pos < s.end {
+            if seg.text.len() == s.len() {
+                let off = pos - s.start;
+                let w: u32 = seg.text[..off]
+                    .graphemes(true)
+                    .map(|g| u32::from(scr.grapheme_width(g)))
+                    .sum();
+                return Some((col + w) as u16);
+            }
+            return Some(col as u16);
+        }
+        col += seg.width;
+    }
+    Some(col as u16)
+}
+
+/// 画面の列から論理位置へ (マウス)。
+pub fn pos_at(scr: &Screen, line: &DisplayLine, x: u16) -> usize {
+    let mut col: u32 = 0;
+    let x = u32::from(x);
+    let mut last = line.range.start;
+    for seg in &line.segments {
+        let end = col + seg.width;
+        if let Some(s) = &seg.source {
+            last = s.end;
+            if x < end {
+                if seg.is_virtual || seg.text.len() != s.len() {
+                    return s.start;
+                }
+                let mut c = col;
+                let mut off = 0;
+                for g in seg.text.graphemes(true) {
+                    let w = u32::from(scr.grapheme_width(g));
+                    if x < c + w {
+                        return s.start + off;
+                    }
+                    c += w;
+                    off += g.len();
+                }
+                return s.end;
+            }
+        }
+        col = end;
+    }
+    last.max(line.range.start)
+        .min(line.range.end)
+        .max(if line.segments.is_empty() {
+            line.range.start
+        } else {
+            line.range.end
+        })
+}
+
+/// 編集の領域を描き、カーソルの位置を決める。
+pub fn draw_view(scr: &mut Screen, lay: &Layout, vm: &ViewModel) {
+    for row in 0..lay.editor_rows {
+        let y = lay.editor_top + row;
+        match vm.lines.get(row as usize) {
+            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits),
+            None => {
+                scr.fill(y, 0, scr.width, Style::default());
+                scr.put_str(
+                    0,
+                    y,
+                    "~",
+                    Style {
+                        fg: Color::Gray,
+                        ..Style::default()
+                    },
+                    lay.gutter,
+                );
+            }
+        }
+    }
+    scr.cursor = CursorState::Hidden;
+    if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
+        for (row, line) in vm.lines.iter().enumerate() {
+            if c.pos < line.range.start || c.pos > line.range.end {
+                continue;
+            }
+            if let Some(col) = column_of(scr, line, c.pos)
+                && col < lay.text_width
+            {
+                let x = lay.gutter + col;
+                let y = lay.editor_top + row as u16;
+                scr.cursor = match vm.cursor_shape {
+                    CursorShape::Block => CursorState::Block(x, y),
+                    CursorShape::Hidden => CursorState::Hidden,
+                    _ => CursorState::Bar(x, y),
+                };
+            }
+            break;
+        }
+    }
+}
+
+/// 状態表示の文字列 (左と右)。
+pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
+    let mut left: Vec<String> = Vec::new();
+    let mut right: Vec<String> = Vec::new();
+    for it in items {
+        match it {
+            StatusItem::FileName(n) => left.push(n.clone()),
+            StatusItem::Untitled => left.push(tr.id("tui-status-untitled")),
+            StatusItem::DiffTitle(m) => left.push(tr.tr(m)),
+            StatusItem::Modified => left.push(format!("[{}]", tr.id("tui-status-modified"))),
+            StatusItem::ReadOnly(m) => left.push(format!("[{}]", tr.tr(m))),
+            StatusItem::Loading { done, total } => {
+                let pct = if *total == 0 { 100 } else { done * 100 / total };
+                left.push(tr.tr(&Message::new("tui-status-loading").arg("percent", pct)));
+            }
+            StatusItem::LowConfidence => {
+                left.push(format!("[{}]", tr.id("tui-status-low-confidence")));
+            }
+            StatusItem::SwapUnavailable => {
+                left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
+            }
+            StatusItem::Search {
+                current,
+                total,
+                capped,
+            } => {
+                let m = if *capped {
+                    Message::new("tui-status-search-capped").arg("total", *total)
+                } else if let Some(c) = current {
+                    Message::new("tui-status-search")
+                        .arg("current", *c)
+                        .arg("total", *total)
+                } else {
+                    Message::new("tui-status-search-total").arg("total", *total)
+                };
+                right.push(tr.tr(&m));
+            }
+            StatusItem::Position { line, column } => right.push(
+                tr.tr(&Message::new("tui-status-position")
+                    .arg("line", *line)
+                    .arg("column", *column)),
+            ),
+            StatusItem::Encoding { name, bom } => {
+                if *bom {
+                    right.push(format!("{name} {}", tr.id("tui-status-bom")));
+                } else {
+                    right.push(name.clone());
+                }
+            }
+            StatusItem::Eol { name, mixed } => {
+                if *mixed {
+                    right.push(
+                        tr.tr(&Message::new("tui-status-eol-mixed").arg("eol", name.as_str())),
+                    );
+                } else {
+                    right.push(name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    (left.join(" "), right.join("  "))
+}
+
+fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel) {
+    let y = lay.status_row;
+    let st = Style::reversed();
+    scr.fill(y, 0, scr.width, st);
+    let (left, mut right) = status_text(tr, &shell.status);
+    // 右側が入りきらなければ、位置を残して前から削る
+    while scr.text_width(&right) + 2 > scr.width && !right.is_empty() {
+        let n = right.graphemes(true).next().map_or(1, str::len);
+        right.drain(..n);
+    }
+    let rw = scr.text_width(&right);
+    let w = scr.width;
+    let lx = scr.put_str(1, y, &left, st, w.saturating_sub(rw + 2));
+    let rx = w.saturating_sub(rw + 1).max(lx + 1);
+    scr.put_str(rx, y, &right, st, w);
+}
+
+fn draw_notice(scr: &mut Screen, y: u16, tr: &Translator, n: &Notice) {
+    let st = Style {
+        fg: match n.severity {
+            Severity::Error => Color::Red,
+            Severity::Warning => Color::Yellow,
+            _ => Color::Default,
+        },
+        bold: n.severity != Severity::Info,
+        ..Style::default()
+    };
+    scr.fill(y, 0, scr.width, Style::default());
+    let w = scr.width;
+    scr.put_str(1, y, &tr.tr(&n.message), st, w);
+}
+
+fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
+    let w = scr.width;
+    let head = Style {
+        bold: true,
+        ..Style::default()
+    };
+    scr.fill(top, 0, w, Style::default());
+    let mut x = scr.put_str(1, top, &tr.tr(&input.title), head, w);
+    for t in &input.toggles {
+        let label = format!(" [{}{}]", if t.on { "x " } else { "  " }, tr.tr(&t.label));
+        let st = if t.on {
+            Style {
+                fg: Color::Cyan,
+                ..Style::default()
+            }
+        } else {
+            Style::default()
+        };
+        x = scr.put_str(x, top, &label, st, w);
+        if let Some(k) = &t.key {
+            x = scr.put_str(
+                x,
+                top,
+                &format!(" {k}"),
+                Style {
+                    fg: Color::Gray,
+                    ..Style::default()
+                },
+                w,
+            );
+        }
+    }
+    if let Some(h) = &input.hint {
+        scr.put_str(
+            x + 2,
+            top,
+            &tr.tr(h),
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            },
+            w,
+        );
+    }
+    let label_w = input
+        .fields
+        .iter()
+        .map(|f| scr.text_width(&tr.tr(&f.label)))
+        .max()
+        .unwrap_or(0);
+    for (i, f) in input.fields.iter().enumerate() {
+        let y = top + 1 + i as u16;
+        scr.fill(y, 0, w, Style::default());
+        let x0 = scr.put_str(1, y, &tr.tr(&f.label), Style::default(), w);
+        let fx = (1 + label_w + 2).max(x0 + 1);
+        scr.put_str(x0, y, ":", Style::default(), w);
+        // 長い文字列はカーソルが見える位置まで左を切る
+        let avail = w.saturating_sub(fx + 1);
+        let before = &f.text[..f.cursor.min(f.text.len())];
+        let mut start = 0;
+        while scr.text_width(&f.text[start..before.len()]) >= avail && start < before.len() {
+            start += f.text[start..].graphemes(true).next().map_or(1, str::len);
+        }
+        let field_style = Style {
+            underline: true,
+            ..Style::default()
+        };
+        scr.fill(y, fx, w.saturating_sub(1), field_style);
+        scr.put_str(fx, y, &f.text[start..], field_style, w.saturating_sub(1));
+        if i == input.active {
+            let cx = fx + scr.text_width(&f.text[start..before.len()]);
+            scr.cursor = CursorState::Bar(cx.min(w.saturating_sub(1)), y);
+        }
+    }
+    if !input.candidates.is_empty() {
+        // 候補は見出しの行の右に、入る分だけ出す
+        let text = input.candidates.join("  ");
+        let x = w.saturating_sub(scr.text_width(&text).min(w / 2) + 1);
+        scr.put_str(
+            x,
+            top,
+            &text,
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            },
+            w,
+        );
+    }
+}
+
+fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &ConfirmModel) {
+    let w = scr.width;
+    for y in top..top + rows {
+        scr.fill(y, 0, w, Style::default());
+    }
+    let head = Style {
+        bold: true,
+        fg: Color::Yellow,
+        ..Style::default()
+    };
+    scr.put_str(1, top, &tr.tr(&c.message), head, w);
+    let detail_rows = rows.saturating_sub(2);
+    for (i, d) in c.details.iter().take(detail_rows as usize).enumerate() {
+        scr.put_str(3, top + 1 + i as u16, d, Style::default(), w);
+    }
+    let y = top + rows.saturating_sub(1);
+    let mut x = 1;
+    for (i, (label, _)) in c.choices.iter().enumerate() {
+        let text = format!(" {}:{} ", i + 1, tr.tr(label));
+        let st = if i == c.selected {
+            Style::reversed()
+        } else {
+            Style::default()
+        };
+        x = scr.put_str(x, y, &text, st, w);
+        x += 1;
+    }
+    scr.cursor = CursorState::Hidden;
+}
+
+fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16) {
+    let w = scr.width;
+    let bar = Style::reversed();
+    scr.fill(0, 0, w, bar);
+    let mut x = 1;
+    let mut open_x = 1;
+    for (i, g) in m.groups.iter().enumerate() {
+        let text = format!(" {} ", tr.tr(&g.label));
+        let st = if i == m.open {
+            open_x = x;
+            Style {
+                bold: true,
+                ..Style::default()
+            }
+        } else {
+            bar
+        };
+        x = scr.put_str(x, 0, &text, st, w);
+    }
+    let Some(g) = m.groups.get(m.open) else {
+        return;
+    };
+    let items: Vec<(String, String, bool)> = g
+        .items
+        .iter()
+        .map(|it| {
+            (
+                tr.tr(&it.label),
+                it.key.clone().unwrap_or_default(),
+                it.enabled,
+            )
+        })
+        .collect();
+    let lw = items
+        .iter()
+        .map(|i| scr.text_width(&i.0))
+        .max()
+        .unwrap_or(0);
+    let kw = items
+        .iter()
+        .map(|i| scr.text_width(&i.1))
+        .max()
+        .unwrap_or(0);
+    let box_w = (lw + kw + 5).min(w);
+    let x0 = open_x.min(w.saturating_sub(box_w));
+    let max_rows = editor_rows.saturating_sub(1) as usize;
+    let first = m.selected.saturating_sub(max_rows.saturating_sub(1));
+    for (row, (i, (label, key, enabled))) in items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(max_rows)
+        .enumerate()
+    {
+        let y = 1 + row as u16;
+        let st = if i == m.selected {
+            Style::reversed()
+        } else {
+            Style {
+                dim: !enabled,
+                bg: Color::Default,
+                ..Style::default()
+            }
+        };
+        scr.fill(y, x0, x0 + box_w, st);
+        scr.put_str(x0 + 1, y, label, st, x0 + box_w);
+        scr.put_str(x0 + box_w - kw - 1, y, key, st, x0 + box_w);
+    }
+    scr.cursor = CursorState::Hidden;
+}
+
+fn draw_help(scr: &mut Screen, tr: &Translator, h: &HelpModel, rows: u16) {
+    let w = scr.width;
+    for y in 0..rows {
+        scr.fill(y, 0, w, Style::default());
+    }
+    scr.put_str(
+        1,
+        0,
+        &tr.id("tui-help-title"),
+        Style {
+            bold: true,
+            ..Style::default()
+        },
+        w,
+    );
+    let footer: Vec<String> = h.footer.iter().map(|m| tr.tr(m)).collect();
+    let body_rows = rows.saturating_sub(2 + footer.len() as u16) as usize;
+    let labels: Vec<String> = h.rows.iter().map(|r| tr.tr(&r.label)).collect();
+    let lw = labels
+        .iter()
+        .map(|l| scr.text_width(l))
+        .max()
+        .unwrap_or(0)
+        .min(w / 2);
+    let no_key = tr.id("tui-help-no-key");
+    for (i, (r, label)) in h
+        .rows
+        .iter()
+        .zip(&labels)
+        .skip(h.scroll as usize)
+        .take(body_rows)
+        .enumerate()
+    {
+        let y = 1 + i as u16;
+        scr.put_str(2, y, label, Style::default(), 2 + lw);
+        let keys = if r.keys.is_empty() {
+            no_key.clone()
+        } else {
+            r.keys.join(", ")
+        };
+        let st = if r.keys.is_empty() {
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            }
+        } else {
+            Style {
+                fg: Color::Cyan,
+                ..Style::default()
+            }
+        };
+        scr.put_str(4 + lw, y, &keys, st, w);
+    }
+    for (i, f) in footer.iter().enumerate() {
+        let y = rows.saturating_sub(footer.len() as u16) + i as u16;
+        scr.put_str(
+            1,
+            y,
+            f,
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            },
+            w,
+        );
+    }
+    scr.cursor = CursorState::Hidden;
+}
+
+/// 画面全体を描く。
+pub fn draw(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel, vm: &ViewModel) {
+    draw_view(scr, lay, vm);
+    let mut y = lay.panel_top;
+    if let Some(n) = &shell.notice
+        && y < lay.status_row
+    {
+        draw_notice(scr, y, tr, n);
+        y += 1;
+    }
+    if let Some(c) = &shell.confirm {
+        let rows = lay.status_row.saturating_sub(y);
+        draw_confirm(scr, y, rows, tr, c);
+    } else if let Some(i) = &shell.input {
+        draw_input(scr, y, tr, i);
+    }
+    draw_status(scr, lay, tr, shell);
+    if let Some(h) = &shell.help {
+        draw_help(scr, tr, h, lay.status_row);
+    } else if let Some(m) = &shell.menu {
+        draw_menu(scr, tr, m, lay.editor_rows);
+    }
+}

@@ -31,6 +31,8 @@ use evo_ui::{
 
 pub use evo_core::encoding::TextEncoding;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
+/// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
+pub use evo_ui as ui;
 
 /// 時計 (試験では手で進める)。
 pub type Clock = Box<dyn Fn() -> Instant + Send>;
@@ -162,6 +164,11 @@ impl App {
     /// Core (試験と問い合わせ用)。
     pub fn core(&self) -> &Core {
         &self.core
+    }
+
+    /// ヘルプの最後に出す行 (設定の場所など)。
+    pub fn set_help_footer(&mut self, footer: Vec<Message>) {
+        self.core.set_help_footer(footer);
     }
 
     /// 置き場所。

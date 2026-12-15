@@ -13,6 +13,11 @@ publish.workspace = true
 evo-app.workspace = true
 evo-tui.workspace = true
 evo-platform.workspace = true
+lexopt = "0.3.2"
+log = "0.4.35"
+
+[dev-dependencies]
+evo-testkit.workspace = true
 
 [lints]
 workspace = true
