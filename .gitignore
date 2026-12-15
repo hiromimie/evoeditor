@@ -1,1 +1,5 @@
 /CLAUDE.local.md
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
