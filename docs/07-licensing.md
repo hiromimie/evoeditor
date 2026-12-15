@@ -1,0 +1,144 @@
+# 07. ライセンス、依存、名前、AI 生成コード
+
+公開側は MIT OR Apache-2.0 (ADR-0003)、有償版は独自の EULA とし、依存は寛容ライセンスに限る (ADR-0007)。この文書は、それを守るための具体的な規則と検査を定める。法的助言ではなく、販売開始の前に専門家の確認を一度受ける (ADR-0015)。
+
+状態の凡例: **確定** / **提案** / **未着手**。
+
+## 1. 本体のライセンス
+
+| 項目 | 内容 | 状態 |
+|---|---|---|
+| 公開側 | MIT OR Apache-2.0。リポジトリ直下に LICENSE-MIT と LICENSE-APACHE を置く (ADR-0003、ADR-0021) | 確定 |
+| 著作権者の表記 | `Copyright (c) 2026 hiromimie` (ADR-0021) | 確定 |
+| クレートの表記 | 各クレートの `Cargo.toml` は `license = "MIT OR Apache-2.0"` (workspace で一括して指定) | 提案 |
+| ソースファイルの SPDX ヘッダ | 付けない (リポジトリ直下のファイルと `Cargo.toml` で足りる) | 提案 |
+| NOTICE ファイル | 置かない。Apache-2.0 では任意で、置くと再配布者に保持の義務が生じるため | 提案 |
+| 有償版 | 独自の EULA。公開側の LICENSE-MIT・LICENSE-APACHE と第三者ライセンスの一覧を、配布物と About 画面に載せる | 確定 |
+
+## 2. 寄稿
+
+| 項目 | 内容 | 状態 |
+|---|---|---|
+| 受け方 | 公開側だけで受ける。DCO (`Signed-off-by:`) を求め、CLA は使わない (ADR-0004) | 確定 |
+| 寄稿のライセンス | inbound = outbound。寄稿は MIT OR Apache-2.0 で提供されたものとする | 確定 |
+| 有償版 | 寄稿を受けない | 確定 |
+| 受付の開始 | public にした後、CONTRIBUTING.md をそろえてから | 提案 |
+| CI | DCO の確認を、寄稿の受付を始めるときに入れる | 提案 |
+
+## 3. 依存のライセンス
+
+### 3.1 許可リスト
+
+cargo-deny の `[licenses] allow` に入れるもの。`OR` で結ばれた表記は、どれか1つが許可リストにあれば通る。
+
+| ライセンス | 公開側 | 有償版 | 備考 |
+|---|---|---|---|
+| MIT、Apache-2.0、Apache-2.0 WITH LLVM-exception | 許可 | 許可 | |
+| BSD-2-Clause、BSD-3-Clause、ISC、Zlib、0BSD | 許可 | 許可 | |
+| Unicode-3.0、Unicode-DFS-2016 | 許可 | 許可 | Unicode のデータ |
+| BSL-1.0 | 許可 | 許可 | Boost Software License (Business Source License とは別物)。xxhash-rust が使う (§3.4)。`deny.toml` の `allow` に必ず足す (ADR-0046) |
+| CC0-1.0 | 許可 | 許可 | notify など |
+| OFL-1.1 | 不可 | 許可 | 有償版に同梱するフォントだけ |
+| MPL-2.0、CDLA-Permissive-2.0 など | 個別に承認 | 個別に承認 | 承認したら `exceptions` にクレート名つきで足し、理由を 03 に記録する |
+| GPL、LGPL、AGPL (すべての版) | 不可 | 不可 | |
+| 非 OSS (利用制限つき、Business Source License など) | 不可 | 不可 | |
+
+### 3.2 検査
+
+| 検査 | 公開側 | 有償版 | 状態 |
+|---|---|---|---|
+| cargo-deny (licenses、bans、sources、advisories) | CI で毎回 (09 §4) | CI で毎回 (09 §4) | 提案 |
+| git 依存の禁止 | `unknown-git = "deny"` | 公開側の hiromimie/evoeditor だけを許す | 提案 |
+| ライセンス境界の検査 | — | cargo-deny は `publish = false` のクレートを見落とすので、`cargo metadata` で全依存のライセンスを数え、許可リスト外があれば失敗にする | 提案 |
+| GPUI の取り込み元 | — | crates.io 版だけを許す。git 依存は CI で失敗にする (ADR-0007) | 確定 |
+| 第三者ライセンスの一覧 | cargo-about で THIRD-PARTY-NOTICES を作り、配布物に同梱する | 同じ。加えてフォントなどの同梱物 | 提案 |
+
+### 3.3 同梱物の台帳
+
+tree-sitter の文法、ハイライトのクエリ、テーマ、フォントなど、クレート以外の同梱物は台帳 (`assets/NOTICES.toml`) に1件ずつ記録する: 出所の URL、版、ライセンス、帰属表示の要否。CI で「台帳にないファイルの同梱」と「許可リスト外のライセンス」を検出する。
+
+| 同梱物 | 規則 |
+|---|---|
+| tree-sitter の文法 | 1つずつライセンスを確かめる (多くは MIT)。同梱する言語を絞る (ADR-0018) |
+| ハイライトのクエリ | 許可リストのライセンスのものか自作。MPL-2.0 は個別承認。GPL は禁止 (ADR-0007) |
+| フォント | 有償版だけ。OFL-1.1 のもの (Noto Sans JP など) |
+
+### 3.4 v0.1 の依存
+
+**確定** (ADR-0046)。2026-12-15 に crates.io で確認した。版は v0.1 の製品に入るものと試験のクレート (02 §6 が領域ごとの一覧)。ベンチマークと fuzz のクレート、CI の道具 (divan、cargo-fuzz、libfuzzer-sys、cargo-deny、cargo-about、cargo-semver-checks) は 09 §7 と 02 §6 に従う。ライセンスの `OR` は、どれか1つが許可リスト (§3.1) にあれば通る。
+
+| 用途 | クレート | 版 | ライセンス |
+|---|---|---|---|
+| ロープ | ropey | 1.6.1 | MIT |
+| 文字コード | encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
+| 文字コードの判定 | chardetng | 1.0.0 | Apache-2.0 OR MIT |
+| 端末 | crossterm | 0.29.0 | MIT |
+| Win32 API | windows-sys | 0.101.0 | MIT OR Apache-2.0 |
+| 引数 | lexopt | 0.3.2 | MIT |
+| 設定 | toml | 1.2.3 | MIT OR Apache-2.0 |
+| 設定 (移行でコメントを残すとき) | toml_edit | 0.25.21 | MIT OR Apache-2.0 |
+| 設定の型 | serde | 1.0.230 | MIT OR Apache-2.0 |
+| 文字の区切り | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
+| 文字の幅 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
+| 検索 | regex | 1.13.2 | MIT OR Apache-2.0 |
+| 検索 (ロープ上) | regex-cursor | 0.1.5 | MIT OR Apache-2.0 |
+| 多言語 | fluent-bundle | 0.16.0 | Apache-2.0 OR MIT |
+| 言語タグ | unic-langid | 0.9.6 | Apache-2.0 OR MIT |
+| OS の言語 | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
+| ハッシュ | xxhash-rust | 0.8.21 | BSL-1.0 |
+| diff | imara-diff | 0.2.0 | Apache-2.0 |
+| ログ | log | 0.4.35 | MIT OR Apache-2.0 |
+| 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
+| 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
+
+- BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
+- Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.88 以上 (encoding_rs と proptest の要求)。
+- 版は M0 で `Cargo.lock` に固定し、更新のたびに cargo-deny と cargo-about を通す。
+
+## 4. 他のプロジェクトのコード
+
+- 許可リスト (§3.1) のライセンスのコードは流用してよい。写したファイルの先頭に出所と変更した旨を書き、THIRD-PARTY-NOTICES に載せる。
+- GPL、LGPL、AGPL のコードは写さない。書き写しや逐語的な書き直しも避ける。
+- 旧リポジトリのコードは、著作者が同じなので移植してよい (ADR-0001)。
+- 個別のプロジェクトの名前と扱いは、リポジトリに書かない。
+
+## 5. 名前とロゴ (TRADEMARKS.md)
+
+商標出願はせず、使用規則だけを公開する (ADR-0008)。public にする前に、次の内容で TRADEMARKS.md を置く。
+
+1. 「evoeditor」「evoeditor-pro」「evoeditor Pro」の名前と、ロゴは、コードのライセンス (MIT、Apache-2.0) では使用を許諾しません。使ってよい範囲は以下のとおりです。
+2. 改変していない evoeditor を再配布するときは、名前をそのまま使ってかまいません。
+3. 改変した版や fork を配布するときは、別の名前を使ってください。「based on evoeditor」のように元を示す説明は歓迎します。
+4. 「evoeditor Pro」「evoeditor-pro」は作者だけが使います。
+
+登録商標がないので、この規則は主にお願いとして働く。必要になったら出願を検討する。
+
+## 6. AI 生成コード
+
+ADR-0015 の運用を定める。
+
+| 項目 | 規則 | 状態 |
+|---|---|---|
+| 規約の確認 | 使う AI ツールのプランで、出力の権利が利用者にあり商用利用できることを確かめ、その時点の規約を保存する。プランや規約が変わったら確かめ直す | 確定 |
+| コミットの記録 | 寄稿者は、AI の支援を受けたコミットに `Assisted-by:` などの行を付ける (ADR-0015)。作者のコミットは、AI ツールが付ける行 (`Co-Authored-By:` など) を消さずに残す | 寄稿者: 確定、作者: 提案 |
+| 人の関与の記録 | 仕様書、設計、レビューと修正を記録に残す (このリポジトリの docs/ と PR) | 確定 |
+| 他人のコードの混入 | GPL のコードを AI への指示に貼らない。有償版のリリース前に、類似コードの検査 (ScanCode など) を通す | 確定 |
+| 寄稿者 | CONTRIBUTING.md に「AI の支援を使ってよいが、寄稿者が内容を理解して確認し、DCO の責任を負う」と書く | 確定 |
+| 有償版の保護 | 著作権に頼らず、ソースの非公開、EULA、ライセンスキーで守る | 確定 |
+
+## 7. public にする前のチェック
+
+ADR-0017 の「public にする前に」の具体。
+
+- [ ] 履歴に秘密情報 (トークン、鍵) が入っていないか、gitleaks などで全履歴を検査する
+- [ ] 履歴の作者名とメールアドレスが、公開してよいものだけか
+- [ ] LICENSE-MIT、LICENSE-APACHE、README、CONTRIBUTING.md、TRADEMARKS.md、SECURITY.md がそろっている
+- [ ] cargo-deny と THIRD-PARTY-NOTICES の生成が CI で通る
+- [ ] docs/ に、公開しない有償版の詳細 (実装、価格、販売の手順) が入っていない。有償版の機能の一覧と、境界・拡張点は書いてよい
+
+## 8. 未決事項
+
+| 番号 | 件名 |
+|---|---|
+| OQ-17 | SECURITY.md の脆弱性の報告窓口 (GitHub の private vulnerability reporting を使うか) |
+| OQ-18 | rustls のルート証明書: OS の証明書ストア (rustls-platform-verifier) にするか、webpki-roots (CDLA-Permissive-2.0) を許可するか (ADR-0014) |
