@@ -90,6 +90,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
+| 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
 
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
 - Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.88 以上 (encoding_rs と proptest の要求)。

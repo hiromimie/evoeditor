@@ -4,6 +4,8 @@ pub(crate) mod clipboard;
 pub(crate) mod console;
 pub(crate) mod fs;
 pub(crate) mod process;
+#[cfg(feature = "pty")]
+pub mod pty;
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

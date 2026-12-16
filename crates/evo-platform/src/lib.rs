@@ -12,6 +12,10 @@ mod unix;
 #[cfg(windows)]
 mod win;
 
+/// 疑似コンソールで子プロセスを動かす (試験だけで使う。機能 `pty`)。
+#[cfg(all(windows, feature = "pty"))]
+pub use win::pty::Pty;
+
 use std::path::{Path, PathBuf};
 
 pub use fs::{

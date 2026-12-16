@@ -28,6 +28,7 @@
 | 実ファイルの試験 | NTFS への保存、`ReplaceFileW` の実際のエラーコードと置き換えで変わるもの (所有者、ファイル ID)、共有モード、長いパス | 実際のファイルシステム | evo-platform の `tests/` (Windows の CI) |
 | fuzz | 文字コードの判定と変換、塊ごとの読み込み、編集操作の列、制御文字の表示、正規表現の検索 | cargo-fuzz | `fuzz/` (ワークスペースの外) |
 | ベンチマーク | §5 の速度の目標 | divan | `benches/` (生成するデータと結果は `EVO_TMP` の下。ADR-0042) |
+| 端末の試験 | 実行ファイルを疑似コンソールで動かし、入力・表示・保存・復元・置き場所を確かめる (§6.2) | evo-platform の `Pty` (機能 `pty`)、vt100 | `bins/evoeditor/tests/terminal.rs` (Windows の CI。ADR-0050) |
 | 手での確認 | §6 の一覧 | チェックリスト | `docs/manual-checks.md` (v0.1 の前に作る。作業記録はリポジトリに入れない。ADR-0042) |
 
 ### 2.1 性質テストで確かめること
@@ -221,6 +222,10 @@ v0.1 を出す前に、`docs/manual-checks.md` の一覧を一通り確かめる
 - 速度とメモリの目標値 (§5) の実測 (ADR-0026、ADR-0033、ADR-0039)。
 - 04 §4.2、§4.3 の判定の割合の案 (UTF-16 の偏り、NUL の割合) を、手元のファイルで確かめる。
 
+### 6.2 自動にした確認 (ADR-0050)
+
+`docs/manual-checks.md` の項目のうち、端末の側から入力を送って画面とファイルで確かめられるものは、`bins/evoeditor/tests/terminal.rs` の試験にした。どの項目を自動にしたかは manual-checks.md の各項目に書く。手元では `cargo test -p evoeditor --test terminal` で回す。
+
 ## 7. 試験に使う依存
 
 | 用途 | クレート | ライセンス | 範囲 |
@@ -228,6 +233,7 @@ v0.1 を出す前に、`docs/manual-checks.md` の一覧を一通り確かめる
 | 性質テスト | proptest | MIT OR Apache-2.0 | dev-dependencies |
 | スナップショット | insta | Apache-2.0 | dev-dependencies |
 | ベンチマーク | divan | MIT OR Apache-2.0 | dev-dependencies |
+| 端末の画面の組み立て | vt100 | MIT | dev-dependencies (bins/evoeditor。ADR-0050) |
 | fuzz | cargo-fuzz、libfuzzer-sys | cargo-fuzz は MIT OR Apache-2.0、libfuzzer-sys は (MIT OR Apache-2.0) AND NCSA | `fuzz/` だけ |
 
 ## 8. 未決事項
