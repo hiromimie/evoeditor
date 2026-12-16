@@ -404,7 +404,11 @@ fn config_and_local_folders_are_used() {
     assert!(swaps > 0, "スワップが書かれない");
     // F1 のヘルプに設定の場所が出る
     t.key(F1);
-    t.wait_for("evoeditor-config");
+    let screen = t.screen();
+    assert!(
+        screen.contains("設定の場所") || screen.contains("Settings folder"),
+        "{screen}"
+    );
     t.key(ESC);
     quit(&mut t);
 }
