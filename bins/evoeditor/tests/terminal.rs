@@ -15,8 +15,11 @@ static CLIPBOARD: Mutex<()> = Mutex::new(());
 
 fn quit(t: &mut Term) -> Option<u32> {
     t.key(CTRL_Q);
-    if t.screen().contains("保存していない変更") {
+    let screen = t.screen();
+    if screen.contains("保存していない変更") {
         t.choose("保存しない");
+    } else if screen.contains("unsaved changes") {
+        t.choose("Don't Save");
     }
     t.wait_exit()
 }
@@ -385,7 +388,8 @@ fn config_and_local_folders_are_used() {
     let sb = Sandbox::new("folders");
     std::fs::remove_dir_all(sb.config_dir()).unwrap();
     let mut t = sb.spawn(&["--log", "a.txt"]);
-    t.wait_for("新しいファイル");
+    // 設定を消したので、表示の言語は OS に従う (どちらの言語でも出る文字で確かめる)
+    t.wait_for("a.txt");
     t.type_text("abc");
     // 設定の雛形を書いたので、スワップは既定の 2 秒の後に書かれる
     std::thread::sleep(Duration::from_millis(3000));
@@ -400,7 +404,7 @@ fn config_and_local_folders_are_used() {
     assert!(swaps > 0, "スワップが書かれない");
     // F1 のヘルプに設定の場所が出る
     t.key(F1);
-    t.wait_for("設定の場所");
+    t.wait_for("evoeditor-config");
     t.key(ESC);
     quit(&mut t);
 }
@@ -439,9 +443,11 @@ fn unwritable_location_warns_and_does_not_move() {
     // 書き込みとフォルダの作成を拒む (Everyone)
     icacls(&["/deny", "*S-1-1-0:(OI)(CI)(WD,AD)"]);
     let mut t = sb.spawn_size(&[], 200, 24);
-    t.wait_for("設定の場所");
-    let screen = t.screen();
-    let warned = screen.contains("書き込めません。設定は保存しません。");
+    // 設定がないので、表示の言語は OS に従う
+    t.wait_for("evoeditor-config");
+    let screen = t.joined();
+    let warned = screen.contains("書き込めません。設定は保存しません。")
+        || screen.contains("Settings will not be saved.");
     quit(&mut t);
     icacls(&["/remove:d", "*S-1-1-0"]);
     assert!(warned, "警告が出ない:\n{screen}");
