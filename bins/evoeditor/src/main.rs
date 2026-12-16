@@ -198,7 +198,10 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     // 7. 引数のファイル
     let mut first_events = Vec::new();
     if let Some(path) = args.files.first() {
-        first_events.push(App::open_event(path, args.encoding.as_deref()));
+        // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
+        // 残ったファイルの検索が、起動した場所によらないように)
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+        first_events.push(App::open_event(&path, args.encoding.as_deref()));
     }
     if args.files.len() > 1 {
         let rest: Vec<String> = args.files[1..]
@@ -218,6 +221,7 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let mut clipboard = OsClipboard::new();
     let result = tui.run(&mut app, term.as_mut(), &mut clipboard, App::next_deadline);
     swap.wait_idle(evo_app::CLOSE_WAIT);
+    app.release_open_marks();
     term.restore();
     log::info!("終了");
     result

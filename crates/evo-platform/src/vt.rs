@@ -18,6 +18,8 @@ pub struct VtParser {
     alt_alone: bool,
     /// win32-input-mode で、キーを持たずに届いた文字 (貼り付けの中身など) を解釈する
     inner: Option<Box<VtParser>>,
+    /// win32-input-mode で、サロゲートの組の前半 (後半のキーを待つ)
+    high: Option<u32>,
 }
 
 impl VtParser {
@@ -119,6 +121,28 @@ impl VtParser {
         }
         if !matches!(w.vk, 0x10 | 0x11 | 0x14 | 0x5B | 0x5C) {
             self.alt_alone = false;
+        }
+        // 文字は UTF-16 の単位で届くので、サロゲートの組をつなぐ (絵文字など)
+        let mut w = w;
+        if (0xD800..0xDC00).contains(&w.ch) {
+            self.high = Some(w.ch);
+            return;
+        }
+        if (0xDC00..0xE000).contains(&w.ch) {
+            let Some(hi) = self.high.take() else {
+                return;
+            };
+            w.ch = 0x10000 + ((hi - 0xD800) << 10) + (w.ch - 0xDC00);
+        } else {
+            self.high = None;
+        }
+        // 貼り付けの途中では、改行やタブのキーも中身の文字として集める
+        if w.ch != 0 && self.inner.as_ref().is_some_and(|i| i.paste.is_some()) {
+            if let Some(c) = char::from_u32(w.ch) {
+                let s = c.to_string().repeat(usize::from(w.repeat.max(1)));
+                self.inner.get_or_insert_with(Box::default).feed(&s, out);
+            }
+            return;
         }
         // 文字を持たない合成のキー (vk = 0) は文字の列として扱う (貼り付けの中身など)
         if w.vk == 0 {
@@ -598,5 +622,44 @@ mod tests {
             s.push_str(&format!("\u{1b}[0;0;{};1;0;1_", c as u32));
         }
         assert_eq!(parse(&s), vec![TermEvent::Paste("é".into())]);
+    }
+
+    fn w32(vk: u16, ch: u32) -> String {
+        format!("\u{1b}[{vk};0;{ch};1;0;1_\u{1b}[{vk};0;{ch};0;0;1_")
+    }
+
+    #[test]
+    fn win32_surrogate_pairs_join() {
+        // 絵文字は UTF-16 の単位ごとに届く
+        let s = w32(0, 0xD83D) + &w32(0, 0xDE00);
+        assert_eq!(
+            parse(&s),
+            vec![TermEvent::Key(Key::Char('😀'), KeyMods::default())]
+        );
+        // 後半だけなら捨てる
+        assert_eq!(parse(&w32(0, 0xDE00)), vec![]);
+    }
+
+    #[test]
+    fn win32_paste_keeps_newlines_inside() {
+        // 疑似コンソールは貼り付けの中の改行を Enter のキーにして届ける
+        let mut s = String::new();
+        for c in "\u{1b}[200~a".chars() {
+            s += &w32(0, c as u32);
+        }
+        s += &w32(0x0D, 13);
+        s += &w32(0x09, 9);
+        s += &w32(0, 'b' as u32);
+        for c in "\u{1b}[201~".chars() {
+            s += &w32(0, c as u32);
+        }
+        s += &w32(0x0D, 13);
+        assert_eq!(
+            parse(&s),
+            vec![
+                TermEvent::Paste("a\r\tb".into()),
+                TermEvent::Key(Key::Enter, KeyMods::default())
+            ]
+        );
     }
 }

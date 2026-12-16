@@ -9,14 +9,15 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
-/// 開く。ほかのアプリが開いていれば短い間隔でやり直す。
+/// 開く。ほかのアプリ (クリップボードの履歴など、変更のたびに中身を読むもの) が開いていれば、
+/// 短い間隔で 2 秒ほどやり直す。
 fn open() -> bool {
-    for i in 0..10 {
+    for i in 0..40u64 {
         // SAFETY: 持ち主の窓なしで開く。
         if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(10 * (i + 1)));
+        std::thread::sleep(Duration::from_millis((5 * (i + 1)).min(60)));
     }
     false
 }

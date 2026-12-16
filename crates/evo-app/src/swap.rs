@@ -19,6 +19,9 @@ use crate::util::{random_hex, write_atomic};
 /// スワップの拡張子。
 pub const SWAP_EXT: &str = "swp";
 
+/// 「このプロセスが開いている」印の拡張子 (中身は空。ADR-0044)。
+pub const OPEN_EXT: &str = "open";
+
 /// パスからスワップの名前の頭を作る (大文字と小文字を区別しない)。
 pub fn path_key(path: &Path) -> String {
     let s = path.to_string_lossy().to_lowercase();
@@ -35,6 +38,11 @@ pub fn parse_swap_name(path: &Path) -> Option<(String, ProcessIdentity)> {
     if path.extension()?.to_str()? != SWAP_EXT {
         return None;
     }
+    parse_owned_name(path)
+}
+
+/// スワップか開いている印のファイル名から、頭とプロセスの識別子を読む。
+fn parse_owned_name(path: &Path) -> Option<(String, ProcessIdentity)> {
     let stem = path.file_stem()?.to_str()?;
     let mut it = stem.rsplitn(3, '-');
     let created = it.next()?.parse().ok()?;
@@ -244,15 +252,41 @@ fn run(
     }
 }
 
-/// ほかの生きているプロセスが、同じパスのスワップを持っているか (ADR-0044)。
+/// ほかの生きているプロセスが、同じパスを開いているか (スワップか開いている印がある。ADR-0044)。
 pub fn open_elsewhere(fs: &dyn FileSystem, dir: &Path, path: &Path, me: ProcessIdentity) -> bool {
     let key = path_key(path);
     let Ok(files) = fs.list_files(dir) else {
         return false;
     };
     files.iter().any(|f| {
-        parse_swap_name(f).is_some_and(|(k, owner)| k == key && owner != me && owner.is_alive())
+        parse_owned_name(f).is_some_and(|(k, owner)| k == key && owner != me && owner.is_alive())
     })
+}
+
+/// このプロセスがパスを開いた印を置く。前に開いていたファイルの印は消す (v0.1 は1つの文書だけを開く)。
+pub fn mark_open(fs: &dyn FileSystem, dir: &Path, path: &Path, me: ProcessIdentity) {
+    release_open_marks(fs, dir, me);
+    let name = format!("{}-{}-{}.{OPEN_EXT}", path_key(path), me.pid, me.created);
+    if fs.create_dir_all(dir, true).is_ok() {
+        let _ = write_atomic(fs, &dir.join(name), b"", false);
+    }
+}
+
+/// このプロセスの開いている印と、終わったプロセスの印を消す。
+pub fn release_open_marks(fs: &dyn FileSystem, dir: &Path, me: ProcessIdentity) {
+    let Ok(files) = fs.list_files(dir) else {
+        return;
+    };
+    for f in files {
+        if f.extension().and_then(|e| e.to_str()) != Some(OPEN_EXT) {
+            continue;
+        }
+        if let Some((_, owner)) = parse_owned_name(&f)
+            && (owner == me || !owner.is_alive())
+        {
+            let _ = fs.remove(&f);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -254,6 +254,7 @@ diff-failed = Could not compare with "{ $path }" ({ $reason }).
 diff-failed-unknown = Could not make the comparison.
 
 ## Settings
+config-not-writable = Cannot write to the settings folder "{ $path }". Settings will not be saved.
 config-unknown-key = Unknown key in the settings (ignored): { $key }
 config-bad-value = Invalid value in the settings (using the default): { $key }
 config-parse-error = Could not read { $file } (using the defaults): { $reason }

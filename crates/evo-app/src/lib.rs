@@ -180,6 +180,7 @@ impl App {
     /// 起動時の復旧の候補を探して Core に渡す (04 §8.2 の手順 4 と 6)。
     pub fn startup_recovery(&mut self, expire_days: u64) {
         let fs = self.fs.clone();
+        swap::release_open_marks(fs.as_ref(), &self.dirs.swap(), self.me);
         let mut items = recovery::scan_leftovers(fs.as_ref(), &self.dirs.config, None);
         items.extend(recovery::scan_markers(fs.as_ref(), &self.dirs.markers()));
         let (swaps, notices) = recovery::scan_swaps(fs.as_ref(), &self.dirs.swap(), expire_days);
@@ -190,6 +191,11 @@ impl App {
         if !items.is_empty() {
             let _ = self.tx.send(ServiceEvent::Recovery(items));
         }
+    }
+
+    /// 終わるときに、このプロセスが開いている印を消す (ADR-0044)。
+    pub fn release_open_marks(&self) {
+        swap::release_open_marks(self.fs.as_ref(), &self.dirs.swap(), self.me);
     }
 
     /// 引数のファイルを開く要求を作る (04 §8.1)。

@@ -177,3 +177,17 @@ fn mouse_click_moves_cursor_and_resize_relayouts() {
     assert_eq!(h.fe.screen().unwrap().width, 20);
     assert!(h.row(3).contains("Ln 1, Col 3"), "{}", h.row(3));
 }
+
+#[test]
+fn gutter_widens_in_the_same_frame() {
+    let mut h = Harness::new(Lang::En, 30, 6);
+    // 行番号が 3 桁になる貼り付けの直後のフレームで、欄の幅と行番号がそろう
+    let text: String = (1..=120).map(|i| format!("l{i}\n")).collect();
+    h.send(vec![TermEvent::Paste(text)]);
+    // 最後の空の行 (121 行目) の先頭
+    let CursorState::Bar(x, y) = h.cursor() else {
+        panic!("{:?}", h.cursor());
+    };
+    assert_eq!(x, 5, "{}", h.all());
+    assert!(h.row(y).starts_with("121"), "{:?}", h.row(y));
+}

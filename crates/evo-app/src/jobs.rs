@@ -89,6 +89,9 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 Ok(mut loaded) => {
                     loaded.other_process =
                         crate::swap::open_elsewhere(fs, &env.swaps, &l.path, env.me);
+                    if l.reload_from.is_none() && !loaded.other_process {
+                        crate::swap::mark_open(fs, &env.swaps, &l.path, env.me);
+                    }
                     if l.reload_from.is_none()
                         && let Some(dir) = l.path.parent()
                     {

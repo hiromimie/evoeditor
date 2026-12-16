@@ -240,33 +240,37 @@ impl Frontend {
     pub fn render(&mut self, host: &mut dyn Host) -> String {
         let mut shell = host.shell();
         let mut digits = self.last_view.as_ref().map_or(1, |v| v.gutter_digits);
-        let mut lay = draw::layout(&shell, self.width, self.height, digits);
-        // 区画の大きさをホストに合わせる (行番号の桁が変わると幅も変わる)
-        for _ in 0..3 {
+        let mut lay;
+        let mut vm;
+        // 区画の大きさをホストに合わせる。行番号の桁が変わると幅も変わるので、桁が落ち着くまで繰り返す
+        let mut tries = 0;
+        loop {
+            lay = draw::layout(
+                &shell,
+                &self.tr,
+                &self.measure,
+                self.width,
+                self.height,
+                digits,
+            );
             let size = (u32::from(lay.editor_rows), u32::from(lay.text_width));
-            if self.sent_size == Some(size) {
+            if self.sent_size != Some(size) {
+                self.sent_size = Some(size);
+                let _ = host.handle(vec![Event::Resize {
+                    rows: size.0,
+                    width: size.1,
+                }]);
+                shell = host.shell();
+            }
+            vm = host.view(&ViewRequest {
+                view: shell.editor,
+                rows: u32::from(lay.editor_rows),
+            });
+            tries += 1;
+            if vm.gutter_digits == digits || tries >= 4 {
                 break;
             }
-            self.sent_size = Some(size);
-            let _ = host.handle(vec![Event::Resize {
-                rows: size.0,
-                width: size.1,
-            }]);
-            shell = host.shell();
-            let vm = host.view(&ViewRequest {
-                view: shell.editor,
-                rows: size.0,
-            });
             digits = vm.gutter_digits;
-            lay = draw::layout(&shell, self.width, self.height, digits);
-        }
-        let vm = host.view(&ViewRequest {
-            view: shell.editor,
-            rows: u32::from(lay.editor_rows),
-        });
-        if vm.gutter_digits != digits {
-            // 次のフレームで合わせる
-            self.sent_size = None;
         }
         let mut scr = Screen::new(self.width, self.height, self.measure);
         draw::draw(&mut scr, &lay, &self.tr, &shell, &vm);

@@ -7,6 +7,8 @@ use evo_ui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::i18n::Translator;
+use evo_text::layout::CellMeasure;
+
 use crate::screen::{Color, CursorState, Screen, Style};
 
 /// 画面の区画。
@@ -26,24 +28,68 @@ pub struct Layout {
     pub status_row: u16,
 }
 
+/// 知らせと確認の文の、折り返す行数の上限。
+const MESSAGE_MAX_ROWS: usize = 3;
+
+/// 文を幅 `width` で折り返す (長いパスが入った文が切れないように)。上限を超えた分は捨てる。
+pub(crate) fn wrap(text: &str, width: u16, m: &CellMeasure) -> Vec<String> {
+    let width = u32::from(width.max(1));
+    let mut lines = vec![String::new()];
+    let mut used = 0u32;
+    for g in text.graphemes(true) {
+        let gw = m.grapheme_width(g);
+        if used + gw > width && used > 0 {
+            if lines.len() == MESSAGE_MAX_ROWS {
+                break;
+            }
+            lines.push(String::new());
+            used = 0;
+        }
+        if let Some(l) = lines.last_mut() {
+            l.push_str(g);
+        }
+        used += gw;
+    }
+    lines
+}
+
+/// 文の幅 (左右に1列ずつ空ける)。
+fn message_width(width: u16) -> u16 {
+    width.saturating_sub(2).max(1)
+}
+
 /// 下の区画の行数を数える。
-fn panel_rows(shell: &ShellModel, height: u16) -> u16 {
+fn panel_rows(
+    shell: &ShellModel,
+    tr: &Translator,
+    m: &CellMeasure,
+    width: u16,
+    height: u16,
+) -> u16 {
+    let lines = |msg| wrap(&tr.tr(msg), message_width(width), m).len() as u16;
     let mut n = 0u16;
     if let Some(c) = &shell.confirm {
-        n += 2 + (c.details.len() as u16).min(height / 3);
+        n += lines(&c.message) + 1 + (c.details.len() as u16).min(height / 3);
     } else if let Some(i) = &shell.input {
         n += 1 + i.fields.len() as u16;
     }
-    if shell.notice.is_some() {
-        n += 1;
+    if let Some(notice) = &shell.notice {
+        n += lines(&notice.message);
     }
     n.min(height.saturating_sub(2))
 }
 
 /// 区画を決める。
-pub fn layout(shell: &ShellModel, width: u16, height: u16, gutter_digits: u32) -> Layout {
+pub fn layout(
+    shell: &ShellModel,
+    tr: &Translator,
+    m: &CellMeasure,
+    width: u16,
+    height: u16,
+    gutter_digits: u32,
+) -> Layout {
     let status_row = height.saturating_sub(1);
-    let panel = panel_rows(shell, height);
+    let panel = panel_rows(shell, tr, m, width, height);
     let editor_rows = height.saturating_sub(1 + panel).max(1);
     let gutter = (gutter_digits as u16 + 2).min(width / 2);
     Layout {
@@ -331,7 +377,8 @@ fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellMod
     scr.put_str(rx, y, &right, st, w);
 }
 
-fn draw_notice(scr: &mut Screen, y: u16, tr: &Translator, n: &Notice) {
+/// 知らせを描き、使った行数を返す。
+fn draw_notice(scr: &mut Screen, y: u16, max_rows: u16, tr: &Translator, n: &Notice) -> u16 {
     let st = Style {
         fg: match n.severity {
             Severity::Error => Color::Red,
@@ -341,9 +388,15 @@ fn draw_notice(scr: &mut Screen, y: u16, tr: &Translator, n: &Notice) {
         bold: n.severity != Severity::Info,
         ..Style::default()
     };
-    scr.fill(y, 0, scr.width, Style::default());
     let w = scr.width;
-    scr.put_str(1, y, &tr.tr(&n.message), st, w);
+    let lines = wrap(&tr.tr(&n.message), message_width(w), &scr.measure());
+    let mut used = 0;
+    for line in lines.iter().take(max_rows as usize) {
+        scr.fill(y + used, 0, w, Style::default());
+        scr.put_str(1, y + used, line, st, w);
+        used += 1;
+    }
+    used
 }
 
 fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
@@ -447,10 +500,14 @@ fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &Conf
         fg: Color::Yellow,
         ..Style::default()
     };
-    scr.put_str(1, top, &tr.tr(&c.message), head, w);
-    let detail_rows = rows.saturating_sub(2);
+    let lines = wrap(&tr.tr(&c.message), message_width(w), &scr.measure());
+    let head_rows = (lines.len() as u16).min(rows.saturating_sub(1)).max(1);
+    for (i, line) in lines.iter().take(head_rows as usize).enumerate() {
+        scr.put_str(1, top + i as u16, line, head, w);
+    }
+    let detail_rows = rows.saturating_sub(head_rows + 1);
     for (i, d) in c.details.iter().take(detail_rows as usize).enumerate() {
-        scr.put_str(3, top + 1 + i as u16, d, Style::default(), w);
+        scr.put_str(3, top + head_rows + i as u16, d, Style::default(), w);
     }
     let y = top + rows.saturating_sub(1);
     let mut x = 1;
@@ -614,8 +671,7 @@ pub fn draw(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel,
     if let Some(n) = &shell.notice
         && y < lay.status_row
     {
-        draw_notice(scr, y, tr, n);
-        y += 1;
+        y += draw_notice(scr, y, lay.status_row - y, tr, n);
     }
     if let Some(c) = &shell.confirm {
         let rows = lay.status_row.saturating_sub(y);
@@ -628,5 +684,19 @@ pub fn draw(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel,
         draw_help(scr, tr, h, lay.status_row);
     } else if let Some(m) = &shell.menu {
         draw_menu(scr, tr, m, lay.editor_rows);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrap_long_messages() {
+        let m = CellMeasure::default();
+        assert_eq!(wrap("abc", 10, &m), vec!["abc"]);
+        assert_eq!(wrap("日本語です", 5, &m), vec!["日本", "語で", "す"]);
+        // 上限の行数で止める
+        assert_eq!(wrap(&"a".repeat(100), 10, &m).len(), MESSAGE_MAX_ROWS);
     }
 }

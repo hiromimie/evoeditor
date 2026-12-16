@@ -1,9 +1,14 @@
 //! Windows のコンソール (06 §4)。VT の入力を自前で解釈する (ADR-0034)。
 
-use std::io::{self, Write};
+use std::io;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
+};
 use windows_sys::Win32::System::Console::{
     CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_EXTENDED_FLAGS,
     ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
@@ -37,10 +42,33 @@ pub(crate) struct WinTerminal {
     taken: bool,
 }
 
+/// 標準の入出力のハンドル。コンソールでなければ (リダイレクトや、引き継ぎのない子プロセス)、
+/// 付いているコンソールを `CONIN$` / `CONOUT$` で開き直す。
 fn std_handle(which: u32) -> io::Result<HANDLE> {
     // SAFETY: GetStdHandle は引数を読むだけ。
     let h = unsafe { GetStdHandle(which) };
-    if h.is_null() || h == INVALID_HANDLE_VALUE {
+    if !h.is_null() && h != INVALID_HANDLE_VALUE && get_mode(h).is_ok() {
+        return Ok(h);
+    }
+    let name = if which == STD_INPUT_HANDLE {
+        "CONIN$"
+    } else {
+        "CONOUT$"
+    };
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: 名前は 0 で終わる。ほかの引数は値だけ。開いたハンドルはプロセスの終わりまで使う。
+    let h = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE {
         return Err(io::Error::other("no console"));
     }
     Ok(h)
@@ -139,10 +167,30 @@ impl Terminal for WinTerminal {
         }))
     }
 
-    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let mut out = io::stdout().lock();
-        out.write_all(bytes)?;
-        out.flush()
+    fn write_all(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        // 標準出力がリダイレクトされていても、コンソールへ書く
+        while !bytes.is_empty() {
+            let chunk = bytes.len().min(1 << 20);
+            let mut written = 0u32;
+            // SAFETY: output はコンソールの出力のハンドル。bytes の長さまでを読ませる。
+            let ok = unsafe {
+                WriteFile(
+                    self.output as HANDLE,
+                    bytes.as_ptr(),
+                    chunk as u32,
+                    &mut written,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if written == 0 {
+                return Err(io::Error::from(io::ErrorKind::WriteZero));
+            }
+            bytes = &bytes[written as usize..];
+        }
+        Ok(())
     }
 
     fn restore(&mut self) {

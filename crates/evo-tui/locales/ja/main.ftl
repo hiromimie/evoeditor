@@ -254,6 +254,7 @@ diff-failed = 「{ $path }」と比べられませんでした ({ $reason })。
 diff-failed-unknown = 差分を作れませんでした。
 
 ## 設定
+config-not-writable = 設定の場所「{ $path }」に書き込めません。設定は保存しません。
 config-unknown-key = 設定に知らないキーがあります (無視しました): { $key }
 config-bad-value = 設定の値が正しくありません (既定の値を使います): { $key }
 config-parse-error = { $file } を読めませんでした (既定の値を使います): { $reason }

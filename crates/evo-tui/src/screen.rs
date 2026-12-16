@@ -184,6 +184,11 @@ impl Screen {
         s.trim_end().to_owned()
     }
 
+    /// 幅の測り方。
+    pub fn measure(&self) -> CellMeasure {
+        self.measure
+    }
+
     /// 書記素1つの幅。
     pub fn grapheme_width(&self, g: &str) -> u16 {
         self.measure.grapheme_width(g) as u16

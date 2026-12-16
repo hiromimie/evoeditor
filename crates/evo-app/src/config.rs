@@ -272,6 +272,10 @@ pub fn load_from(
         Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
     };
     let mut warnings = Vec::new();
+    if !writable {
+        // 書き込めない場所では、読める設定だけで動き、保存しない。ほかの場所へは切り替えない (06 §6.1)
+        warnings.push(Message::new("config-not-writable").arg("path", dir.display().to_string()));
+    }
     let settings = match read(CONFIG_FILE) {
         Some(src) => {
             let (s, w) = parse_config(&src);
