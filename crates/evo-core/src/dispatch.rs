@@ -41,6 +41,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.undo", |c, _, e| c.undo(e)),
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
+    ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
     ("file.reload", |c, _, _| c.cmd_reload()),
     ("file.reopen_with_encoding", |c, r, e| {
@@ -69,8 +70,20 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
     }),
+    ("tab.close", |c, _, e| c.close_tab(None, e)),
+    ("tab.next", |c, _, _| c.tab_step(true)),
+    ("tab.previous", |c, _, _| c.tab_step(false)),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
+    ("view.close_pane", |c, _, e| c.close_pane(None, e)),
+    ("view.focus_next", |c, _, _| c.focus_step(true)),
+    ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.split_down", |c, _, e| {
+        c.split_view(evo_ui::SplitDir::Vertical, e)
+    }),
+    ("view.split_right", |c, _, e| {
+        c.split_view(evo_ui::SplitDir::Horizontal, e)
+    }),
 ];
 
 /// 名前空間ごとにまとめて受ける実行の関数 (カーソル、入力欄、確認、メニュー)。

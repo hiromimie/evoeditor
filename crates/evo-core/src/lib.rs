@@ -20,6 +20,7 @@ mod render;
 pub mod sanitize;
 pub mod search;
 pub mod settings;
+mod tabs;
 mod ui;
 mod workspace;
 
@@ -28,7 +29,6 @@ pub use document::{DocState, Document, ReadOnly, View};
 pub use files::LONG_LINE_BYTES;
 pub use query::{DocumentInfo, Query, QueryResult};
 pub use render::line_col;
-pub use workspace::{PaneId, Split, SplitDir};
 
 /// 上限を超えたファイルの大きさ (UTF-8 にした後。ADR-0033。M1 で見直す)。
 pub const LARGE_FILE_BYTES: usize = 10 * 1024 * 1024;

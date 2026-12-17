@@ -173,6 +173,9 @@ const WHEN: &[(&str, Conditions)] = &[
         Conditions::EDITABLE.and(Conditions::SEARCHING),
     ),
     ("view.close_diff", Conditions::IN_DIFF),
+    ("view.close_pane", Conditions::HAS_SPLIT),
+    ("view.focus_next", Conditions::HAS_SPLIT),
+    ("view.focus_previous", Conditions::HAS_SPLIT),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -185,6 +188,7 @@ const ENCODING_ARGS: &str =
     r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
+const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -196,7 +200,8 @@ use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
     // ファイル
-    ("file.open", Some(MF), Some(PATH_ARGS), true),
+    ("file.new", Some(MF), None, true),
+    ("file.open", Some(MF), Some(OPEN_ARGS), true),
     ("file.save", Some(MF), None, true),
     ("file.save_as", Some(MF), Some(PATH_ARGS), true),
     ("file.reload", Some(MF), None, true),
@@ -215,6 +220,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.set_eol", Some(MF), Some(EOL_ARGS), true),
     ("file.cancel_load", Some(MF), None, true),
     ("file.enable_editing", Some(MF), None, true),
+    ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
     // 編集
     ("edit.undo", Some(ME), None, true),
@@ -246,6 +252,13 @@ const BUILTINS: &[Builtin] = &[
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
     ("view.close_diff", Some(MV), None, true),
+    ("tab.next", Some(MV), None, true),
+    ("tab.previous", Some(MV), None, true),
+    ("view.split_right", Some(MV), None, true),
+    ("view.split_down", Some(MV), None, true),
+    ("view.focus_next", Some(MV), None, true),
+    ("view.focus_previous", Some(MV), None, true),
+    ("view.close_pane", Some(MV), None, true),
     // ヘルプ
     ("help.show", Some(MH), None, true),
     ("menu.open", None, None, true),
@@ -322,6 +335,15 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "f10", "menu.open"),
     (Context::Editor, "alt", "menu.open"),
     (Context::Editor, "f1", "help.show"),
+    (Context::Editor, "ctrl+n", "file.new"),
+    (Context::Editor, "ctrl+w", "tab.close"),
+    (Context::Editor, "ctrl+f4", "tab.close"),
+    (Context::Editor, "ctrl+tab", "tab.next"),
+    (Context::Editor, "ctrl+shift+tab", "tab.previous"),
+    (Context::Editor, "ctrl+pagedown", "tab.next"),
+    (Context::Editor, "ctrl+pageup", "tab.previous"),
+    (Context::Editor, "f6", "view.focus_next"),
+    (Context::Editor, "shift+f6", "view.focus_previous"),
     (Context::Editor, "ctrl+q", "app.quit"),
     (Context::Editor, "left", "cursor.left"),
     (Context::Editor, "right", "cursor.right"),

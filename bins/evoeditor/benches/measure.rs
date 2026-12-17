@@ -155,7 +155,7 @@ fn key(c: char) -> Event {
 }
 
 fn open(path: &Path) -> Event {
-    App::open_event(path, None)
+    App::open_event(path, None, false)
 }
 
 /// 中ほどへ移って1文字入れ、次の表示モデルが出るまでの時間。

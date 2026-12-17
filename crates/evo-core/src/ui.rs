@@ -96,7 +96,10 @@ impl InputState {
 #[derive(Debug, Clone)]
 pub(crate) enum Pending {
     Quit,
-    Open(PathBuf, Option<TextEncoding>),
+    /// タブを閉じる (05 §2.5.3)
+    CloseView(evo_ui::ViewId),
+    /// 区画を閉じる (05 §2.5.4)
+    ClosePane(evo_ui::PaneId),
 }
 
 /// 確認の選択肢を選んだときの操作。
@@ -362,7 +365,7 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.request_open(PathBuf::from(text.trim()), None, env);
+                self.request_open(PathBuf::from(text.trim()), None, false, env);
             }
             InputPurpose::SaveAs(then) => {
                 if text.trim().is_empty() {
@@ -464,12 +467,13 @@ impl Core {
 
     fn confirm_action(&mut self, a: ConfirmAction, env: &Env<'_>) {
         match a {
-            ConfirmAction::Cancel => {}
+            ConfirmAction::Cancel => self.discarded.clear(),
             ConfirmAction::Later => self.next_recovery(env),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,
-                    Pending::Open(path, enc) => AfterSave::Open(path, enc),
+                    Pending::CloseView(v) => AfterSave::CloseView(v),
+                    Pending::ClosePane(p) => AfterSave::ClosePane(p),
                 };
                 self.cmd_save(Some(then), env);
             }
@@ -477,9 +481,12 @@ impl Core {
                 let doc = self.main();
                 let (id, v) = (doc.id, doc.version);
                 self.delete_swap(id, v);
+                self.discarded.insert(id);
+                self.target = None;
                 match p {
-                    Pending::Quit => self.finish_quit(),
-                    Pending::Open(path, enc) => self.open_now(path, enc, env),
+                    Pending::Quit => self.quit(env),
+                    Pending::CloseView(v) => self.close_tab(Some(v), env),
+                    Pending::ClosePane(p) => self.close_pane(Some(p), env),
                 }
             }
             ConfirmAction::Reopen(enc) => self.reopen_now(enc),

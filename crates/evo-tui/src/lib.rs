@@ -9,6 +9,7 @@ pub mod draw;
 pub mod i18n;
 pub mod screen;
 
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use evo_platform::{Clipboard, Key, KeyMods, MouseButton, MouseKind, TermEvent, Terminal};
 use evo_ui::{
-    ClipboardRequest, Effect, Event, Host, KeyCode, KeyEvent, Modifiers, PasteSource,
+    ClipboardRequest, Effect, Event, Host, KeyCode, KeyEvent, Modifiers, PaneId, PasteSource,
     PointerButton, PointerEvent, PointerKind, ScrollAmount, ShellModel, ViewModel, ViewRequest,
     Waker,
 };
@@ -90,10 +91,11 @@ pub struct Frontend {
     height: u16,
     prev: Option<Screen>,
     layout: Layout,
-    sent_size: Option<(u32, u32)>,
-    last_view: Option<ViewModel>,
+    sent_size: BTreeMap<PaneId, (u32, u32)>,
+    views: Vec<ViewModel>,
     last_shell: Option<ShellModel>,
-    dragging: bool,
+    /// 左のボタンで引いている区画 (`layout.panes` の番号)
+    dragging: Option<usize>,
 }
 
 impl Frontend {
@@ -106,10 +108,10 @@ impl Frontend {
             height: height.max(1),
             prev: None,
             layout: Layout::default(),
-            sent_size: None,
-            last_view: None,
+            sent_size: BTreeMap::new(),
+            views: Vec::new(),
             last_shell: None,
-            dragging: false,
+            dragging: None,
         }
     }
 
@@ -149,7 +151,11 @@ impl Frontend {
             }
             TermEvent::Focus(f) => vec![Event::Focus(f)],
             TermEvent::Scroll {
-                lines, cols, row, ..
+                lines,
+                cols,
+                col,
+                row,
+                ..
             } => {
                 let Some(shell) = &self.last_shell else {
                     return Vec::new();
@@ -157,7 +163,12 @@ impl Frontend {
                 if row >= self.layout.editor_rows || shell.menu.is_some() || shell.help.is_some() {
                     return Vec::new();
                 }
-                let view = shell.editor;
+                // ポインタの下の区画を動かす。境目やタブの行なら前に出ている区画
+                let view = self
+                    .layout
+                    .pane_at(col, row)
+                    .or(self.layout.focused())
+                    .map_or(shell.editor, |p| p.view);
                 let mut out = Vec::new();
                 if lines != 0 {
                     out.push(Event::Scroll {
@@ -191,8 +202,7 @@ impl Frontend {
         col: u16,
         row: u16,
     ) -> Vec<Event> {
-        let (Some(shell), Some(vm), Some(scr)) = (&self.last_shell, &self.last_view, &self.prev)
-        else {
+        let (Some(shell), Some(scr)) = (&self.last_shell, &self.prev) else {
             return Vec::new();
         };
         if shell.menu.is_some() || shell.help.is_some() || shell.confirm.is_some() {
@@ -208,20 +218,46 @@ impl Frontend {
             MouseButton::Middle => PointerButton::Middle,
             MouseButton::Right => PointerButton::Right,
         };
-        let in_editor = row < self.layout.editor_rows;
-        if kind == PointerKind::Press && !in_editor {
-            return Vec::new();
-        }
-        if kind == PointerKind::Release && !self.dragging {
-            return Vec::new();
-        }
+        // 押したときは下の区画、引いている間と離したときは押した区画
+        let index = match kind {
+            PointerKind::Press => {
+                let Some(i) = self
+                    .layout
+                    .panes
+                    .iter()
+                    .position(|p| p.contains_text(col, row))
+                else {
+                    // タブの行、境目、下の区画は v0.2 では扱わない
+                    return Vec::new();
+                };
+                i
+            }
+            _ => match self.dragging {
+                Some(i) => i,
+                None if kind == PointerKind::Release => return Vec::new(),
+                None => match self
+                    .layout
+                    .panes
+                    .iter()
+                    .position(|p| p.contains_text(col, row))
+                {
+                    Some(i) => i,
+                    None => return Vec::new(),
+                },
+            },
+        };
         self.dragging = match kind {
-            PointerKind::Press => button == PointerButton::Left,
-            PointerKind::Release => false,
+            PointerKind::Press if button == PointerButton::Left => Some(index),
+            PointerKind::Press | PointerKind::Release => None,
             _ => self.dragging,
         };
-        let row = row.min(self.layout.editor_rows.saturating_sub(1)) as usize;
-        let x = col.saturating_sub(self.layout.gutter);
+        let (Some(rect), Some(vm)) = (self.layout.panes.get(index), self.views.get(index)) else {
+            return Vec::new();
+        };
+        let row = row.saturating_sub(rect.y).min(rect.rows.saturating_sub(1)) as usize;
+        let x = col
+            .saturating_sub(rect.x + rect.gutter)
+            .min(rect.text_width);
         let pos = match vm.lines.get(row).or(vm.lines.last()) {
             Some(line) if row < vm.lines.len() => draw::pos_at(scr, line, x),
             Some(line) => line.range.end,
@@ -231,7 +267,7 @@ impl Frontend {
             kind,
             button,
             mods: map_mods(mods),
-            view: shell.editor,
+            view: rect.view,
             pos,
         })]
     }
@@ -239,9 +275,15 @@ impl Frontend {
     /// 画面を描き、端末に書くバイト列を返す。区画の大きさが変わればホストに知らせる。
     pub fn render(&mut self, host: &mut dyn Host) -> String {
         let mut shell = host.shell();
-        let mut digits = self.last_view.as_ref().map_or(1, |v| v.gutter_digits);
+        let mut digits: BTreeMap<PaneId, u32> = self
+            .layout
+            .panes
+            .iter()
+            .zip(&self.views)
+            .map(|(p, v)| (p.pane, v.gutter_digits))
+            .collect();
         let mut lay;
-        let mut vm;
+        let mut views;
         // 区画の大きさをホストに合わせる。行番号の桁が変わると幅も変わるので、桁が落ち着くまで繰り返す
         let mut tries = 0;
         loop {
@@ -251,33 +293,57 @@ impl Frontend {
                 &self.measure,
                 self.width,
                 self.height,
-                digits,
+                &|id| digits.get(&id).copied().unwrap_or(1),
             );
-            let size = (u32::from(lay.editor_rows), u32::from(lay.text_width));
-            if self.sent_size != Some(size) {
-                self.sent_size = Some(size);
-                let _ = host.handle(vec![Event::Resize {
-                    rows: size.0,
-                    width: size.1,
-                }]);
+            let mut resize = Vec::new();
+            for p in &lay.panes {
+                let size = (u32::from(p.rows), u32::from(p.text_width));
+                if self.sent_size.get(&p.pane) != Some(&size) {
+                    self.sent_size.insert(p.pane, size);
+                    resize.push(Event::Resize {
+                        pane: (!shell.panes.is_empty()).then_some(p.pane),
+                        rows: size.0,
+                        width: size.1,
+                    });
+                }
+            }
+            self.sent_size
+                .retain(|id, _| lay.panes.iter().any(|p| p.pane == *id));
+            if !resize.is_empty() {
+                let _ = host.handle(resize);
                 shell = host.shell();
             }
-            vm = host.view(&ViewRequest {
-                view: shell.editor,
-                rows: u32::from(lay.editor_rows),
-            });
+            views = lay
+                .panes
+                .iter()
+                .map(|p| {
+                    host.view(&ViewRequest {
+                        view: p.view,
+                        rows: u32::from(p.rows),
+                    })
+                })
+                .collect::<Vec<_>>();
             tries += 1;
-            if vm.gutter_digits == digits || tries >= 4 {
+            let mut settled = true;
+            for (p, v) in lay.panes.iter().zip(&views) {
+                if digits.get(&p.pane).copied().unwrap_or(1) != v.gutter_digits {
+                    digits.insert(p.pane, v.gutter_digits);
+                    settled = false;
+                }
+            }
+            if settled || tries >= 4 {
                 break;
             }
-            digits = vm.gutter_digits;
         }
         let mut scr = Screen::new(self.width, self.height, self.measure);
-        draw::draw(&mut scr, &lay, &self.tr, &shell, &vm);
+        draw::draw(&mut scr, &lay, &self.tr, &shell, &views);
         let out = scr.diff(self.prev.as_ref());
         self.prev = Some(scr);
+        if self.dragging.is_some_and(|i| i >= lay.panes.len()) {
+            self.dragging = None;
+        }
         self.layout = lay;
-        self.last_view = Some(vm);
+        self.views = views;
         self.last_shell = Some(shell);
         out
     }

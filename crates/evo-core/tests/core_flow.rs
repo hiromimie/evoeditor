@@ -673,3 +673,112 @@ fn diff_view_is_read_only_and_closes() {
     h.typ("y");
     assert_eq!(h.text(), "xya\nb\n");
 }
+
+fn open(h: &mut H, path: &str, background: bool) -> JobRequest {
+    h.cmd_args(
+        "file.open",
+        Value::object([
+            ("path", Value::from(path)),
+            ("background", Value::Bool(background)),
+        ]),
+    );
+    H::jobs(&h.effects).pop().unwrap()
+}
+
+fn tab_count(h: &H) -> usize {
+    let s = h.core.shell();
+    s.panes.iter().find(|p| p.id == s.focus).unwrap().tabs.len()
+}
+
+#[test]
+fn tabs_open_switch_and_close() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    // 手つかずの空の文書は使い回す
+    assert_eq!(tab_count(&h), 1);
+    let b = open(&mut h, "C:\\b.txt", false);
+    h.done(&b, loaded("bbb"));
+    assert_eq!(tab_count(&h), 2);
+    assert_eq!(h.text(), "bbb");
+    // 開いているファイルは、そのタブへ移るだけ
+    let jobs = H::jobs(&h.effects).len();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    assert_eq!(H::jobs(&h.effects).len(), jobs);
+    assert_eq!(h.text(), "aaa");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "bbb");
+    // 変更のあるタブを閉じるときは確かめる
+    h.typ("x");
+    h.cmd("tab.close");
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-unsaved"));
+    h.choose(1);
+    assert_eq!(tab_count(&h), 1);
+    assert_eq!(h.text(), "aaa");
+    // 最後のタブを閉じると空の文書が残る
+    h.cmd("tab.close");
+    assert_eq!(tab_count(&h), 1);
+    assert_eq!(h.text(), "");
+}
+
+#[test]
+fn background_load_goes_to_its_document() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    let b = open(&mut h, "C:\\b.txt", true);
+    assert_ne!(a.doc, b.doc);
+    // 後ろのタブの結果が先に届いても、前のタブには入らない
+    h.done(&b, loaded("bbb"));
+    assert_eq!(h.text(), "");
+    h.done(&a, loaded("aaa"));
+    assert_eq!(h.text(), "aaa");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "bbb");
+    assert!(!h.modified());
+}
+
+#[test]
+fn split_shares_document_and_close_pane() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    let first = h.core.focused_pane();
+    h.cmd("view.split_right");
+    let s = h.core.shell();
+    assert_eq!(s.panes.len(), 2);
+    assert_ne!(s.focus, first);
+    h.typ("x");
+    assert!(h.text().contains('x'));
+    h.cmd("view.focus_next");
+    assert_eq!(h.core.focused_pane(), first);
+    // 同じ文書が別の区画に残るので、閉じても確かめない
+    h.cmd("view.close_pane");
+    assert!(h.confirm_message().is_none());
+    assert_eq!(h.core.shell().panes.len(), 1);
+    assert!(h.text().contains('x'));
+    // 1つしかない区画は閉じられない
+    h.cmd("view.close_pane");
+    assert_eq!(h.core.shell().panes.len(), 1);
+}
+
+#[test]
+fn quit_asks_for_each_modified_document() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    h.typ("x");
+    h.cmd("file.new");
+    h.typ("y");
+    assert_eq!(tab_count(&h), 2);
+    let out = h.cmd("app.quit");
+    assert!(!has_quit(&out));
+    assert!(h.confirm_message().unwrap().starts_with("confirm-unsaved"));
+    let out = h.choose(1);
+    assert!(!has_quit(&out));
+    assert!(h.confirm_message().unwrap().starts_with("confirm-unsaved"));
+    let out = h.choose(1);
+    assert!(has_quit(&out));
+}

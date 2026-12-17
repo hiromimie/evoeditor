@@ -199,10 +199,14 @@ impl App {
     }
 
     /// 引数のファイルを開く要求を作る (04 §8.1)。
-    pub fn open_event(path: &Path, encoding: Option<&str>) -> Event {
+    /// `background` なら、前に出さずに区画の最後のタブとして開く (2つ目以降のファイル)。
+    pub fn open_event(path: &Path, encoding: Option<&str>, background: bool) -> Event {
         let mut args = vec![("path", Value::String(path.to_string_lossy().into_owned()))];
         if let Some(e) = encoding {
             args.push(("encoding", Value::String(e.to_owned())));
+        }
+        if background {
+            args.push(("background", Value::Bool(true)));
         }
         Event::Command(
             CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),

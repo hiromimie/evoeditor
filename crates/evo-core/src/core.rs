@@ -19,7 +19,8 @@ use crate::jobs::{DocId, JobId, JobKind, JobRequest, ServiceEffect, ServiceEvent
 use crate::keys::KeyChord;
 use crate::settings::Settings;
 use crate::ui::{ConfirmState, HelpState, InputState, MenuState};
-use crate::workspace::{Pane, PaneId, Split};
+use crate::workspace::Pane;
+use evo_ui::{PaneId, SplitModel as Split};
 
 /// 表示に依存する問い合わせ (05 §2.2)。evo-app が evo-layout と計測から作り、`Env` に入れて毎回渡す。
 pub trait LayoutQuery {
@@ -97,8 +98,10 @@ pub(crate) enum JobPurpose {
 pub(crate) enum AfterSave {
     /// 終了する
     Quit,
-    /// 開く
-    Open(PathBuf, Option<crate::encoding::TextEncoding>),
+    /// タブを閉じる
+    CloseView(ViewId),
+    /// 区画を閉じる
+    ClosePane(PaneId),
 }
 
 /// タイマーの目的。
@@ -138,6 +141,8 @@ pub struct Core {
     pub(crate) focus: PaneId,
     /// いま処理している文書 (ジョブの結果、確認、入力欄の対象)。`None` なら前に出ているビューの文書
     pub(crate) target: Option<DocId>,
+    /// 終了やタブを閉じるときに「保存しない」と答えた文書 (同じ操作の中で二度尋ねない)
+    pub(crate) discarded: std::collections::BTreeSet<DocId>,
     pub(crate) input: Option<InputState>,
     pub(crate) confirms: VecDeque<ConfirmState>,
     pub(crate) menu: Option<MenuState>,
@@ -157,7 +162,7 @@ pub struct Core {
     /// 復旧の確認を出しているか
     pub(crate) recovery_active: bool,
     /// 復旧の確認の後に開くファイル
-    pub(crate) deferred_open: Option<(PathBuf, Option<crate::encoding::TextEncoding>)>,
+    pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
 }
 
 impl Core {
@@ -173,6 +178,7 @@ impl Core {
             layout: Split::Leaf(PaneId(0)),
             focus: PaneId(0),
             target: None,
+            discarded: Default::default(),
             input: None,
             confirms: VecDeque::new(),
             menu: None,
@@ -188,7 +194,7 @@ impl Core {
             help_footer: Vec::new(),
             recovery: VecDeque::new(),
             recovery_active: false,
-            deferred_open: None,
+            deferred_open: Vec::new(),
             settings,
         };
         let doc = core.new_document();
@@ -476,8 +482,11 @@ impl Core {
             Event::Paste { text, source } => self.paste(text, source, env),
             Event::Pointer(p) => self.pointer(p, env),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
-            Event::Resize { rows, width } => {
-                let p = self.pane_mut();
+            Event::Resize { pane, rows, width } => {
+                let id = pane.unwrap_or(self.focus);
+                let Some(p) = self.panes.get_mut(&id) else {
+                    return;
+                };
                 p.rows = rows.max(1);
                 p.width = width.max(1);
                 self.ensure_visible(env);
@@ -571,7 +580,9 @@ impl Core {
         if p.button != PointerButton::Left || self.context() != Context::Editor {
             return;
         }
-        if p.view != self.active_view() {
+        if p.view != self.active_view()
+            && !(p.kind == PointerKind::Press && self.focus_view(p.view))
+        {
             return;
         }
         let text = self.cur_doc().text.clone();
@@ -963,15 +974,29 @@ impl Core {
 
     // ---- 終了 (04 §8.6) ----
 
+    /// 終了。未保存の文書を順に前に出して尋ねる (04 §8.6、05 §2.5.3)。
     pub(crate) fn quit(&mut self, env: &Env<'_>) {
-        if self.main().is_loading() {
-            // 読み込み中は保存できないので、取り消して終わる
-            if let DocState::Loading { job, .. } = self.main().state {
-                self.cancel_job(job);
-            }
+        self.target = None;
+        // 読み込み中は保存できないので、取り消して終わる
+        let loading: Vec<JobId> = self
+            .docs
+            .values()
+            .filter_map(|d| match d.state {
+                DocState::Loading { job, .. } => Some(job),
+                _ => None,
+            })
+            .collect();
+        for job in loading {
+            self.cancel_job(job);
         }
-        if self.main().is_modified() && !self.main().is_loading() {
-            self.ask_save_before(crate::ui::Pending::Quit, env);
+        let ask = self
+            .docs
+            .values()
+            .find(|d| d.is_modified() && !d.is_loading() && !self.discarded.contains(&d.id))
+            .map(|d| d.id);
+        if let Some(doc) = ask {
+            self.show_document(doc);
+            self.with_doc(doc, |c| c.ask_save_before(crate::ui::Pending::Quit, env));
             return;
         }
         self.finish_quit();

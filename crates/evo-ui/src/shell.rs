@@ -3,12 +3,92 @@
 use crate::message::{Message, Notice};
 use crate::view::ViewId;
 
-/// 画面全体の構成。v0.1 は編集の領域1つ、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
+/// 区画の ID (05 §2.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PaneId(pub u64);
+
+/// 分割の向き。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SplitDir {
+    /// 左右に並べる
+    Horizontal,
+    /// 上下に並べる
+    Vertical,
+}
+
+/// 分割の木。v0.2 は等分だけで、比率を持たない (05 §2.5.4)。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SplitModel {
+    /// 区画
+    Leaf(PaneId),
+    /// 子を並べる節
+    Node {
+        /// 向き
+        dir: SplitDir,
+        /// 子 (左から、上から)
+        children: Vec<SplitModel>,
+    },
+}
+
+impl Default for SplitModel {
+    fn default() -> Self {
+        SplitModel::Leaf(PaneId::default())
+    }
+}
+
+/// 区画と、そのタブ (05 §7.1)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PaneModel {
+    /// ID
+    pub id: PaneId,
+    /// タブ
+    pub tabs: Vec<TabModel>,
+    /// 前に出ているタブの番号
+    pub active: usize,
+}
+
+impl PaneModel {
+    /// 前に出ているビュー。
+    pub fn active_view(&self) -> Option<ViewId> {
+        self.tabs.get(self.active).map(|t| t.view)
+    }
+}
+
+/// タブ。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TabModel {
+    /// ビュー
+    pub view: ViewId,
+    /// 名前 (制御文字を除いた後のもの)。`None` なら名前のない文書
+    pub title: Option<String>,
+    /// 差分のビューなら見出し
+    pub diff_title: Option<Message>,
+    /// 未保存の変更がある
+    pub modified: bool,
+    /// 読み取り専用
+    pub read_only: bool,
+    /// 外部で変更された (確認を後で出す。04 §5.6)
+    pub external_changed: bool,
+}
+
+/// 画面全体の構成。編集の領域 (区画とタブ)、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShellModel {
-    /// 編集の領域のビュー
+    /// 前に出ているビュー
     pub editor: ViewId,
+    /// 分割の木 (05 §2.5.1)
+    pub layout: SplitModel,
+    /// 区画 (分割の木の葉の順)
+    pub panes: Vec<PaneModel>,
+    /// 前に出ている区画
+    pub focus: PaneId,
     /// ステータスの項目
     pub status: Vec<StatusItem>,
     /// 入力欄 (検索、置換、パス)

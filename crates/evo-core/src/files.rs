@@ -15,7 +15,7 @@ use crate::jobs::{
     SaveRequest, Saved,
 };
 use crate::sanitize::sanitize;
-use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState, Pending};
+use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
 /// 上限を超えた1行のバイト数 (ADR-0033。M1 で見直す)。
 pub const LONG_LINE_BYTES: usize = 100_000;
@@ -29,7 +29,11 @@ impl Core {
             .and_then(Value::as_str)
             .and_then(TextEncoding::from_label);
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.request_open(PathBuf::from(p), enc, env);
+            let background = args
+                .get("background")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            self.request_open(PathBuf::from(p), enc, background, env);
             return;
         }
         let start = self
@@ -52,23 +56,32 @@ impl Core {
         ));
     }
 
-    pub(crate) fn request_open(&mut self, path: PathBuf, enc: Option<TextEncoding>, env: &Env<'_>) {
+    /// 開く。新しいタブで開き、すでに同じ区画で開いていればそのタブを前に出す (05 §2.5.3)。
+    /// `background` なら、区画の最後に足して前に出さない (コマンドラインの2つ目以降)。
+    pub(crate) fn request_open(
+        &mut self,
+        path: PathBuf,
+        enc: Option<TextEncoding>,
+        background: bool,
+        env: &Env<'_>,
+    ) {
         if self.recovery_active || !self.recovery.is_empty() {
             // 復元するかを先に尋ねる (04 §8.2 の手順 7)
-            self.deferred_open = Some((path, enc));
+            self.deferred_open.push((path, enc, background));
             return;
         }
-        if self.main().is_modified() && !self.main().is_loading() {
-            self.ask_save_before(Pending::Open(path, enc), env);
+        self.target = None;
+        let pane = self.pane().tabs.clone();
+        if let Some(v) = pane.iter().copied().find(|v| {
+            self.views.get(v).is_some_and(|v| {
+                v.source.is_none() && self.docs[&v.doc].path.as_ref() == Some(&path)
+            })
+        }) {
+            if !background {
+                self.show_view(v);
+            }
             return;
         }
-        self.open_now(path, enc, env);
-    }
-
-    /// 今の文書を閉じて、新しい文書で開く。
-    pub(crate) fn open_now(&mut self, path: PathBuf, enc: Option<TextEncoding>, env: &Env<'_>) {
-        self.close_diff(env);
-        self.replace_main_document();
         let req = LoadRequest {
             path,
             encoding: enc,
@@ -76,7 +89,24 @@ impl Core {
             allow_other_encoding: false,
             reload_from: None,
         };
-        self.load_with(req);
+        // 何も書いていない名前のない文書のタブは、そのまま使う
+        let reuse = !background && self.cur_view().source.is_none() && self.main().is_pristine();
+        if reuse {
+            self.replace_main_document();
+            self.load_with(req);
+        } else {
+            let doc = self.new_document();
+            let vid = evo_ui::ViewId(self.alloc());
+            self.views.insert(vid, View::new(vid, doc));
+            if background {
+                self.pane_mut().tabs.push(vid);
+            } else {
+                self.open_tab(vid);
+            }
+            self.with_doc(doc, |c| c.load_with(req));
+        }
+        self.ensure_visible(env);
+        self.redraw = true;
     }
 
     /// 編集する文書を新しい空の文書に入れ替える。
@@ -386,15 +416,17 @@ impl Core {
         self.notice_info(Message::new("notice-saved"));
         match then {
             Some(AfterSave::Quit) => {
-                if !self.main().is_modified() {
-                    self.finish_quit();
-                } else {
-                    self.ask_save_before(Pending::Quit, env);
-                }
+                self.quit(env);
                 return;
             }
-            Some(AfterSave::Open(p, enc)) => {
-                self.open_now(p, enc, env);
+            Some(AfterSave::CloseView(v)) => {
+                self.target = None;
+                self.close_tab(Some(v), env);
+                return;
+            }
+            Some(AfterSave::ClosePane(p)) => {
+                self.target = None;
+                self.close_pane(Some(p), env);
                 return;
             }
             None => {}
@@ -707,7 +739,16 @@ impl Core {
             return;
         }
         // 取り消した文書は閉じる (04 §4.4)
-        self.replace_main_document();
+        let doc = self.main_id();
+        let views: Vec<_> = self
+            .views
+            .values()
+            .filter(|v| v.doc == doc)
+            .map(|v| v.id)
+            .collect();
+        for v in views {
+            self.close_view(v);
+        }
         self.notice_info(Message::new("notice-load-cancelled"));
     }
 
@@ -898,9 +939,9 @@ impl Core {
         if let Some(pane) = empty {
             if self.panes.len() > 1 {
                 self.panes.remove(&pane);
-                self.layout.remove(pane);
+                crate::workspace::remove(&mut self.layout, pane);
                 if self.focus == pane {
-                    self.focus = self.layout.panes()[0];
+                    self.focus = crate::workspace::panes(&self.layout)[0];
                 }
             } else {
                 // 最後のタブを閉じたら、名前のない空の文書を1つ開く (05 §2.5.3)
@@ -1029,10 +1070,10 @@ impl Core {
                 return;
             }
         }
-        if let Some((path, enc)) = self.deferred_open.take() {
+        for (path, enc, background) in std::mem::take(&mut self.deferred_open) {
             // 復元した文書と同じファイルなら開き直さない
             if self.main().path.as_ref() != Some(&path) {
-                self.request_open(path, enc, env);
+                self.request_open(path, enc, background, env);
             }
         }
     }

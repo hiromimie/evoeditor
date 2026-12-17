@@ -19,7 +19,7 @@ pub use host::{Capabilities, ClipboardRequest, ColorDepth, Effect, Host, Waker};
 pub use message::{Message, MessageArg, Notice, Severity};
 pub use shell::{
     ConfirmModel, HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup,
-    MenuItem, MenuModel, ShellModel, StatusItem,
+    MenuItem, MenuModel, PaneId, PaneModel, ShellModel, SplitDir, SplitModel, StatusItem, TabModel,
 };
 pub use value::Value;
 pub use view::{
@@ -28,8 +28,9 @@ pub use view::{
 };
 
 /// 境界の契約の版番号 (ADR-0037)。互換を壊す変更で major、追加で minor を上げる。
-/// GUI の試作で境界を確かめるまでは 0.x にする (ADR-0048)。
-pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 1 };
+/// GUI の試作で境界を確かめるまでは 0.x にし、その間は互換を壊す変更でも minor を上げる (ADR-0048)。
+/// 0.2: 区画とタブ、`Resize` の区画 (v0.2。ADR-0053)。
+pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 2 };
 
 /// 契約の版番号。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

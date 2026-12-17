@@ -7,8 +7,8 @@ use evo_text::layout::{ControlKind, Glyph, layout_range};
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, Gutter,
     HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup, MenuItem,
-    MenuModel, Message, ScrollInfo, Segment, ShellModel, StatusItem, ViewCursor, ViewModel,
-    ViewRequest,
+    MenuModel, Message, PaneModel, ScrollInfo, Segment, ShellModel, StatusItem, TabModel,
+    ViewCursor, ViewId, ViewModel, ViewRequest,
 };
 
 use crate::commands::{Context, MenuGroupId, command_label_id};
@@ -538,10 +538,90 @@ fn help_model(core: &Core) -> Option<HelpModel> {
     })
 }
 
+/// タブの名前。同じファイル名が並ぶときは、違いが分かるところまで親のフォルダ名を足す (05 §2.5.3)。
+fn tab_titles(core: &Core, views: &[ViewId]) -> Vec<Option<String>> {
+    let paths: Vec<Option<std::path::PathBuf>> = views
+        .iter()
+        .map(|v| {
+            core.views
+                .get(v)
+                .and_then(|v| core.docs.get(&v.doc))
+                .and_then(|d| d.path.clone())
+        })
+        .collect();
+    let name_at = |p: &std::path::Path, depth: usize| -> String {
+        let comps: Vec<String> = p
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let start = comps.len().saturating_sub(depth + 1);
+        comps[start..].join(std::path::MAIN_SEPARATOR_STR)
+    };
+    paths
+        .iter()
+        .map(|p| {
+            let p = p.as_ref()?;
+            let mut depth = 0;
+            loop {
+                let mine = name_at(p, depth);
+                let clash = paths
+                    .iter()
+                    .flatten()
+                    .any(|q| q != p && name_at(q, depth) == mine);
+                if !clash || depth >= p.components().count() {
+                    return Some(sanitize(&mine));
+                }
+                depth += 1;
+            }
+        })
+        .collect()
+}
+
+fn pane_models(core: &Core) -> Vec<PaneModel> {
+    let all: Vec<ViewId> = core.panes.values().flat_map(|p| p.tabs.clone()).collect();
+    let titles = tab_titles(core, &all);
+    let title_of = |v: ViewId| {
+        all.iter()
+            .position(|x| *x == v)
+            .and_then(|i| titles[i].clone())
+    };
+    crate::workspace::panes(&core.layout)
+        .into_iter()
+        .filter_map(|id| {
+            let p = core.panes.get(&id)?;
+            let tabs = p
+                .tabs
+                .iter()
+                .filter_map(|v| {
+                    let view = core.views.get(v)?;
+                    let doc = core.docs.get(&view.doc)?;
+                    let source = view.source.and_then(|s| core.docs.get(&s));
+                    Some(TabModel {
+                        view: *v,
+                        title: title_of(*v),
+                        diff_title: doc.diff_title.clone(),
+                        modified: source.unwrap_or(doc).is_modified(),
+                        read_only: doc.read_only.is_some() || doc.is_loading(),
+                        external_changed: false,
+                    })
+                })
+                .collect();
+            Some(PaneModel {
+                id,
+                tabs,
+                active: p.active,
+            })
+        })
+        .collect()
+}
+
 /// 画面全体の構成。
 pub(crate) fn shell_model(core: &Core) -> ShellModel {
     ShellModel {
         editor: core.active_view(),
+        layout: core.layout.clone(),
+        panes: pane_models(core),
+        focus: core.focus,
         status: status_items(core),
         input: input_model(core),
         confirm: core.confirms.front().map(|c| ConfirmModel {

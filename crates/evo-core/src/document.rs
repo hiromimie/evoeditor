@@ -178,6 +178,15 @@ impl Document {
         }
     }
 
+    /// 名前がなく、何も書いていない文書か (開くときにタブを使い回す)。
+    pub fn is_pristine(&self) -> bool {
+        self.path.is_none()
+            && self.version == 0
+            && self.diff_lines.is_none()
+            && !self.is_loading()
+            && self.text.len_bytes() == 0
+    }
+
     /// 未保存の変更があるか。
     pub fn is_modified(&self) -> bool {
         self.diff_lines.is_none() && self.saved_state != Some(self.history.state_id())

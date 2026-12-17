@@ -191,3 +191,57 @@ fn gutter_widens_in_the_same_frame() {
     assert_eq!(x, 5, "{}", h.all());
     assert!(h.row(y).starts_with("121"), "{:?}", h.row(y));
 }
+
+fn click(h: &mut Harness, col: u16, row: u16) {
+    let ev = |kind| TermEvent::Mouse {
+        kind,
+        button: MouseButton::Left,
+        mods: KeyMods::default(),
+        col,
+        row,
+    };
+    h.send(vec![ev(MouseKind::Press), ev(MouseKind::Release)]);
+}
+
+#[test]
+fn tabs_and_split_are_drawn() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 41, 8);
+    h.typ("abc");
+    // 1つ目のタブだけならタブの行は出さない
+    assert!(h.row(0).contains("abc"), "{}", h.all());
+    h.key(Key::Char('n'), KeyMods::CTRL);
+    h.typ("xyz");
+    let tabs = h.row(0);
+    assert_eq!(tabs.matches("New").count(), 2, "{tabs:?}");
+    assert!(tabs.contains('*'), "{tabs:?}");
+    assert!(h.row(1).contains("xyz"), "{}", h.all());
+    // 左右に分けると、新しい区画が右に出て前に出る
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.split_right",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    let row = h.row(1);
+    assert_eq!(row.matches("xyz").count(), 2, "{}", h.all());
+    assert!(row.contains('│'), "{row:?}");
+    let CursorState::Bar(x, 1) = h.cursor() else {
+        panic!("{:?}\n{}", h.cursor(), h.all());
+    };
+    assert!(x > 20, "{x}");
+    // 左の区画を押すと、そちらが前に出る
+    click(&mut h, 4, 1);
+    let CursorState::Bar(x, 1) = h.cursor() else {
+        panic!("{:?}\n{}", h.cursor(), h.all());
+    };
+    assert!(x < 20, "{x}");
+    // 区画を閉じると、タブの行は2つのタブのために残る
+    h.key(Key::F(6), KeyMods::default());
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.close_pane",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    assert!(!h.row(1).contains('│'), "{}", h.all());
+    assert_eq!(h.row(0).matches("New").count(), 2, "{}", h.all());
+}
