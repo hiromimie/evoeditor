@@ -130,6 +130,16 @@ pub struct Document {
     pub diff_title: Option<Message>,
     /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
     pub ignored_external: Option<crate::jobs::FileStamp>,
+    /// 最後の読み込みの要求 (確認の後に出し直す)
+    pub(crate) last_load: Option<crate::jobs::LoadRequest>,
+    /// 最後の保存の要求 (確認の後に出し直す)
+    pub(crate) last_save: Option<(crate::jobs::SaveRequest, Option<crate::core::AfterSave>)>,
+    /// 保存のジョブの後に待たせた保存
+    pub(crate) save_queued: Option<Option<crate::core::AfterSave>>,
+    /// 検索の一致 (元にした版番号と)。写せないほど古くなったら捨てる (05 §2.5.2)
+    pub(crate) matches: Option<(u64, crate::search::Matches)>,
+    /// 一致を数えているジョブ
+    pub(crate) count_job: Option<JobId>,
 }
 
 impl Document {
@@ -160,6 +170,11 @@ impl Document {
             diff_lines: None,
             diff_title: None,
             ignored_external: None,
+            last_load: None,
+            last_save: None,
+            save_queued: None,
+            matches: None,
+            count_job: None,
         }
     }
 
@@ -274,6 +289,12 @@ pub struct View {
     pub preedit: Option<(String, usize)>,
     /// マウスで選択中か
     pub dragging: bool,
+    /// 差分のビューのとき、比べている元の文書 (保存などのコマンドはこちらへ向ける)
+    pub source: Option<DocId>,
+    /// 検索の一致を見せるか (検索欄を閉じて Esc を押すまで)
+    pub(crate) search_highlight: bool,
+    /// 入力しながらの検索の起点
+    pub(crate) search_origin: Option<usize>,
 }
 
 impl View {
@@ -288,6 +309,9 @@ impl View {
             sticky_col: None,
             preedit: None,
             dragging: false,
+            source: None,
+            search_highlight: false,
+            search_origin: None,
         }
     }
 }

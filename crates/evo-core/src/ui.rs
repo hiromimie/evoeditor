@@ -51,6 +51,8 @@ pub(crate) struct InputState {
     pub candidate: Option<usize>,
     /// パターンの誤りなど
     pub error: Option<String>,
+    /// 対象の文書 (開いたときの処理の対象。05 §2.5.2)
+    pub doc: Option<crate::jobs::DocId>,
 }
 
 impl InputState {
@@ -62,6 +64,7 @@ impl InputState {
             active: 0,
             candidate: None,
             error: None,
+            doc: None,
         }
     }
 
@@ -130,6 +133,8 @@ pub(crate) struct ConfirmState {
     pub selected: usize,
     /// Esc で選ぶもの
     pub cancel: ConfirmAction,
+    /// 対象の文書 (出したときの処理の対象。05 §2.5.2)
+    pub doc: Option<crate::jobs::DocId>,
 }
 
 impl ConfirmState {
@@ -147,6 +152,7 @@ impl ConfirmState {
                 .collect(),
             selected: 0,
             cancel,
+            doc: None,
         }
     }
 
@@ -170,7 +176,10 @@ pub(crate) struct HelpState {
 }
 
 impl Core {
-    pub(crate) fn push_confirm(&mut self, c: ConfirmState) {
+    pub(crate) fn push_confirm(&mut self, mut c: ConfirmState) {
+        if c.doc.is_none() {
+            c.doc = Some(self.main_id());
+        }
         self.confirms.push_back(c);
         self.redraw = true;
     }
@@ -197,7 +206,10 @@ impl Core {
 
     // ---- 入力欄 ----
 
-    pub(crate) fn open_input(&mut self, input: InputState) {
+    pub(crate) fn open_input(&mut self, mut input: InputState) {
+        if !matches!(input.purpose, InputPurpose::Find | InputPurpose::Replace) {
+            input.doc = Some(self.main_id());
+        }
         self.input = Some(input);
         self.redraw = true;
     }
@@ -311,7 +323,7 @@ impl Core {
                 let purpose = input.purpose.clone();
                 self.input = None;
                 if matches!(purpose, InputPurpose::Find | InputPurpose::Replace) {
-                    self.search.origin = None;
+                    self.cur_view_mut().search_origin = None;
                 }
             }
             "input.accept" => self.input_accept(false, env),
@@ -322,6 +334,16 @@ impl Core {
     }
 
     fn input_accept(&mut self, previous: bool, env: &Env<'_>) {
+        match self.input.as_ref().and_then(|i| i.doc) {
+            Some(d) if self.docs.contains_key(&d) => {
+                self.with_doc(d, |c| c.input_accept_now(previous, env));
+            }
+            Some(_) => self.input = None, // 対象の文書が閉じた
+            None => self.input_accept_now(previous, env),
+        }
+    }
+
+    fn input_accept_now(&mut self, previous: bool, env: &Env<'_>) {
         let Some(input) = self.input.clone() else {
             return;
         };
@@ -389,15 +411,17 @@ impl Core {
                     c.selected = (i.max(0) as usize).min(n - 1);
                 }
                 let action = c.choices.get(c.selected).map(|x| x.1.clone());
+                let doc = c.doc;
                 self.confirms.pop_front();
                 if let Some(a) = action {
-                    self.confirm_action(a, env);
+                    self.confirm_action_for(doc, a, env);
                 }
             }
             "confirm.cancel" => {
                 let a = c.cancel.clone();
+                let doc = c.doc;
                 self.confirms.pop_front();
-                self.confirm_action(a, env);
+                self.confirm_action_for(doc, a, env);
             }
             _ => {}
         }
@@ -411,6 +435,30 @@ impl Core {
         {
             let args = Value::object([("index", Value::Int(i64::from(d) - 1))]);
             self.confirm_command("confirm.accept", &args, env);
+        }
+    }
+
+    /// 確認を出したときの文書を対象にして、選んだ操作を行う。文書が閉じていれば、
+    /// 文書に関わらない操作 (復旧) だけを行う。
+    fn confirm_action_for(
+        &mut self,
+        doc: Option<crate::jobs::DocId>,
+        a: ConfirmAction,
+        env: &Env<'_>,
+    ) {
+        match doc {
+            Some(d) if self.docs.contains_key(&d) => self.with_doc(d, |c| c.confirm_action(a, env)),
+            Some(_) => {
+                if matches!(
+                    a,
+                    ConfirmAction::Later
+                        | ConfirmAction::Recovery(_)
+                        | ConfirmAction::RestoreSwap(_)
+                ) {
+                    self.confirm_action(a, env);
+                }
+            }
+            None => self.confirm_action(a, env),
         }
     }
 
@@ -502,12 +550,13 @@ impl Core {
     }
 
     pub(crate) fn menu_command(&mut self, id: &str, env: &Env<'_>) {
+        let rows = self.pane().rows;
         if let Some(h) = self.help.as_mut() {
             match id {
                 "menu.up" => h.scroll = h.scroll.saturating_sub(1),
                 "menu.down" => h.scroll += 1,
-                "menu.page_up" => h.scroll = h.scroll.saturating_sub(self.rows),
-                "menu.page_down" => h.scroll += self.rows,
+                "menu.page_up" => h.scroll = h.scroll.saturating_sub(rows),
+                "menu.page_down" => h.scroll += rows,
                 "menu.close" | "menu.accept" => self.help = None,
                 _ => {}
             }
@@ -563,8 +612,8 @@ impl Core {
             self.close_diff(env);
             return;
         }
-        if self.search.highlight {
-            self.search.highlight = false;
+        if self.cur_view().search_highlight {
+            self.cur_view_mut().search_highlight = false;
             self.redraw = true;
             return;
         }

@@ -149,6 +149,7 @@ choice-keep = 残す
 
 ## 知らせ
 notice-unknown-command = 知らないコマンドです: { $id }
+notice-command-disabled = 今はこのコマンドを使えません。
 notice-loading-readonly = 読み込みが終わるまで編集できません。{ $reason }
 notice-readonly = この文書は編集できません。{ $reason }
 notice-nothing-to-undo = 元に戻す操作はありません。

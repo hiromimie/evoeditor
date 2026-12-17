@@ -81,29 +81,18 @@ impl Core {
 
     /// 編集する文書を新しい空の文書に入れ替える。
     pub(crate) fn replace_main_document(&mut self) {
-        let old = self.main_doc;
-        if let DocState::Loading { job, .. } = self.main().state {
-            self.cancel_job(job);
-        }
-        if let Some(j) = self.main().saving.map(|s| s.0) {
-            // 走っている保存は最後まで行う (結果は捨てる)
-            self.jobs.remove(&j);
-        }
+        let old = self.main_id();
+        let vid = self.active_view();
         let doc = self.new_document();
-        self.main_doc = doc;
-        self.docs.remove(&old);
-        let vid = self.view;
         self.views.insert(vid, View::new(vid, doc));
-        self.main_view_state = None;
-        self.search.matches = None;
-        self.search.count_job = None;
-        self.search.origin = None;
+        self.target = self.target.map(|_| doc);
+        self.release_document(old);
     }
 
     /// 読み込みのジョブを出す (編集する文書へ)。
     pub(crate) fn load_with(&mut self, req: LoadRequest) {
-        let doc = self.main_doc;
-        self.last_load = Some(req.clone());
+        let doc = self.main_id();
+        self.main_mut().last_load = Some(req.clone());
         let job = self.start_job(doc, JobKind::Load(req.clone()), JobPurpose::Open);
         let d = self.main_mut();
         d.path = Some(req.path);
@@ -141,8 +130,8 @@ impl Core {
         } else {
             None
         };
-        let vid = self.view;
-        if let Some(v) = self.views.get_mut(&vid) {
+        let main = self.main_id();
+        for v in self.views.values_mut().filter(|v| v.doc == main) {
             v.selection = Selection::point(0);
             v.scroll_line = 0;
             v.scroll_col = 0;
@@ -169,7 +158,7 @@ impl Core {
             .as_ref()
             .map(|p| sanitize(&p.to_string_lossy()))
             .unwrap_or_default();
-        let req = self.last_load.clone();
+        let req = self.main().last_load.clone();
         match e {
             LoadError::NotFound => {
                 // 存在しないパスは新規ファイルとして開く (04 §8.3)
@@ -250,7 +239,7 @@ impl Core {
         }
         if self.main().saving.is_some() {
             // 保存のジョブは文書ごとに1つ。前のジョブが終わるまで待たせる (ADR-0044)
-            self.save_queued = Some(then);
+            self.main_mut().save_queued = Some(then);
             return;
         }
         let Some(path) = self.main().path.clone() else {
@@ -341,9 +330,9 @@ impl Core {
     }
 
     fn start_save(&mut self, req: SaveRequest, then: Option<AfterSave>) {
-        let doc_id = self.main_doc;
+        let doc_id = self.main_id();
         let state = self.main().history.state_id();
-        self.last_save = Some((req.clone(), then.clone()));
+        self.main_mut().last_save = Some((req.clone(), then.clone()));
         let job = self.start_job(doc_id, JobKind::Save(req), JobPurpose::Save { then });
         self.main_mut().saving = Some((job, state));
         self.redraw = true;
@@ -351,7 +340,7 @@ impl Core {
 
     /// 前回の保存の要求を、利用者の選んだ扱いで出し直す。
     pub(crate) fn save_with(&mut self, f: impl FnOnce(&mut SaveRequest)) {
-        let Some((mut req, then)) = self.last_save.clone() else {
+        let Some((mut req, then)) = self.main().last_save.clone() else {
             return;
         };
         // 本文は今のものにする
@@ -371,7 +360,7 @@ impl Core {
         then: Option<AfterSave>,
         env: &Env<'_>,
     ) {
-        let path = self.last_save.as_ref().map(|(r, _)| r.path.clone());
+        let path = self.main().last_save.as_ref().map(|(r, _)| r.path.clone());
         let d = self.main_mut();
         let state = match d.saving.take() {
             Some((j, state)) if j == job => state,
@@ -410,7 +399,7 @@ impl Core {
             }
             None => {}
         }
-        if let Some(q) = self.save_queued.take() {
+        if let Some(q) = self.main_mut().save_queued.take() {
             self.cmd_save(q, env);
         }
     }
@@ -421,8 +410,9 @@ impl Core {
             return;
         }
         d.saving = None;
-        self.save_queued = None;
+        d.save_queued = None;
         let name = self
+            .main()
             .last_save
             .as_ref()
             .map(|(r, _)| sanitize(&r.path.to_string_lossy()))
@@ -473,7 +463,7 @@ impl Core {
                 ));
             }
             SaveFailKind::Exists => {
-                if let Some((req, then)) = self.last_save.clone() {
+                if let Some((req, then)) = self.main().last_save.clone() {
                     self.push_confirm(ConfirmState::new(
                         Message::new("confirm-replace-existing").arg("path", name),
                         vec![
@@ -596,8 +586,8 @@ impl Core {
             allow_other_encoding: true,
             reload_from: None,
         };
-        let doc = self.main_doc;
-        self.last_load = Some(req.clone());
+        let doc = self.main_id();
+        self.main_mut().last_load = Some(req.clone());
         let job = self.start_job(doc, JobKind::Load(req), JobPurpose::Reopen);
         self.main_mut().state = DocState::Loading {
             job,
@@ -836,7 +826,7 @@ impl Core {
         );
     }
 
-    fn open_diff(&mut self, r: DiffResult, env: &Env<'_>) {
+    fn open_diff(&mut self, source: DocId, r: DiffResult, env: &Env<'_>) {
         self.close_diff(env);
         let id = self.new_document();
         let lines: Vec<_> = r
@@ -855,26 +845,100 @@ impl Core {
             d.diff_lines = Some(lines);
             d.diff_title = Some(r.title);
         }
-        self.main_view_state = Some(self.cur_view().clone());
-        let vid = self.view;
-        self.views.insert(vid, View::new(vid, id));
+        // 差分のビューは、今のタブの右に新しいタブで開く (05 §2.6)
+        let vid = evo_ui::ViewId(self.alloc());
+        let mut view = View::new(vid, id);
+        view.source = Some(source);
+        self.views.insert(vid, view);
+        self.open_tab(vid);
         self.notice_info(summary);
     }
 
+    /// 前に出ているタブが差分のビューなら閉じる。
     pub(crate) fn close_diff(&mut self, env: &Env<'_>) {
-        let cur = self.cur_view().doc;
-        if self.docs.get(&cur).is_none_or(|d| d.diff_lines.is_none()) {
+        if self.cur_view().source.is_none() {
             return;
         }
-        self.docs.remove(&cur);
-        let vid = self.view;
-        let restored = self
-            .main_view_state
-            .take()
-            .unwrap_or_else(|| View::new(vid, self.main_doc));
-        self.views.insert(vid, restored);
+        let vid = self.active_view();
+        self.close_view(vid);
         self.ensure_visible(env);
         self.redraw = true;
+    }
+
+    // ---- タブ (05 §2.5.3) ----
+
+    /// 前に出ている区画の、今のタブの右にビューを足して前に出す。
+    pub(crate) fn open_tab(&mut self, vid: evo_ui::ViewId) {
+        let p = self.pane_mut();
+        let at = (p.active + 1).min(p.tabs.len());
+        p.tabs.insert(at, vid);
+        p.active = at;
+        self.redraw = true;
+    }
+
+    /// ビューを閉じる。どのビューからも参照されなくなった文書は捨てる。
+    /// 確認はしない (呼ぶ側が先に尋ねる)。
+    pub(crate) fn close_view(&mut self, vid: evo_ui::ViewId) {
+        let Some(view) = self.views.remove(&vid) else {
+            return;
+        };
+        let mut empty = None;
+        for (id, p) in self.panes.iter_mut() {
+            if let Some(i) = p.tabs.iter().position(|t| *t == vid) {
+                p.tabs.remove(i);
+                if p.active > i || p.active >= p.tabs.len() {
+                    p.active = p.active.saturating_sub(1);
+                }
+                if p.tabs.is_empty() {
+                    empty = Some(*id);
+                }
+            }
+        }
+        self.release_document(view.doc);
+        if let Some(pane) = empty {
+            if self.panes.len() > 1 {
+                self.panes.remove(&pane);
+                self.layout.remove(pane);
+                if self.focus == pane {
+                    self.focus = self.layout.panes()[0];
+                }
+            } else {
+                // 最後のタブを閉じたら、名前のない空の文書を1つ開く (05 §2.5.3)
+                let doc = self.new_document();
+                let nv = evo_ui::ViewId(self.alloc());
+                self.views.insert(nv, View::new(nv, doc));
+                let p = self.panes.get_mut(&pane).expect("区画がある");
+                p.tabs.push(nv);
+                p.active = 0;
+            }
+        }
+        self.redraw = true;
+    }
+
+    /// どのビューからも参照されなくなった文書を捨てる。走っているジョブの結果は捨てる。
+    pub(crate) fn release_document(&mut self, doc: DocId) {
+        if self
+            .views
+            .values()
+            .any(|v| v.doc == doc || v.source == Some(doc))
+        {
+            return;
+        }
+        let Some(d) = self.docs.remove(&doc) else {
+            return;
+        };
+        if let DocState::Loading { job, .. } = d.state {
+            self.cancel_job(job);
+        }
+        if let Some(j) = d.count_job {
+            self.cancel_job(j);
+        }
+        if let Some((j, _)) = d.saving {
+            // 走っている保存は最後まで行う (結果は捨てる)
+            self.jobs.remove(&j);
+        }
+        self.timers
+            .retain(|_, p| *p != crate::core::TimerPurpose::Swap(doc));
     }
 
     // ---- ジョブの結果 ----
@@ -894,18 +958,16 @@ impl Core {
         match (purpose, outcome) {
             (_, JobOutcome::Cancelled) => {}
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
-                if doc == self.main_doc {
-                    self.apply_loaded(*l);
-                    if self.search.highlight {
-                        self.recount();
-                    }
+                self.apply_loaded(*l);
+                if self
+                    .views
+                    .values()
+                    .any(|v| v.doc == doc && v.search_highlight)
+                {
+                    self.recount();
                 }
             }
-            (JobPurpose::Open, JobOutcome::LoadFailed(e)) => {
-                if doc == self.main_doc {
-                    self.load_failed(e);
-                }
-            }
+            (JobPurpose::Open, JobOutcome::LoadFailed(e)) => self.load_failed(e),
             (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {
                 self.main_mut().state = DocState::Ready;
                 let m = match e {
@@ -937,14 +999,14 @@ impl Core {
             (JobPurpose::Save { .. }, JobOutcome::SaveFailed(f)) => self.save_failed(id, f),
             (JobPurpose::CheckExternal, JobOutcome::External(s)) => self.external_checked(s),
             (JobPurpose::Count, JobOutcome::Matches(m)) => {
-                if self.search.count_job == Some(id) {
+                if self.main().count_job == Some(id) {
                     self.matches_done(version, m);
                 }
             }
             (JobPurpose::ReplaceAll, JobOutcome::ReplaceAll(r)) => {
                 self.replace_all_done(version, r, env);
             }
-            (JobPurpose::Diff, JobOutcome::Diff(r)) => self.open_diff(*r, env),
+            (JobPurpose::Diff, JobOutcome::Diff(r)) => self.open_diff(doc, *r, env),
             (JobPurpose::Diff, JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
             _ => {}
         }

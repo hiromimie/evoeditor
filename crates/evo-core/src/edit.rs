@@ -263,7 +263,7 @@ impl Core {
         let text = self.cur_doc().text.clone();
         let opts = self.display_options();
         let m = env.layout.measure();
-        let rows = self.rows.max(2) as usize - 1;
+        let rows = self.pane().rows.max(2) as usize - 1;
         let sel = self.cur_view().selection.clone();
         let sticky = self.cur_view().sticky_col;
         let mut new_sticky = None;

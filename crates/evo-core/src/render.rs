@@ -142,12 +142,11 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let first = view.scroll_line.min(total.saturating_sub(1));
     let rows = req.rows.max(1) as usize;
     let left = view.scroll_col;
-    let right = left + core.width;
+    let right = left + core.pane_of(view.id).map_or(80, |p| p.width);
     let sel = &view.selection;
     let primary = sel.primary();
-    let matches = if core.search.highlight && view.doc == core.cur_view().doc {
-        core.search
-            .matches
+    let matches = if view.search_highlight {
+        doc.matches
             .as_ref()
             .filter(|(v, _)| *v == doc.version)
             .map(|(_, m)| &m.ranges[..])
@@ -363,7 +362,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if main.swap_unavailable {
         items.push(StatusItem::SwapUnavailable);
     }
-    if core.search.highlight
+    if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {
         items.push(StatusItem::Search {
@@ -463,6 +462,9 @@ fn input_model(core: &Core) -> Option<InputModel> {
 
 /// コマンドを今使えるか。
 fn enabled(core: &Core, id: &str) -> bool {
+    if !core.command_enabled(id) {
+        return false;
+    }
     let main = core.main();
     let in_diff = core.cur_doc().diff_lines.is_some();
     match id {
@@ -539,7 +541,7 @@ fn help_model(core: &Core) -> Option<HelpModel> {
 /// 画面全体の構成。
 pub(crate) fn shell_model(core: &Core) -> ShellModel {
     ShellModel {
-        editor: core.view,
+        editor: core.active_view(),
         status: status_items(core),
         input: input_model(core),
         confirm: core.confirms.front().map(|c| ConfirmModel {

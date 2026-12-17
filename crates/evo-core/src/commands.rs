@@ -82,6 +82,37 @@ impl MenuGroupId {
     }
 }
 
+/// コマンドの有効の条件 (05 §3.2.2。ADR-0053)。決まった条件の AND で、式の言語は持たない。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Conditions(u8);
+
+impl Conditions {
+    /// 条件なし (いつも有効)
+    pub const NONE: Self = Self(0);
+    /// 文書が読み取り専用でなく、読み込み中でもない
+    pub const EDITABLE: Self = Self(1);
+    /// 空でない選択がある
+    pub const HAS_SELECTION: Self = Self(1 << 1);
+    /// 文書に名前 (パス) がある
+    pub const HAS_PATH: Self = Self(1 << 2);
+    /// 前に出ているビューが差分のビュー
+    pub const IN_DIFF: Self = Self(1 << 3);
+    /// 区画が2つ以上ある
+    pub const HAS_SPLIT: Self = Self(1 << 4);
+    /// 検索の条件が入っている
+    pub const SEARCHING: Self = Self(1 << 5);
+
+    /// 両方の条件。
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// `other` の条件をすべて含むか。
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
 /// コマンドの説明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandSpec {
@@ -95,6 +126,8 @@ pub struct CommandSpec {
     pub listed: bool,
     /// 拡張が登録したコマンドか (実行は evo-app に任せる。ADR-0045)
     pub extension: bool,
+    /// 有効の条件
+    pub when: Conditions,
 }
 
 impl CommandSpec {
@@ -116,6 +149,37 @@ type Builtin = (
     Option<&'static str>,
     bool,
 );
+
+/// 組み込みのコマンドの有効の条件。ここにないコマンドは、いつも有効。
+const WHEN: &[(&str, Conditions)] = &[
+    ("diff.with_saved", Conditions::HAS_PATH),
+    (
+        "edit.cut",
+        Conditions::EDITABLE.and(Conditions::HAS_SELECTION),
+    ),
+    ("edit.copy", Conditions::HAS_SELECTION),
+    ("edit.delete_backward", Conditions::EDITABLE),
+    ("edit.delete_forward", Conditions::EDITABLE),
+    ("edit.delete_word_backward", Conditions::EDITABLE),
+    ("edit.delete_word_forward", Conditions::EDITABLE),
+    ("edit.indent", Conditions::EDITABLE),
+    ("edit.newline", Conditions::EDITABLE),
+    ("edit.outdent", Conditions::EDITABLE),
+    ("edit.paste", Conditions::EDITABLE),
+    ("file.reload", Conditions::HAS_PATH),
+    ("file.reopen_with_encoding", Conditions::HAS_PATH),
+    (
+        "search.replace_all",
+        Conditions::EDITABLE.and(Conditions::SEARCHING),
+    ),
+    ("view.close_diff", Conditions::IN_DIFF),
+];
+
+fn builtin_when(id: &str) -> Conditions {
+    WHEN.iter()
+        .find(|(i, _)| *i == id)
+        .map_or(Conditions::NONE, |(_, c)| *c)
+}
 
 const ENCODING_ARGS: &str =
     r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
@@ -361,6 +425,7 @@ impl Registry {
                 args_schema: schema.map(str::to_owned),
                 listed: *listed,
                 extension: false,
+                when: builtin_when(id),
             })
             .collect();
         Self { specs }

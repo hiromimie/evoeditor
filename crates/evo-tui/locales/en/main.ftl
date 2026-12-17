@@ -149,6 +149,7 @@ choice-keep = Keep
 
 ## Notices
 notice-unknown-command = Unknown command: { $id }
+notice-command-disabled = This command is not available now.
 notice-loading-readonly = You can edit after loading finishes. { $reason }
 notice-readonly = This document cannot be edited. { $reason }
 notice-nothing-to-undo = Nothing to undo.
