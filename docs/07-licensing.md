@@ -132,7 +132,7 @@ ADR-0015 の運用を定める。
 ADR-0017 の「public にする前に」の具体。
 
 - [ ] 履歴に秘密情報 (トークン、鍵) が入っていないか、gitleaks などで全履歴を検査する
-- [ ] 履歴の作者名とメールアドレスが、公開してよいものだけか
+- [x] 履歴の作者名とメールアドレスが、公開してよいものだけか (今のまま公開する。ADR-0051)
 - [ ] LICENSE-MIT、LICENSE-APACHE、README、CONTRIBUTING.md、TRADEMARKS.md、SECURITY.md がそろっている
 - [ ] cargo-deny と THIRD-PARTY-NOTICES の生成が CI で通る
 - [ ] docs/ に、公開しない有償版の詳細 (実装、価格、販売の手順) が入っていない。有償版の機能の一覧と、境界・拡張点は書いてよい
@@ -141,5 +141,5 @@ ADR-0017 の「public にする前に」の具体。
 
 | 番号 | 件名 |
 |---|---|
-| OQ-17 | SECURITY.md の脆弱性の報告窓口 (GitHub の private vulnerability reporting を使うか) |
+| ~~OQ-17~~ | 脆弱性の報告窓口 → ADR-0051 で確定 (GitHub の private vulnerability reporting) |
 | OQ-18 | rustls のルート証明書: OS の証明書ストア (rustls-platform-verifier) にするか、webpki-roots (CDLA-Permissive-2.0) を許可するか (ADR-0014) |

@@ -181,7 +181,7 @@
 | fuzz-short | Linux | PR ごと | §3 の短い fuzz |
 | fuzz-long | Linux | 週に1回 | §3 の長い fuzz |
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
-| release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。署名は OQ-15 が決まってから足す (06 §7) |
+| release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
 
 - private のリポジトリでは GitHub Actions の無料枠に分数の上限があり、Windows のジョブは Linux の2倍の分数として数える。v0.1 までは test-windows を軽く保ち、重いもの (fuzz-long、bench) は回数を絞る。
 - 有償版のリポジトリでは、公開側の開発ブランチの先端に対する夜間ビルドと、ライセンス境界の検査 (07 §3.2) を足す。
