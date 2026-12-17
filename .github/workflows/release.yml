@@ -51,7 +51,8 @@ jobs:
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           Push-Location dist
           $h = (Get-FileHash -Algorithm SHA256 "$name.zip").Hash.ToLower()
-          "$h  $name.zip" | Out-File -Encoding ascii SHA256SUMS
+          # 改行は LF にする (sha256sum -c で確かめられるように)
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS", "$h  $name.zip`n")
           Pop-Location
       - name: 下書きを作る
         env:
