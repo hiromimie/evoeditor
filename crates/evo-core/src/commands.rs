@@ -20,6 +20,8 @@ pub enum Context {
     Confirm,
     /// メニュー (とヘルプ)
     Menu,
+    /// コマンドパレット (v0.2。ADR-0053)
+    Palette,
 }
 
 impl Context {
@@ -30,6 +32,7 @@ impl Context {
             "input" => Some(Context::Input),
             "confirm" => Some(Context::Confirm),
             "menu" => Some(Context::Menu),
+            "palette" => Some(Context::Palette),
             _ => None,
         }
     }
@@ -41,6 +44,7 @@ impl Context {
             Context::Input => "input",
             Context::Confirm => "confirm",
             Context::Menu => "menu",
+            Context::Palette => "palette",
         }
     }
 }
@@ -261,6 +265,12 @@ const BUILTINS: &[Builtin] = &[
     ("view.close_pane", Some(MV), None, true),
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
+    ("palette.open", Some(MV), None, true),
+    ("palette.accept", None, None, false),
+    ("palette.cancel", None, None, false),
+    ("palette.next", None, None, false),
+    ("palette.previous", None, None, false),
+    ("palette.delete_backward", None, None, false),
     // ヘルプ
     ("help.show", Some(MH), None, true),
     ("menu.open", None, None, true),
@@ -347,6 +357,14 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "f6", "view.focus_next"),
     (Context::Editor, "shift+f6", "view.focus_previous"),
     (Context::Editor, "alt+z", "view.toggle_wrap"),
+    (Context::Editor, "ctrl+shift+p", "palette.open"),
+    (Context::Input, "ctrl+shift+p", "palette.open"),
+    (Context::Palette, "ctrl+shift+p", "palette.cancel"),
+    (Context::Palette, "esc", "palette.cancel"),
+    (Context::Palette, "enter", "palette.accept"),
+    (Context::Palette, "down", "palette.next"),
+    (Context::Palette, "up", "palette.previous"),
+    (Context::Palette, "backspace", "palette.delete_backward"),
     (Context::Editor, "ctrl+q", "app.quit"),
     (Context::Editor, "left", "cursor.left"),
     (Context::Editor, "right", "cursor.right"),

@@ -205,7 +205,11 @@ impl Frontend {
         let (Some(shell), Some(scr)) = (&self.last_shell, &self.prev) else {
             return Vec::new();
         };
-        if shell.menu.is_some() || shell.help.is_some() || shell.confirm.is_some() {
+        if shell.menu.is_some()
+            || shell.help.is_some()
+            || shell.confirm.is_some()
+            || shell.palette.is_some()
+        {
             return Vec::new();
         }
         let kind = match kind {

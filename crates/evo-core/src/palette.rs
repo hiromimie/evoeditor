@@ -1,0 +1,174 @@
+//! コマンドパレット (FR-404。05 §3.2.2)。
+
+use evo_ui::{CommandRequest, Invoker, Message, PaletteItem, PaletteModel};
+
+use crate::commands::{Context, command_label_id};
+use crate::core::{Core, Env};
+use crate::fold::{fold, fuzzy_match};
+
+/// パレットの状態。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PaletteState {
+    pub(crate) query: String,
+    pub(crate) selected: usize,
+}
+
+/// パレットに出さない名前空間 (場面専用のコマンド)。
+const HIDDEN: &[&str] = &["input", "confirm", "menu", "palette"];
+
+impl Core {
+    /// 名前の文言を受け取る (フロントエンドが今の表示の言語で訳したもの)。
+    pub fn set_labels(&mut self, labels: impl IntoIterator<Item = (String, String)>) {
+        self.labels = labels.into_iter().collect();
+    }
+
+    /// 訳してほしい文言 ID (コマンドの名前と分類の名前)。
+    pub fn label_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for s in self.registry.all() {
+            ids.push(command_label_id(&s.id));
+            if let Some((ns, _)) = s.id.split_once('.') {
+                let c = format!("category-{ns}");
+                if !ids.contains(&c) {
+                    ids.push(c);
+                }
+            }
+        }
+        ids
+    }
+
+    fn label(&self, id: &str) -> String {
+        self.labels
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    /// 今の入力で絞り込んだ候補 (よい順)。
+    pub(crate) fn palette_items(&self) -> Vec<PaletteItem> {
+        let Some(p) = &self.palette else {
+            return Vec::new();
+        };
+        let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
+        let mut found: Vec<(u32, usize, usize, PaletteItem)> = Vec::new();
+        for (index, s) in self.registry.all().iter().enumerate() {
+            let ns = s.id.split_once('.').map_or("", |(n, _)| n);
+            if !s.listed || HIDDEN.contains(&ns) || !self.command_enabled(&s.id) {
+                continue;
+            }
+            let label = self.label(&command_label_id(&s.id));
+            let by_label = fuzzy_match(&q, &label);
+            let by_id = fuzzy_match(&q, &s.id).map(|(score, _)| (score + 1, Vec::new()));
+            let (score, matched) = match (by_label, by_id) {
+                (Some(a), Some(b)) => {
+                    if a.0 <= b.0 {
+                        a
+                    } else {
+                        b
+                    }
+                }
+                (Some(a), None) => a,
+                (None, Some(b)) => b,
+                (None, None) => continue,
+            };
+            let recent = self
+                .palette_recent
+                .iter()
+                .position(|r| r == &s.id)
+                .unwrap_or(usize::MAX);
+            found.push((
+                score,
+                recent,
+                index,
+                PaletteItem {
+                    command: s.id.clone(),
+                    label: Message::new(command_label_id(&s.id)),
+                    category: Message::new(format!("category-{ns}")),
+                    key: self
+                        .keymap
+                        .keys_for(Context::Editor, &s.id)
+                        .first()
+                        .map(ToString::to_string),
+                    matched,
+                },
+            ));
+        }
+        found.sort_by_key(|(score, recent, index, _)| (*score, *recent, *index));
+        found.into_iter().map(|(.., item)| item).collect()
+    }
+
+    /// シェルのモデルに渡すパレット。
+    pub(crate) fn palette_model(&self) -> Option<PaletteModel> {
+        let p = self.palette.as_ref()?;
+        let items = self.palette_items();
+        Some(PaletteModel {
+            query: p.query.clone(),
+            cursor: p.query.len(),
+            selected: p.selected.min(items.len().saturating_sub(1)),
+            items,
+        })
+    }
+
+    /// `palette.open`。開いていれば閉じる。
+    pub(crate) fn palette_open(&mut self) {
+        self.palette = match self.palette {
+            Some(_) => None,
+            None => Some(PaletteState::default()),
+        };
+        self.menu = None;
+        self.help = None;
+        self.redraw = true;
+    }
+
+    /// パレットのコマンド (`palette.*`)。
+    pub(crate) fn palette_command(&mut self, id: &str, env: &Env<'_>) {
+        self.redraw = true;
+        match id {
+            "palette.open" => self.palette_open(),
+            "palette.cancel" => self.palette = None,
+            "palette.next" | "palette.previous" => {
+                let n = self.palette_items().len();
+                if let Some(p) = self.palette.as_mut()
+                    && n > 0
+                {
+                    let cur = p.selected.min(n - 1);
+                    p.selected = if id == "palette.next" {
+                        (cur + 1) % n
+                    } else {
+                        (cur + n - 1) % n
+                    };
+                }
+            }
+            "palette.delete_backward" => {
+                if let Some(p) = self.palette.as_mut() {
+                    p.query.pop();
+                    p.selected = 0;
+                }
+            }
+            "palette.accept" => {
+                let items = self.palette_items();
+                let Some(p) = self.palette.take() else {
+                    return;
+                };
+                let Some(item) = items.get(p.selected.min(items.len().saturating_sub(1))) else {
+                    return;
+                };
+                let cmd = item.command.clone();
+                self.palette_recent.retain(|r| r != &cmd);
+                self.palette_recent.insert(0, cmd.clone());
+                self.command(CommandRequest::user(cmd, Invoker::Palette), env);
+            }
+            _ => {}
+        }
+    }
+
+    /// パレットの入力欄に文字を入れる。
+    pub(crate) fn palette_insert(&mut self, text: &str) {
+        if let Some(p) = self.palette.as_mut() {
+            p.query
+                .push_str(&crate::sanitize::sanitize(text).replace(['\r', '\n'], ""));
+            p.selected = 0;
+            self.redraw = true;
+        }
+    }
+}

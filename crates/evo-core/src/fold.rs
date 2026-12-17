@@ -1,0 +1,134 @@
+//! 全角と半角、ひらがなとカタカナ、英字の大小を区別しない比べ方のための正規化
+//! (FR-203。05 §3.2.2 のパレットの絞り込みと、検索で使う)。
+
+/// 半角カタカナ (U+FF61〜U+FF9F) から全角へ。
+const HALF_KANA: &[char] = &[
+    '。', '「', '」', '、', '・', 'ヲ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ャ', 'ュ', 'ョ', 'ッ', 'ー',
+    'ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ', 'ク', 'ケ', 'コ', 'サ', 'シ', 'ス', 'セ', 'ソ', 'タ',
+    'チ', 'ツ', 'テ', 'ト', 'ナ', 'ニ', 'ヌ', 'ネ', 'ノ', 'ハ', 'ヒ', 'フ', 'ヘ', 'ホ', 'マ', 'ミ',
+    'ム', 'メ', 'モ', 'ヤ', 'ユ', 'ヨ', 'ラ', 'リ', 'ル', 'レ', 'ロ', 'ワ', 'ン', '゛', '゜',
+];
+
+/// 濁点を付けられるカタカナなら、濁った字。
+fn voiced(c: char) -> Option<char> {
+    match c {
+        'ウ' => Some('ヴ'),
+        'カ' | 'キ' | 'ク' | 'ケ' | 'コ' | 'サ' | 'シ' | 'ス' | 'セ' | 'ソ' | 'タ' | 'チ'
+        | 'ツ' | 'テ' | 'ト' | 'ハ' | 'ヒ' | 'フ' | 'ヘ' | 'ホ' => {
+            char::from_u32(c as u32 + 1)
+        }
+        _ => None,
+    }
+}
+
+/// 半濁点を付けられるカタカナなら、その字。
+fn semi_voiced(c: char) -> Option<char> {
+    match c {
+        'ハ' | 'ヒ' | 'フ' | 'ヘ' | 'ホ' => char::from_u32(c as u32 + 2),
+        _ => None,
+    }
+}
+
+/// 1文字を正規化する (半角カタカナの濁点の結合は [`fold_with_map`] が行う)。
+fn fold_one(c: char) -> char {
+    let c = match c as u32 {
+        // 全角の ASCII
+        0xFF01..=0xFF5E => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        0x3000 => ' ',
+        0xFF61..=0xFF9F => HALF_KANA[(c as u32 - 0xFF61) as usize],
+        _ => c,
+    };
+    let c = match c as u32 {
+        // カタカナからひらがなへ
+        0x30A1..=0x30F6 => char::from_u32(c as u32 - 0x60).unwrap_or(c),
+        _ => c,
+    };
+    c.to_ascii_lowercase()
+}
+
+/// 正規化した文字の列と、それぞれの元の文字の番号 (文字単位)。
+pub fn fold_with_map(s: &str) -> (Vec<char>, Vec<usize>) {
+    let src: Vec<char> = s.chars().collect();
+    let mut out = Vec::with_capacity(src.len());
+    let mut map = Vec::with_capacity(src.len());
+    let mut i = 0;
+    while i < src.len() {
+        let c = src[i];
+        // 半角カタカナ＋半角の濁点、半濁点は1文字にする
+        if (0xFF61..=0xFF9D).contains(&(c as u32))
+            && let Some(&n) = src.get(i + 1)
+        {
+            let base = HALF_KANA[(c as u32 - 0xFF61) as usize];
+            let joined = match n {
+                'ﾞ' => voiced(base),
+                'ﾟ' => semi_voiced(base),
+                _ => None,
+            };
+            if let Some(j) = joined {
+                out.push(fold_one(j));
+                map.push(i);
+                i += 2;
+                continue;
+            }
+        }
+        out.push(fold_one(c));
+        map.push(i);
+        i += 1;
+    }
+    (out, map)
+}
+
+/// 正規化した文字列。
+pub fn fold(s: &str) -> String {
+    fold_with_map(s).0.into_iter().collect()
+}
+
+/// あいまい一致 (05 §3.2.2)。`query` の文字が `target` に順に含まれれば、
+/// 一致のよさ (小さいほどよい) と、一致した文字の番号 (`target` の文字単位) を返す。
+pub fn fuzzy_match(query: &[char], target: &str) -> Option<(u32, Vec<usize>)> {
+    if query.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let (t, map) = fold_with_map(target);
+    // 前から貪欲に合わせ、続いた文字と語の頭を良しとする
+    let mut pos = Vec::with_capacity(query.len());
+    let mut from = 0;
+    for &q in query {
+        let i = (from..t.len()).find(|&i| t[i] == q)?;
+        pos.push(i);
+        from = i + 1;
+    }
+    let first = pos[0] as u32;
+    let gaps: u32 = pos.windows(2).map(|w| (w[1] - w[0] - 1) as u32).sum();
+    let word_start = pos[0] == 0 || matches!(t[pos[0] - 1], ' ' | '.' | ':' | '_' | '-');
+    let score = gaps * 4 + first + if word_start { 0 } else { 8 };
+    Some((score, pos.into_iter().map(|i| map[i]).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_width_kana_and_case() {
+        assert_eq!(fold("ＡＢＣabc"), "abcabc");
+        assert_eq!(fold("カタカナ"), "かたかな");
+        assert_eq!(fold("ｶﾞｷﾞﾊﾟ"), "がぎぱ");
+        assert_eq!(fold("ｳﾞ"), "ゔ");
+        assert_eq!(fold("　"), " ");
+        let (_, map) = fold_with_map("aｶﾞb");
+        assert_eq!(map, vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn fuzzy() {
+        let q: Vec<char> = fold("sv").chars().collect();
+        let (s1, p1) = fuzzy_match(&q, "Save").unwrap();
+        assert_eq!(p1, vec![0, 2]);
+        let (s2, _) = fuzzy_match(&q, "Close Save").unwrap();
+        assert!(s1 < s2);
+        assert!(fuzzy_match(&q, "Open").is_none());
+        let q: Vec<char> = fold("ホゾン").chars().collect();
+        assert!(fuzzy_match(&q, "上書き保存 (ほぞん)").is_some());
+    }
+}

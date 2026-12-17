@@ -147,6 +147,12 @@ pub struct Core {
     pub(crate) confirms: VecDeque<ConfirmState>,
     pub(crate) menu: Option<MenuState>,
     pub(crate) help: Option<HelpState>,
+    /// コマンドパレット (05 §3.2.2)
+    pub(crate) palette: Option<crate::palette::PaletteState>,
+    /// パレットで使ったコマンド (新しい順。保存しない)
+    pub(crate) palette_recent: Vec<String>,
+    /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
+    pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) search: SearchState,
     next_id: u64,
@@ -183,6 +189,9 @@ impl Core {
             confirms: VecDeque::new(),
             menu: None,
             help: None,
+            palette: None,
+            palette_recent: Vec::new(),
+            labels: Default::default(),
             notice: None,
             search: SearchState::default(),
             next_id: 1,
@@ -379,6 +388,8 @@ impl Core {
             Context::Confirm
         } else if self.menu.is_some() || self.help.is_some() {
             Context::Menu
+        } else if self.palette.is_some() {
+            Context::Palette
         } else if self.input.is_some() {
             Context::Input
         } else {
@@ -514,6 +525,7 @@ impl Core {
                 }
             }
             Context::Input => self.input_insert(&c.to_string(), env),
+            Context::Palette => self.palette_insert(&c.to_string()),
             Context::Confirm => self.confirm_hotkey(c, env),
             Context::Menu => self.menu_hotkey(c, env),
         }
@@ -541,6 +553,7 @@ impl Core {
                         self.replace_selection(&text, GroupKind::Other, Origin::User, env);
                     }
                     Context::Input => self.input_insert(&text, env),
+                    Context::Palette => self.palette_insert(&text),
                     _ => {}
                 }
                 self.redraw = true;
@@ -573,6 +586,7 @@ impl Core {
                 };
                 self.input_insert(&text, env);
             }
+            Context::Palette => self.palette_insert(&text),
             _ => {}
         }
     }

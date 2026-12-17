@@ -77,6 +77,36 @@ pub struct TabModel {
     pub external_changed: bool,
 }
 
+/// コマンドパレット (05 §3.2.2、§7.1)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PaletteModel {
+    /// 入力した文字列
+    pub query: String,
+    /// 入力欄のカーソル (バイト)
+    pub cursor: usize,
+    /// 候補 (よい順)
+    pub items: Vec<PaletteItem>,
+    /// 選んでいる候補
+    pub selected: usize,
+}
+
+/// パレットの候補。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PaletteItem {
+    /// コマンド ID
+    pub command: String,
+    /// 名前
+    pub label: Message,
+    /// 分類の名前
+    pub category: Message,
+    /// 今のキー割り当て
+    pub key: Option<String>,
+    /// 名前の中で一致した文字の番号 (文字単位。ID で一致したときは空)
+    pub matched: Vec<usize>,
+}
+
 /// 画面全体の構成。編集の領域 (区画とタブ)、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -91,6 +121,8 @@ pub struct ShellModel {
     pub focus: PaneId,
     /// ステータスの項目
     pub status: Vec<StatusItem>,
+    /// コマンドパレット (v0.2)
+    pub palette: Option<PaletteModel>,
     /// 入力欄 (検索、置換、パス)
     pub input: Option<InputModel>,
     /// 確認

@@ -288,3 +288,26 @@ tui-help-title = Key Bindings (F1 or Esc to close)
 tui-help-config = Settings folder: { $path }
 tui-help-no-key = (no key)
 tui-legacy-console = The legacy console is not supported. Please open in Windows Terminal.
+
+cmd-palette-open = Command Palette
+cmd-palette-accept = Run Selected Command
+cmd-palette-cancel = Close Palette
+cmd-palette-next = Next Item
+cmd-palette-previous = Previous Item
+cmd-palette-delete-backward = Delete Backward
+
+category-app = App
+category-file = File
+category-edit = Edit
+category-cursor = Cursor
+category-select = Selection
+category-search = Search
+category-view = View
+category-tab = Tab
+category-diff = Diff
+category-help = Help
+category-palette = Palette
+category-input = Input
+category-confirm = Confirm
+category-menu = Menu
+tui-palette-empty = No matching commands

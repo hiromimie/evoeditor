@@ -756,6 +756,7 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         panes: pane_models(core),
         focus: core.focus,
         status: status_items(core),
+        palette: core.palette_model(),
         input: input_model(core),
         confirm: core.confirms.front().map(|c| ConfirmModel {
             message: c.message.clone(),

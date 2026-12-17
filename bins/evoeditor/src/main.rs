@@ -168,6 +168,17 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     app.set_help_footer(vec![
         Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
     ]);
+    // パレットの絞り込みは、今の表示の言語の名前で行う
+    let tr = evo_tui::Translator::new(lang);
+    let labels = app
+        .label_ids()
+        .into_iter()
+        .map(|id| {
+            let t = tr.id(&id);
+            (id, t)
+        })
+        .collect();
+    app.set_labels(labels);
 
     // 2. panic のフックと、コンソールを閉じる処理 (渡し済みのスワップを書き終えるのを待つ)
     let swap = app.swap_handle();

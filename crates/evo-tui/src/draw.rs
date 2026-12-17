@@ -2,8 +2,8 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
-    InputModel, MenuModel, Message, Notice, PaneId, PaneModel, Segment, Severity, ShellModel,
-    SplitDir, SplitModel, StatusItem, TabModel, ViewId, ViewModel, WhitespaceKind,
+    InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment, Severity,
+    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -832,6 +832,92 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     scr.cursor = CursorState::Hidden;
 }
 
+/// コマンドパレットを編集の領域の上に重ねて描く (05 §3.2.2)。
+fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows: u16) {
+    let w = scr.width;
+    let box_w = w.saturating_sub(4).clamp(1, 72);
+    let x0 = (w - box_w) / 2;
+    let x1 = x0 + box_w;
+    let field = Style {
+        underline: true,
+        ..Style::default()
+    };
+    scr.fill(0, x0, x1, Style::reversed());
+    let px = scr.put_str(x0 + 1, 0, "> ", Style::reversed(), x1);
+    scr.fill(0, px, x1.saturating_sub(1), field);
+    // 長い入力は、カーソルが見えるように左を切る
+    let avail = x1.saturating_sub(px + 1);
+    let mut start = 0;
+    while scr.text_width(&p.query[start..]) >= avail && start < p.query.len() {
+        start += p.query[start..].graphemes(true).next().map_or(1, str::len);
+    }
+    let end = scr.put_str(px, 0, &p.query[start..], field, x1.saturating_sub(1));
+    scr.cursor = CursorState::Bar(end.min(x1.saturating_sub(1)), 0);
+    let max_rows = editor_rows.saturating_sub(1).clamp(1, 12) as usize;
+    if p.items.is_empty() {
+        scr.fill(1, x0, x1, Style::default());
+        scr.put_str(
+            x0 + 1,
+            1,
+            &tr.id("tui-palette-empty"),
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            },
+            x1,
+        );
+        return;
+    }
+    let first = p.selected.saturating_sub(max_rows - 1);
+    for (row, (i, item)) in p
+        .items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(max_rows)
+        .enumerate()
+    {
+        let y = 1 + row as u16;
+        let st = if i == p.selected {
+            Style::reversed()
+        } else {
+            Style::default()
+        };
+        scr.fill(y, x0, x1, st);
+        let key = item.key.clone().unwrap_or_default();
+        let kw = scr.text_width(&key);
+        let label_end = x1.saturating_sub(kw + 2);
+        let cat = format!("{}: ", tr.tr(&item.category));
+        let x = scr.put_str(
+            x0 + 1,
+            y,
+            &cat,
+            Style {
+                fg: if i == p.selected {
+                    Color::Default
+                } else {
+                    Color::Gray
+                },
+                ..st
+            },
+            label_end,
+        );
+        // 一致した文字を太く出す
+        let label = tr.tr(&item.label);
+        let mut x = x;
+        for (ci, g) in label.chars().enumerate() {
+            let gs = if item.matched.contains(&ci) {
+                Style { bold: true, ..st }
+            } else {
+                st
+            };
+            let mut b = [0u8; 4];
+            x = scr.put_str(x, y, g.encode_utf8(&mut b), gs, label_end);
+        }
+        scr.put_str(x1.saturating_sub(kw + 1), y, &key, st, x1);
+    }
+}
+
 fn draw_help(scr: &mut Screen, tr: &Translator, h: &HelpModel, rows: u16) {
     let w = scr.width;
     for y in 0..rows {
@@ -941,6 +1027,8 @@ pub fn draw(
         draw_help(scr, tr, h, lay.status_row);
     } else if let Some(m) = &shell.menu {
         draw_menu(scr, tr, m, lay.editor_rows);
+    } else if let Some(p) = &shell.palette {
+        draw_palette(scr, tr, p, lay.editor_rows);
     }
 }
 

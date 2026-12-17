@@ -848,3 +848,32 @@ fn wrap_rows_cursor_and_scroll() {
     });
     assert_eq!(rows_of(&h, 2)[0].0, "foo bar");
 }
+
+#[test]
+fn palette_filters_by_label_and_runs() {
+    let mut h = H::new();
+    h.core.set_labels(vec![
+        (
+            "cmd-view-split-right".to_string(),
+            "Split Right".to_string(),
+        ),
+        ("category-view".to_string(), "View".to_string()),
+    ]);
+    h.key(
+        KeyCode::Char('p'),
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert!(h.core.shell().palette.is_some());
+    h.typ("splr");
+    let p = h.core.shell().palette.unwrap();
+    assert_eq!(p.query, "splr");
+    assert_eq!(p.items[0].command, "view.split_right");
+    assert_eq!(p.items[0].matched, vec![0, 1, 2, 6]);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(h.core.shell().palette.is_none());
+    assert_eq!(h.core.shell().panes.len(), 2);
+}

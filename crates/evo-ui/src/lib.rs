@@ -19,7 +19,8 @@ pub use host::{Capabilities, ClipboardRequest, ColorDepth, Effect, Host, Waker};
 pub use message::{Message, MessageArg, Notice, Severity};
 pub use shell::{
     ConfirmModel, HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup,
-    MenuItem, MenuModel, PaneId, PaneModel, ShellModel, SplitDir, SplitModel, StatusItem, TabModel,
+    MenuItem, MenuModel, PaletteItem, PaletteModel, PaneId, PaneModel, ShellModel, SplitDir,
+    SplitModel, StatusItem, TabModel,
 };
 pub use value::Value;
 pub use view::{

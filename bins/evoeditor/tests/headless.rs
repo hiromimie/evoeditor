@@ -35,6 +35,16 @@ impl Harness {
             clock: Box::new(Instant::now),
         });
         app.disable_job_threads();
+        let tr = evo_tui::Translator::new(lang);
+        let labels = app
+            .label_ids()
+            .into_iter()
+            .map(|id| {
+                let t = tr.id(&id);
+                (id, t)
+            })
+            .collect();
+        app.set_labels(labels);
         let fe = Frontend::new(lang, CellMeasure::default(), w, h);
         let mut hs = Self { app, fe, fs };
         hs.render();
@@ -281,4 +291,31 @@ fn whitespace_is_shown_when_toggled() {
     assert!(row.starts_with("1  a·b→□ c↵"), "{row:?}");
     // 最後の行には改行がない
     assert!(!h.row(1).contains('↵'), "{}", h.row(1));
+}
+
+#[test]
+fn palette_filters_and_runs_commands() {
+    let mut h = Harness::new(Lang::En, 60, 12);
+    let ctrl_shift = KeyMods {
+        ctrl: true,
+        shift: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char('p'), ctrl_shift);
+    assert!(h.row(0).contains(">"), "{}", h.all());
+    h.typ("splr");
+    let all = h.all();
+    assert!(h.row(1).contains("View: Split Right"), "{all}");
+    // 全角で入れても同じ候補になる
+    h.key(Key::Backspace, KeyMods::default());
+    h.key(Key::Backspace, KeyMods::default());
+    h.typ("ｌｒ");
+    assert!(h.row(1).contains("View: Split Right"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.row(1).contains('│'), "{}", h.all());
+    // 使ったコマンドは、空の入力で先頭に出る
+    h.key(Key::Char('p'), ctrl_shift);
+    assert!(h.row(1).contains("Split Right"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    assert!(!h.row(0).contains(">"), "{}", h.all());
 }

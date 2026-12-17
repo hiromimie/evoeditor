@@ -288,3 +288,26 @@ tui-help-title = キーの一覧 (F1 か Esc で閉じる)
 tui-help-config = 設定の場所: { $path }
 tui-help-no-key = (キーなし)
 tui-legacy-console = 従来のコンソールには対応していません。Windows Terminal で開いてください。
+
+cmd-palette-open = コマンドパレット
+cmd-palette-accept = 候補を実行
+cmd-palette-cancel = パレットを閉じる
+cmd-palette-next = 次の候補
+cmd-palette-previous = 前の候補
+cmd-palette-delete-backward = 1文字消す
+
+category-app = アプリ
+category-file = ファイル
+category-edit = 編集
+category-cursor = カーソル
+category-select = 選択
+category-search = 検索
+category-view = 表示
+category-tab = タブ
+category-diff = 差分
+category-help = ヘルプ
+category-palette = パレット
+category-input = 入力欄
+category-confirm = 確認
+category-menu = メニュー
+tui-palette-empty = 一致するコマンドがありません

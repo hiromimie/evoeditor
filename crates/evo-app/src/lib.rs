@@ -172,6 +172,16 @@ impl App {
         self.core.set_help_footer(footer);
     }
 
+    /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。
+    pub fn label_ids(&self) -> Vec<String> {
+        self.core.label_ids()
+    }
+
+    /// 訳した名前を渡す (文言 ID、訳)。パレットの絞り込みに使う (05 §3.2.2)。
+    pub fn set_labels(&mut self, labels: Vec<(String, String)>) {
+        self.core.set_labels(labels);
+    }
+
     /// 置き場所。
     pub fn dirs(&self) -> &Dirs {
         &self.dirs
