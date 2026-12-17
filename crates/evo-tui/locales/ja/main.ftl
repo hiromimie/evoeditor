@@ -55,6 +55,7 @@ cmd-view-focus-next = 次の区画
 cmd-view-focus-previous = 前の区画
 cmd-view-close-pane = 区画を閉じる
 cmd-view-toggle-wrap = 折り返しの切り替え
+cmd-view-toggle-whitespace = 空白の表示の切り替え
 cmd-help-show = キーの一覧
 cmd-menu-open = メニュー
 cmd-cursor-left = 左へ

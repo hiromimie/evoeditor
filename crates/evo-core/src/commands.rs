@@ -260,6 +260,7 @@ const BUILTINS: &[Builtin] = &[
     ("view.focus_previous", Some(MV), None, true),
     ("view.close_pane", Some(MV), None, true),
     ("view.toggle_wrap", Some(MV), None, true),
+    ("view.toggle_whitespace", Some(MV), None, true),
     // ヘルプ
     ("help.show", Some(MH), None, true),
     ("menu.open", None, None, true),

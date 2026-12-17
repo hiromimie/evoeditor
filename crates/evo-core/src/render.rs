@@ -8,7 +8,7 @@ use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, Gutter,
     HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup, MenuItem,
     MenuModel, Message, PaneModel, ScrollInfo, Segment, ShellModel, StatusItem, TabModel,
-    ViewCursor, ViewId, ViewModel, ViewRequest,
+    ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
 };
 
 use crate::commands::{Context, MenuGroupId, command_label_id};
@@ -232,9 +232,21 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 for ch in text.chunks(range.clone()) {
                     buf.push_str(ch);
                 }
+                if view.show_whitespace {
+                    match buf.as_str() {
+                        " " => decos.push(Decoration::Whitespace(WhitespaceKind::Space)),
+                        "\u{3000}" => {
+                            decos.push(Decoration::Whitespace(WhitespaceKind::Ideographic));
+                        }
+                        _ => {}
+                    }
+                }
                 b.push(&buf, range, g.width, decos, false);
             }
             Glyph::Tab => {
+                if view.show_whitespace {
+                    decos.push(Decoration::Whitespace(WhitespaceKind::Tab));
+                }
                 b.push(&" ".repeat(g.width as usize), range, g.width, decos, false);
             }
             Glyph::Control { repr, kind } => {
@@ -247,6 +259,25 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     });
     if !preedit_done && head_here && primary.head <= end {
         emit_preedit(&mut b, primary.head);
+    }
+    if view.show_whitespace && r.last && (seen_end >= end || from >= end) {
+        // 改行の種類を、幅のない仮想の区間で示す (05 §4.4)。行が右の外へ続くときは出さない
+        let byte_at = |i: usize| (i < text.len_bytes()).then(|| text.byte(i));
+        (byte_at(end), byte_at(end + 1)).hash(&mut hasher);
+        let kind = match (byte_at(end), byte_at(end + 1)) {
+            (Some(b'\r'), Some(b'\n')) => Some((WhitespaceKind::CrLf, 2)),
+            (Some(b'\n'), _) => Some((WhitespaceKind::Lf, 1)),
+            (Some(b'\r'), _) => Some((WhitespaceKind::Cr, 1)),
+            _ => None,
+        };
+        if let Some((k, n)) = kind {
+            b.push_virtual(
+                String::new(),
+                0,
+                vec![Decoration::Whitespace(k)],
+                Some(end..end + n),
+            );
+        }
     }
     b.flush();
     let line = r.line;
@@ -335,6 +366,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     opts.hash(&mut opts_hash);
     let wrap = core.wrap_options(view);
     wrap.hash(&mut opts_hash);
+    view.show_whitespace.hash(&mut opts_hash);
     let ctx = LineCtx {
         text,
         doc,

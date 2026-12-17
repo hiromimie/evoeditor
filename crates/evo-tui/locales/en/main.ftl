@@ -55,6 +55,7 @@ cmd-view-focus-next = Next Pane
 cmd-view-focus-previous = Previous Pane
 cmd-view-close-pane = Close Pane
 cmd-view-toggle-wrap = Toggle Word Wrap
+cmd-view-toggle-whitespace = Toggle Whitespace
 cmd-help-show = Key Bindings
 cmd-menu-open = Menu
 cmd-cursor-left = Left

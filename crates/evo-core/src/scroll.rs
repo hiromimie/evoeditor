@@ -27,6 +27,7 @@ impl Core {
     pub(crate) fn new_view(&self, id: ViewId, doc: crate::jobs::DocId) -> View {
         let mut v = View::new(id, doc);
         v.wrap = self.settings.wrap;
+        v.show_whitespace = self.settings.show_whitespace;
         v
     }
 
@@ -136,6 +137,13 @@ impl Core {
             return (if delta > 0 { text.len_bytes() } else { 0 }, col);
         }
         (pos_in_row(text, &to, col, &opts, m), col)
+    }
+
+    /// `view.toggle_whitespace`: 前に出ているビューの空白の可視化を切り替える。
+    pub(crate) fn toggle_whitespace(&mut self) {
+        let v = self.cur_view_mut();
+        v.show_whitespace = !v.show_whitespace;
+        self.redraw = true;
     }
 
     /// `view.toggle_wrap`: 前に出ているビューの折り返しを切り替える。

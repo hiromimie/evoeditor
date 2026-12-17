@@ -84,6 +84,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.split_right", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Horizontal, e)
     }),
+    ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
     ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
 ];
 

@@ -296,6 +296,8 @@ pub struct View {
     pub scroll_col: u32,
     /// 折り返すか (FR-106)
     pub wrap: bool,
+    /// 空白と改行を見せるか (FR-107)
+    pub show_whitespace: bool,
     /// 上下移動で保つ列 (計測の単位)
     pub sticky_col: Option<u32>,
     /// IME の未確定文字列と、その中のカーソル (バイト)
@@ -321,6 +323,7 @@ impl View {
             scroll_off: 0,
             scroll_col: 0,
             wrap: false,
+            show_whitespace: false,
             sticky_col: None,
             preedit: None,
             dragging: false,

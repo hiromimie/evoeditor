@@ -113,6 +113,7 @@ impl Core {
         view.scroll_col = cur.scroll_col;
         view.scroll_off = cur.scroll_off;
         view.wrap = cur.wrap;
+        view.show_whitespace = cur.show_whitespace;
         self.views.insert(vid, view);
         let pane = PaneId(self.alloc());
         let (rows, width) = (self.pane().rows, self.pane().width);

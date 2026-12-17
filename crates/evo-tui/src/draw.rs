@@ -2,8 +2,8 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
-    InputModel, MenuModel, Message, Notice, PaneId, PaneModel, Severity, ShellModel, SplitDir,
-    SplitModel, StatusItem, TabModel, ViewId, ViewModel,
+    InputModel, MenuModel, Message, Notice, PaneId, PaneModel, Segment, Severity, ShellModel,
+    SplitDir, SplitModel, StatusItem, TabModel, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -279,6 +279,33 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
     s
 }
 
+/// 空白の可視化 (FR-107) の記号。空白の区間でなければ `None`。
+/// 改行の記号は幅 0 の区間に出すので、行の後ろの1列を使う。
+fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
+    let kind = seg.decorations.iter().find_map(|d| match d {
+        Decoration::Whitespace(k) => Some(*k),
+        _ => None,
+    })?;
+    let n = seg.width as usize;
+    // 曖昧幅を全角で数える設定では、1 列の ASCII の記号に替える
+    let pick = |s: &'static str, ascii: &'static str| {
+        if scr.text_width(s) == 1 { s } else { ascii }
+    };
+    Some(match kind {
+        WhitespaceKind::Space => pick("·", ".").repeat(seg.text.chars().count()),
+        WhitespaceKind::Ideographic => {
+            // 全角空白は幅 2 の四角。曖昧幅で 1 列なら空白で埋める
+            let one = "□".to_string() + if scr.text_width("□") < 2 { " " } else { "" };
+            one.repeat(seg.text.chars().count())
+        }
+        WhitespaceKind::Tab => format!("{}{}", pick("→", ">"), " ".repeat(n.saturating_sub(1))),
+        WhitespaceKind::CrLf => pick("↵", "$").into(),
+        WhitespaceKind::Lf => pick("↓", "$").into(),
+        WhitespaceKind::Cr => pick("←", "$").into(),
+        _ => return None,
+    })
+}
+
 /// 1行を描く。
 fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digits: u32) {
     let gstyle = Style {
@@ -304,7 +331,10 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
     let mut x = gend;
     for seg in &line.segments {
         let st = deco_style(&seg.decorations, &line.line_decorations);
-        x = scr.put_str(x, y, &seg.text, st, max);
+        x = match whitespace_text(scr, seg) {
+            Some(t) => scr.put_str(x, y, &t, st, max),
+            None => scr.put_str(x, y, &seg.text, st, max),
+        };
         if x >= max {
             break;
         }

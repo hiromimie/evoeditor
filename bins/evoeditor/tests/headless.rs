@@ -265,3 +265,20 @@ fn wrap_toggle_draws_rows_and_cursor() {
     click(&mut h, 3 + 4, 1);
     assert_eq!(h.cursor(), CursorState::Bar(3 + 4, 1));
 }
+
+#[test]
+fn whitespace_is_shown_when_toggled() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 30, 6);
+    h.send(vec![TermEvent::Paste("a b\t\u{3000}c\r\nd".into())]);
+    assert!(h.row(0).starts_with("1  a b \u{3000}c"), "{:?}", h.row(0));
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.toggle_whitespace",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    let row = h.row(0);
+    assert!(row.starts_with("1  a·b→□ c↵"), "{row:?}");
+    // 最後の行には改行がない
+    assert!(!h.row(1).contains('↵'), "{}", h.row(1));
+}
