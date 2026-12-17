@@ -18,7 +18,7 @@ pub mod wrap;
 pub use change::{Assoc, ChangeSet, ChangeSetBuilder, Edit, Op, Origin};
 pub use eol::{Eol, EolCounts};
 pub use grapheme::{
-    WordClass, is_grapheme_boundary, next_grapheme_boundary, next_word_boundary,
+    WordClass, grapheme_indices, is_grapheme_boundary, next_grapheme_boundary, next_word_boundary,
     prev_grapheme_boundary, prev_word_boundary, word_class,
 };
 pub use selection::{Range, Selection};

@@ -319,3 +319,36 @@ fn palette_filters_and_runs_commands() {
     h.key(Key::Esc, KeyMods::default());
     assert!(!h.row(0).contains(">"), "{}", h.all());
 }
+
+#[test]
+fn diff_is_drawn_side_by_side() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 41, 10);
+    h.send(vec![TermEvent::Paste("one\ntwo\n".into())]);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\a.txt");
+    h.key(Key::Enter, KeyMods::default());
+    h.key(Key::Up, KeyMods::default());
+    h.typ("2");
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "diff.with_saved",
+        Invoker::Palette,
+    ))]);
+    // ジョブの結果を待つ
+    for _ in 0..100 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.row(1).contains('│') {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    // 左に保存済み、右に今の本文。間に仕切り
+    let row = h.row(2);
+    assert!(
+        row.contains("two") && row.contains("2two") && row.contains('│'),
+        "{all}"
+    );
+    assert!(h.row(1).matches("one").count() == 2, "{all}");
+}

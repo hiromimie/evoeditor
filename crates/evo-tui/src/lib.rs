@@ -255,17 +255,33 @@ impl Frontend {
             PointerKind::Press | PointerKind::Release => None,
             _ => self.dragging,
         };
-        let (Some(rect), Some(vm)) = (self.layout.panes.get(index), self.views.get(index)) else {
+        let (Some(pane), Some(vm)) = (self.layout.panes.get(index), self.views.get(index)) else {
             return Vec::new();
         };
+        // 左右並びの差分のビューなら、押した側の列
+        let cols = draw::view_columns(pane, vm);
+        let (rect, lines) = cols
+            .iter()
+            .rev()
+            .find(|(r, _)| col >= r.x)
+            .or(cols.first())
+            .map(|(r, l)| (r.clone(), *l))
+            .expect("列がある");
+        let rect = &rect;
         let row = row.saturating_sub(rect.y).min(rect.rows.saturating_sub(1)) as usize;
         let x = col
             .saturating_sub(rect.x + rect.gutter)
             .min(rect.text_width);
-        let pos = match vm.lines.get(row).or(vm.lines.last()) {
-            Some(line) if row < vm.lines.len() => {
+        // 片側にない行 (空の行) を押したら、上の行の終わりに置く
+        let row = (0..=row.min(lines.len().saturating_sub(1)))
+            .rev()
+            .find(|&r| lines[r].line != u64::MAX)
+            .unwrap_or(row);
+        let pos = match lines.get(row).or(lines.last()) {
+            Some(line) if line.line == u64::MAX => return Vec::new(),
+            Some(line) if row < lines.len() => {
                 // 折り返した行の右の外を押したら、その表示行の最後の文字の前に置く
-                let wrapped = vm.lines.get(row + 1).is_some_and(|n| n.line == line.line);
+                let wrapped = lines.get(row + 1).is_some_and(|n| n.line == line.line);
                 let w: u32 = line.segments.iter().map(|s| s.width).sum();
                 let x = if wrapped && u32::from(x) >= w {
                     (w.saturating_sub(1)) as u16

@@ -266,6 +266,15 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
                 s.bold = true;
             }
             Decoration::Preedit => s.underline = true,
+            Decoration::DiffInline(k) => {
+                s.bold = true;
+                s.fg = Color::Black;
+                s.bg = match k {
+                    DiffKind::Added => Color::Green,
+                    DiffKind::Removed => Color::Red,
+                    _ => Color::Yellow,
+                };
+            }
             Decoration::ControlChar(ControlCharKind::Bidi) => {
                 s.bg = Color::Red;
                 s.fg = Color::White;
@@ -425,12 +434,64 @@ pub fn pos_at(scr: &Screen, line: &DisplayLine, x: u16) -> usize {
         })
 }
 
+/// 区画の本文の列 (左右並びの差分のビューなら2つ) と、その表示行。
+pub fn view_columns<'a>(lay: &PaneRect, vm: &'a ViewModel) -> Vec<(PaneRect, &'a [DisplayLine])> {
+    if vm.columns.len() < 2 {
+        return vec![(lay.clone(), &vm.lines[..])];
+    }
+    // 左右に分け、間に1列の仕切りを置く。行番号の欄は列ごとに持つ
+    let col_w = lay.width.saturating_sub(1) / 2;
+    let mk = |x: u16, w: u16| {
+        let gutter = lay.gutter.min(w / 2);
+        PaneRect {
+            x,
+            width: w,
+            gutter,
+            text_width: w.saturating_sub(gutter).max(1),
+            ..lay.clone()
+        }
+    };
+    vec![
+        (mk(lay.x, col_w), &vm.columns[0][..]),
+        (
+            mk(lay.x + col_w + 1, lay.width.saturating_sub(col_w + 1)),
+            &vm.columns[1][..],
+        ),
+    ]
+}
+
 /// 区画の本文を描く。`cursor` なら主カーソルの位置を決める。
 pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool) {
+    let cols = view_columns(lay, vm);
+    if cols.len() > 1 {
+        let sep = Style {
+            fg: Color::Gray,
+            ..Style::default()
+        };
+        let x = cols[1].0.x - 1;
+        for r in 0..lay.rows {
+            scr.put_str(x, lay.y + r, "│", sep, x + 1);
+        }
+    }
+    if cursor {
+        scr.cursor = CursorState::Hidden;
+    }
+    for (rect, lines) in cols {
+        draw_lines(scr, &rect, lines, vm, cursor);
+    }
+}
+
+fn draw_lines(
+    scr: &mut Screen,
+    lay: &PaneRect,
+    lines: &[DisplayLine],
+    vm: &ViewModel,
+    cursor: bool,
+) {
     let end = lay.x + lay.width;
     for row in 0..lay.rows {
         let y = lay.y + row;
-        match vm.lines.get(row as usize) {
+        match lines.get(row as usize) {
             Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits),
             None => {
                 scr.fill(y, lay.x, end, Style::default());
@@ -450,15 +511,13 @@ pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool)
     if !cursor {
         return;
     }
-    scr.cursor = CursorState::Hidden;
     if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
         // 折り返しの境目の位置は、後ろの表示行に出す
-        if let Some(row) = vm
-            .lines
+        if let Some(row) = lines
             .iter()
             .rposition(|l| l.range.start <= c.pos && c.pos <= l.range.end)
         {
-            let line = &vm.lines[row];
+            let line = &lines[row];
             // 折り返しで幅を超えて残した空白の後ろは、右の端に出す
             if let Some(col) = column_of(scr, line, c.pos).map(|col| {
                 if col == lay.text_width {

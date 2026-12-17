@@ -877,3 +877,68 @@ fn palette_filters_by_label_and_runs() {
     assert!(h.core.shell().palette.is_none());
     assert_eq!(h.core.shell().panes.len(), 2);
 }
+
+fn diff_of(h: &mut H, before: &str) {
+    let out = h.cmd("diff.with_saved");
+    let job = H::jobs(&out).pop().unwrap();
+    let view = evo_core::diff::build_view(&Text::from_str(before), &Text::from_str(&h.text()));
+    h.done(
+        &job,
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title: Message::new("diff-title-saved"),
+        })),
+    );
+}
+
+#[test]
+fn diff_side_by_side_hunks_and_revert() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    let saved = "one\ntwo\nthree\nfour\n";
+    h.done(&a, loaded(saved));
+    // 2行目を変え、4行目の後ろに足す
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.typ("2");
+    h.cmd("cursor.doc_end");
+    h.typ("five\n");
+    assert_eq!(h.text(), "one\n2two\nthree\nfour\nfive\n");
+    diff_of(&mut h, saved);
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 10,
+        },
+        &env,
+    );
+    // 左右並び: 位置合わせした行は 5 行 (one, two|2two, three, four, -|five)
+    assert_eq!(vm.columns.len(), 2);
+    assert_eq!(vm.columns[0].len(), 5);
+    assert_eq!(vm.columns[0][4].line, u64::MAX);
+    // 行内の差分は「2」だけ
+    let inline: Vec<String> = vm.columns[1][1]
+        .segments
+        .iter()
+        .filter(|s| {
+            s.decorations
+                .iter()
+                .any(|d| matches!(d, Decoration::DiffInline(_)))
+        })
+        .map(|s| s.text.clone())
+        .collect();
+    assert_eq!(inline, vec!["2"]);
+    // F7 で次の差分へ移り、元に戻すと元の文書が変わって比べ直す
+    h.key(KeyCode::F(7), Modifiers::NONE);
+    h.key(KeyCode::F(7), Modifiers::NONE);
+    let before = H::jobs(&h.effects).len();
+    h.cmd("diff.revert_hunk");
+    let jobs = H::jobs(&h.effects);
+    assert_eq!(jobs.len(), before + 1, "比べ直すジョブ");
+    let source = h.core.document(jobs.last().unwrap().doc).unwrap();
+    assert_eq!(source.text.to_string_lossless(), "one\n2two\nthree\nfour\n");
+    assert!(matches!(jobs.last().unwrap().kind, JobKind::Diff { .. }));
+}

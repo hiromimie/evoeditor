@@ -22,6 +22,8 @@ pub enum Context {
     Menu,
     /// コマンドパレット (v0.2。ADR-0053)
     Palette,
+    /// 差分のビュー (`editor` の中の文脈。割り当てがなければ `editor` で解決する)
+    Diff,
 }
 
 impl Context {
@@ -33,6 +35,7 @@ impl Context {
             "confirm" => Some(Context::Confirm),
             "menu" => Some(Context::Menu),
             "palette" => Some(Context::Palette),
+            "diff" => Some(Context::Diff),
             _ => None,
         }
     }
@@ -45,6 +48,7 @@ impl Context {
             Context::Confirm => "confirm",
             Context::Menu => "menu",
             Context::Palette => "palette",
+            Context::Diff => "diff",
         }
     }
 }
@@ -156,6 +160,11 @@ type Builtin = (
 
 /// 組み込みのコマンドの有効の条件。ここにないコマンドは、いつも有効。
 const WHEN: &[(&str, Conditions)] = &[
+    ("diff.apply_hunk", Conditions::IN_DIFF),
+    ("diff.next_hunk", Conditions::IN_DIFF),
+    ("diff.previous_hunk", Conditions::IN_DIFF),
+    ("diff.revert_hunk", Conditions::IN_DIFF),
+    ("diff.toggle_layout", Conditions::IN_DIFF),
     ("diff.with_saved", Conditions::HAS_PATH),
     (
         "edit.cut",
@@ -255,6 +264,11 @@ const BUILTINS: &[Builtin] = &[
     // 表示
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
+    ("diff.next_hunk", Some(MV), None, true),
+    ("diff.previous_hunk", Some(MV), None, true),
+    ("diff.apply_hunk", Some(MV), None, true),
+    ("diff.revert_hunk", Some(MV), None, true),
+    ("diff.toggle_layout", Some(MV), None, true),
     ("view.close_diff", Some(MV), None, true),
     ("tab.next", Some(MV), None, true),
     ("tab.previous", Some(MV), None, true),
@@ -359,6 +373,8 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "alt+z", "view.toggle_wrap"),
     (Context::Editor, "ctrl+shift+p", "palette.open"),
     (Context::Input, "ctrl+shift+p", "palette.open"),
+    (Context::Diff, "f7", "diff.next_hunk"),
+    (Context::Diff, "shift+f7", "diff.previous_hunk"),
     (Context::Palette, "ctrl+shift+p", "palette.cancel"),
     (Context::Palette, "esc", "palette.cancel"),
     (Context::Palette, "enter", "palette.accept"),

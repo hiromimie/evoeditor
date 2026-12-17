@@ -15,6 +15,19 @@ use crate::jobs::{DocId, FileRecord, JobId};
 const RECENT_CHANGES: usize = 64;
 
 /// 差分の一時ビューの1行: 種類と、(前の本文, 後の本文) の行番号。
+/// 差分の一時ビューの付け足し (05 §2.6)。
+#[derive(Debug, Clone)]
+pub struct DiffExtra {
+    /// 行ごとの行内の差分 (行の始まりからのバイト範囲)
+    pub inline: Vec<Vec<std::ops::Range<usize>>>,
+    /// 左右並びの行 (左に出す行、右に出す行)
+    pub rows: Vec<(Option<usize>, Option<usize>)>,
+    /// 行から、左右並びの行の番号へ
+    pub row_of: Vec<usize>,
+    /// 比べた相手 (ハンクの操作の後に比べ直す)
+    pub other: crate::jobs::DiffSource,
+}
+
 pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
 
 /// 文書の状態。
@@ -128,6 +141,8 @@ pub struct Document {
     pub diff_lines: Option<Vec<DiffLineInfo>>,
     /// 差分の見出し
     pub diff_title: Option<Message>,
+    /// 差分の一時ビューの、行内の差分と左右並びの行 (v0.2)
+    pub diff_extra: Option<Box<DiffExtra>>,
     /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
     pub ignored_external: Option<crate::jobs::FileStamp>,
     /// 最後の読み込みの要求 (確認の後に出し直す)
@@ -169,6 +184,7 @@ impl Document {
             swap_unavailable: false,
             diff_lines: None,
             diff_title: None,
+            diff_extra: None,
             ignored_external: None,
             last_load: None,
             last_save: None,
@@ -298,6 +314,8 @@ pub struct View {
     pub wrap: bool,
     /// 空白と改行を見せるか (FR-107)
     pub show_whitespace: bool,
+    /// 差分のビューをインライン (1列) で見せるか。既定は左右並び (05 §2.6)
+    pub diff_inline: bool,
     /// 上下移動で保つ列 (計測の単位)
     pub sticky_col: Option<u32>,
     /// IME の未確定文字列と、その中のカーソル (バイト)
@@ -324,6 +342,7 @@ impl View {
             scroll_col: 0,
             wrap: false,
             show_whitespace: false,
+            diff_inline: false,
             sticky_col: None,
             preedit: None,
             dragging: false,

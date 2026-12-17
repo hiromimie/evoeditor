@@ -67,6 +67,12 @@ pub fn prev_grapheme_boundary(text: &Text, at: usize) -> usize {
     }
 }
 
+/// 文字列の書記素と、その始まりのバイト位置。
+pub fn grapheme_indices(s: &str) -> Vec<(usize, &str)> {
+    use unicode_segmentation::UnicodeSegmentation;
+    s.grapheme_indices(true).collect()
+}
+
 /// `at` が書記素の境界か。
 pub fn is_grapheme_boundary(text: &Text, at: usize) -> bool {
     let rope = text.as_rope();

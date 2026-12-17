@@ -837,9 +837,12 @@ impl Core {
             id,
             JobKind::Diff {
                 text,
-                other: DiffSource::Saved { path, encoding },
+                other: DiffSource::Saved {
+                    path: path.clone(),
+                    encoding,
+                },
             },
-            JobPurpose::Diff,
+            JobPurpose::Diff(DiffSource::Saved { path, encoding }, None),
         );
     }
 
@@ -862,15 +865,51 @@ impl Core {
             id,
             JobKind::Diff {
                 text,
-                other: DiffSource::File(path),
+                other: DiffSource::File(path.clone()),
             },
-            JobPurpose::Diff,
+            JobPurpose::Diff(DiffSource::File(path), None),
         );
     }
 
-    fn open_diff(&mut self, source: DocId, r: DiffResult, env: &Env<'_>) {
+    /// 差分のビューを、同じ相手でもう一度比べる (ハンクの操作の後)。
+    pub(crate) fn rediff(&mut self, source: DocId, other: DiffSource, keep_line: usize) {
+        let Some(doc) = self.docs.get(&source) else {
+            return;
+        };
+        let text = doc.text.clone();
+        self.start_job(
+            source,
+            JobKind::Diff {
+                text,
+                other: other.clone(),
+            },
+            JobPurpose::Diff(other, Some(keep_line)),
+        );
+    }
+
+    fn open_diff(
+        &mut self,
+        source: DocId,
+        r: DiffResult,
+        other: DiffSource,
+        keep_line: Option<usize>,
+        env: &Env<'_>,
+    ) {
         self.close_diff(env);
         let id = self.new_document();
+        let rows = crate::diff::align(&r.view.kinds);
+        let mut row_of = vec![0; r.view.kinds.len()];
+        for (i, (a, b)) in rows.iter().enumerate() {
+            for l in [a, b].into_iter().flatten() {
+                row_of[*l] = i;
+            }
+        }
+        let extra = Box::new(crate::document::DiffExtra {
+            inline: r.view.inline.clone(),
+            rows,
+            row_of,
+            other,
+        });
         let lines: Vec<_> = r
             .view
             .kinds
@@ -886,14 +925,25 @@ impl Core {
             d.read_only = Some(ReadOnly::Diff);
             d.diff_lines = Some(lines);
             d.diff_title = Some(r.title);
+            d.diff_extra = Some(extra);
         }
         // 差分のビューは、今のタブの右に新しいタブで開く (05 §2.6)
         let vid = evo_ui::ViewId(self.alloc());
         let mut view = self.new_view(vid, id);
         view.source = Some(source);
+        view.wrap = false;
+        if let Some(line) = keep_line {
+            // ハンクの操作の後は、同じあたりの行に戻る
+            let text = &self.docs[&id].text;
+            let l = line.min(text.len_lines().saturating_sub(1));
+            view.selection = evo_text::Selection::point(text.line_start(l));
+        }
         self.views.insert(vid, view);
         self.open_tab(vid);
-        self.notice_info(summary);
+        self.ensure_visible(env);
+        if keep_line.is_none() {
+            self.notice_info(summary);
+        }
     }
 
     /// 前に出ているタブが差分のビューなら閉じる。
@@ -1048,8 +1098,10 @@ impl Core {
             (JobPurpose::ReplaceAll, JobOutcome::ReplaceAll(r)) => {
                 self.replace_all_done(version, r, env);
             }
-            (JobPurpose::Diff, JobOutcome::Diff(r)) => self.open_diff(doc, *r, env),
-            (JobPurpose::Diff, JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
+            (JobPurpose::Diff(other, keep), JobOutcome::Diff(r)) => {
+                self.open_diff(doc, *r, other, keep, env);
+            }
+            (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
             _ => {}
         }
     }

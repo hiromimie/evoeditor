@@ -150,6 +150,8 @@ struct RowSpec {
     /// 論理行の最初と最後の表示行か
     first: bool,
     last: bool,
+    /// 左右並びの差分のビューの列 (0 が左)。行番号をどちらの側から取るか
+    side: Option<u8>,
 }
 
 fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
@@ -188,6 +190,20 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     c.opts_h.hash(&mut hasher);
     let from = r.from;
+    // 行内の差分 (FR-503)。行の始まりからのバイト範囲
+    let line_start = text.line_start(r.line);
+    let inline: &[std::ops::Range<usize>] = c
+        .doc
+        .diff_extra
+        .as_ref()
+        .and_then(|e| e.inline.get(r.line))
+        .map_or(&[], |v| &v[..]);
+    let inline_kind = c.doc.diff_lines.as_ref().and_then(|k| match k.get(r.line) {
+        Some((LineKind::Added, _)) => Some(DiffKind::Added),
+        Some((LineKind::Removed, _)) => Some(DiffKind::Removed),
+        _ => None,
+    });
+    inline.hash(&mut hasher);
     let mut seen_end = from;
     let mut buf = String::new();
     layout_range(text, from..end, r.from_col, &opts, m, |g| {
@@ -218,6 +234,15 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 decos.push(Decoration::SearchCurrent);
             } else {
                 decos.push(Decoration::SearchMatch);
+            }
+        }
+        if let Some(k) = inline_kind {
+            let rel = range.start - line_start..range.end - line_start;
+            if inline
+                .iter()
+                .any(|x| x.start <= rel.start && rel.end <= x.end)
+            {
+                decos.push(Decoration::DiffInline(k));
             }
         }
         if g.col < left {
@@ -292,8 +317,8 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 LineKind::Added => Some(DiffKind::Added),
                 LineKind::Removed => Some(DiffKind::Removed),
             };
-            let number = match kind {
-                LineKind::Removed => nums.0,
+            let number = match (r.side, kind) {
+                (Some(0), _) | (None, LineKind::Removed) => nums.0,
                 _ => nums.1,
             };
             (
@@ -378,7 +403,53 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     };
 
     let mut lines = Vec::new();
-    if let Some(wo) = wrap {
+    let mut columns: Vec<Vec<DisplayLine>> = Vec::new();
+    let mut total_rows = total;
+    if let Some(extra) = doc.diff_extra.as_ref().filter(|_| !view.diff_inline) {
+        // 左右並び (05 §2.6): 基準は位置合わせした行の番号
+        total_rows = extra.rows.len();
+        let first = view.scroll_line.min(total_rows.saturating_sub(1));
+        let left = view.scroll_col;
+        let half = (core.pane_of(view.id).map_or(80, |p| p.width) / 2).max(1);
+        let right = left + half;
+        let mut cols = doc.cols(&opts);
+        columns = vec![Vec::new(), Vec::new()];
+        for &(a, b) in extra.rows.iter().skip(first).take(rows) {
+            for (side, l) in [(0u8, a), (1u8, b)] {
+                let dl = match l {
+                    Some(line) => {
+                        let (from, from_col) = cols.seek(text, line, left, &opts, m);
+                        build_line(
+                            &ctx,
+                            &RowSpec {
+                                line,
+                                start: text.line_start(line),
+                                end: text.line_end(line),
+                                from,
+                                from_col,
+                                left,
+                                right,
+                                first: true,
+                                last: true,
+                                side: Some(side),
+                            },
+                        )
+                    }
+                    // 片側にない行は空の行で埋める
+                    None => DisplayLine {
+                        line: u64::MAX,
+                        range: usize::MAX..usize::MAX,
+                        version: 0,
+                        start_col: left,
+                        segments: Vec::new(),
+                        line_decorations: Vec::new(),
+                        gutter: Gutter::default(),
+                    },
+                };
+                columns[side as usize].push(dl);
+            }
+        }
+    } else if let Some(wo) = wrap {
         // 折り返す: 基準の表示行から、画面の行数だけ表示行を並べる (05 §4.3)
         let anchor = core.anchor_row(view, env);
         let mut line = anchor.line;
@@ -398,6 +469,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                         right: u32::MAX,
                         first: row.start == line_start,
                         last: row.last,
+                        side: None,
                     },
                 ));
                 lines.len() < rows
@@ -428,11 +500,16 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                     right,
                     first: true,
                     last: true,
+                    side: None,
                 },
             ));
         }
     }
-    let first = lines.first().map_or(first, |l| l.line as usize);
+    let first = if columns.is_empty() {
+        lines.first().map_or(first, |l| l.line as usize)
+    } else {
+        view.scroll_line.min(total_rows.saturating_sub(1))
+    };
     let cursors = sel
         .ranges()
         .iter()
@@ -453,10 +530,11 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             CursorShape::Bar
         },
         scroll: ScrollInfo {
-            total_lines: total as u64,
+            total_lines: total_rows as u64,
             first_line: first as u64,
         },
         gutter_digits: digits(total),
+        columns,
     }
 }
 

@@ -89,8 +89,8 @@ pub(crate) enum JobPurpose {
     Count,
     /// すべて置換
     ReplaceAll,
-    /// 差分
-    Diff,
+    /// 差分 (相手と、開き直すときに保つ行)
+    Diff(crate::jobs::DiffSource, Option<usize>),
 }
 
 /// 保存に成功したときの続き。
@@ -476,7 +476,13 @@ impl Core {
             Event::Key(k) => {
                 let chord = KeyChord::from_event(&k);
                 let ctx = self.context();
-                if let Some(b) = self.keymap.resolve(ctx, &chord).cloned() {
+                // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
+                let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                let bound = in_diff
+                    .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
+                    .flatten()
+                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned());
+                if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
@@ -517,7 +523,7 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor => {
+            Context::Editor | Context::Diff => {
                 if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                 } else {
@@ -824,6 +830,13 @@ impl Core {
             self.ensure_visible_wrapped(&wo, rows.max(1), env);
             return;
         }
+        let side_by_side = self.side_by_side();
+        let width = if side_by_side {
+            // 左右並びは、区画の幅を2つの列で分ける
+            (width / 2).saturating_sub(1).max(1)
+        } else {
+            width
+        };
         let opts = self.display_options();
         let text = self.cur_doc().text.clone();
         let head = self
@@ -838,8 +851,12 @@ impl Core {
             .cols(&opts)
             .column_at(&text, head, &opts, env.layout.measure())
             .col;
+        if side_by_side {
+            self.ensure_visible_rows(rows.max(1));
+        }
         let v = self.cur_view_mut();
-        if line < v.scroll_line {
+        if side_by_side {
+        } else if line < v.scroll_line {
             v.scroll_line = line;
         } else if line >= v.scroll_line + rows {
             v.scroll_line = line + 1 - rows;

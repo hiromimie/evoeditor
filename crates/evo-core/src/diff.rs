@@ -81,6 +81,101 @@ pub enum LineKind {
 }
 
 /// 差分の表示: 2つの本文を行ごとに並べた本文と、各行の種類。
+/// 行内の差分を計算する行の長さの上限 (バイト。NFR-205 のとても長い行では出さない)。
+pub const INLINE_MAX: usize = 10_000;
+
+/// 2つの文字列を書記素単位で比べ、それぞれの変わった範囲 (バイト) を返す (FR-503)。
+pub fn inline_diff(before: &str, after: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    struct Graphemes<'a>(Vec<&'a str>);
+    impl<'a> TokenSource for Graphemes<'a> {
+        type Token = &'a str;
+        type Tokenizer = std::vec::IntoIter<&'a str>;
+        fn tokenize(&self) -> Self::Tokenizer {
+            self.0.clone().into_iter()
+        }
+        fn estimate_tokens(&self) -> u32 {
+            u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+        }
+    }
+    if before.len() > INLINE_MAX || after.len() > INLINE_MAX {
+        return (Vec::new(), Vec::new());
+    }
+    let gb = evo_text::grapheme_indices(before);
+    let ga = evo_text::grapheme_indices(after);
+    let input = InternedInput::new(
+        Graphemes(gb.iter().map(|g| g.1).collect()),
+        Graphemes(ga.iter().map(|g| g.1).collect()),
+    );
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_no_heuristic(&input);
+    let bytes = |g: &[(usize, &str)], total: usize, r: Range<u32>| {
+        let at = |i: u32| g.get(i as usize).map_or(total, |x| x.0);
+        at(r.start)..at(r.end)
+    };
+    let mut rb = Vec::new();
+    let mut ra = Vec::new();
+    for h in diff.hunks() {
+        if !h.before.is_empty() {
+            rb.push(bytes(&gb, before.len(), h.before));
+        }
+        if !h.after.is_empty() {
+            ra.push(bytes(&ga, after.len(), h.after));
+        }
+    }
+    (rb, ra)
+}
+
+/// 左右並びの行 (左に出す行、右に出す行。行は差分の一時ビューの行の番号)。
+/// 同じ行は両方に、削除は左、追加は右に置き、ハンクの中では削除と追加を順に組にする。
+pub fn align(kinds: &[LineKind]) -> Vec<(Option<usize>, Option<usize>)> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < kinds.len() {
+        if kinds[i] == LineKind::Same {
+            rows.push((Some(i), Some(i)));
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < kinds.len() && kinds[i] != LineKind::Same {
+            i += 1;
+        }
+        let removed: Vec<usize> = (start..i)
+            .filter(|&l| kinds[l] == LineKind::Removed)
+            .collect();
+        let added: Vec<usize> = (start..i)
+            .filter(|&l| kinds[l] == LineKind::Added)
+            .collect();
+        for k in 0..removed.len().max(added.len()) {
+            rows.push((removed.get(k).copied(), added.get(k).copied()));
+        }
+    }
+    rows
+}
+
+/// `line` を含むハンク (同じでない行が続く範囲)。
+pub fn hunk_at(kinds: &[LineKind], line: usize) -> Option<Range<usize>> {
+    if kinds.get(line).is_none_or(|k| *k == LineKind::Same) {
+        return None;
+    }
+    let mut s = line;
+    while s > 0 && kinds[s - 1] != LineKind::Same {
+        s -= 1;
+    }
+    let mut e = line;
+    while e < kinds.len() && kinds[e] != LineKind::Same {
+        e += 1;
+    }
+    Some(s..e)
+}
+
+/// ハンクの始まりの行の列。
+pub fn hunk_starts(kinds: &[LineKind]) -> Vec<usize> {
+    (0..kinds.len())
+        .filter(|&i| kinds[i] != LineKind::Same && (i == 0 || kinds[i - 1] == LineKind::Same))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct DiffView {
     /// 並べた本文 (削除した行と追加した行を、その位置に並べる)
@@ -93,6 +188,8 @@ pub struct DiffView {
     pub added: usize,
     /// 削除した行の数
     pub removed: usize,
+    /// 行ごとの行内の差分 (行の始まりからのバイト範囲。FR-503)
+    pub inline: Vec<Vec<Range<usize>>>,
 }
 
 /// 差分の表示を作る。
@@ -152,12 +249,26 @@ pub fn build_view(before: &Text, after: &Text) -> DiffView {
         ib += 1;
     }
     // 最後に付けた改行の後ろの空の行は、行として数えない
+    let text = Text::from_str(&out);
+    // 行内の差分: ハンクの中の削除と追加を順に組にして比べる
+    let mut inline = vec![Vec::new(); kinds.len()];
+    let content = |l: usize| text.slice_to_string(text.line_start(l)..text.line_end(l));
+    for (left, right) in align(&kinds) {
+        if let (Some(l), Some(r)) = (left, right)
+            && l != r
+        {
+            let (rb, ra) = inline_diff(&content(l), &content(r));
+            inline[l] = rb;
+            inline[r] = ra;
+        }
+    }
     DiffView {
-        text: Text::from_str(&out),
+        text,
         kinds,
         numbers,
         added,
         removed,
+        inline,
     }
 }
 
@@ -212,5 +323,25 @@ mod tests {
         );
         assert_eq!((v.added, v.removed), (2, 1));
         assert_eq!(v.numbers[3], (Some(3), Some(3)));
+        assert_eq!(v.inline[1], vec![0..1]);
+        assert_eq!(v.inline[2], vec![0..1]);
+        assert_eq!(
+            align(&v.kinds),
+            vec![
+                (Some(0), Some(0)),
+                (Some(1), Some(2)),
+                (Some(3), Some(3)),
+                (None, Some(4))
+            ]
+        );
+        assert_eq!(hunk_at(&v.kinds, 2), Some(1..3));
+        assert_eq!(hunk_starts(&v.kinds), vec![1, 4]);
+    }
+
+    #[test]
+    fn inline_is_per_grapheme() {
+        let (b, a) = inline_diff("日本語の文", "日本人の文");
+        assert_eq!(b, vec![6..9]);
+        assert_eq!(a, vec![6..9]);
     }
 }
