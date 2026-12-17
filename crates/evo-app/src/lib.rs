@@ -233,6 +233,12 @@ impl App {
         let _ = self.tx.send(ServiceEvent::Notice(notice));
     }
 
+    /// 走っているジョブの数 (ベンチマークで、読み込みの後の目印づくりを待つのに使う)。
+    #[doc(hidden)]
+    pub fn running_jobs(&self) -> usize {
+        self.cancels.len()
+    }
+
     /// 試験用: ジョブをスレッドで走らせずに、`take_jobs` で取り出せるようにする。
     #[doc(hidden)]
     pub fn disable_job_threads(&mut self) {

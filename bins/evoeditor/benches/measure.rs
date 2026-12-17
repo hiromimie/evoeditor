@@ -137,6 +137,17 @@ impl Run {
             let _ = self.rx.recv_timeout(Duration::from_millis(50));
         }
     }
+
+    /// 読み込みの後のジョブ (長い行の目印づくり。ADR-0033) が終わるまで待つ。
+    fn until_idle(&mut self) {
+        loop {
+            let _ = self.app.handle(Vec::new());
+            if self.app.running_jobs() == 0 {
+                return;
+            }
+            let _ = self.rx.recv_timeout(Duration::from_millis(50));
+        }
+    }
 }
 
 fn ms(d: Duration) -> String {
@@ -264,11 +275,14 @@ fn scenario(name: &str) {
             let first = t.elapsed();
             r.until_loaded();
             let all = t.elapsed();
+            r.until_idle();
+            let marks = t.elapsed();
             let (jump, worst) = edit_middle(&mut r, 100 * MB);
             println!(
-                "| 100MB が1行 | 最初の画面 {} / 読み終わり {} / 中ほどへ {} / 入力から表示モデル (最悪) {} | {} |",
+                "| 100MB が1行 | 最初の画面 {} / 読み終わり {} / 目印ができるまで {} / 中ほどへ {} / 入力から表示モデル (最悪) {} | {} |",
                 ms(first),
                 ms(all),
+                ms(marks),
                 ms(jump),
                 ms(worst),
                 mem()
@@ -285,6 +299,7 @@ fn scenario(name: &str) {
             r.until_text();
             r.frame();
             r.until_loaded();
+            r.until_idle();
             let (jump, worst) = edit_middle(&mut r, 100 * MB);
             let t = Instant::now();
             for _ in 0..20 {

@@ -26,6 +26,10 @@ use evo_ui::{PaneId, SplitModel as Split};
 pub trait LayoutQuery {
     /// 計測。
     fn measure(&self) -> &dyn Measure;
+    /// 固定幅の計測なら、その値 (ジョブのスレッドへ渡して、長い行の目印を前もって作る。ADR-0033)。
+    fn cells(&self) -> Option<evo_text::layout::CellMeasure> {
+        None
+    }
 }
 
 /// 固定幅 (端末のセル幅) の問い合わせ。試験と TUI で使う。
@@ -35,6 +39,10 @@ pub struct CellLayout(pub evo_text::layout::CellMeasure);
 impl LayoutQuery for CellLayout {
     fn measure(&self) -> &dyn Measure {
         &self.0
+    }
+
+    fn cells(&self) -> Option<evo_text::layout::CellMeasure> {
+        Some(self.0)
     }
 }
 
@@ -91,6 +99,8 @@ pub(crate) enum JobPurpose {
     ReplaceAll,
     /// 差分 (相手と、開き直すときに保つ行)
     Diff(crate::jobs::DiffSource, Option<usize>),
+    /// 長い行の目印を前もって作る (ADR-0033)
+    Marks(DocId, DisplayOptions),
 }
 
 /// 保存に成功したときの続き。

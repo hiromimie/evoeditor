@@ -33,6 +33,44 @@ struct LineMarks {
     gmarks: Vec<(usize, u64)>,
 }
 
+/// 前もって作った、長い行の目印 (ジョブで作り、[`ColumnCache::insert`] で入れる)。
+#[derive(Debug, Clone)]
+pub struct PrebuiltMarks {
+    line: LineMarks,
+}
+
+impl PrebuiltMarks {
+    /// 行の始まりから `end` (行の終わり) までの目印を作る。`cancelled` が真を返したらやめて `None`。
+    /// 最初の移動で行の始まりから数えずに済むよう、読み込みの後にジョブで作る (ADR-0033)。
+    pub fn build(
+        text: &Text,
+        start: usize,
+        end: usize,
+        opts: &DisplayOptions,
+        m: &dyn Measure,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Self> {
+        let mut marks = vec![Mark::zero(start)];
+        let mut stop = false;
+        extend(&mut marks, text, end, opts, m, |_, _| {
+            stop = stop || cancelled();
+            stop
+        });
+        (!stop).then(|| Self {
+            line: LineMarks {
+                start,
+                marks,
+                gmarks: vec![(start, 0)],
+            },
+        })
+    }
+
+    /// 行の始まり。
+    pub fn start(&self) -> usize {
+        self.line.start
+    }
+}
+
 /// 長い行の目印。表示の設定と計測が変わったら [`ColumnCache::clear`] で捨てる。
 #[derive(Debug, Clone, Default)]
 pub struct ColumnCache {
@@ -57,6 +95,15 @@ impl ColumnCache {
     /// すべて捨てる。
     pub fn clear(&mut self) {
         self.lines.clear();
+    }
+
+    /// 前もって作った目印を入れる。作ったときと本文と表示の設定が同じであること。
+    pub fn insert(&mut self, p: PrebuiltMarks) {
+        self.lines.retain(|l| l.start != p.line.start);
+        if self.lines.len() >= MAX_LINES {
+            self.lines.remove(0);
+        }
+        self.lines.push(p.line);
     }
 
     fn entry(&mut self, start: usize) -> &mut LineMarks {
@@ -286,7 +333,7 @@ fn extend(
     end: usize,
     opts: &DisplayOptions,
     m: &dyn Measure,
-    stop: impl Fn(usize, u32) -> bool,
+    mut stop: impl FnMut(usize, u32) -> bool,
 ) {
     let last = *marks.last().expect("最初の目印がある");
     if stop(last.byte, last.col) || last.byte >= end {
@@ -330,6 +377,29 @@ mod tests {
     use super::*;
     use crate::change::{ChangeSetBuilder, Origin};
     use crate::layout::{CellMeasure, column_of, pos_at_column};
+
+    #[test]
+    fn prebuilt_marks_give_same_columns() {
+        let t = long_text();
+        let o = DisplayOptions::default();
+        let m = CellMeasure::default();
+        let end = t.line_end(0);
+        let p = PrebuiltMarks::build(&t, 0, end, &o, &m, &|| false).unwrap();
+        assert_eq!(p.start(), 0);
+        let mut pre = ColumnCache::new();
+        pre.insert(p);
+        let mut plain = ColumnCache::new();
+        for pos in [end / 3, end / 2, end - 3, end] {
+            let pos = (pos..=end).find(|&b| t.is_char_boundary(b)).unwrap();
+            assert_eq!(
+                pre.column_at(&t, pos, &o, &m),
+                plain.column_at(&t, pos, &o, &m)
+            );
+            assert_eq!(pre.graphemes_at(&t, pos), plain.graphemes_mut(&t, pos));
+        }
+        // 取り消されたら作らない
+        assert!(PrebuiltMarks::build(&t, 0, end, &o, &m, &|| true).is_none());
+    }
 
     fn long_text() -> Text {
         let mut s = String::new();

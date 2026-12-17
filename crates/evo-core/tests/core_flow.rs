@@ -1142,3 +1142,41 @@ fn change_during_save_is_checked_after_save() {
             .any(|j| matches!(j.kind, JobKind::CheckExternal { .. }))
     );
 }
+
+#[test]
+fn long_line_marks_are_built_after_load() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("long.txt"), false);
+    let body = "abcdefghi ".repeat(30_000);
+    let JobOutcome::Loaded(mut l) = loaded(&body) else {
+        panic!()
+    };
+    l.max_line_len = body.len();
+    let out = h.done(&a, JobOutcome::Loaded(l));
+    let job = H::jobs(&out)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::Marks { .. }))
+        .expect("目印を作るジョブが出る");
+    let JobKind::Marks {
+        text,
+        opts,
+        measure,
+    } = &job.kind
+    else {
+        panic!()
+    };
+    let marks = evo_core::jobs::build_marks(text, opts, measure, &|| false);
+    assert_eq!(marks.len(), 1);
+    h.done(&job, JobOutcome::Marks(marks));
+    // 入れた後も列は正しい
+    h.cmd("cursor.doc_end");
+    let s = h.core.shell();
+    assert!(
+        s.status.contains(&StatusItem::Position {
+            line: 1,
+            column: body.len() as u64 + 1
+        }),
+        "{:?}",
+        s.status
+    );
+}

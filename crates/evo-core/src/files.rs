@@ -789,6 +789,26 @@ impl Core {
         }
     }
 
+    // ---- 長い行の目印 (ADR-0033) ----
+
+    /// 長い行の目印を作るジョブを出す。固定幅の計測のときだけ (計測をスレッドへ渡せるので)。
+    fn start_marks(&mut self, doc: DocId, env: &Env<'_>) {
+        let Some(measure) = env.layout.cells() else {
+            return;
+        };
+        let opts = self.display_options();
+        let text = self.docs[&doc].text.clone();
+        self.start_job(
+            doc,
+            JobKind::Marks {
+                text,
+                opts,
+                measure,
+            },
+            JobPurpose::Marks(doc, opts),
+        );
+    }
+
     // ---- 外部の変更 (NFR-106) ----
 
     /// すべての文書の外部の変更を確かめる (画面に戻った、監視があふれた)。
@@ -1140,6 +1160,16 @@ impl Core {
         if let Some(j) = d.count_job {
             self.cancel_job(j);
         }
+        // 目印づくりは本文の写しを持つので、すぐ止めてメモリを返す (NFR-206)
+        let marks: Vec<JobId> = self
+            .jobs
+            .iter()
+            .filter(|(_, p)| matches!(p, JobPurpose::Marks(d, _) if *d == doc))
+            .map(|(id, _)| *id)
+            .collect();
+        for j in marks {
+            self.cancel_job(j);
+        }
         if let Some((j, _)) = d.saving {
             // 走っている保存は最後まで行う (結果は捨てる)
             self.jobs.remove(&j);
@@ -1165,7 +1195,11 @@ impl Core {
         match (purpose, outcome) {
             (_, JobOutcome::Cancelled) => {}
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
+                let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
+                if long {
+                    self.start_marks(doc, env);
+                }
                 if self
                     .views
                     .values()
@@ -1219,6 +1253,16 @@ impl Core {
                 self.open_diff(doc, *r, other, keep, env);
             }
             (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
+            (JobPurpose::Marks(_, opts), JobOutcome::Marks(marks)) => {
+                let d = &self.docs[&doc];
+                // 作っている間に編集されたか、表示の設定が変わったら捨てる
+                if d.version == version && opts == self.display_options() {
+                    let mut c = d.cols(&opts);
+                    for m in marks {
+                        c.insert(m);
+                    }
+                }
+            }
             _ => {}
         }
         // 読み込みか保存の最中に来た監視の通知を、終わってから確かめる (04 §5.6)
