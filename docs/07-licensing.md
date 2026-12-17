@@ -129,13 +129,13 @@ ADR-0015 の運用を定める。
 
 ## 7. public にする前のチェック
 
-ADR-0017 の「public にする前に」の具体。
+ADR-0017 の「public にする前に」の具体。2026-12-17 にすべて確かめ、v0.1.0 の公開と同時にリポジトリを public にした。
 
-- [ ] 履歴に秘密情報 (トークン、鍵) が入っていないか、gitleaks などで全履歴を検査する
+- [x] 履歴に秘密情報 (トークン、鍵) が入っていないか、gitleaks などで全履歴を検査する (2026-12-17、gitleaks 8.30.1 で全履歴と作業フォルダ。見つかったものなし)
 - [x] 履歴の作者名とメールアドレスが、公開してよいものだけか (今のまま公開する。ADR-0051)
-- [ ] LICENSE-MIT、LICENSE-APACHE、README、CONTRIBUTING.md、TRADEMARKS.md、SECURITY.md がそろっている
-- [ ] cargo-deny と THIRD-PARTY-NOTICES の生成が CI で通る
-- [ ] docs/ に、公開しない有償版の詳細 (実装、価格、販売の手順) が入っていない。有償版の機能の一覧と、境界・拡張点は書いてよい
+- [x] LICENSE-MIT、LICENSE-APACHE、README、CONTRIBUTING.md、TRADEMARKS.md、SECURITY.md がそろっている
+- [x] cargo-deny と THIRD-PARTY-NOTICES の生成が CI で通る
+- [x] docs/ に、公開しない有償版の詳細 (実装、価格、販売の手順) が入っていない。有償版の機能の一覧と、境界・拡張点は書いてよい
 
 ## 8. 未決事項
 
