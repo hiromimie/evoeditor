@@ -41,6 +41,7 @@ cmd-search-replace-one = Replace and Find Next
 cmd-search-replace-all = Replace All
 cmd-search-toggle-case = Match Case
 cmd-search-toggle-word = Whole Word
+cmd-search-toggle-width-insensitive = Ignore Width and Kana
 cmd-search-toggle-regex = Regular Expression
 cmd-diff-with-saved = Compare with Saved
 cmd-diff-with-file = Compare with File
@@ -258,6 +259,7 @@ input-hint-replace = Enter: replace and find next / { $all }: replace all
 toggle-case = Case
 toggle-word = Word
 toggle-regex = Regex
+toggle-width = Width
 
 ## Comparison
 diff-title-saved = Compared with saved: { $path }

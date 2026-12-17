@@ -645,6 +645,12 @@ fn input_model(core: &Core) -> Option<InputModel> {
                 key: key("search.toggle_regex"),
                 on: q.regex,
             },
+            InputToggle {
+                label: Message::new("toggle-width"),
+                command: "search.toggle_width_insensitive".into(),
+                key: key("search.toggle_width_insensitive"),
+                on: q.width_insensitive,
+            },
         ]
     } else {
         Vec::new()

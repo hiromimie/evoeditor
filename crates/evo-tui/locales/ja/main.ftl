@@ -41,6 +41,7 @@ cmd-search-replace-one = 置換して次へ
 cmd-search-replace-all = すべて置換
 cmd-search-toggle-case = 大文字と小文字を区別
 cmd-search-toggle-word = 単語単位
+cmd-search-toggle-width-insensitive = 全角半角とかなを区別しない
 cmd-search-toggle-regex = 正規表現
 cmd-diff-with-saved = 保存済みとの差分
 cmd-diff-with-file = ほかのファイルとの差分
@@ -258,6 +259,7 @@ input-hint-replace = Enter: 置換して次へ / { $all }: すべて置換
 toggle-case = 大小
 toggle-word = 単語
 toggle-regex = 正規表現
+toggle-width = 全半かな
 
 ## 差分
 diff-title-saved = 保存済みとの差分: { $path }

@@ -25,6 +25,8 @@ pub struct SearchQuery {
     pub whole_word: bool,
     /// 正規表現か
     pub regex: bool,
+    /// 全角と半角、ひらがなとカタカナを区別しない (FR-203)
+    pub width_insensitive: bool,
 }
 
 /// 組み立てた検索。
@@ -44,7 +46,14 @@ impl SearchQuery {
             return Err(PatternError(String::new()));
         }
         let body = if self.regex {
-            expand_newlines(&self.pattern)
+            let p = expand_newlines(&self.pattern);
+            if self.width_insensitive {
+                widen_regex(&p, self.case_sensitive)
+            } else {
+                p
+            }
+        } else if self.width_insensitive {
+            literal_widened(&self.pattern, self.case_sensitive)
         } else {
             literal_pattern(&self.pattern)
         };
@@ -92,6 +101,92 @@ fn literal_pattern(s: &str) -> String {
 }
 
 const NEWLINE: &str = r"(?:\r\n|\r|\n)";
+
+/// 同じとみなす書き方の組を、正規表現の選択にする。
+/// `case` なら大文字と小文字は区別したままにする。
+fn alternation(c: char, case: bool) -> Option<String> {
+    let vs = crate::fold::variants(crate::fold::fold(&c.to_string()).chars().next()?)?;
+    let alts: Vec<String> = vs
+        .iter()
+        .filter(|v| {
+            !case
+                || !c.is_alphabetic()
+                || v.chars()
+                    .next()
+                    .is_some_and(|x| x.is_uppercase() == c.is_uppercase())
+        })
+        .map(|v| regex_syntax_escape(v))
+        .collect();
+    Some(format!("(?:{})", alts.join("|")))
+}
+
+/// 全角と半角などを区別しない文字列の検索 (FR-203。04 §7)。本文の写しを作らず、
+/// パターンの各文字を、同じとみなす書き方の選択に広げて本文をそのまま探す。
+fn literal_widened(s: &str, case: bool) -> String {
+    let mut out = String::new();
+    let src: Vec<char> = s.chars().collect();
+    // 半角カタカナと濁点の組は1文字として広げる
+    let (folded, map) = crate::fold::fold_with_map(s);
+    for (k, f) in folded.iter().enumerate() {
+        let i = map[k];
+        let c = src[i];
+        match c {
+            '\r' => {
+                if src.get(i + 1) == Some(&'\n') {
+                    continue;
+                }
+                out.push_str(NEWLINE);
+            }
+            '\n' => out.push_str(NEWLINE),
+            _ => match alternation(if case { c } else { *f }, case) {
+                Some(a) => out.push_str(&a),
+                None => {
+                    let mut buf = [0u8; 4];
+                    out.push_str(&regex_syntax_escape(c.encode_utf8(&mut buf)));
+                }
+            },
+        }
+    }
+    out
+}
+
+/// 正規表現の、文字クラスと `{}` と `(?` の外にある ASCII でない文字だけを広げる。
+/// ASCII の文字は構文と区別できないので広げない (05 §3.3 の注)。
+fn widen_regex(p: &str, case: bool) -> String {
+    let mut out = String::with_capacity(p.len());
+    let mut chars = p.chars().peekable();
+    let (mut in_class, mut in_brace) = (0usize, false);
+    let mut prev = ' ';
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                if let Some(d) = chars.next() {
+                    out.push(d);
+                }
+                prev = 'x';
+                continue;
+            }
+            '[' => in_class += 1,
+            ']' if in_class > 0 => in_class -= 1,
+            '{' if in_class == 0 => in_brace = true,
+            '}' if in_brace => in_brace = false,
+            _ => {}
+        }
+        if in_class == 0
+            && !in_brace
+            && !c.is_ascii()
+            && prev != '?'
+            && let Some(a) = alternation(c, case)
+        {
+            out.push_str(&a);
+        } else {
+            out.push(c);
+        }
+        prev = c;
+    }
+    out
+}
 
 fn regex_syntax_escape(s: &str) -> String {
     let mut out = String::new();
@@ -373,6 +468,7 @@ mod tests {
             case_sensitive: false,
             whole_word: false,
             regex,
+            width_insensitive: false,
         }
         .compile(1 << 20)
         .unwrap()
@@ -472,5 +568,33 @@ mod tests {
         }
         .compile(1 << 20);
         assert!(e.is_err());
+    }
+
+    #[test]
+    fn width_and_kana_insensitive() {
+        let t = Text::from_str("ＡＢＣ abc ｶﾞｷﾞ がぎ ガギ　x");
+        let q = |p: &str, regex: bool, case: bool| {
+            SearchQuery {
+                pattern: p.into(),
+                case_sensitive: case,
+                regex,
+                width_insensitive: true,
+                ..Default::default()
+            }
+            .compile(1 << 20)
+            .unwrap()
+            .find_all(&t, 100)
+            .ranges
+            .len()
+        };
+        assert_eq!(q("abc", false, false), 2);
+        assert_eq!(q("ABC", false, true), 1);
+        assert_eq!(q("がぎ", false, false), 3);
+        assert_eq!(q("ｶﾞｷﾞ", false, false), 3);
+        assert_eq!(q("ぎ x", false, false), 1);
+        // 正規表現では ASCII でない文字だけを広げる
+        assert_eq!(q("ガ.", true, false), 3);
+        assert_eq!(q("[が]", true, false), 1);
+        assert_eq!(q("ガ{1}", true, false), 3);
     }
 }

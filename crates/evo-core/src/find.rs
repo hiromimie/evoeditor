@@ -23,6 +23,7 @@ impl Core {
             ("case", &mut self.search.query.case_sensitive),
             ("word", &mut self.search.query.whole_word),
             ("regex", &mut self.search.query.regex),
+            ("width", &mut self.search.query.width_insensitive),
         ] {
             if let Some(b) = args.get(key).and_then(Value::as_bool) {
                 *slot = b;

@@ -260,6 +260,7 @@ const BUILTINS: &[Builtin] = &[
     ("search.replace_all", Some(MS), None, true),
     ("search.toggle_case", None, None, true),
     ("search.toggle_word", None, None, true),
+    ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
     // 表示
     ("diff.with_saved", Some(MV), None, true),
@@ -434,6 +435,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "ctrl+v", "edit.paste"),
     (Context::Input, "alt+c", "search.toggle_case"),
     (Context::Input, "alt+w", "search.toggle_word"),
+    (Context::Input, "alt+k", "search.toggle_width_insensitive"),
     (Context::Input, "alt+r", "search.toggle_regex"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),

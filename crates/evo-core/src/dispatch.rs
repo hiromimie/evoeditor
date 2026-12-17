@@ -72,6 +72,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_regex", |c, _, e| {
         c.toggle_search(|q| q.regex ^= true, e)
     }),
+    ("search.toggle_width_insensitive", |c, _, e| {
+        c.toggle_search(|q| q.width_insensitive ^= true, e)
+    }),
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
     }),

@@ -78,6 +78,47 @@ pub fn fold_with_map(s: &str) -> (Vec<char>, Vec<usize>) {
     (out, map)
 }
 
+/// 同じとみなす文字の組 (正規化した文字から、本文に現れうる書き方の列)。
+fn variants_table() -> &'static std::collections::HashMap<char, Vec<String>> {
+    static TABLE: std::sync::OnceLock<std::collections::HashMap<char, Vec<String>>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t: std::collections::HashMap<char, Vec<String>> = Default::default();
+        let mut add = |s: String| {
+            let (f, _) = fold_with_map(&s);
+            if f.len() == 1 {
+                let v = t.entry(f[0]).or_default();
+                if !v.contains(&s) {
+                    v.push(s);
+                }
+            }
+        };
+        let singles = (0x20..=0x7E)
+            .chain([0x3000])
+            .chain(0x3001..=0x30FF)
+            .chain(0xFF01..=0xFF9F);
+        for u in singles {
+            if let Some(c) = char::from_u32(u) {
+                add(c.to_string());
+            }
+        }
+        // 半角カタカナと半角の濁点、半濁点の組
+        for u in 0xFF66..=0xFF9D {
+            let c = char::from_u32(u).unwrap_or(' ');
+            add(format!("{c}ﾞ"));
+            add(format!("{c}ﾟ"));
+        }
+        // 1つの書き方しかないものは持たない
+        t.retain(|_, v| v.len() > 1);
+        t
+    })
+}
+
+/// `c` (正規化した文字) と同じとみなす書き方。ほかの書き方がなければ `None`。
+pub fn variants(c: char) -> Option<&'static [String]> {
+    variants_table().get(&c).map(Vec::as_slice)
+}
+
 /// 正規化した文字列。
 pub fn fold(s: &str) -> String {
     fold_with_map(s).0.into_iter().collect()
@@ -118,6 +159,16 @@ mod tests {
         assert_eq!(fold("　"), " ");
         let (_, map) = fold_with_map("aｶﾞb");
         assert_eq!(map, vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn variant_sets() {
+        let v = variants('が').unwrap();
+        assert!(v.contains(&"が".to_string()) && v.contains(&"ガ".to_string()));
+        assert!(v.contains(&"ｶﾞ".to_string()));
+        let a = variants('a').unwrap();
+        assert!(a.contains(&"ａ".to_string()) && a.contains(&"A".to_string()));
+        assert!(variants('漢').is_none());
     }
 
     #[test]
