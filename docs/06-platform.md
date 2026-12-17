@@ -172,6 +172,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `swap.exclude` | `.env`、`*.pem`、`*.key`、`*.kdbx` など | スワップを書かないファイルのパターン (ADR-0030) |
 | `swap.expire_days` | 30 | この日数を過ぎたスワップは、起動時に知らせて消す |
 | `swap.large_interval_s` | 30 | 大きな文書でスワップを書く間隔 (秒) |
+| `display.wrap` | false | 折り返すか (v0.2。ビューごとに切り替えられ、これは新しいビューの既定。ADR-0052) |
+| `display.kinsoku` | true | 折り返しで禁則を守るか (v0.2。追い出しだけ。ADR-0052) |
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | 正規表現エンジンのキャッシュの上限 (ADR-0039) |
 | `ui.language` | `"auto"` | 表示言語 (`"auto"` は OS の言語、`"ja"`、`"en"`。ADR-0046) |
