@@ -1,7 +1,7 @@
 # リリース (09 §4 の release、06 §7、ADR-0037、ADR-0047)。
 # タグ vX.Y.Z (数字だけ。v0.1.0-alpha.N などの印のタグでは動かない) で、
 # +crt-static のビルド、ポータブル版の zip、SHA256SUMS を作り、GitHub Releases に下書きを作る。
-# 公開は、手元で zip を確かめてから人が行う。署名は OQ-15 が決まってから足す。
+# 公開は、手元で zip を確かめてから人が行う。v0.1 はコード署名をしない (ADR-0051)。
 name: release
 
 on:
