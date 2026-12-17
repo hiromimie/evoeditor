@@ -3,7 +3,6 @@
 use evo_ui::{PaneId, SplitDir, ViewId};
 
 use crate::core::{Core, Env};
-use crate::document::View;
 use crate::jobs::DocId;
 use crate::ui::Pending;
 use crate::workspace::Pane;
@@ -49,7 +48,7 @@ impl Core {
     pub(crate) fn cmd_new(&mut self, env: &Env<'_>) {
         let doc = self.new_document();
         let vid = ViewId(self.alloc());
-        self.views.insert(vid, View::new(vid, doc));
+        self.views.insert(vid, self.new_view(vid, doc));
         self.open_tab(vid);
         self.ensure_visible(env);
     }
@@ -107,11 +106,13 @@ impl Core {
         self.target = None;
         let cur = self.cur_view().clone();
         let vid = ViewId(self.alloc());
-        let mut view = View::new(vid, cur.doc);
+        let mut view = self.new_view(vid, cur.doc);
         view.source = cur.source;
         view.selection = cur.selection.clone();
         view.scroll_line = cur.scroll_line;
         view.scroll_col = cur.scroll_col;
+        view.scroll_off = cur.scroll_off;
+        view.wrap = cur.wrap;
         self.views.insert(vid, view);
         let pane = PaneId(self.alloc());
         let (rows, width) = (self.pane().rows, self.pane().width);

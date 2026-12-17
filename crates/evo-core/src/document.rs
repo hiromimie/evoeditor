@@ -288,10 +288,14 @@ pub struct View {
     pub doc: DocId,
     /// 選択
     pub selection: Selection,
-    /// 先頭に見えている論理行 (05 §4.3。v0.1 は折り返さない)
+    /// 先頭に見えている論理行 (05 §4.3)
     pub scroll_line: usize,
-    /// 横のスクロール (計測の単位)
+    /// 先頭に見えている表示行の、論理行の中のバイト位置 (折り返すときだけ使う。05 §4.3)
+    pub scroll_off: usize,
+    /// 横のスクロール (計測の単位。折り返さないときだけ使う)
     pub scroll_col: u32,
+    /// 折り返すか (FR-106)
+    pub wrap: bool,
     /// 上下移動で保つ列 (計測の単位)
     pub sticky_col: Option<u32>,
     /// IME の未確定文字列と、その中のカーソル (バイト)
@@ -314,7 +318,9 @@ impl View {
             doc,
             selection: Selection::point(0),
             scroll_line: 0,
+            scroll_off: 0,
             scroll_col: 0,
+            wrap: false,
             sticky_col: None,
             preedit: None,
             dragging: false,

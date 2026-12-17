@@ -782,3 +782,69 @@ fn quit_asks_for_each_modified_document() {
     let out = h.choose(1);
     assert!(has_quit(&out));
 }
+
+fn rows_of(h: &H, rows: u32) -> Vec<(String, Option<u64>)> {
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows,
+        },
+        &env,
+    );
+    vm.lines
+        .iter()
+        .map(|l| {
+            (
+                l.segments.iter().map(|s| s.text.as_str()).collect(),
+                l.gutter.number,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn wrap_rows_cursor_and_scroll() {
+    let mut h = H::with(Settings {
+        wrap: true,
+        ..Settings::default()
+    });
+    h.ui(Event::Resize {
+        pane: None,
+        rows: 2,
+        width: 8,
+    });
+    h.typ("hello world foo bar");
+    // 3 つ目の表示行にカーソルがあり、2 行の画面の下に来る
+    assert_eq!(
+        rows_of(&h, 2),
+        vec![("world ".into(), None), ("foo bar".into(), None)]
+    );
+    // 上へは表示行で動き、表示桁を保つ
+    h.key(KeyCode::Up, Modifiers::NONE);
+    h.key(KeyCode::Up, Modifiers::NONE);
+    let sel = h.core.query(&evo_core::Query::Selection {
+        view: h.core.active_view(),
+    });
+    let evo_core::QueryResult::Selection { ranges, .. } = sel else {
+        panic!();
+    };
+    assert_eq!(ranges[0].1, 5, "1 行目の最後の文字の前 (境目は次の表示行)");
+    assert_eq!(
+        rows_of(&h, 2),
+        vec![("hello ".into(), Some(1)), ("world ".into(), None)]
+    );
+    // 折り返しを切ると、論理行1つに戻る
+    h.cmd("view.toggle_wrap");
+    assert_eq!(rows_of(&h, 2).len(), 1);
+    // ホイールは表示行で動く
+    h.cmd("view.toggle_wrap");
+    h.ui(Event::Scroll {
+        view: h.core.active_view(),
+        amount: evo_ui::ScrollAmount::Lines(2),
+    });
+    assert_eq!(rows_of(&h, 2)[0].0, "foo bar");
+}

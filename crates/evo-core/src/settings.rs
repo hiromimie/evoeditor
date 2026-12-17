@@ -26,7 +26,7 @@ pub enum UiLanguage {
     En,
 }
 
-/// 設定。キーと既定値は 06 §6.4 の16個。
+/// 設定。キーと既定値は 06 §6.4。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     /// `version`
@@ -43,6 +43,12 @@ pub struct Settings {
     pub show_bidi_controls: bool,
     /// `display.show_zero_width`
     pub show_zero_width: bool,
+    /// `display.wrap` (新しいビューの既定。ADR-0052)
+    pub wrap: bool,
+    /// `display.kinsoku`
+    pub kinsoku: bool,
+    /// `display.show_whitespace` (新しいビューの既定。ADR-0053)
+    pub show_whitespace: bool,
     /// `undo.max_entries`
     pub undo_max_entries: usize,
     /// `undo.max_bytes`
@@ -73,6 +79,9 @@ impl Default for Settings {
             ambiguous_width: AmbiguousWidth::Narrow,
             show_bidi_controls: true,
             show_zero_width: true,
+            wrap: false,
+            kinsoku: true,
+            show_whitespace: false,
             undo_max_entries: 10_000,
             undo_max_bytes: 64 * 1024 * 1024,
             swap_delay_ms: 2000,

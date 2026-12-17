@@ -422,12 +422,21 @@ pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool)
     }
     scr.cursor = CursorState::Hidden;
     if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
-        for (row, line) in vm.lines.iter().enumerate() {
-            if c.pos < line.range.start || c.pos > line.range.end {
-                continue;
-            }
-            if let Some(col) = column_of(scr, line, c.pos)
-                && col < lay.text_width
+        // 折り返しの境目の位置は、後ろの表示行に出す
+        if let Some(row) = vm
+            .lines
+            .iter()
+            .rposition(|l| l.range.start <= c.pos && c.pos <= l.range.end)
+        {
+            let line = &vm.lines[row];
+            // 折り返しで幅を超えて残した空白の後ろは、右の端に出す
+            if let Some(col) = column_of(scr, line, c.pos).map(|col| {
+                if col == lay.text_width {
+                    col.saturating_sub(1)
+                } else {
+                    col
+                }
+            }) && col < lay.text_width
             {
                 let x = lay.x + lay.gutter + col;
                 let y = lay.y + row as u16;
@@ -437,7 +446,6 @@ pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool)
                     _ => CursorState::Bar(x, y),
                 };
             }
-            break;
         }
     }
 }

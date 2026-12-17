@@ -259,7 +259,17 @@ impl Frontend {
             .saturating_sub(rect.x + rect.gutter)
             .min(rect.text_width);
         let pos = match vm.lines.get(row).or(vm.lines.last()) {
-            Some(line) if row < vm.lines.len() => draw::pos_at(scr, line, x),
+            Some(line) if row < vm.lines.len() => {
+                // 折り返した行の右の外を押したら、その表示行の最後の文字の前に置く
+                let wrapped = vm.lines.get(row + 1).is_some_and(|n| n.line == line.line);
+                let w: u32 = line.segments.iter().map(|s| s.width).sum();
+                let x = if wrapped && u32::from(x) >= w {
+                    (w.saturating_sub(1)) as u16
+                } else {
+                    x
+                };
+                draw::pos_at(scr, line, x)
+            }
             Some(line) => line.range.end,
             None => 0,
         };

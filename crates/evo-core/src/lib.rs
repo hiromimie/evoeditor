@@ -18,6 +18,7 @@ pub mod keys;
 mod query;
 mod render;
 pub mod sanitize;
+mod scroll;
 pub mod search;
 pub mod settings;
 mod tabs;

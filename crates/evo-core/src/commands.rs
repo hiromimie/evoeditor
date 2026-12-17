@@ -259,6 +259,7 @@ const BUILTINS: &[Builtin] = &[
     ("view.focus_next", Some(MV), None, true),
     ("view.focus_previous", Some(MV), None, true),
     ("view.close_pane", Some(MV), None, true),
+    ("view.toggle_wrap", Some(MV), None, true),
     // ヘルプ
     ("help.show", Some(MH), None, true),
     ("menu.open", None, None, true),
@@ -344,6 +345,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+pageup", "tab.previous"),
     (Context::Editor, "f6", "view.focus_next"),
     (Context::Editor, "shift+f6", "view.focus_previous"),
+    (Context::Editor, "alt+z", "view.toggle_wrap"),
     (Context::Editor, "ctrl+q", "app.quit"),
     (Context::Editor, "left", "cursor.left"),
     (Context::Editor, "right", "cursor.right"),

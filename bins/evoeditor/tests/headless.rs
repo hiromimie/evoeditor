@@ -245,3 +245,23 @@ fn tabs_and_split_are_drawn() {
     assert!(!h.row(1).contains('│'), "{}", h.all());
     assert_eq!(h.row(0).matches("New").count(), 2, "{}", h.all());
 }
+
+#[test]
+fn wrap_toggle_draws_rows_and_cursor() {
+    let mut h = Harness::new(Lang::Ja, 12, 6);
+    let alt = KeyMods {
+        alt: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char('z'), alt);
+    // 行番号の欄 3 列、本文 9 列。句点は行頭に来ないので「え」と一緒に追い出す
+    h.typ("あいうえ。かきく");
+    assert!(h.row(0).starts_with("1  あいう"), "{}", h.all());
+    assert!(!h.row(0).contains('え'), "{}", h.all());
+    assert!(h.row(1).starts_with("   え。かき"), "{}", h.all());
+    assert!(h.row(2).starts_with("   く"), "{}", h.all());
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 2, 2));
+    // 押した位置にカーソルが来る
+    click(&mut h, 3 + 4, 1);
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 4, 1));
+}

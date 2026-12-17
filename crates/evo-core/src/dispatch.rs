@@ -84,6 +84,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.split_right", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Horizontal, e)
     }),
+    ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
 ];
 
 /// 名前空間ごとにまとめて受ける実行の関数 (カーソル、入力欄、確認、メニュー)。

@@ -69,6 +69,10 @@ struct Run {
 
 impl Run {
     fn new() -> Self {
+        Self::with(Settings::default())
+    }
+
+    fn with(settings: Settings) -> Self {
         let dir = work_dir().join("dirs");
         let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
         let dirs = Dirs::at(dir.join("evoeditor-config"), dir.join("local"));
@@ -76,7 +80,7 @@ impl Run {
         let app = App::new(AppOptions {
             fs,
             dirs,
-            settings: Settings::default(),
+            settings,
             binds: Vec::new(),
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
@@ -270,6 +274,35 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        "100mb-1line-wrap" => {
+            let p = dir.join("100mb-1line.txt");
+            generate(&p, 100 * MB, false);
+            let mut r = Run::with(Settings {
+                wrap: true,
+                ..Settings::default()
+            });
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            r.frame();
+            r.until_loaded();
+            let (jump, worst) = edit_middle(&mut r, 100 * MB);
+            let t = Instant::now();
+            for _ in 0..20 {
+                let _ = r.app.handle(vec![Event::Key(KeyEvent::new(
+                    KeyCode::PageUp,
+                    Modifiers::NONE,
+                ))]);
+                let _ = r.view();
+            }
+            let page = t.elapsed() / 20;
+            println!(
+                "| 100MB が1行 (折り返す) | 中ほどへ {} / 入力から表示モデル (最悪) {} / Page Up (平均) {} | {} |",
+                ms(jump),
+                ms(worst),
+                ms(page),
+                mem()
+            );
+        }
         "1gb" => {
             let p = dir.join("1gb.txt");
             generate(&p, 1024 * MB, true);
@@ -326,7 +359,14 @@ fn main() {
         scenario(&args[pos + 1]);
         return;
     }
-    let mut list = vec!["empty", "1mb", "100mb", "100mb-1line", "long-edit"];
+    let mut list = vec![
+        "empty",
+        "1mb",
+        "100mb",
+        "100mb-1line",
+        "100mb-1line-wrap",
+        "long-edit",
+    ];
     if args.iter().any(|a| a == "--1gb") {
         list.push("1gb");
     }

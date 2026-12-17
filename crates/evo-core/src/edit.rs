@@ -267,6 +267,7 @@ impl Core {
         let sel = self.cur_view().selection.clone();
         let sticky = self.cur_view().sticky_col;
         let mut new_sticky = None;
+        let wrap = self.wrap_options(self.cur_view());
         let doc = self.cur_doc();
         let mut cols = doc.cols(&opts);
         let len = text.len_bytes();
@@ -285,6 +286,12 @@ impl Core {
                 }
                 let mut vertical =
                     |delta: isize, sticky: Option<u32>, new_sticky: &mut Option<u32>| {
+                        if let Some(wo) = &wrap {
+                            // 折り返すときは表示行で動く
+                            let (pos, col) = self.vertical_rows(wo, h, delta, sticky, env);
+                            *new_sticky = Some(col);
+                            return pos;
+                        }
                         let line = text.line_of(h) as isize;
                         let col = sticky.unwrap_or_else(|| cols.column_at(&text, h, &opts, m).col);
                         *new_sticky = Some(col);
@@ -338,7 +345,15 @@ impl Core {
             v.selection = Selection::new(ranges, primary);
             v.sticky_col = new_sticky;
         }
-        if matches!(what, "page_up" | "page_down") {
+        if matches!(what, "page_up" | "page_down") && wrap.is_some() {
+            let view = self.active_view();
+            let n = if what == "page_up" {
+                -(rows as i64)
+            } else {
+                rows as i64
+            };
+            self.scroll_rows(view, n, env);
+        } else if matches!(what, "page_up" | "page_down") {
             let v = self.cur_view_mut();
             let delta = rows;
             if what == "page_up" {

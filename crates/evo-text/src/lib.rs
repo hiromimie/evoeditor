@@ -13,6 +13,7 @@ mod grapheme;
 pub mod layout;
 mod selection;
 mod text;
+pub mod wrap;
 
 pub use change::{Assoc, ChangeSet, ChangeSetBuilder, Edit, Op, Origin};
 pub use eol::{Eol, EolCounts};

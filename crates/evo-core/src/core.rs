@@ -199,7 +199,8 @@ impl Core {
         };
         let doc = core.new_document();
         let vid = ViewId(core.alloc());
-        core.views.insert(vid, View::new(vid, doc));
+        let view = core.new_view(vid, doc);
+        core.views.insert(vid, view);
         let pane = PaneId(core.alloc());
         core.panes.insert(pane, Pane::new(vid, 24, 80));
         core.layout = Split::Leaf(pane);
@@ -616,10 +617,7 @@ impl Core {
         self.redraw = true;
     }
 
-    fn scroll(&mut self, view: ViewId, amount: ScrollAmount, _env: &Env<'_>) {
-        if view != self.active_view() && view != ViewId(0) {
-            return;
-        }
+    fn scroll(&mut self, view: ViewId, amount: ScrollAmount, env: &Env<'_>) {
         if self.help.is_some() {
             if let (Some(h), ScrollAmount::Lines(n)) = (self.help.as_mut(), amount) {
                 h.scroll = (h.scroll as i64 + n as i64).max(0) as u32;
@@ -627,8 +625,29 @@ impl Core {
             self.redraw = true;
             return;
         }
-        let lines = self.cur_doc().text.len_lines();
-        let v = self.cur_view_mut();
+        // 区画に出ているビューなら、前に出ていなくても動かす (ポインタの下の区画)
+        let view = if view == ViewId(0) {
+            self.active_view()
+        } else {
+            view
+        };
+        if self.pane_of(view).is_none() {
+            return;
+        }
+        let Some(v) = self.views.get(&view) else {
+            return;
+        };
+        if self.wrap_options(v).is_some() {
+            if let ScrollAmount::Lines(n) = amount {
+                self.scroll_rows(view, i64::from(n), env);
+            }
+            self.redraw = true;
+            return;
+        }
+        let lines = self.docs.get(&v.doc).map_or(1, |d| d.text.len_lines());
+        let Some(v) = self.views.get_mut(&view) else {
+            return;
+        };
         match amount {
             ScrollAmount::Lines(n) => {
                 let max = lines.saturating_sub(1) as i64;
@@ -787,6 +806,10 @@ impl Core {
         }
         let rows = self.pane().rows as usize;
         let width = self.pane().width;
+        if let Some(wo) = self.wrap_options(self.cur_view()) {
+            self.ensure_visible_wrapped(&wo, rows.max(1), env);
+            return;
+        }
         let opts = self.display_options();
         let text = self.cur_doc().text.clone();
         let head = self

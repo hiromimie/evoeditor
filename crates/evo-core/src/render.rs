@@ -124,6 +124,187 @@ impl LineBuilder {
     }
 }
 
+/// 表示行を作るときに共通のもの。
+struct LineCtx<'a> {
+    text: &'a Text,
+    doc: &'a Document,
+    view: &'a crate::document::View,
+    opts: evo_text::layout::DisplayOptions,
+    m: &'a dyn evo_text::layout::Measure,
+    matches: Option<&'a [std::ops::Range<usize>]>,
+    opts_h: u64,
+}
+
+/// 1つの表示行の範囲と、並べ始める位置。
+struct RowSpec {
+    line: usize,
+    /// 表示行の本文の範囲 (折り返さないなら論理行全体)
+    start: usize,
+    end: usize,
+    /// 並べ始める位置と、その表示桁
+    from: usize,
+    from_col: u32,
+    /// 見せる表示桁の範囲
+    left: u32,
+    right: u32,
+    /// 論理行の最初と最後の表示行か
+    first: bool,
+    last: bool,
+}
+
+fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
+    let (text, view, m) = (c.text, c.view, c.m);
+    let opts = c.opts;
+    let sel = &view.selection;
+    let primary = sel.primary();
+    let (start, end, left, right) = (r.start, r.end, r.left, r.right);
+    let mut b = LineBuilder {
+        segments: Vec::new(),
+        cur: None,
+    };
+    let line_matches: &[std::ops::Range<usize>] = c
+        .matches
+        .map(|ms| {
+            let lo = ms.partition_point(|x| x.end <= start);
+            let hi = ms.partition_point(|x| x.start < end.max(start + 1));
+            &ms[lo..hi.max(lo)]
+        })
+        .unwrap_or(&[]);
+    // 表示行の境目のカーソルは後ろの表示行に出す
+    let head_here = primary.head >= start && (primary.head < end || r.last || start == end);
+    let mut preedit_done = false;
+    let emit_preedit = |b: &mut LineBuilder, at: usize| {
+        if let Some((p, _)) = &view.preedit
+            && at == primary.head
+            && head_here
+        {
+            let s = sanitize(p);
+            let w = m.width(&s);
+            b.push_virtual(s, w, vec![Decoration::Preedit], None);
+            return true;
+        }
+        false
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    c.opts_h.hash(&mut hasher);
+    let from = r.from;
+    let mut seen_end = from;
+    let mut buf = String::new();
+    layout_range(text, from..end, r.from_col, &opts, m, |g| {
+        if g.col >= right {
+            return false;
+        }
+        seen_end = g.start + g.len;
+        if !preedit_done && g.start >= primary.head {
+            preedit_done = emit_preedit(&mut b, g.start);
+        }
+        if g.col + g.width <= left && g.width > 0 {
+            return true;
+        }
+        let range = g.start..g.start + g.len;
+        let mut decos = Vec::new();
+        if sel
+            .ranges()
+            .iter()
+            .any(|x| !x.is_empty() && x.start() <= range.start && range.end <= x.end())
+        {
+            decos.push(Decoration::Selection);
+        }
+        if let Some(mr) = line_matches
+            .iter()
+            .find(|x| x.start <= range.start && range.end <= x.end)
+        {
+            if mr.start == primary.start() && mr.end == primary.end() {
+                decos.push(Decoration::SearchCurrent);
+            } else {
+                decos.push(Decoration::SearchMatch);
+            }
+        }
+        if g.col < left {
+            // 左の端で切れた幅の広い文字は空白で埋める
+            let w = g.col + g.width - left;
+            b.push_virtual(" ".repeat(w as usize), w, decos, Some(range));
+            return true;
+        }
+        match &g.glyph {
+            Glyph::Text => {
+                buf.clear();
+                for ch in text.chunks(range.clone()) {
+                    buf.push_str(ch);
+                }
+                b.push(&buf, range, g.width, decos, false);
+            }
+            Glyph::Tab => {
+                b.push(&" ".repeat(g.width as usize), range, g.width, decos, false);
+            }
+            Glyph::Control { repr, kind } => {
+                decos.push(Decoration::ControlChar(control_kind(kind)));
+                b.push_virtual(repr.clone(), g.width, decos, Some(range));
+            }
+            Glyph::Eol | Glyph::Hidden => {}
+        }
+        true
+    });
+    if !preedit_done && head_here && primary.head <= end {
+        emit_preedit(&mut b, primary.head);
+    }
+    b.flush();
+    let line = r.line;
+    let (line_decorations, mut gutter) = match &c.doc.diff_lines {
+        Some(kinds) => {
+            let (kind, nums) = kinds
+                .get(line)
+                .copied()
+                .unwrap_or((LineKind::Same, (None, None)));
+            let dk = match kind {
+                LineKind::Same => None,
+                LineKind::Added => Some(DiffKind::Added),
+                LineKind::Removed => Some(DiffKind::Removed),
+            };
+            let number = match kind {
+                LineKind::Removed => nums.0,
+                _ => nums.1,
+            };
+            (
+                dk.map(|k| vec![Decoration::DiffLine(k)])
+                    .unwrap_or_default(),
+                Gutter {
+                    number: number.map(|n| n as u64),
+                    diff: dk,
+                },
+            )
+        }
+        None => (
+            Vec::new(),
+            Gutter {
+                number: Some(line as u64 + 1),
+                diff: None,
+            },
+        ),
+    };
+    if !r.first {
+        // 折り返した続きの表示行には行番号を出さない
+        gutter.number = None;
+    }
+    if let Some(k) = line_decorations.first() {
+        k.hash(&mut hasher);
+    }
+    // 行の版は、描いた範囲の本文と始まりの桁から作る (長い行でも行全体をなぞらない)
+    (from, r.from_col, left, end - start, r.first, r.last).hash(&mut hasher);
+    for ch in text.chunks(from..seen_end.max(from)) {
+        ch.hash(&mut hasher);
+    }
+    DisplayLine {
+        line: line as u64,
+        range: start..end,
+        version: hasher.finish(),
+        start_col: left,
+        segments: b.segments,
+        line_decorations,
+        gutter,
+    }
+}
+
 /// 見えている範囲の表示モデル。
 pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewModel {
     let Some(view) = core.views.get(&req.view) else {
@@ -141,10 +322,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let total = text.len_lines();
     let first = view.scroll_line.min(total.saturating_sub(1));
     let rows = req.rows.max(1) as usize;
-    let left = view.scroll_col;
-    let right = left + core.pane_of(view.id).map_or(80, |p| p.width);
     let sel = &view.selection;
-    let primary = sel.primary();
     let matches = if view.search_highlight {
         doc.matches
             .as_ref()
@@ -155,151 +333,74 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     };
     let mut opts_hash = std::collections::hash_map::DefaultHasher::new();
     opts.hash(&mut opts_hash);
-    let opts_h = opts_hash.finish();
+    let wrap = core.wrap_options(view);
+    wrap.hash(&mut opts_hash);
+    let ctx = LineCtx {
+        text,
+        doc,
+        view,
+        opts,
+        m,
+        matches,
+        opts_h: opts_hash.finish(),
+    };
 
-    let mut cols = doc.cols(&opts);
     let mut lines = Vec::new();
-    for line in first..(first + rows).min(total) {
-        let start = text.line_start(line);
-        let end = text.line_end(line);
-        let mut b = LineBuilder {
-            segments: Vec::new(),
-            cur: None,
-        };
-        let line_matches: &[std::ops::Range<usize>] = matches
-            .map(|ms| {
-                let lo = ms.partition_point(|r| r.end <= start);
-                let hi = ms.partition_point(|r| r.start < end.max(start + 1));
-                &ms[lo..hi.max(lo)]
-            })
-            .unwrap_or(&[]);
-        let mut preedit_done = false;
-        let emit_preedit = |b: &mut LineBuilder, at: usize| {
-            if let Some((p, _)) = &view.preedit
-                && at == primary.head
-            {
-                let s = sanitize(p);
-                let w = m.width(&s);
-                b.push_virtual(s, w, vec![Decoration::Preedit], None);
-                return true;
-            }
-            false
-        };
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        opts_h.hash(&mut hasher);
-        // 長い行は、見えている桁の近くの目印から並べる (NFR-205)
-        let (from, from_col) = cols.seek(text, line, left, &opts, m);
-        let mut seen_end = from;
-        let mut buf = String::new();
-        layout_range(text, from..end, from_col, &opts, m, |g| {
-            if g.col >= right {
-                return false;
-            }
-            seen_end = g.start + g.len;
-            if !preedit_done && g.start >= primary.head {
-                preedit_done = emit_preedit(&mut b, g.start);
-            }
-            if g.col + g.width <= left && g.width > 0 {
-                return true;
-            }
-            let range = g.start..g.start + g.len;
-            let mut decos = Vec::new();
-            if sel
-                .ranges()
-                .iter()
-                .any(|r| !r.is_empty() && r.start() <= range.start && range.end <= r.end())
-            {
-                decos.push(Decoration::Selection);
-            }
-            if let Some(mr) = line_matches
-                .iter()
-                .find(|r| r.start <= range.start && range.end <= r.end)
-            {
-                if mr.start == primary.start() && mr.end == primary.end() {
-                    decos.push(Decoration::SearchCurrent);
-                } else {
-                    decos.push(Decoration::SearchMatch);
-                }
-            }
-            if g.col < left {
-                // 左の端で切れた幅の広い文字は空白で埋める
-                let w = g.col + g.width - left;
-                b.push_virtual(" ".repeat(w as usize), w, decos, Some(range));
-                return true;
-            }
-            match &g.glyph {
-                Glyph::Text => {
-                    buf.clear();
-                    for c in text.chunks(range.clone()) {
-                        buf.push_str(c);
-                    }
-                    b.push(&buf, range, g.width, decos, false);
-                }
-                Glyph::Tab => {
-                    b.push(&" ".repeat(g.width as usize), range, g.width, decos, false);
-                }
-                Glyph::Control { repr, kind } => {
-                    decos.push(Decoration::ControlChar(control_kind(kind)));
-                    b.push_virtual(repr.clone(), g.width, decos, Some(range));
-                }
-                Glyph::Eol | Glyph::Hidden => {}
-            }
-            true
-        });
-        if !preedit_done && primary.head >= start && primary.head <= end {
-            emit_preedit(&mut b, primary.head);
-        }
-        b.flush();
-        let (line_decorations, gutter) = match &doc.diff_lines {
-            Some(kinds) => {
-                let (kind, nums) = kinds
-                    .get(line)
-                    .copied()
-                    .unwrap_or((LineKind::Same, (None, None)));
-                let dk = match kind {
-                    LineKind::Same => None,
-                    LineKind::Added => Some(DiffKind::Added),
-                    LineKind::Removed => Some(DiffKind::Removed),
-                };
-                let number = match kind {
-                    LineKind::Removed => nums.0,
-                    _ => nums.1,
-                };
-                (
-                    dk.map(|k| vec![Decoration::DiffLine(k)])
-                        .unwrap_or_default(),
-                    Gutter {
-                        number: number.map(|n| n as u64),
-                        diff: dk,
+    if let Some(wo) = wrap {
+        // 折り返す: 基準の表示行から、画面の行数だけ表示行を並べる (05 §4.3)
+        let anchor = core.anchor_row(view, env);
+        let mut line = anchor.line;
+        let mut from = anchor.start;
+        while lines.len() < rows && line < total {
+            let line_start = text.line_start(line);
+            evo_text::wrap::rows_from(text, line, from, &opts, m, &wo, |row| {
+                lines.push(build_line(
+                    &ctx,
+                    &RowSpec {
+                        line,
+                        start: row.start,
+                        end: row.end,
+                        from: row.start,
+                        from_col: 0,
+                        left: 0,
+                        right: u32::MAX,
+                        first: row.start == line_start,
+                        last: row.last,
                     },
-                )
+                ));
+                lines.len() < rows
+            });
+            line += 1;
+            if line < total {
+                from = text.line_start(line);
             }
-            None => (
-                Vec::new(),
-                Gutter {
-                    number: Some(line as u64 + 1),
-                    diff: None,
+        }
+    } else {
+        let left = view.scroll_col;
+        let right = left + core.pane_of(view.id).map_or(80, |p| p.width);
+        let mut cols = doc.cols(&opts);
+        for line in first..(first + rows).min(total) {
+            let start = text.line_start(line);
+            let end = text.line_end(line);
+            // 長い行は、見えている桁の近くの目印から並べる (NFR-205)
+            let (from, from_col) = cols.seek(text, line, left, &opts, m);
+            lines.push(build_line(
+                &ctx,
+                &RowSpec {
+                    line,
+                    start,
+                    end,
+                    from,
+                    from_col,
+                    left,
+                    right,
+                    first: true,
+                    last: true,
                 },
-            ),
-        };
-        if let Some(k) = line_decorations.first() {
-            k.hash(&mut hasher);
+            ));
         }
-        // 行の版は、描いた範囲の本文と始まりの桁から作る (長い行でも行全体をなぞらない)
-        (from, from_col, left, end - start).hash(&mut hasher);
-        for chunk in text.chunks(from..seen_end.max(from)) {
-            chunk.hash(&mut hasher);
-        }
-        lines.push(DisplayLine {
-            line: line as u64,
-            range: start..end,
-            version: hasher.finish(),
-            start_col: left,
-            segments: b.segments,
-            line_decorations,
-            gutter,
-        });
     }
+    let first = lines.first().map_or(first, |l| l.line as usize);
     let cursors = sel
         .ranges()
         .iter()
@@ -375,7 +476,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     let line = doc.text.line_of(head) as u64 + 1;
     let column = doc
         .cols(&core.display_options())
-        .graphemes_at(&doc.text, head)
+        .graphemes_mut(&doc.text, head)
         + 1;
     items.push(StatusItem::Position { line, column });
     items

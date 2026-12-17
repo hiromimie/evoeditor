@@ -6,7 +6,7 @@ use evo_text::{ChangeSet, Edit, Eol, Origin, Selection, Text};
 use evo_ui::{InputKind, Message, Notice, Value};
 
 use crate::core::{AfterSave, Core, Env, JobPurpose};
-use crate::document::{DocState, ReadOnly, View};
+use crate::document::{DocState, ReadOnly};
 use crate::encoding::TextEncoding;
 use crate::history::GroupKind;
 use crate::jobs::{
@@ -97,7 +97,7 @@ impl Core {
         } else {
             let doc = self.new_document();
             let vid = evo_ui::ViewId(self.alloc());
-            self.views.insert(vid, View::new(vid, doc));
+            self.views.insert(vid, self.new_view(vid, doc));
             if background {
                 self.pane_mut().tabs.push(vid);
             } else {
@@ -114,7 +114,7 @@ impl Core {
         let old = self.main_id();
         let vid = self.active_view();
         let doc = self.new_document();
-        self.views.insert(vid, View::new(vid, doc));
+        self.views.insert(vid, self.new_view(vid, doc));
         self.target = self.target.map(|_| doc);
         self.release_document(old);
     }
@@ -164,6 +164,7 @@ impl Core {
         for v in self.views.values_mut().filter(|v| v.doc == main) {
             v.selection = Selection::point(0);
             v.scroll_line = 0;
+            v.scroll_off = 0;
             v.scroll_col = 0;
         }
         if let Some((line, column)) = roundtrip {
@@ -888,7 +889,7 @@ impl Core {
         }
         // 差分のビューは、今のタブの右に新しいタブで開く (05 §2.6)
         let vid = evo_ui::ViewId(self.alloc());
-        let mut view = View::new(vid, id);
+        let mut view = self.new_view(vid, id);
         view.source = Some(source);
         self.views.insert(vid, view);
         self.open_tab(vid);
@@ -947,7 +948,7 @@ impl Core {
                 // 最後のタブを閉じたら、名前のない空の文書を1つ開く (05 §2.5.3)
                 let doc = self.new_document();
                 let nv = evo_ui::ViewId(self.alloc());
-                self.views.insert(nv, View::new(nv, doc));
+                self.views.insert(nv, self.new_view(nv, doc));
                 let p = self.panes.get_mut(&pane).expect("区画がある");
                 p.tabs.push(nv);
                 p.active = 0;
