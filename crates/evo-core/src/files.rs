@@ -1,6 +1,6 @@
 //! 開く、保存、読み直し、文字コードと改行、差分、復旧 (04 §4〜§8)。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use evo_text::{ChangeSet, Edit, Eol, Origin, Selection, Text};
 use evo_ui::{InputKind, Message, Notice, Value};
@@ -10,9 +10,9 @@ use crate::document::{DocState, ReadOnly};
 use crate::encoding::TextEncoding;
 use crate::history::GroupKind;
 use crate::jobs::{
-    DiffResult, DiffSource, DocId, ExternalState, JobId, JobKind, JobOutcome, LoadError,
-    LoadRequest, Loaded, MarkerState, RecoveryAction, RecoveryItem, SaveFailKind, SaveFailure,
-    SaveRequest, Saved,
+    DiffResult, DiffSource, DocId, ExternalState, FileChange, JobId, JobKind, JobOutcome,
+    LoadError, LoadRequest, Loaded, MarkerState, RecoveryAction, RecoveryItem, SaveFailKind,
+    SaveFailure, SaveRequest, Saved, ServiceEffect,
 };
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
@@ -526,6 +526,11 @@ impl Core {
     // ---- 読み直しと開き直し (04 §3、§4.5) ----
 
     pub(crate) fn cmd_reload(&mut self) {
+        self.start_reload(false);
+    }
+
+    /// 読み直しのジョブを出す。`auto` は監視による自動の読み直し (04 §5.6)。
+    fn start_reload(&mut self, auto: bool) {
         let doc = self.main();
         let Some(path) = doc.path.clone() else {
             self.notice_info(Message::new("notice-no-file"));
@@ -542,12 +547,24 @@ impl Core {
             reload_from: Some(doc.text.clone()),
         };
         let id = doc.id;
-        self.start_job(id, JobKind::Load(req), JobPurpose::Reload);
+        self.start_job(id, JobKind::Load(req), JobPurpose::Reload { auto });
     }
 
-    fn reloaded(&mut self, version: u64, l: Loaded, env: &Env<'_>) {
+    fn reloaded(&mut self, version: u64, l: Loaded, auto: bool, env: &Env<'_>) {
         if version != self.main().version {
-            self.warn(Message::new("notice-reload-stale"));
+            if auto {
+                // 読み直しの間に編集された。もう一度確かめる (未保存なら確認になる)
+                let id = self.main_id();
+                self.main_mut().ignored_external = None;
+                self.check_external_doc(id);
+            } else {
+                self.warn(Message::new("notice-reload-stale"));
+            }
+            return;
+        }
+        if auto && l.roundtrip_error.is_some() {
+            // 往復の確認に失敗したら読み直さず、確認を出す (04 §5.6)
+            self.confirm_external(l.record.stamp);
             return;
         }
         let Some(cs) = l.reload_changes.clone() else {
@@ -556,7 +573,7 @@ impl Core {
         let roundtrip = l
             .roundtrip_error
             .map(|pos| crate::render::line_col(&l.text, pos));
-        let sel = self.cur_view().selection.map(&cs);
+        let sel = self.main_selection().map(&cs);
         self.main_mut().history.seal();
         // 1回のトランザクションにし、undo で戻せる (04 §3)
         let cs = cs.with_origin(Origin::External);
@@ -566,12 +583,22 @@ impl Core {
         d.record = Some(l.record);
         d.saved_state = Some(d.history.state_id());
         d.ignored_external = None;
+        d.external_pending = None;
         d.encoding = l.encoding;
         d.bom = l.bom;
         d.read_only = roundtrip.map(|(line, column)| ReadOnly::RoundTrip { line, column });
         let (id, v) = (d.id, d.version);
         self.delete_swap(id, v);
-        self.notice_info(Message::new("notice-reloaded"));
+        if auto {
+            let name = self
+                .main()
+                .file_name()
+                .map(|n| sanitize(&n))
+                .unwrap_or_default();
+            self.notice_info(Message::new("notice-auto-reloaded").arg("name", name));
+        } else {
+            self.notice_info(Message::new("notice-reloaded"));
+        }
     }
 
     pub(crate) fn cmd_reopen_with_encoding(&mut self, args: &Value, env: &Env<'_>) {
@@ -764,9 +791,24 @@ impl Core {
 
     // ---- 外部の変更 (NFR-106) ----
 
-    pub(crate) fn check_external(&mut self) {
-        let doc = self.main();
+    /// すべての文書の外部の変更を確かめる (画面に戻った、監視があふれた)。
+    pub(crate) fn check_all_external(&mut self) {
+        let ids: Vec<DocId> = self.docs.keys().copied().collect();
+        for id in ids {
+            self.check_external_doc(id);
+        }
+    }
+
+    /// 文書の外部の変更を確かめる。読み込みか保存の最中なら、終わってから確かめる (04 §5.6)。
+    pub(crate) fn check_external_doc(&mut self, id: DocId) {
+        let Some(doc) = self.docs.get_mut(&id) else {
+            return;
+        };
+        if doc.path.is_none() {
+            return;
+        }
         if doc.is_loading() || doc.saving.is_some() {
+            doc.recheck = true;
             return;
         }
         let (Some(path), Some(record)) = (doc.path.clone(), doc.record) else {
@@ -775,16 +817,62 @@ impl Core {
         if self
             .jobs
             .values()
-            .any(|p| matches!(p, JobPurpose::CheckExternal))
+            .any(|p| matches!(p, JobPurpose::CheckExternal(d) if *d == id))
         {
             return;
         }
-        let id = doc.id;
         self.start_job(
             id,
             JobKind::CheckExternal { path, record },
-            JobPurpose::CheckExternal,
+            JobPurpose::CheckExternal(id),
         );
+    }
+
+    /// 監視の通知 (04 §5.6)。同じ文書への通知は、最後の通知から少し待って1回だけ確かめる。
+    pub(crate) fn file_changed(&mut self, path: Option<PathBuf>, kind: FileChange, env: &Env<'_>) {
+        let all = kind == FileChange::Overflow || path.is_none();
+        let ids: Vec<DocId> = self
+            .docs
+            .values()
+            .filter(|d| match (&d.path, &path) {
+                (None, _) => false,
+                (Some(_), _) if all => true,
+                (Some(a), Some(b)) => same_path(a, b),
+                (Some(_), None) => false,
+            })
+            .map(|d| d.id)
+            .collect();
+        let at = env.now + std::time::Duration::from_millis(WATCH_DELAY_MS);
+        for id in ids {
+            self.set_timer(crate::core::TimerPurpose::Watch(id), at);
+        }
+    }
+
+    /// 処理の後に、監視するフォルダと後ろのタブの確認を合わせる (04 §5.6)。
+    pub(crate) fn after_handle(&mut self) {
+        let mut dirs: Vec<PathBuf> = self
+            .docs
+            .values()
+            .filter_map(|d| d.path.as_deref()?.parent().map(Path::to_path_buf))
+            .filter(|p| !p.as_os_str().is_empty())
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        if dirs != self.watched {
+            self.watched = dirs.clone();
+            self.emit(ServiceEffect::Watch(dirs));
+        }
+        // 前に出したタブの文書に、後で出す確認が残っていれば出す
+        if self.target.is_none() && !self.docs.is_empty() && !self.views.is_empty() {
+            let id = self.main_id();
+            if let Some(stamp) = self
+                .docs
+                .get_mut(&id)
+                .and_then(|d| d.external_pending.take())
+            {
+                self.with_doc(id, |c| c.confirm_external(stamp));
+            }
+        }
     }
 
     fn external_checked(&mut self, s: ExternalState) {
@@ -801,14 +889,22 @@ impl Core {
                     return;
                 }
                 self.main_mut().ignored_external = Some(stamp);
-                self.push_confirm(ConfirmState::new(
-                    Message::new("confirm-external-changed").arg("path", name),
-                    vec![
-                        ("choice-reload", ConfirmAction::Reload),
-                        ("choice-show-diff", ConfirmAction::ShowSavedDiff),
-                        ("choice-ignore", ConfirmAction::IgnoreExternal(stamp)),
-                    ],
-                ));
+                if self.settings.auto_reload && !self.main().is_modified() {
+                    self.start_reload(true);
+                    return;
+                }
+                let id = self.main_id();
+                let front = {
+                    let v = self.cur_view();
+                    v.source.unwrap_or(v.doc) == id
+                };
+                if front {
+                    self.confirm_external(stamp);
+                } else {
+                    // 後ろのタブは、前に出したときに尋ねる (05 §2.5.3)
+                    self.main_mut().external_pending = Some(stamp);
+                    self.redraw = true;
+                }
             }
             ExternalState::Missing => {
                 let missing = crate::jobs::FileStamp {
@@ -822,6 +918,25 @@ impl Core {
                 self.warn(Message::new("notice-file-missing").arg("path", name));
             }
         }
+    }
+
+    /// 外部の変更の確認を出す (読み直す / 差分を見る / 無視する)。
+    fn confirm_external(&mut self, stamp: crate::jobs::FileStamp) {
+        let name = self
+            .main()
+            .path
+            .as_ref()
+            .map(|p| sanitize(&p.to_string_lossy()))
+            .unwrap_or_default();
+        self.main_mut().external_pending = None;
+        self.push_confirm(ConfirmState::new(
+            Message::new("confirm-external-changed").arg("path", name),
+            vec![
+                ("choice-reload", ConfirmAction::Reload),
+                ("choice-show-diff", ConfirmAction::ShowSavedDiff),
+                ("choice-ignore", ConfirmAction::IgnoreExternal(stamp)),
+            ],
+        ));
     }
 
     // ---- 差分 (04 §7.1) ----
@@ -1070,8 +1185,10 @@ impl Core {
                 };
                 self.notify(Notice::error(m.arg("path", "")));
             }
-            (JobPurpose::Reload, JobOutcome::Loaded(l)) => self.reloaded(version, *l, env),
-            (JobPurpose::Reload, JobOutcome::LoadFailed(e)) => {
+            (JobPurpose::Reload { auto }, JobOutcome::Loaded(l)) => {
+                self.reloaded(version, *l, auto, env)
+            }
+            (JobPurpose::Reload { .. }, JobOutcome::LoadFailed(e)) => {
                 let m = match e {
                     LoadError::NotFound => Message::new("notice-file-missing").arg("path", ""),
                     LoadError::Denied(s) | LoadError::Other(s) => {
@@ -1089,7 +1206,7 @@ impl Core {
                 self.saved(id, version, s, then, env)
             }
             (JobPurpose::Save { .. }, JobOutcome::SaveFailed(f)) => self.save_failed(id, f),
-            (JobPurpose::CheckExternal, JobOutcome::External(s)) => self.external_checked(s),
+            (JobPurpose::CheckExternal(_), JobOutcome::External(s)) => self.external_checked(s),
             (JobPurpose::Count, JobOutcome::Matches(m)) => {
                 if self.main().count_job == Some(id) {
                     self.matches_done(version, m);
@@ -1103,6 +1220,15 @@ impl Core {
             }
             (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
             _ => {}
+        }
+        // 読み込みか保存の最中に来た監視の通知を、終わってから確かめる (04 §5.6)
+        if let Some(d) = self.docs.get_mut(&doc)
+            && d.recheck
+            && !d.is_loading()
+            && d.saving.is_none()
+        {
+            d.recheck = false;
+            self.check_external_doc(doc);
         }
     }
 
@@ -1301,5 +1427,18 @@ impl Core {
         self.schedule_swap(env);
         self.notice_info(Message::new("notice-swap-restored"));
         self.redraw = true;
+    }
+}
+
+/// 監視の通知をまとめる待ち時間 (04 §5.6。案)。
+pub(crate) const WATCH_DELAY_MS: u64 = 300;
+
+/// 同じパスか。Windows は大文字と小文字を区別しない。
+fn same_path(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        a.as_os_str().to_string_lossy().to_lowercase()
+            == b.as_os_str().to_string_lossy().to_lowercase()
+    } else {
+        a == b
     }
 }

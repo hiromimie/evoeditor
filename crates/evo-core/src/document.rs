@@ -145,6 +145,10 @@ pub struct Document {
     pub diff_extra: Option<Box<DiffExtra>>,
     /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
     pub ignored_external: Option<crate::jobs::FileStamp>,
+    /// 後ろのタブで外部の変更が見つかった。前に出したときに確認を出す (04 §5.6)
+    pub external_pending: Option<crate::jobs::FileStamp>,
+    /// 読み込みか保存の最中に監視の通知が来た。終わってから確かめる (04 §5.6)
+    pub recheck: bool,
     /// 最後の読み込みの要求 (確認の後に出し直す)
     pub(crate) last_load: Option<crate::jobs::LoadRequest>,
     /// 最後の保存の要求 (確認の後に出し直す)
@@ -186,6 +190,8 @@ impl Document {
             diff_title: None,
             diff_extra: None,
             ignored_external: None,
+            external_pending: None,
+            recheck: false,
             last_load: None,
             last_save: None,
             save_queued: None,

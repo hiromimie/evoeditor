@@ -79,12 +79,12 @@ pub(crate) enum JobPurpose {
     Open,
     /// 別の文字コードで開き直す
     Reopen,
-    /// 読み直す
-    Reload,
+    /// 読み直す。`auto` は監視による自動の読み直し (04 §5.6)
+    Reload { auto: bool },
     /// 保存。`then` は成功したときの続き
     Save { then: Option<AfterSave> },
     /// 外部の変更の確かめ
-    CheckExternal,
+    CheckExternal(DocId),
     /// 一致を数える
     Count,
     /// すべて置換
@@ -111,6 +111,8 @@ pub(crate) enum TimerPurpose {
     Swap(DocId),
     /// 一致を数え直す
     Recount(DocId),
+    /// 監視の通知をまとめてから外部の変更を確かめる (04 §5.6)
+    Watch(DocId),
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -169,6 +171,8 @@ pub struct Core {
     pub(crate) recovery_active: bool,
     /// 復旧の確認の後に開くファイル
     pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
+    /// 監視を頼んでいるフォルダ (04 §5.6)
+    pub(crate) watched: Vec<PathBuf>,
 }
 
 impl Core {
@@ -194,6 +198,7 @@ impl Core {
             labels: Default::default(),
             notice: None,
             search: SearchState::default(),
+            watched: Vec::new(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -316,6 +321,7 @@ impl Core {
             CoreEvent::Ui(e) => self.handle_ui(e, env),
             CoreEvent::Service(e) => self.handle_service(e, env),
         }
+        self.after_handle();
         if self.redraw {
             self.out.push(CoreEffect::Ui(Effect::Redraw(Vec::new())));
         }
@@ -458,6 +464,19 @@ impl Core {
             .any(|v| v.doc == doc && v.search_highlight)
     }
 
+    /// 処理の対象の文書の選択。前に出ているビューが表示していればその選択、なければ文書を表示するほかのビューの選択。
+    pub(crate) fn main_selection(&self) -> Selection {
+        let main = self.main_id();
+        if self.cur_view().doc == main {
+            return self.cur_view().selection.clone();
+        }
+        self.views
+            .values()
+            .find(|v| v.doc == main)
+            .map(|v| v.selection.clone())
+            .unwrap_or_default()
+    }
+
     /// 前に出ているビューが処理の対象の文書を表示しているか。
     pub(crate) fn cur_view_is_main(&self) -> bool {
         self.cur_view().doc == self.main_id()
@@ -510,7 +529,7 @@ impl Core {
                 self.ensure_visible(env);
                 self.redraw = true;
             }
-            Event::Focus(true) => self.check_external(),
+            Event::Focus(true) => self.check_all_external(),
             Event::Focus(false) => {}
             Event::Command(req) => self.command(req, env),
             Event::CapabilitiesChanged(c) => {
@@ -741,7 +760,7 @@ impl Core {
         if cs.is_identity() {
             return;
         }
-        let sel_before = self.cur_view().selection.clone();
+        let sel_before = self.main_selection();
         let doc_id = self.main_id();
         let doc = self.docs.get_mut(&doc_id).expect("文書がある");
         let protected = doc.saved_state;
@@ -955,6 +974,7 @@ impl Core {
                     self.with_doc(doc, Self::recount);
                 }
             }
+            TimerPurpose::Watch(doc) => self.check_external_doc(doc),
         }
     }
 
@@ -1023,6 +1043,7 @@ impl Core {
             }
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
+            ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
         }
     }
 

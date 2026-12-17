@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use evo_core::commands::{Keymap, Registry, UserBinding};
-use evo_core::jobs::{JobId, ServiceEffect, ServiceEvent, TimerId};
+use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, TimerId};
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
 use evo_platform::{Dirs, FileSystem, ProcessIdentity};
 use evo_ui::{
@@ -90,6 +90,9 @@ pub struct App {
     swap: swap::SwapHandle,
     clock: Clock,
     jobs_enabled: bool,
+    /// ファイルの監視 (04 §5.6)。最初の依頼で作る
+    watcher: Option<Box<dyn evo_platform::Watcher>>,
+    watcher_tried: bool,
 }
 
 impl std::fmt::Debug for App {
@@ -139,6 +142,8 @@ impl App {
             swap,
             clock: opts.clock,
             jobs_enabled: true,
+            watcher: None,
+            watcher_tried: false,
         }
     }
 
@@ -264,6 +269,39 @@ impl App {
         }
     }
 
+    /// 監視するフォルダを置き換える。通知はシェルの通知として Core に渡す (04 §5.6)。
+    /// 試験 (`disable_job_threads`) では監視しない。
+    fn watch(&mut self, dirs: &[PathBuf]) {
+        if !self.jobs_enabled {
+            return;
+        }
+        if self.watcher.is_none() && !self.watcher_tried {
+            self.watcher_tried = true;
+            let tx = self.tx.clone();
+            let w = self.waker.clone();
+            self.watcher = evo_platform::os_watcher(Box::new(move |ev| {
+                let kind = match ev.kind {
+                    evo_platform::WatchKind::Changed => FileChange::Changed,
+                    evo_platform::WatchKind::Removed => FileChange::Removed,
+                    evo_platform::WatchKind::Renamed => FileChange::Renamed,
+                    evo_platform::WatchKind::Overflow => FileChange::Overflow,
+                };
+                if tx
+                    .send(ServiceEvent::FileChanged {
+                        path: ev.path,
+                        kind,
+                    })
+                    .is_ok()
+                {
+                    w.wake();
+                }
+            }));
+        }
+        if let Some(w) = self.watcher.as_mut() {
+            w.set_dirs(dirs);
+        }
+    }
+
     fn service(&mut self, s: ServiceEffect) {
         match s {
             ServiceEffect::Job(req) => {
@@ -294,6 +332,7 @@ impl App {
                     let _ = self.tx.send(ServiceEvent::Notice(n));
                 }
             }
+            ServiceEffect::Watch(dirs) => self.watch(&dirs),
             _ => {}
         }
     }

@@ -6,6 +6,7 @@
 pub mod fs;
 pub mod terminal;
 pub mod vt;
+pub mod watch;
 
 #[cfg(not(windows))]
 mod unix;
@@ -24,6 +25,7 @@ pub use fs::{
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
 };
+pub use watch::{WatchEvent, WatchKind, Watcher, os_watcher, watchable};
 
 /// クリップボード (06 §5)。
 pub trait Clipboard: Send {

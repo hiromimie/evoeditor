@@ -37,6 +37,9 @@ version = 1
 # kinsoku = true
 # show_whitespace = false
 
+[files]
+# auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
+
 [undo]
 # max_entries = 10000
 # max_bytes = "64MB"
@@ -152,6 +155,10 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         },
         "display.show_whitespace" => match v.as_bool() {
             Some(b) => s.show_whitespace = b,
+            None => bad = true,
+        },
+        "files.auto_reload" => match v.as_bool() {
+            Some(b) => s.auto_reload = b,
             None => bad = true,
         },
         "undo.max_entries" => match int(v) {

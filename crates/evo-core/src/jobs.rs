@@ -65,6 +65,9 @@ pub enum ServiceEffect {
     Swap(SwapRequest),
     /// 復旧の操作 (起動時の確認の結果)
     Recovery(RecoveryAction),
+    /// これらのフォルダを再帰なしで監視する (前の指定を置き換える。04 §5.6)。
+    /// 監視できない場所はシェルが外す
+    Watch(Vec<PathBuf>),
 }
 
 /// ジョブの要求。
@@ -342,6 +345,27 @@ pub enum ServiceEvent {
     Recovery(Vec<RecoveryItem>),
     /// 利用者に知らせること (設定の警告など)
     Notice(Notice),
+    /// 監視しているファイルが変わったかもしれない (シェルの通知。04 §5.6)
+    FileChanged {
+        /// パス。`None` は監視があふれた (どれが変わったか分からない)
+        path: Option<PathBuf>,
+        /// 種類
+        kind: FileChange,
+    },
+}
+
+/// 監視の通知の種類 (04 §5.6)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileChange {
+    /// 変わった (作られた、書かれた)
+    Changed,
+    /// 消えた
+    Removed,
+    /// 名前が変わった
+    Renamed,
+    /// 監視があふれた
+    Overflow,
 }
 
 /// ジョブの結果。

@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use evo_core::commands::Keymap;
 use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
-    FileRecord, JobKind, JobOutcome, JobRequest, LoadError, Loaded, SaveFailKind, SaveFailure,
-    Saved, ServiceEffect, ServiceEvent, SwapRequest,
+    ExternalState, FileChange, FileRecord, FileStamp, JobKind, JobOutcome, JobRequest, LoadError,
+    Loaded, SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
 };
 use evo_core::settings::Settings;
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
@@ -941,4 +941,204 @@ fn diff_side_by_side_hunks_and_revert() {
     let source = h.core.document(jobs.last().unwrap().doc).unwrap();
     assert_eq!(source.text.to_string_lossless(), "one\n2two\nthree\nfour\n");
     assert!(matches!(jobs.last().unwrap().kind, JobKind::Diff { .. }));
+}
+
+/// 試験の OS に合うパス。
+fn wpath(name: &str) -> String {
+    if cfg!(windows) {
+        format!("C:\\w\\{name}")
+    } else {
+        format!("/w/{name}")
+    }
+}
+
+fn timers(out: &[CoreEffect]) -> Vec<evo_core::jobs::TimerId> {
+    out.iter()
+        .filter_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Timer { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn watched(out: &[CoreEffect]) -> Option<Vec<PathBuf>> {
+    out.iter().rev().find_map(|e| match e {
+        CoreEffect::Service(ServiceEffect::Watch(d)) => Some(d.clone()),
+        _ => None,
+    })
+}
+
+/// 監視の通知を送り、まとめのタイマーを鳴らして、出た確かめのジョブを返す。
+fn changed(h: &mut H, name: &str) -> Option<JobRequest> {
+    let out = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath(name))),
+        kind: FileChange::Changed,
+    }));
+    let t = *timers(&out).last()?;
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    H::jobs(&out)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::CheckExternal { .. }))
+}
+
+fn stamp(size: u64) -> ExternalState {
+    ExternalState::Changed(FileStamp {
+        size,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn watch_follows_open_documents() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let dir = PathBuf::from(wpath("a.txt"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(watched(&h.effects), Some(vec![dir]));
+    // 同じフォルダの2つ目では頼み直さない
+    h.effects.clear();
+    let b = open(&mut h, &wpath("b.txt"), true);
+    h.done(&b, loaded("b"));
+    assert_eq!(watched(&h.effects), None);
+    // すべて閉じたら外す
+    h.cmd("tab.close");
+    h.cmd("tab.close");
+    assert_eq!(watched(&h.effects), Some(vec![]));
+}
+
+#[test]
+fn watch_debounces_and_auto_reloads() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a\nb\n"));
+    // 続けて来た通知は、最後のタイマーだけが確かめる
+    let o1 = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("a.txt"))),
+        kind: FileChange::Changed,
+    }));
+    let o2 = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("a.txt"))),
+        kind: FileChange::Changed,
+    }));
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timers(&o1)[0])));
+    assert!(H::jobs(&out).is_empty());
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timers(&o2)[0])));
+    let check = H::jobs(&out).pop().unwrap();
+    assert!(matches!(check.kind, JobKind::CheckExternal { .. }));
+    // ほかのファイルの通知では何もしない
+    let other = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("z.txt"))),
+        kind: FileChange::Changed,
+    }));
+    assert!(timers(&other).is_empty());
+    // 未保存の変更がないので、尋ねずに読み直す
+    let out = h.done(&check, JobOutcome::External(stamp(9)));
+    assert!(h.confirm_message().is_none());
+    let reload = H::jobs(&out).pop().unwrap();
+    let JobKind::Load(req) = &reload.kind else {
+        panic!()
+    };
+    let before = req.reload_from.clone().unwrap();
+    let after = Text::from_str("a\nB\n");
+    let hunks = evo_core::diff::diff_lines(&before, &after);
+    let cs =
+        evo_core::diff::changeset_from_hunks(&before, &after, &hunks, evo_text::Origin::External);
+    let JobOutcome::Loaded(mut l) = loaded("a\nB\n") else {
+        panic!()
+    };
+    l.reload_changes = Some(cs);
+    let out = h.done(&reload, JobOutcome::Loaded(l));
+    assert_eq!(h.text(), "a\nB\n");
+    assert!(!h.modified());
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Notice(n)) if n.message.id == "notice-auto-reloaded"
+    )));
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a\nb\n");
+    // 未保存の変更があれば確認を出す
+    let check = changed(&mut h, "a.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(10)));
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+}
+
+#[test]
+fn auto_reload_can_be_turned_off() {
+    let mut h = H::with(Settings {
+        auto_reload: false,
+        ..Settings::default()
+    });
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let check = changed(&mut h, "a.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(9)));
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+}
+
+#[test]
+fn background_tab_asks_when_shown() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let b = open(&mut h, &wpath("b.txt"), true);
+    h.done(&b, loaded("b"));
+    h.cmd("tab.next");
+    h.typ("x");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "a");
+    let check = changed(&mut h, "b.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(9)));
+    // 後ろのタブなので、まだ尋ねずにタブに印を付ける
+    assert!(h.confirm_message().is_none());
+    let s = h.core.shell();
+    let tabs = &s.panes[0].tabs;
+    assert!(tabs.iter().any(|t| t.external_changed));
+    h.cmd("tab.next");
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+    assert!(
+        !h.core.shell().panes[0]
+            .tabs
+            .iter()
+            .any(|t| t.external_changed)
+    );
+}
+
+#[test]
+fn change_during_save_is_checked_after_save() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    h.typ("x");
+    h.effects.clear();
+    h.cmd("file.save");
+    let save = H::jobs(&h.effects)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::Save(_)))
+        .unwrap();
+    // 保存の最中は確かめない
+    assert!(changed(&mut h, "a.txt").is_none());
+    let out = h.done(
+        &save,
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    assert!(
+        H::jobs(&out)
+            .iter()
+            .any(|j| matches!(j.kind, JobKind::CheckExternal { .. }))
+    );
 }

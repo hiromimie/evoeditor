@@ -819,7 +819,7 @@ fn pane_models(core: &Core) -> Vec<PaneModel> {
                         diff_title: doc.diff_title.clone(),
                         modified: source.unwrap_or(doc).is_modified(),
                         read_only: doc.read_only.is_some() || doc.is_loading(),
-                        external_changed: false,
+                        external_changed: source.unwrap_or(doc).external_pending.is_some(),
                     })
                 })
                 .collect();

@@ -194,6 +194,7 @@ notice-suggest-save-as = 「名前を付けて保存」でほかの場所に保�
 notice-no-file = ファイルに結び付いていません。
 notice-reload-stale = 読み直しの途中で編集されたので、読み直しを当てませんでした。
 notice-reloaded = 読み直しました。
+notice-auto-reloaded = { $name } が外部で変更されたので読み直しました。元に戻すで戻せます。
 notice-unknown-encoding = 知らない文字コードです: { $name }
 notice-save-encoding = 次の保存から { $encoding } で保存します。
 notice-eol-set = 新しい改行を { $eol } にしました。

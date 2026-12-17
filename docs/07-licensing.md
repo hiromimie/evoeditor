@@ -87,6 +87,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | OS の言語 | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
 | ハッシュ | xxhash-rust | 0.8.21 | BSL-1.0 |
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
+| ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 8.2.2 | CC0-1.0。依存の inotify は ISC、walkdir は Unlicense/MIT。9.0 は Rust 1.91 を求めるので、MSRV が 1.88 の間は 8.2 を使う (2026-12-17 に crates.io で確認)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |

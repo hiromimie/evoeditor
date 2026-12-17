@@ -194,6 +194,7 @@ notice-suggest-save-as = Use "Save As" to save somewhere else.
 notice-no-file = This document is not tied to a file.
 notice-reload-stale = The document was edited during the reload, so the reload was not applied.
 notice-reloaded = Reloaded.
+notice-auto-reloaded = { $name } was changed outside and has been reloaded. Undo to go back.
 notice-unknown-encoding = Unknown encoding: { $name }
 notice-save-encoding = From the next save, the file will be saved as { $encoding }.
 notice-eol-set = New line endings are now { $eol }.
