@@ -24,7 +24,7 @@ trait とその Windows の実装は evo-platform に置き、evo-app と evo-tu
 | `Terminal` | 端末のモード、入力イベント、出力 | crossterm＋足りない部分の自前実装 (§4)。evo-tui はこの trait を通して描画と入力を行う |
 | `Clock` | 現在時刻、単調時計 | 標準ライブラリ |
 | `ProcessSpawner` | LSP サーバーなど子プロセスの起動 | CreateProcessW＋ジョブオブジェクト (§6.3) |
-| `Watcher` | ファイルの変更の監視 | notify (v0.2 以降。v0.1 はフォーカスと保存の前に確かめる) |
+| `Watcher` | ファイルの変更の監視。フォルダを再帰なしで監視し、パスと種類 (変更、消えた、名前が変わった、あふれた) を返す。監視できない場所 (ネットワークドライブ、WSL の DrvFs、取り外せるドライブ。`GetDriveTypeW` などで判定) かどうかも答える | notify (v0.2。04 §5.6。v0.1 はフォーカスと保存の前に確かめる) |
 | `CredentialStore` | GitHub のトークンなどの保存 | keyring 経由で Windows の資格情報マネージャー |
 | `Dirs` | 置き場所を2つに分けて返す。設定の場所 (設定、キー割り当て、テーマ、ワークスペースの信頼の一覧。当面は実行ファイルの隣の `evoeditor-config\`) と、PC ごとの場所 (スワップ、保存中の印、ログ、キャッシュ。動作の種類によらない)。置き場所を決めるのはこの trait だけにし、インストール版を足すときは動作の種類の判定を足すだけで済むようにする (ADR-0038、ADR-0041) | §6.1 |
 | `Locale` | 表示言語の既定値 | sys-locale |
@@ -174,6 +174,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `swap.large_interval_s` | 30 | 大きな文書でスワップを書く間隔 (秒) |
 | `display.wrap` | false | 折り返すか (v0.2。ビューごとに切り替えられ、これは新しいビューの既定。ADR-0052) |
 | `display.kinsoku` | true | 折り返しで禁則を守るか (v0.2。追い出しだけ。ADR-0052) |
+| `display.show_whitespace` | false | 空白、全角空白、改行を見せるか (v0.2。FR-107。新しいビューの既定。ADR-0053) |
+| `files.auto_reload` | true | 未保存の変更がない文書が外部で変わったら、尋ねずに読み直す (v0.2。04 §5.6。ADR-0053) |
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | 正規表現エンジンのキャッシュの上限 (ADR-0039) |
 | `ui.language` | `"auto"` | 表示言語 (`"auto"` は OS の言語、`"ja"`、`"en"`。ADR-0046) |
