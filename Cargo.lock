@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "evo-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "evo-core",
  "evo-platform",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "evo-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "evo-platform"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crossterm",
  "log",
@@ -250,14 +250,14 @@ dependencies = [
 
 [[package]]
 name = "evo-testkit"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "evo-platform",
 ]
 
 [[package]]
 name = "evo-text"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proptest",
  "ropey",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "evo-tui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "evo-platform",
  "evo-text",
@@ -281,14 +281,14 @@ dependencies = [
 
 [[package]]
 name = "evo-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "evoeditor"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "encoding_rs",
  "evo-app",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "toml",
 ]

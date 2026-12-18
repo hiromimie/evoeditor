@@ -369,6 +369,9 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+shift+tab", "tab.previous"),
     (Context::Editor, "ctrl+pagedown", "tab.next"),
     (Context::Editor, "ctrl+pageup", "tab.previous"),
+    // 端末やキーボードに取られにくい組 (Windows の文書の切り替えの慣例)
+    (Context::Editor, "ctrl+f6", "tab.next"),
+    (Context::Editor, "ctrl+shift+f6", "tab.previous"),
     (Context::Editor, "f6", "view.focus_next"),
     (Context::Editor, "shift+f6", "view.focus_previous"),
     (Context::Editor, "alt+z", "view.toggle_wrap"),

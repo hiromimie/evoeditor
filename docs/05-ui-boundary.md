@@ -324,7 +324,7 @@ v0.2 で足すコマンドとキー (**確定**。ADR-0053):
 |---|---|---|---|
 | 新規 | Ctrl+N | `file.new` | 新しいタブで開く |
 | タブを閉じる | Ctrl+W、Ctrl+F4 | `tab.close` | §2.5.3 |
-| 次のタブ、前のタブ | Ctrl+Tab、Ctrl+Shift+Tab、Ctrl+PageDown、Ctrl+PageUp | `tab.next`、`tab.previous` | Ctrl+Tab は win32-input-mode が届く端末だけで区別できる (ADR-0034)。届かない端末では Ctrl+PageDown と Ctrl+PageUp を使う |
+| 次のタブ、前のタブ | Ctrl+Tab、Ctrl+Shift+Tab、Ctrl+PageDown、Ctrl+PageUp、Ctrl+F6、Ctrl+Shift+F6 | `tab.next`、`tab.previous` | Ctrl+Tab は win32-input-mode が届く端末だけで区別できる (ADR-0034)。Windows Terminal は既定で Ctrl+Tab と Ctrl+Shift+Tab を自分のタブの切り替えに使い、PageUp を Fn で出すキーボードでは Ctrl+PageUp が Ctrl+↑ として届く。そのため Ctrl+F6 と Ctrl+Shift+F6 も割り当てる (2026-12-18、ユーザー決定) |
 | 左右に分割、上下に分割 | なし | `view.split_right`、`view.split_down` | メニューとパレットから使う |
 | 次の区画、前の区画 | F6、Shift+F6 | `view.focus_next`、`view.focus_previous` | |
 | 区画を閉じる | なし | `view.close_pane` | |
