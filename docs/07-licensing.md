@@ -95,6 +95,10 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | クリップボード (v0.3、Linux。evo-platform の中だけ) | arboard | 3.7.0 | MIT OR Apache-2.0。画像の機能は切り、Wayland の data-control を有効にする。X11 と Wayland の通信は Rust だけで書かれた依存 (x11rb、wayland-client) で、musl の静的なビルドで C のライブラリを要らない |
 | シグナル (v0.3、Windows 以外。evo-platform の中だけ) | signal-hook | 0.3.18 | MIT OR Apache-2.0。crossterm が使う版と同じ |
 | OS の呼び出し (v0.3、Windows 以外。evo-platform の中だけ) | libc | 0.2.191 | MIT OR Apache-2.0。`statfs` に使う。crossterm と signal-hook が使う版と同じ |
+| .gitignore の判定とファイルの一覧 (v0.4。evo-workspace の中だけ) | ignore | 0.4.35 | Unlicense OR MIT。glob の絞り込みも ignore の overrides で行う (依存の globset も同じライセンス) |
+| ごみ箱 (v0.4、Linux。evo-platform の中だけ) | trash | 5.4.2 | MIT。FreeDesktop の方式だけを使う (`default-features = false`、`features = ["freedesktop"]`)。Windows は windows-sys の `SHFileOperationW` を直接呼ぶ (06 §6.7) |
+| Git (v0.4。evo-vcs の中だけ) | gix | 0.91.0 | MIT OR Apache-2.0。Rust 1.95 以上。機能は `sha1`、`status`、`index` だけ (通信と外部のプロセスの機能は入れない。curl と OpenSSL を引かない)。2026-12-18 に crates.io で確認 |
+| Git (v0.4。evo-vcs の中だけ) | gix-fs | 1.0.0 | MIT OR Apache-2.0。index を書くときの権限の型 (`SharedPermissions`) だけに使う。gix が使う版と同じ |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
