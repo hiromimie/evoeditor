@@ -429,7 +429,9 @@ fn wp(p: &str) -> String {
     if cfg!(windows) {
         p.to_owned()
     } else {
-        p.replacen("C:", "", 1).replace('\\', "/")
+        p.replacen("C:", "", 1)
+            .replacen("D:", "/d", 1)
+            .replace('\\', "/")
     }
 }
 
@@ -471,6 +473,50 @@ fn file_tree_opens_folder_and_files() {
     h.key(Key::Char('b'), KeyMods::CTRL);
     h.key(Key::Char('b'), KeyMods::CTRL);
     assert!(!h.row(0).contains("proj"), "{}", h.all());
+}
+
+#[test]
+fn file_tree_moves_to_parent_and_other_drive() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 70, 12);
+    h.fs.put(wp("C:\\work\\proj\\a.txt"), b"a\n");
+    h.fs.put(wp("C:\\work\\other.txt"), b"o\n");
+    h.fs.put(wp("D:\\data\\d.txt"), b"d\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\proj").as_str()))]),
+    );
+    h.pump();
+    assert!(h.row(0).contains("proj"), "{}", h.all());
+    // Backspace で1つ上へ。それまでの根の行を選ぶ
+    h.key(Key::Backspace, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(h.row(0).contains("work"), "{all}");
+    assert!(all.contains("proj") && all.contains("other.txt"), "{all}");
+    // Enter で選んだ行 (proj) を展開する
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("a.txt"), "{}", h.all());
+    // Alt+↑ でも上へ
+    h.key(Key::Up, KeyMods::ALT);
+    h.pump();
+    assert!(h.row(0).contains(&wp("C:\\")), "{}", h.all());
+    // 一番上では何もせずに知らせる
+    h.key(Key::Backspace, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("no folder above"), "{}", h.all());
+    // ツリーの中の Ctrl+O で別のドライブを根にする
+    h.key(Key::Char('o'), KeyMods::CTRL);
+    for _ in 0..10 {
+        h.key(Key::Backspace, KeyMods::default());
+    }
+    h.typ(&wp("D:\\data"));
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(h.row(0).contains("data"), "{all}");
+    assert!(all.contains("d.txt"), "{all}");
 }
 
 #[test]

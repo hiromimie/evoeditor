@@ -76,6 +76,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 | Alt+Z | 折り返しの切り替え |
 | Ctrl+Shift+P / Alt+P | コマンドパレット (Windows Terminal は Ctrl+Shift+P を自分で使うため、Alt+P も使えます) |
 | Ctrl+B | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
+| (ツリーの中で) Backspace / Alt+↑、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
 | F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
 | Ctrl+Q | 終了 |
 
