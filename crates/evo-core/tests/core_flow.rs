@@ -1562,3 +1562,98 @@ fn git_marks_branch_and_watch() {
     let out = h.done(&b, loaded("x\n"));
     assert!(job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).is_none());
 }
+
+/// 色付けの依頼のうち、最後のものの (簡易か、言語)。
+fn last_syntax(out: &[CoreEffect]) -> Option<(bool, &'static str)> {
+    out.iter().rev().find_map(|e| match e {
+        CoreEffect::Service(ServiceEffect::Syntax(evo_core::jobs::SyntaxRequest::Update {
+            lite,
+            language,
+            ..
+        })) => Some((*lite, *language)),
+        _ => None,
+    })
+}
+
+fn language_status(h: &H) -> Option<String> {
+    h.core.shell().status.iter().find_map(|s| match s {
+        StatusItem::Language { name, .. } => Some(name.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn large_files_switch_to_lite_highlighting() {
+    // 04 §9.5、ADR-0058: 2MB を超えたら簡易の色付け、10MB を超えたら色を付けない
+    let mut h = H::new();
+    let line = "{\"key\": [1, 2, 3], \"name\": \"value\"},\n";
+    let big = line.repeat(2 * 1024 * 1024 / line.len() + 10);
+    let load = open(&mut h, &wp("C:\\data\\big.json"), false);
+    let out = h.done(&load, loaded(&big));
+    assert_eq!(last_syntax(&out), Some((true, "json")));
+    assert_eq!(language_status(&h).as_deref(), Some("JSON (簡易)"));
+
+    // 2MB 以下に減らしても、開き直すまで簡易のまま
+    h.cmd("edit.select_all");
+    let out = h.key(KeyCode::Char('['), Modifiers::NONE);
+    assert_eq!(h.text(), "[");
+    assert_eq!(last_syntax(&out), Some((true, "json")));
+    assert_eq!(language_status(&h).as_deref(), Some("JSON (簡易)"));
+
+    // 言語を選び直すと、そのときの大きさで決め直す
+    let out = h.cmd_args(
+        "view.set_language",
+        Value::object([("language", Value::from("json"))]),
+    );
+    assert_eq!(last_syntax(&out), Some((false, "json")));
+    assert_eq!(language_status(&h).as_deref(), Some("JSON"));
+
+    // 2MB 以下の文書は構文の木
+    let load = open(&mut h, &wp("C:\\data\\small.json"), false);
+    let out = h.done(&load, loaded("{\"a\": 1}\n"));
+    assert_eq!(last_syntax(&out), Some((false, "json")));
+
+    // 10MB を超えると色を付けない
+    let huge = line.repeat(10 * 1024 * 1024 / line.len() + 10);
+    let load = open(&mut h, &wp("C:\\data\\huge.json"), false);
+    let out = h.done(&load, loaded(&huge));
+    assert_eq!(last_syntax(&out), None);
+    assert_eq!(language_status(&h), None);
+}
+
+#[test]
+fn long_lines_block_tree_but_not_lite() {
+    // ADR-0033、04 §9.5: 長い行のある文書は、木では色を付けず、簡易ではその行だけ付けない
+    let mut h = H::new();
+    let load = open(&mut h, &wp("C:\\data\\long.json"), false);
+    let JobOutcome::Loaded(mut l) = loaded("{\"a\": 1}\n") else {
+        panic!()
+    };
+    l.max_line_len = 200_000;
+    let out = h.done(&load, JobOutcome::Loaded(l));
+    assert_eq!(last_syntax(&out), None);
+    assert_eq!(language_status(&h), None);
+
+    let line = "{\"key\": [1, 2, 3], \"name\": \"value\"},\n";
+    let big = line.repeat(2 * 1024 * 1024 / line.len() + 10);
+    let load = open(&mut h, &wp("C:\\data\\long-big.json"), false);
+    let JobOutcome::Loaded(mut l) = loaded(&big) else {
+        panic!()
+    };
+    l.max_line_len = 200_000;
+    let out = h.done(&load, JobOutcome::Loaded(l));
+    assert_eq!(last_syntax(&out), Some((true, "json")));
+}
+
+#[test]
+fn lite_label_follows_ui_language() {
+    let mut h = H::with(Settings {
+        ui_language: evo_core::settings::UiLanguage::En,
+        ..Settings::default()
+    });
+    let line = "{\"key\": [1, 2, 3], \"name\": \"value\"},\n";
+    let big = line.repeat(2 * 1024 * 1024 / line.len() + 10);
+    let load = open(&mut h, &wp("C:\\data\\big.json"), false);
+    h.done(&load, loaded(&big));
+    assert_eq!(language_status(&h).as_deref(), Some("JSON (basic)"));
+}

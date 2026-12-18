@@ -182,6 +182,12 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     log::info!("evoeditor {} を起動", env!("CARGO_PKG_VERSION"));
 
     let lang = ui_lang(&settings.ui_language);
+    // コアが自分で作る文言 (状態表示の「(簡易)」。04 §9.5) のために、OS の言語に決めたものを渡す
+    let mut settings = settings;
+    settings.ui_language = match lang {
+        Lang::Ja => UiLanguage::Ja,
+        _ => UiLanguage::En,
+    };
     let measure = CellMeasure {
         ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
     };

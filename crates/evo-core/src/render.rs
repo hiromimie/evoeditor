@@ -585,10 +585,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if doc.title.is_none()
         && let Some((name, stopped)) = core.syntax_status(main)
     {
-        items.push(StatusItem::Language {
-            name: name.to_string(),
-            stopped,
-        });
+        items.push(StatusItem::Language { name, stopped });
     }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),

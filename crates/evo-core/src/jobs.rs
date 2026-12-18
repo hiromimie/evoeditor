@@ -90,6 +90,8 @@ pub enum SyntaxRequest {
         changes: Option<ChangeSet>,
         /// 色を求めるバイトの範囲
         range: std::ops::Range<usize>,
+        /// 構文の木を作らず、行ごとの字句解析で色を付ける (2MB を超える文書。04 §9.5、ADR-0058)
+        lite: bool,
     },
     /// 文書の木を捨てる (閉じた、色を付けなくなった)
     Close(DocId),

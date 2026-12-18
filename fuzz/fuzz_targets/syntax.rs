@@ -9,7 +9,9 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         return;
     };
     let langs = evo_syntax::LANGUAGES;
-    let lang = langs[sel as usize % langs.len()];
+    let lang = langs[(sel >> 1) as usize % langs.len()];
+    // 下の 1 ビットで、木の色付けと簡易の色付け (04 §9.5) を選ぶ
+    let lite = sel & 1 == 1;
     let text = Text::from_str(&String::from_utf8_lossy(rest));
     let mut e = evo_syntax::Engine::new();
     let len = text.len_bytes();
@@ -20,5 +22,6 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         text,
         changes: None,
         range: 0..len,
+        lite,
     });
 });
