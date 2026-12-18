@@ -601,9 +601,16 @@ impl Core {
 
     fn handle_ui(&mut self, e: Event, env: &Env<'_>) {
         match e {
-            Event::Key(k) => {
-                let chord = KeyChord::from_event(&k);
+            Event::Key(mut k) => {
                 let ctx = self.context();
+                // 変更の一覧では、日本語入力がオンのときの全角の空白も Space と同じにする (05 §2.8)
+                if k.code == evo_ui::KeyCode::Char('\u{3000}')
+                    && ctx == Context::Editor
+                    && self.git_context() == Some(Context::Changes)
+                {
+                    k.code = evo_ui::KeyCode::Char(' ');
+                }
+                let chord = KeyChord::from_event(&k);
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
                 // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
@@ -717,6 +724,19 @@ impl Core {
             }
             ImeEvent::Commit { text } => {
                 self.cur_view_mut().preedit = None;
+                if matches!(text.as_str(), " " | "\u{3000}")
+                    && self.context() == Context::Editor
+                    && self.git_context() == Some(Context::Changes)
+                {
+                    // 変更の一覧で、日本語入力が確定した空白は Space と同じにする (05 §2.8)
+                    let k = evo_ui::KeyEvent::new(
+                        evo_ui::KeyCode::Char(' '),
+                        evo_ui::Modifiers::default(),
+                    );
+                    self.handle_ui(Event::Key(k), env);
+                    self.redraw = true;
+                    return;
+                }
                 match self.context() {
                     Context::Editor if self.cur_view().source.is_some() => {
                         self.diff_edit(env, false, |c| {

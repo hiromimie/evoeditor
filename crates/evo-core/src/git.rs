@@ -668,6 +668,8 @@ impl Core {
         let in_list = matches!(self.cur_doc().git_doc, Some(GitDoc::Changes(_)));
         let (path, stage) = if in_list {
             let Some((path, staged)) = self.git_row() else {
+                // 見出しや空の行では、何に効くかを知らせる
+                self.info("notice-git-pick-file");
                 return;
             };
             (path, stage && !staged)
@@ -712,6 +714,7 @@ impl Core {
     /// `git.open_change`。今の行の変更の差分を開く。
     fn git_open_change(&mut self, env: &Env<'_>) {
         let Some((path, staged)) = self.git_row() else {
+            self.info("notice-git-pick-file");
             return;
         };
         let Some(repo) = self.git.repo.clone() else {
