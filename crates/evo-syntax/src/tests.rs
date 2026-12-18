@@ -16,6 +16,7 @@ fn update(
         text: text.clone(),
         changes,
         range: 0..text.len_bytes(),
+        lite: false,
     }
 }
 
@@ -209,6 +210,7 @@ fn range_limits_spans() {
             text: t,
             changes: None,
             range: 10..20,
+            lite: false,
         })
         .expect("結果");
     assert!(!r.spans.is_empty());
@@ -383,6 +385,7 @@ fn measure_1mb() {
         text: text.clone(),
         changes: None,
         range: 0..8000,
+        lite: false,
     };
     let res = e.handle(r).expect("結果");
     assert!(!res.timed_out);
@@ -405,6 +408,7 @@ fn measure_1mb() {
             text: text.clone(),
             changes: Some(cs),
             range: mid - 4000..mid + 4000,
+            lite: false,
         });
         worst = worst.max(t.elapsed());
     }
@@ -418,6 +422,7 @@ fn measure_1mb() {
         text: Text::from_str(&src),
         changes: None,
         range: 0..8000,
+        lite: false,
     });
     println!("2つ目の木: {} KB", rss().saturating_sub(before2) / 1024);
 }
@@ -434,4 +439,37 @@ fn bash_survives_non_ascii_after_brace() {
         let t = Text::from_str(s);
         Engine::new().handle(update(1, 0, "bash", &t, None));
     }
+}
+
+/// `lite` の依頼は木を作らずに行ごとの字句解析で色を付け、木の文書と入れ替わる (04 §9.5)。
+#[test]
+fn lite_requests_use_line_lexer() {
+    let src = "fn main() { let s = \"a\"; } // c\n";
+    let t = Text::from_str(src);
+    let mut e = Engine::new();
+    let lite = |text: &Text, changes| SyntaxRequest::Update {
+        doc: DocId(1),
+        version: 1,
+        language: "rust",
+        text: text.clone(),
+        changes,
+        range: 0..text.len_bytes(),
+        lite: true,
+    };
+    let r = e.handle(lite(&t, None)).expect("結果");
+    assert!(!r.timed_out);
+    assert_eq!(name_at(src, &r.spans, "fn").as_deref(), Some("keyword"));
+    assert_eq!(name_at(src, &r.spans, "// c").as_deref(), Some("comment"));
+    assert_eq!(e.len(), 1);
+    // 変更を渡しても同じ文書として続く
+    let (t2, cs) = apply(&t, &[(0, 0, "/* ".to_string())]);
+    let r = e.handle(lite(&t2, Some(cs))).expect("結果");
+    let s2 = t2.to_string_lossless();
+    assert_eq!(name_at(&s2, &r.spans, "fn").as_deref(), Some("comment"));
+    assert_eq!(e.len(), 1);
+    // 木の依頼に戻すと簡易の文書は捨てる
+    e.handle(update(1, 2, "rust", &t, None)).expect("結果");
+    assert_eq!(e.len(), 1);
+    e.handle(SyntaxRequest::Close(DocId(1)));
+    assert!(e.is_empty());
 }

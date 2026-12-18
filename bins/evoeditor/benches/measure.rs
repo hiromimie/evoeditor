@@ -54,6 +54,37 @@ fn generate(path: &Path, size: usize, lines: bool) {
     f.flush().expect("書ける");
 }
 
+/// 簡易の色付けの測定用に、Rust か JSON のそれらしい本文を `size` バイトほど書く。
+fn generate_code(path: &Path, size: usize, json: bool) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() as usize >= size) {
+        return;
+    }
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("作れる"));
+    let mut written = 0;
+    let mut i = 0usize;
+    if json {
+        f.write_all(b"[\n").expect("書ける");
+    }
+    while written < size {
+        let l = if json {
+            format!(
+                "  {{\"id\": {i}, \"name\": \"日本語 {i}\", \"ok\": true, \"tags\": [\"a\", \"b\"], \"v\": 1.5e3}},\n"
+            )
+        } else {
+            format!(
+                "/// 説明 {i}\npub fn f{i}(x: u32) -> String {{ /* c */ let s = \"日本語 {i}\\n\"; format!(\"{{s}}{{x}}\") }}\n"
+            )
+        };
+        f.write_all(l.as_bytes()).expect("書ける");
+        written += l.len();
+        i += 1;
+    }
+    if json {
+        f.write_all(b"  {}\n]\n").expect("書ける");
+    }
+    f.flush().expect("書ける");
+}
+
 struct ChanWaker(Mutex<mpsc::Sender<()>>);
 
 impl Waker for ChanWaker {
@@ -456,6 +487,49 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        "lite-10mb-rs" | "lite-10mb-json" | "lite-10mb-rs-off" | "lite-10mb-json-off" => {
+            // 簡易の色付け (v0.4.2、04 §9.5、ADR-0058)。色付けを裏のスレッドでなくその場で
+            // 走らせ、入力のたびの時間に色を求める時間を含める。`-off` は色付けをしない比べ用
+            let json = name.contains("json");
+            let p = dir.join(if json {
+                "lite-10mb.json"
+            } else {
+                "lite-10mb.rs"
+            });
+            generate_code(&p, 10 * MB - 512 * 1024, json);
+            let settings = Settings {
+                syntax_enabled: !name.ends_with("-off"),
+                ..Settings::default()
+            };
+            let t = Instant::now();
+            let mut r = Run::with(settings);
+            r.app.disable_job_threads();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            let _ = r.view();
+            let first = t.elapsed();
+            let colored = r
+                .view()
+                .lines
+                .iter()
+                .any(|l| l.segments.iter().any(|s| !s.decorations.is_empty()));
+            let size = std::fs::metadata(&p).map_or(0, |m| m.len() as usize);
+            let (jump, worst) = edit_middle(&mut r, size);
+            r.frame();
+            println!(
+                "| 10MB の {} を開く (簡易の色付け{}) | 最初の色まで {}、中ほどへ移る {}、中ほどの入力のたび 最大 {} | {} |",
+                if json { "JSON" } else { "Rust" },
+                if !name.ends_with("-off") {
+                    if colored { "" } else { "、色なし!" }
+                } else {
+                    "なし"
+                },
+                ms(first),
+                ms(jump),
+                ms(worst),
+                mem()
+            );
+        }
         "project-search" => {
             let mut r = Run::new();
             open_repo(&mut r);
@@ -493,6 +567,9 @@ fn main() {
         "folder-git",
         "syntax-1mb",
         "project-search",
+        "lite-10mb-rs",
+        "lite-10mb-rs-off",
+        "lite-10mb-json",
     ];
     if args.iter().any(|a| a == "--1gb") {
         list.push("1gb");

@@ -3,8 +3,10 @@
 //! tree-sitter はこのクレートの中だけで使う。文書ごとの木を [`Engine`] が持ち、
 //! 依頼 ([`SyntaxRequest`]) を受けて、差分で解析し直し、範囲の色 ([`SyntaxResult`]) を返す。
 //! [`spawn`] は [`Engine`] を専用のスレッドで回す。
+//! 2MB を超える文書は、木を作らずに行ごとの字句解析で色を付ける (`lite`、04 §9.5、ADR-0058)。
 
 mod grammar;
+mod lite;
 
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
@@ -34,6 +36,8 @@ struct DocTree {
 /// 文書ごとの木を持ち、依頼を処理する。
 pub struct Engine {
     docs: HashMap<DocId, DocTree>,
+    /// 簡易の色付けの文書 (04 §9.5)
+    lites: HashMap<DocId, lite::LiteDoc>,
     parser: Parser,
     cursor: QueryCursor,
     timeout: Duration,
@@ -58,6 +62,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             docs: HashMap::new(),
+            lites: HashMap::new(),
             parser: Parser::new(),
             cursor: QueryCursor::new(),
             timeout: PARSE_TIMEOUT,
@@ -69,14 +74,14 @@ impl Engine {
         self.timeout = timeout;
     }
 
-    /// 持っている木の数。
+    /// 持っている文書の数 (木と簡易の色付け)。
     pub fn len(&self) -> usize {
-        self.docs.len()
+        self.docs.len() + self.lites.len()
     }
 
-    /// 木を持っていないか。
+    /// 文書を持っていないか。
     pub fn is_empty(&self) -> bool {
-        self.docs.is_empty()
+        self.docs.is_empty() && self.lites.is_empty()
     }
 
     /// 依頼を処理する。色を求めたら結果を返す。
@@ -90,6 +95,7 @@ impl Engine {
         match req {
             SyntaxRequest::Close(doc) => {
                 self.docs.remove(&doc);
+                self.lites.remove(&doc);
                 None
             }
             SyntaxRequest::Update {
@@ -99,7 +105,37 @@ impl Engine {
                 text,
                 changes,
                 range,
+                lite: true,
             } => {
+                self.docs.remove(&doc);
+                self.receive_lite(doc, language, text, changes);
+                if !compute {
+                    return None;
+                }
+                let spans = self
+                    .lites
+                    .get_mut(&doc)
+                    .map(|d| d.highlight(range.clone()))
+                    .unwrap_or_default();
+                let len = self.lites.get(&doc).map_or(0, |d| d.text.len_bytes());
+                Some(SyntaxResult {
+                    doc,
+                    version,
+                    range: range.start.min(len)..range.end.min(len),
+                    spans,
+                    timed_out: false,
+                })
+            }
+            SyntaxRequest::Update {
+                doc,
+                version,
+                language,
+                text,
+                changes,
+                range,
+                lite: false,
+            } => {
+                self.lites.remove(&doc);
                 self.receive(doc, language, text, changes);
                 if !compute {
                     return None;
@@ -107,6 +143,28 @@ impl Engine {
                 Some(self.compute(doc, version, range))
             }
             _ => None,
+        }
+    }
+
+    /// 簡易の色付けの本文と変更を受け取る。
+    fn receive_lite(
+        &mut self,
+        doc: DocId,
+        language: &'static str,
+        text: Text,
+        changes: Option<ChangeSet>,
+    ) {
+        match (self.lites.get_mut(&doc), changes) {
+            (Some(d), Some(cs)) if d.language == language => d.edit(text, &cs),
+            (Some(d), None) if d.language == language => d.reset(text),
+            _ => match lite::LiteDoc::new(language, text) {
+                Some(d) => {
+                    self.lites.insert(doc, d);
+                }
+                None => {
+                    self.lites.remove(&doc);
+                }
+            },
         }
     }
 

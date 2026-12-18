@@ -17,8 +17,8 @@ const MARGIN_SCREENS: usize = 2;
 
 /// 1回に色を求める範囲の上限 (バイト)。
 const MAX_RANGE_BYTES: usize = 1024 * 1024;
-/// 色を付ける文書の大きさの上限。構文の木は本文の数十倍になるので、大きいファイルの上限
-/// (ADR-0033) より小さくする (ADR-0055)。
+/// 構文の木で色を付ける文書の大きさの上限。構文の木は本文の数十倍になるので、大きいファイルの
+/// 上限 (ADR-0033) より小さくする (ADR-0055)。超えた文書は簡易の色付けにする (04 §9.5、ADR-0058)。
 pub(crate) const SYNTAX_MAX_BYTES: usize = 2 * 1024 * 1024;
 
 /// スレッドに送った本文の版。
@@ -27,6 +27,7 @@ pub(crate) struct Sent {
     version: u64,
     epoch: u64,
     language: &'static str,
+    lite: bool,
 }
 
 /// 文書ごとの色付けの状態。
@@ -42,8 +43,13 @@ pub(crate) struct SyntaxState {
     sent: Option<Sent>,
     /// 解析を時間の上限で打ち切った (言語か本文を丸ごと変えるまで、色を付けない)
     pub timed_out: bool,
-    /// 大きすぎて色を付けない (ADR-0033 の上限。読み込みのときに決める)
+    /// 大きすぎて色を付けない (ADR-0033 の 10MB。読み込みのときと、編集で超えたときに決める)
     pub too_large: bool,
+    /// 読み込んだときに 1行 10万バイトを超える行があった (ADR-0033)。構文の木では色を付けない。
+    /// 簡易の色付けでは、その行だけ色を付けない (04 §9.5)
+    pub long_lines: bool,
+    /// 簡易の色付けにした (2MB を超えた。開き直すか言語を選び直すまで続ける。04 §9.5)
+    pub lite: bool,
 }
 
 impl SyntaxState {
@@ -131,25 +137,42 @@ pub(crate) fn map_spans(spans: &mut Vec<SyntaxSpan>, cs: &ChangeSet) {
 }
 
 impl Core {
-    /// 文書に色を付けるなら、その言語の名前 (04 §9.3)。
-    fn syntax_language(&self, d: &Document) -> Option<&'static str> {
+    /// 文書に色を付けるなら、その言語の名前と、簡易の色付けにするか (04 §9.3、§9.5)。
+    fn syntax_language(&self, d: &Document) -> Option<(&'static str, bool)> {
         let lang = d.language?;
+        let len = d.text.len_bytes();
         let ok = self.settings.syntax_enabled
             && !d.syntax.too_large
             && !d.syntax.timed_out
             && !d.is_loading()
             && !d.is_diff()
-            && d.text.len_bytes() <= SYNTAX_MAX_BYTES;
-        ok.then_some(lang.id)
+            && len <= crate::LARGE_FILE_BYTES;
+        if !ok {
+            return None;
+        }
+        let lite = d.syntax.lite || len > SYNTAX_MAX_BYTES;
+        if !lite && d.syntax.long_lines {
+            return None;
+        }
+        Some((lang.id, lite))
     }
 
     /// 状態表示の言語 (表示名と、打ち切ったか)。色を付けていなければ `None` (05 §7.3)。
-    pub(crate) fn syntax_status(&self, d: &Document) -> Option<(&'static str, bool)> {
+    /// 簡易の色付けなら、名前の後に「(簡易)」を付ける (境界型を変えないため、名前の文字列に入れる)。
+    pub(crate) fn syntax_status(&self, d: &Document) -> Option<(String, bool)> {
         let lang = d.language?;
         if d.syntax.timed_out {
-            return Some((lang.label, true));
+            return Some((lang.label.to_string(), true));
         }
-        self.syntax_language(d).map(|_| (lang.label, false))
+        let (_, lite) = self.syntax_language(d)?;
+        if !lite {
+            return Some((lang.label.to_string(), false));
+        }
+        let mark = match self.settings.ui_language {
+            crate::settings::UiLanguage::En => "basic",
+            _ => "簡易",
+        };
+        Some((format!("{} ({mark})", lang.label), false))
     }
 
     /// 文書を見せているビューの、見えている行の範囲と、前後に広げた範囲 (バイト)。
@@ -196,8 +219,19 @@ impl Core {
     pub(crate) fn sync_syntax(&mut self) {
         let ids: Vec<DocId> = self.docs.keys().copied().collect();
         for id in ids {
+            // 編集で大きさの境目を越えたら、そこで切り替える (04 §9.5)
             let d = &self.docs[&id];
-            let Some(language) = self.syntax_language(d) else {
+            let len = d.text.len_bytes();
+            if d.language.is_some() && !d.is_loading() {
+                let st = &mut self.docs.get_mut(&id).expect("文書がある").syntax;
+                if len > crate::LARGE_FILE_BYTES {
+                    st.too_large = true;
+                } else if len > SYNTAX_MAX_BYTES {
+                    st.lite = true;
+                }
+            }
+            let d = &self.docs[&id];
+            let Some((language, lite)) = self.syntax_language(d) else {
                 if d.syntax.sent.is_some() || !d.syntax.spans.is_empty() {
                     let st = &mut self.docs.get_mut(&id).expect("文書がある").syntax;
                     let was_sent = st.sent.take().is_some();
@@ -211,9 +245,9 @@ impl Core {
             };
             let Some((need, want)) = self.syntax_interest(id) else {
                 // 見えていない文書の木は捨てる (木は本文の数十倍の大きさになる。ADR-0039)。
-                // 色は残し、前に出したときに全体を解析し直す
+                // 色は残し、前に出したときに全体を解析し直す。簡易の色付けは目印だけなので残す
                 let st = &mut self.docs.get_mut(&id).expect("文書がある").syntax;
-                if st.sent.take().is_some() {
+                if st.sent.is_some_and(|s| !s.lite) && st.sent.take().is_some() {
                     st.pending = None;
                     self.emit(ServiceEffect::Syntax(SyntaxRequest::Close(id)));
                 }
@@ -225,6 +259,7 @@ impl Core {
                 version: d.version,
                 epoch: d.text_epoch,
                 language,
+                lite,
             };
             let inside = |r: &Range<usize>| r.start <= need.start && need.end <= r.end;
             let fresh = st.sent == Some(cur);
@@ -233,7 +268,7 @@ impl Core {
             }
             // 前に送った版からの変更 (同じ言語で、本文を丸ごと差し替えていなければ)
             let changes = match st.sent {
-                Some(s) if s.epoch == cur.epoch && s.language == language => d
+                Some(s) if s.epoch == cur.epoch && s.language == language && s.lite == lite => d
                     .changes_since(s.version)
                     .map(|cs| cs.into_iter().cloned().reduce(|a, b| a.compose(&b))),
                 _ => None,
@@ -253,6 +288,7 @@ impl Core {
                 text: d.text.clone(),
                 changes,
                 range: want.clone(),
+                lite,
             };
             let st = &mut self.docs.get_mut(&id).expect("文書がある").syntax;
             st.sent = Some(cur);
@@ -318,6 +354,8 @@ impl Core {
         let d = self.shown_mut();
         d.language_fixed = true;
         d.syntax.timed_out = false;
+        // 選び直したときは、そのときの大きさで決め直す (04 §9.5)
+        d.syntax.lite = false;
         self.set_language(id, lang);
     }
 }

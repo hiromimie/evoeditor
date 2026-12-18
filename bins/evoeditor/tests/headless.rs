@@ -63,7 +63,14 @@ impl Harness {
         let mut app = App::new(AppOptions {
             fs: dyn_fs,
             dirs,
-            settings: Settings::default(),
+            // 表示の言語は、実行ファイルと同じく Core にも伝える
+            settings: Settings {
+                ui_language: match lang {
+                    Lang::Ja => evo_app::UiLanguage::Ja,
+                    _ => evo_app::UiLanguage::En,
+                },
+                ..Settings::default()
+            },
             binds: Vec::new(),
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
@@ -422,10 +429,10 @@ fn syntax_colors_are_drawn() {
 }
 
 #[test]
-fn syntax_skips_documents_over_2mb() {
+fn syntax_is_lite_for_documents_over_2mb() {
     use evo_tui::screen::Color;
     let mut h = Harness::new(Lang::En, 60, 10);
-    // 2MB を超える Rust の本文 (ADR-0055)
+    // 2MB を超える Rust の本文は、木を作らずに簡易の色付けにする (ADR-0055、ADR-0058)
     let line = "fn f() {}\n";
     let text = line.repeat(2 * 1024 * 1024 / line.len() + 1);
     h.send(vec![TermEvent::Paste(text)]);
@@ -437,8 +444,9 @@ fn syntax_skips_documents_over_2mb() {
     let scr = h.fe.screen().unwrap();
     let row0 = scr.row_text(0);
     let x = row0.find("fn").unwrap() as u16;
-    assert_ne!(scr.cell(x, 0).unwrap().style.fg, Color::Blue, "{row0:?}");
-    assert!(!h.row(9).contains("Rust"), "{:?}", h.row(9));
+    assert_eq!(scr.cell(x, 0).unwrap().style.fg, Color::Blue, "{row0:?}");
+    let status = h.row(9);
+    assert!(status.contains("Rust (basic)"), "{status:?}");
 }
 
 impl Harness {

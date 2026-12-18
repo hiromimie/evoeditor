@@ -153,8 +153,8 @@ impl Core {
         let main = self.main_id();
         let lang = self.language_for(&self.docs[&main], &l.text);
         let default_eol = self.settings.for_language(lang.map(|x| x.id)).eol_default;
-        let large =
-            l.text.len_bytes() > crate::LARGE_FILE_BYTES || l.max_line_len > LONG_LINE_BYTES;
+        let large = l.text.len_bytes() > crate::LARGE_FILE_BYTES;
+        let long_lines = l.max_line_len > LONG_LINE_BYTES;
         let roundtrip = l
             .roundtrip_error
             .map(|pos| crate::render::line_col(&l.text, pos));
@@ -168,6 +168,7 @@ impl Core {
         d.low_confidence = l.low_confidence;
         d.state = DocState::Ready;
         d.syntax.too_large = large;
+        d.syntax.long_lines = long_lines;
         d.ignored_external = None;
         d.read_only = if let Some((line, column)) = roundtrip {
             Some(ReadOnly::RoundTrip { line, column })
