@@ -40,7 +40,7 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.2.0-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.2.1-x86_64-pc-windows-msvc.zip
 ```
 
 ### Windows の SmartScreen の警告について
