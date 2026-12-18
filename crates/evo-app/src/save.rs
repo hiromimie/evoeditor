@@ -435,7 +435,7 @@ fn save_direct(
     let marker = markers.join(format!("{}.marker", crate::util::random_hex()));
     let body = marker_body(target, &bak, old_hash, new_hash);
     if fs.create_dir_all(markers, true).is_err()
-        || write_atomic(fs, &marker, body.as_bytes(), false).is_err()
+        || write_atomic(fs, &marker, body.as_bytes(), false, true).is_err()
     {
         let _ = fs.remove(&bak);
         return Err(plain("save-failed-marker", true));

@@ -202,6 +202,11 @@ pub trait FileSystem: Send + Sync {
     fn final_path(&self, path: &Path) -> FsResult<PathBuf>;
     /// EFS で暗号化する。対応しなければ何もしない。
     fn encrypt(&self, path: &Path) -> FsResult<()>;
+    /// 本人だけが読み書きできるようにする (Linux のスワップのファイル 0600。06 §9.2)。
+    fn make_private(&self, path: &Path) -> FsResult<()> {
+        let _ = path;
+        Ok(())
+    }
 }
 
 /// 予約名か、末尾が点か空白の名前か (06 §3.1)。
@@ -351,8 +356,14 @@ impl FileSystem for OsFs {
             if !target.exists() {
                 return Err(FsError::new(FsErrorKind::NotFound));
             }
-            std::fs::hard_link(target, backup)?;
+            // 元のパーミッションと所有者を引き継ぐ (06 §9.2)
+            crate::unix_sys::copy_mode_owner(target, replacement)?;
+            // 旧版はハードリンクで残す。リンクを作れないファイルシステムでは写す
+            if std::fs::hard_link(target, backup).is_err() {
+                std::fs::copy(target, backup)?;
+            }
             std::fs::rename(replacement, target)?;
+            crate::unix_sys::sync_dir(target);
             Ok(())
         }
     }
@@ -368,7 +379,9 @@ impl FileSystem for OsFs {
             if !overwrite && to.exists() {
                 return Err(FsError::new(FsErrorKind::Exists));
             }
-            Ok(std::fs::rename(from, to)?)
+            std::fs::rename(from, to)?;
+            crate::unix_sys::sync_dir(to);
+            Ok(())
         }
     }
 
@@ -396,8 +409,10 @@ impl FileSystem for OsFs {
         }
         #[cfg(not(windows))]
         {
-            let _ = private;
-            match std::fs::create_dir(path) {
+            use std::os::unix::fs::DirBuilderExt;
+            // 本人だけのフォルダは 0700 (06 §9.2)
+            let mode = if private { 0o700 } else { 0o777 };
+            match std::fs::DirBuilder::new().mode(mode).create(path) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
                 r => Ok(r?),
             }
@@ -466,6 +481,19 @@ impl FileSystem for OsFs {
         }
         #[cfg(not(windows))]
         {
+            let _ = path;
+            Ok(())
+        }
+    }
+
+    fn make_private(&self, path: &Path) -> FsResult<()> {
+        #[cfg(not(windows))]
+        {
+            Ok(crate::unix_sys::make_private(path)?)
+        }
+        #[cfg(windows)]
+        {
+            // 置き場所のフォルダの DACL で守る (04 §6)
             let _ = path;
             Ok(())
         }

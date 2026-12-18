@@ -52,10 +52,20 @@ pub fn parse_side_file(path: &Path) -> Option<(PathBuf, bool)> {
 }
 
 /// 尋ねない版の書き込み。置き換えに失敗したら元を残す (04 §5.5)。
-pub fn write_atomic(fs: &dyn FileSystem, path: &Path, bytes: &[u8], encrypt: bool) -> FsResult<()> {
+/// `private` は本人だけが読めるファイルにする (Linux のスワップと印。06 §9.2)。
+pub fn write_atomic(
+    fs: &dyn FileSystem,
+    path: &Path,
+    bytes: &[u8],
+    encrypt: bool,
+    private: bool,
+) -> FsResult<()> {
     let tmp = side_file(path, "tmp");
     let r = (|| {
         let mut h = fs.create_new(&tmp)?;
+        if private {
+            fs.make_private(&tmp)?;
+        }
         h.write_all(bytes)?;
         h.flush()?;
         drop(h);

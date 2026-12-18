@@ -38,6 +38,14 @@ windows-sys = { version = "0.101.0", features = [
 
 [target.'cfg(not(windows))'.dependencies]
 crossterm = { version = "0.29.0", default-features = false, features = ["events", "bracketed-paste"] }
+# SIGHUP と SIGTERM (06 §9.2)。crossterm が使う版と同じ
+signal-hook = { version = "0.3.18", default-features = false, features = ["iterator"] }
+# statfs、fchown、プロセスの情報 (06 §9.2)。signal-hook と crossterm が使う版と同じ
+libc = "0.2.191"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# X11 と Wayland のクリップボード (06 §9.2)。画像は使わない
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
 # unsafe はこのクレートだけに置く (06 §2)。すべてに // SAFETY: を付ける。
 [lints.rust]

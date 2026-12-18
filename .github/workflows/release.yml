@@ -1,6 +1,7 @@
 # リリース (09 §4 の release、06 §7、ADR-0037、ADR-0047)。
 # タグ vX.Y.Z (数字だけ。v0.1.0-alpha.N などの印のタグでは動かない) で、
-# +crt-static のビルド、ポータブル版の zip、SHA256SUMS を作り、GitHub Releases に下書きを作る。
+# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、SHA256SUMS を作り、
+# GitHub Releases に下書きを作る。
 # 公開は、手元で zip を確かめてから人が行う。v0.1 はコード署名をしない (ADR-0051)。
 name: release
 
@@ -17,7 +18,45 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Linux の静的なビルドと tar.gz (09 §4 の release-linux、06 §9.1)
+  release-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: タグとクレートの版が同じかを確かめる
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "evoeditor") | .version')
+          test "$tag" = "$ver" || { echo "タグ $tag とクレートの版 $ver が違う"; exit 1; }
+      - run: cargo test --workspace --locked
+      - run: cargo build --release -p evoeditor --locked --target x86_64-unknown-linux-musl
+      - name: 静的にリンクされているかを確かめる
+        run: |
+          file target/x86_64-unknown-linux-musl/release/evoeditor | tee /dev/stderr | grep -q "static"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
+      - name: tar.gz を作る
+        run: |
+          name="evoeditor-${GITHUB_REF_NAME}-x86_64-unknown-linux-musl"
+          mkdir -p "dist/$name"
+          cp target/x86_64-unknown-linux-musl/release/evoeditor "dist/$name/"
+          strip "dist/$name/evoeditor"
+          cp LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES README.md "dist/$name/"
+          tar -C dist --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   release:
+    needs: release-linux
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -38,6 +77,10 @@ jobs:
         with:
           tool: cargo-about
       - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
       - name: zip と SHA256SUMS を作る
         shell: pwsh
         run: |
@@ -50,9 +93,14 @@ jobs:
           Set-Content -Path "$dir/evoeditor-config/.keep" -Value "" -NoNewline
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           Push-Location dist
-          $h = (Get-FileHash -Algorithm SHA256 "$name.zip").Hash.ToLower()
+          # zip と tar.gz を1つの SHA256SUMS にまとめる (ADR-0054)。
           # 改行は LF にする (sha256sum -c で確かめられるように)
-          [IO.File]::WriteAllText("$PWD/SHA256SUMS", "$h  $name.zip`n")
+          $sums = ""
+          foreach ($f in (Get-ChildItem *.zip, *.tar.gz | Sort-Object Name)) {
+            $h = (Get-FileHash -Algorithm SHA256 $f.Name).Hash.ToLower()
+            $sums += "$h  $($f.Name)`n"
+          }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS", $sums)
           Pop-Location
       - name: 下書きを作る
         env:
@@ -61,4 +109,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" --draft --verify-tag `
             --title "evoeditor ${{ github.ref_name }}" --notes "(ノートを書く)" `
-            (Get-ChildItem dist/*.zip).FullName dist/SHA256SUMS
+            (Get-ChildItem dist/*.zip, dist/*.tar.gz).FullName dist/SHA256SUMS

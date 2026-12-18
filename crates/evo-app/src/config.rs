@@ -491,6 +491,7 @@ pub fn load_from(
                     &dir.join(CONFIG_FILE),
                     CONFIG_TEMPLATE.as_bytes(),
                     false,
+                    false,
                 );
             }
             Settings::default()

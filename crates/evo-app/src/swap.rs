@@ -224,7 +224,7 @@ fn run(
                     .is_some_and(|m| m.encrypted);
                 let bytes = encode_swap(&meta, version, &text, me);
                 let ok = fs.create_dir_all(dir, true).is_ok()
-                    && write_atomic(fs, &file, &bytes, encrypt).is_ok();
+                    && write_atomic(fs, &file, &bytes, encrypt, true).is_ok();
                 if ok {
                     if let Some(old) = written.get(&doc)
                         && old.file != file
@@ -268,7 +268,7 @@ pub fn mark_open(fs: &dyn FileSystem, dir: &Path, path: &Path, me: ProcessIdenti
     release_open_marks(fs, dir, me);
     let name = format!("{}-{}-{}.{OPEN_EXT}", path_key(path), me.pid, me.created);
     if fs.create_dir_all(dir, true).is_ok() {
-        let _ = write_atomic(fs, &dir.join(name), b"", false);
+        let _ = write_atomic(fs, &dir.join(name), b"", false, true);
     }
 }
 
