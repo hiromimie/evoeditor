@@ -17,6 +17,41 @@ struct Harness {
 }
 
 impl Harness {
+    /// 本物のファイルシステムを使う (Git の試験。設定の場所は `base` の下)。
+    fn os(base: &std::path::Path, w: u16, h: u16) -> Self {
+        let dyn_fs: Arc<dyn FileSystem> = Arc::new(evo_platform::OsFs::new());
+        let dirs = Dirs::at(base.join("config"), base.join("local"));
+        evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
+        let mut app = App::new(AppOptions {
+            fs: dyn_fs,
+            dirs,
+            settings: Settings::default(),
+            binds: Vec::new(),
+            warnings: Vec::new(),
+            capabilities: Capabilities::default(),
+            clock: Box::new(Instant::now),
+        });
+        app.disable_job_threads();
+        let tr = evo_tui::Translator::new(Lang::Ja);
+        let labels = app
+            .label_ids()
+            .into_iter()
+            .map(|id| {
+                let t = tr.id(&id);
+                (id, t)
+            })
+            .collect();
+        app.set_labels(labels);
+        let fe = Frontend::new(Lang::Ja, CellMeasure::default(), w, h);
+        let mut hs = Self {
+            app,
+            fe,
+            fs: Arc::new(FakeFs::new()),
+        };
+        hs.render();
+        hs
+    }
+
     fn new(lang: Lang, w: u16, h: u16) -> Self {
         let fs = Arc::new(FakeFs::new());
         fs.mkdir("C:\\app\\evoeditor-config");
@@ -425,6 +460,16 @@ impl Harness {
 }
 
 /// 試験のパスを OS の書き方にする (Linux では `C:\\` を `/` に)。
+/// ボリュームの一番上 (Linux では末尾の `/` を付けない)。
+fn vol(p: &str) -> String {
+    let v = wp(p);
+    if v.len() > 1 {
+        v.trim_end_matches('/').to_owned()
+    } else {
+        v
+    }
+}
+
 fn wp(p: &str) -> String {
     if cfg!(windows) {
         p.to_owned()
@@ -502,10 +547,25 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Up, KeyMods::ALT);
     h.pump();
     assert!(h.row(0).contains(&wp("C:\\")), "{}", h.all());
-    // 一番上では何もせずに知らせる
+    // 一番上ではドライブの一覧を出す。ラベルは後から読む
+    h.fs.add_volume(vol("C:\\"), evo_platform::VolumeKind::Fixed, Some("System"));
+    h.fs.add_volume(
+        vol("D:\\"),
+        evo_platform::VolumeKind::Removable,
+        Some("USB"),
+    );
     h.key(Key::Backspace, KeyMods::default());
     h.pump();
-    assert!(h.all().contains("no folder above"), "{}", h.all());
+    let all = h.all();
+    assert!(h.row(0).contains("Drives"), "{all}");
+    assert!(h.row(1).contains("System (disk)"), "{all}");
+    assert!(h.row(2).contains("USB (removable)"), "{all}");
+    // 選んだドライブを根にする
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("data"), "{}", h.all());
+    assert!(!h.row(0).contains("Drives"), "{}", h.all());
     // ツリーの中の Ctrl+O で別のドライブを根にする
     h.key(Key::Char('o'), KeyMods::CTRL);
     for _ in 0..10 {
@@ -559,4 +619,387 @@ fn file_tree_creates_and_renames() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("already exists"), "{}", h.all());
+}
+
+#[test]
+fn file_tree_moves_and_deletes() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    h.fs.add_volume(vol("C:\\"), evo_platform::VolumeKind::Fixed, Some(""));
+    h.fs.add_volume(vol("D:\\"), evo_platform::VolumeKind::Network, Some(""));
+    h.fs.set_no_trash(vol("D:\\"));
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"a\n");
+    h.fs.mkdir(wp("C:\\work\\p\\sub"));
+    h.fs.put(wp("C:\\work\\p\\z.txt"), b"z\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // a.txt を開いてから、切り取って sub へ貼り付ける。文書のパスも付け替わる
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.pump();
+    h.key(Key::Char('x'), KeyMods::CTRL);
+    assert!(h.all().contains("Cut"), "{}", h.all());
+    h.key(Key::Up, KeyMods::default());
+    h.key(Key::Char('v'), KeyMods::CTRL);
+    h.pump();
+    assert!(
+        h.fs.get(wp("C:\\work\\p\\sub\\a.txt")).is_some(),
+        "{}",
+        h.all()
+    );
+    assert!(h.fs.get(wp("C:\\work\\p\\a.txt")).is_none());
+    h.command("tree.reveal_active", Value::Null);
+    assert!(h.row(2).contains("a.txt"), "{}", h.all());
+    // コピーして元のフォルダへ貼り付ける
+    h.key(Key::Char('c'), KeyMods::CTRL);
+    h.key(Key::End, KeyMods::default());
+    h.key(Key::Char('v'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.fs.get(wp("C:\\work\\p\\a.txt")).is_some(), "{}", h.all());
+    // 削除はごみ箱へ。開いている文書のタブは残る
+    h.key(Key::Home, KeyMods::default());
+    h.key(Key::Delete, KeyMods::default());
+    assert!(h.all().contains("to the trash?"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(
+        h.fs.trashed(),
+        [std::path::PathBuf::from(wp("C:\\work\\p\\sub"))],
+        "{}",
+        h.all()
+    );
+    // ごみ箱がない場所では、完全に消えることを確かめる
+    h.fs.put(wp("D:\\x.txt"), b"x\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(vol("D:\\").as_str()))]),
+    );
+    h.key(Key::Delete, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("Delete it permanently?"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.fs.get(wp("D:\\x.txt")).is_none(), "{}", h.all());
+    assert!(h.all().contains("Deleted"), "{}", h.all());
+}
+
+#[test]
+fn project_search_lists_and_opens_results() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 14);
+    h.fs.mkdir(wp("C:\\work\\p\\.git"));
+    h.fs.put(wp("C:\\work\\p\\.gitignore"), b"out/\n");
+    h.fs.put(
+        wp("C:\\work\\p\\a.txt"),
+        b"one\nneedle here\nthree needle\n",
+    );
+    h.fs.put(wp("C:\\work\\p\\src\\b.rs"), b"fn needle() {}\n");
+    h.fs.put(wp("C:\\work\\p\\out\\c.txt"), b"needle\n");
+    h.fs.put(wp("C:\\work\\p\\bin.dat"), b"needle\0\0\0");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // 開いている文書は保存前の本文で探す
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.typ("needle ");
+    h.key(
+        Key::Char('F'),
+        KeyMods {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        },
+    );
+    assert!(h.all().contains("Find in Project"), "{}", h.all());
+    for _ in 0..10 {
+        h.key(Key::Backspace, KeyMods::default());
+    }
+    h.typ("needle");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("a.txt (3)"), "{all}");
+    assert!(all.contains("     1: needle one"), "{all}");
+    assert!(all.contains("     3: three needle"), "{all}");
+    assert!(all.contains(&format!("{} (1)", wp("src\\b.rs"))), "{all}");
+    // .gitignore に当たるものとバイナリは探さない
+    assert!(
+        !all.contains("c.txt (") && !all.contains("bin.dat ("),
+        "{all}"
+    );
+    assert!(all.contains("4 results in 2 files"), "{all}");
+    // 結果の行で Enter を押すと、その位置を開く
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(h.row(13).contains("a.txt [Modified]"), "{all}");
+    assert!(all.contains("Ln 3, Col 7"), "{all}");
+    // 除外するものも探す。ファイル名で絞る
+    h.command("search.toggle_include_ignored", Value::Null);
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from("needle")),
+            ("files", Value::from("*.txt")),
+        ]),
+    );
+    let all = h.all();
+    assert!(all.contains("c.txt (1)") && !all.contains("b.rs"), "{all}");
+    // 開いていないファイルは、読み終えてから位置へ動かす
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from("needle(")),
+            ("files", Value::from("*.rs")),
+        ]),
+    );
+    assert!(h.all().contains("1 results in 1 files"), "{}", h.all());
+    h.command("search.toggle_regex", Value::Null);
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from(r"needle\(")),
+            ("files", Value::from("*.rs")),
+        ]),
+    );
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.row(13).contains("b.rs"), "{}", h.all());
+    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
+}
+
+#[test]
+fn workspace_trust_is_saved_and_shown() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 10);
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"a\n");
+    // フォルダを開くまでは出さない
+    assert!(!h.all().contains("Restricted"), "{}", h.all());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.pump();
+    assert!(h.row(9).contains("[Restricted Mode]"), "{}", h.all());
+    h.command("workspace.trust", Value::Null);
+    h.pump();
+    assert!(!h.row(9).contains("Restricted"), "{}", h.all());
+    let saved =
+        h.fs.get_string(std::path::Path::new("C:\\app\\evoeditor-config").join("trust.toml"))
+            .unwrap_or_else(|| panic!("{}", h.all()));
+    assert!(saved.contains("trusted"), "{saved}");
+    let (list, _) = evo_app::config::parse_trust(&saved);
+    assert_eq!(list, [std::path::PathBuf::from(wp("C:\\work\\p"))]);
+    // 下のフォルダは親の信頼に含まれる
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p\\sub").as_str()))]),
+    );
+    h.pump();
+    assert!(!h.row(9).contains("Restricted"), "{}", h.all());
+    h.command("workspace.untrust", Value::Null);
+    h.pump();
+    assert!(h.all().contains("parent folder"), "{}", h.all());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.command("workspace.untrust", Value::Null);
+    h.pump();
+    assert!(h.row(9).contains("[Restricted Mode]"), "{}", h.all());
+    let saved =
+        h.fs.get_string(std::path::Path::new("C:\\app\\evoeditor-config").join("trust.toml"))
+            .unwrap();
+    assert!(evo_app::config::parse_trust(&saved).0.is_empty(), "{saved}");
+}
+
+/// 外部の git で答え合わせをする (なければ試験を飛ばす)。
+fn git(dir: &std::path::Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn git_marks_changes_stage_and_commit() {
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+
+    let mut h = Harness::os(&base, 90, 16);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    let all = h.all();
+    // ブランチ名と、変えた行の印
+    assert!(all.contains("git:main"), "{all}");
+    assert!(all.contains("2~ TWO"), "{all}");
+    // ツリーの印
+    let row = all
+        .lines()
+        .find(|l| l.contains("a.txt"))
+        .unwrap()
+        .to_string();
+    assert!(row.contains("M │"), "{row}");
+
+    // 変更の一覧から Space でステージする
+    h.command("git.changes", Value::Null);
+    let all = h.all();
+    assert!(all.contains("ステージしていない変更 (1)"), "{all}");
+    assert!(all.contains("M  a.txt"), "{all}");
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    assert!(h.all().contains("ステージした変更 (1)"), "{}", h.all());
+
+    // コミットのメッセージを書いて Ctrl+Enter
+    h.command("git.commit", Value::Null);
+    assert!(
+        h.all().contains("# Ctrl+Enter でコミットします"),
+        "{}",
+        h.all()
+    );
+    h.typ("second");
+    h.key(
+        Key::Enter,
+        KeyMods {
+            ctrl: true,
+            shift: false,
+            alt: false,
+        },
+    );
+    h.pump();
+    assert_eq!(
+        git(&repo, &["log", "--format=%s"]).unwrap(),
+        "second\nfirst\n"
+    );
+    assert_eq!(git(&repo, &["status", "--porcelain"]).unwrap(), "");
+    assert!(h.all().contains("コミットしました"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_stages_and_unstages_one_hunk() {
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-hunk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    let lines: String = (1..=12).map(|i| format!("l{i}\n")).collect();
+    std::fs::write(repo.join("a.txt"), &lines).unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let changed = lines.replace("l2\n", "L2\n").replace("l11\n", "L11\n");
+    std::fs::write(repo.join("a.txt"), &changed).unwrap();
+
+    let mut h = Harness::os(&base, 90, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command("git.changes", Value::Null);
+    // ステージしていない変更の a.txt で Enter: index と作業中の内容の差分
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("index"), "{}", h.all());
+    // 最初のハンクだけをステージする
+    h.command("diff.next_hunk", Value::Null);
+    h.command("git.stage_hunk", Value::Null);
+    let cached = git(&repo, &["diff", "--cached", "-U0"]).unwrap();
+    assert!(cached.contains("+L2"), "{cached}");
+    assert!(!cached.contains("L11"), "{cached}");
+    let work = git(&repo, &["diff", "-U0"]).unwrap();
+    assert!(work.contains("+L11") && !work.contains("L2"), "{work}");
+
+    // HEAD と index の差分で取り消す
+    h.command("view.close_diff", Value::Null);
+    h.command("git.changes", Value::Null);
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.command("diff.next_hunk", Value::Null);
+    h.command("git.unstage_hunk", Value::Null);
+    assert_eq!(git(&repo, &["diff", "--cached"]).unwrap(), "");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        changed
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }

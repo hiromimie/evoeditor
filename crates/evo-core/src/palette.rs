@@ -34,6 +34,10 @@ impl Core {
                 }
             }
         }
+        // Git の変更の一覧の見出し (05 §2.8)
+        ids.push("git-changes-staged".into());
+        ids.push("git-changes-unstaged".into());
+        ids.push("git-commit-guide".into());
         ids
     }
 

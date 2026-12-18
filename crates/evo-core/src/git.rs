@@ -1,0 +1,1079 @@
+//! Git の状態と変更行 (04 §10、05 §2.8。v0.4)。
+//!
+//! リポジトリを探す、状態を求める、index の内容を読むのは evo-app のジョブ (evo-vcs) で、
+//! ここはその結果を持ち、きっかけを決め、変更行を文書の編集に合わせて写す。
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use evo_text::{Assoc, ChangeSet, LineToken, Text};
+use evo_ui::DiffKind;
+use imara_diff::{Algorithm, Diff, InternedInput, TokenSource};
+
+use evo_text::Selection;
+use evo_ui::{Message, Notice, ViewId};
+
+use crate::commands::Context;
+use crate::core::{Core, Env, JobPurpose, TimerPurpose};
+use crate::document::ReadOnly;
+use crate::jobs::{
+    DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitRepo, JobId, JobKind, JobOutcome,
+    LineMark,
+};
+use crate::sanitize::sanitize;
+
+/// 編集が止まってから変更行を比べ直すまで (04 §10.2)。
+const MARKS_DELAY: Duration = Duration::from_millis(300);
+/// これより大きい文書には変更行を出さない (05 §2.8)。
+pub const MARKS_MAX: usize = 2 * 1024 * 1024;
+
+/// Git のジョブの目的。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GitJob {
+    /// リポジトリを探す (探したフォルダ)
+    Discover(PathBuf),
+    /// 状態を求める
+    Status,
+    /// index の内容を読む (文書)
+    Base(DocId),
+    /// 変更行を求める (文書)
+    Marks(DocId),
+    /// ステージ、取り消し、コミット
+    Op(GitOp),
+}
+
+/// Git の操作の続き。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GitOp {
+    /// ステージか取り消し (ファイルかハンク)
+    Stage,
+    /// コミット (メッセージの文書)
+    Commit(DocId),
+}
+
+/// Git の一時の文書の役目。
+#[derive(Debug, Clone)]
+pub(crate) enum GitDoc {
+    /// 変更の一覧のタブ
+    Changes(Box<ChangesList>),
+    /// コミットのメッセージ
+    Commit,
+    /// index の内容 (HEAD と index の差分の右)
+    Index,
+}
+
+/// 変更の一覧の行の行き先 (パス、ステージした変更か)。見出しと空の行は `None`。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ChangesList {
+    rows: Vec<Option<(PathBuf, bool)>>,
+}
+
+/// Core が持つ Git の状態。
+#[derive(Debug, Default)]
+pub(crate) struct GitState {
+    /// 開いたフォルダのリポジトリ
+    pub repo: Option<GitRepo>,
+    /// 最後に求めた状態
+    pub info: Option<GitInfo>,
+    /// 状態を求めているジョブ
+    status_job: Option<JobId>,
+    /// 求めている間に、もう一度求める理由ができた
+    status_again: bool,
+    /// 変更の一覧のタブの文書
+    changes_doc: Option<DocId>,
+}
+
+/// 文書ごとの変更行。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DocGit {
+    /// index の内容 (`None` は未追跡)
+    pub base: Option<Text>,
+    /// 印 (本文のバイトの範囲。削除は空の範囲で、その位置の行に出す。前から順)
+    pub marks: Vec<(Range<usize>, DiffKind)>,
+}
+
+/// 改行を除いた1行 (改行の違いで変更に見せない。04 §10.2)。
+#[derive(Clone, Copy)]
+struct Line<'a>(LineToken<'a>);
+
+impl PartialEq for Line<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.content_eq(&other.0)
+    }
+}
+impl Eq for Line<'_> {}
+impl std::hash::Hash for Line<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash_content(state);
+    }
+}
+
+struct Lines<'a>(&'a Text);
+
+impl<'a> TokenSource for Lines<'a> {
+    type Token = Line<'a>;
+    type Tokenizer = Box<dyn Iterator<Item = Line<'a>> + 'a>;
+
+    fn tokenize(&self) -> Self::Tokenizer {
+        Box::new(self.0.line_tokens().map(Line))
+    }
+
+    fn estimate_tokens(&self) -> u32 {
+        u32::try_from(self.0.len_lines()).unwrap_or(u32::MAX)
+    }
+}
+
+/// index の内容と本文を行単位で比べ、変更行の印を求める。`base` が `None` なら全体が追加。
+pub fn line_marks(base: Option<&Text>, text: &Text) -> Vec<LineMark> {
+    let n = text.line_tokens().count();
+    let Some(base) = base else {
+        return if n == 0 {
+            Vec::new()
+        } else {
+            vec![LineMark {
+                lines: 0..n,
+                kind: DiffKind::Added,
+            }]
+        };
+    };
+    let input = InternedInput::new(Lines(base), Lines(text));
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_no_heuristic(&input);
+    diff.hunks()
+        .map(|h| {
+            let after = h.after.start as usize..h.after.end as usize;
+            let kind = if h.before.is_empty() {
+                DiffKind::Added
+            } else if after.is_empty() {
+                DiffKind::Removed
+            } else {
+                DiffKind::Modified
+            };
+            LineMark { lines: after, kind }
+        })
+        .collect()
+}
+
+/// 行の印を本文のバイトの範囲にする。
+fn to_bytes(text: &Text, marks: &[LineMark]) -> Vec<(Range<usize>, DiffKind)> {
+    marks
+        .iter()
+        .map(|m| {
+            let start = text.line_start(m.lines.start.min(text.len_lines()));
+            let end = if m.lines.is_empty() {
+                start
+            } else {
+                text.line_start(m.lines.end.min(text.len_lines()))
+                    .max(text.line_end(m.lines.end - 1))
+            };
+            (start..end, m.kind)
+        })
+        .collect()
+}
+
+/// その行の印。`line_start` は行の始まりのバイト。
+pub(crate) fn mark_at(git: &DocGit, line_start: usize, line_end: usize) -> Option<DiffKind> {
+    let i = git.marks.partition_point(|(r, _)| r.end < line_start);
+    let mut removed = false;
+    for (r, k) in &git.marks[i..] {
+        if r.start > line_end {
+            break;
+        }
+        if r.is_empty() {
+            removed |= r.start == line_start;
+        } else if r.start <= line_start && line_start < r.end {
+            return Some(*k);
+        }
+    }
+    removed.then_some(DiffKind::Removed)
+}
+
+impl Core {
+    /// 開いたフォルダのリポジトリを探す (04 §10.1)。
+    pub(crate) fn git_discover(&mut self, dir: PathBuf) {
+        if self
+            .jobs
+            .values()
+            .any(|p| matches!(p, JobPurpose::Git(GitJob::Discover(d)) if *d == dir))
+        {
+            return;
+        }
+        let doc = self.main_id();
+        self.start_job(
+            doc,
+            JobKind::GitDiscover(dir.clone()),
+            JobPurpose::Git(GitJob::Discover(dir)),
+        );
+    }
+
+    /// 状態を求め直す。求めている途中なら、終わってからもう一度求める。
+    pub(crate) fn git_refresh_status(&mut self) {
+        let Some(repo) = &self.git.repo else {
+            return;
+        };
+        if self.git.status_job.is_some() {
+            self.git.status_again = true;
+            return;
+        }
+        let workdir = repo.workdir.clone();
+        let doc = self.main_id();
+        let id = self.start_job(
+            doc,
+            JobKind::GitStatus(workdir),
+            JobPurpose::Git(GitJob::Status),
+        );
+        self.git.status_job = Some(id);
+    }
+
+    /// 文書の比べる相手 (index の内容) を読み直す (開いた、保存した、index が変わった)。
+    pub(crate) fn git_refresh_doc(&mut self, doc: DocId) {
+        let Some(repo) = &self.git.repo else {
+            return;
+        };
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let Some(path) = d.path.clone() else {
+            return;
+        };
+        if d.is_loading()
+            || d.diff_lines.is_some()
+            || d.text.len_bytes() > MARKS_MAX
+            || !path.starts_with(&repo.workdir)
+        {
+            if let Some(d) = self.docs.get_mut(&doc)
+                && d.git.take().is_some()
+            {
+                self.redraw = true;
+            }
+            return;
+        }
+        let workdir = repo.workdir.clone();
+        let encoding = d.encoding;
+        // 前に読んでいるものは捨てる
+        let old: Vec<JobId> = self
+            .jobs
+            .iter()
+            .filter(|(_, p)| matches!(p, JobPurpose::Git(GitJob::Base(x)) if *x == doc))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in old {
+            self.cancel_job(id);
+        }
+        self.start_job(
+            doc,
+            JobKind::GitBase {
+                workdir,
+                path,
+                encoding,
+            },
+            JobPurpose::Git(GitJob::Base(doc)),
+        );
+    }
+
+    /// すべての文書の比べる相手を読み直す。
+    fn git_refresh_all_docs(&mut self) {
+        let ids: Vec<DocId> = self.docs.keys().copied().collect();
+        for id in ids {
+            self.git_refresh_doc(id);
+        }
+    }
+
+    /// 本文が変わった: 印を変更セットで写し、止まってから比べ直す (04 §10.2)。
+    pub(crate) fn git_after_change(&mut self, doc: DocId, cs: &ChangeSet, env: &Env<'_>) {
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        let too_big = d.text.len_bytes() > MARKS_MAX;
+        let Some(g) = d.git.as_mut() else {
+            return;
+        };
+        if too_big {
+            d.git = None;
+            return;
+        }
+        for (r, _) in &mut g.marks {
+            let start = cs.map_pos(r.start, Assoc::Before);
+            let end = cs.map_pos(r.end, Assoc::Before).max(start);
+            *r = start..end;
+        }
+        self.set_timer(TimerPurpose::GitMarks(doc), env.now + MARKS_DELAY);
+    }
+
+    /// 変更行を求めるジョブを出す。
+    pub(crate) fn git_marks_job(&mut self, doc: DocId) {
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let Some(g) = &d.git else {
+            return;
+        };
+        let kind = JobKind::GitMarks {
+            base: g.base.clone(),
+            text: d.text.clone(),
+        };
+        self.start_job(doc, kind, JobPurpose::Git(GitJob::Marks(doc)));
+    }
+
+    /// Git のジョブの結果。
+    pub(crate) fn git_job_done(
+        &mut self,
+        id: JobId,
+        job: GitJob,
+        version: u64,
+        outcome: JobOutcome,
+    ) {
+        match (job, outcome) {
+            (GitJob::Discover(dir), JobOutcome::GitRepo(repo)) => {
+                // 探している間に別のフォルダを開いた
+                if self.tree_root() != Some(dir.as_path()) {
+                    return;
+                }
+                if self.git.repo == repo {
+                    return;
+                }
+                self.git.repo = repo;
+                self.git.info = None;
+                self.redraw = true;
+                if self.git.repo.is_some() {
+                    self.git_refresh_status();
+                    self.git_refresh_all_docs();
+                } else {
+                    for d in self.docs.values_mut() {
+                        d.git = None;
+                    }
+                }
+            }
+            (GitJob::Status, JobOutcome::GitStatus(r)) => {
+                if self.git.status_job == Some(id) {
+                    self.git.status_job = None;
+                }
+                // 求められない (ロック中など) ときは前の状態を残し、次の通知で求め直す
+                if let Ok(info) = r
+                    && self.git.info.as_ref() != Some(&info)
+                {
+                    self.git.info = Some(info);
+                    self.git_status_changed();
+                }
+                if std::mem::take(&mut self.git.status_again) {
+                    self.git_refresh_status();
+                }
+            }
+            (GitJob::Base(doc), JobOutcome::GitBase(r)) => {
+                let Some(d) = self.docs.get_mut(&doc) else {
+                    return;
+                };
+                match r {
+                    Ok(base) => {
+                        let marks = d.git.take().map(|g| g.marks).unwrap_or_default();
+                        d.git = Some(Box::new(DocGit { base, marks }));
+                        self.git_marks_job(doc);
+                    }
+                    Err(_) => {
+                        d.git = None;
+                        self.redraw = true;
+                    }
+                }
+            }
+            (GitJob::Op(op), JobOutcome::GitDone(r)) => self.git_op_done(op, r),
+            (GitJob::Marks(doc), JobOutcome::GitMarks(marks)) => {
+                let Some(d) = self.docs.get_mut(&doc) else {
+                    return;
+                };
+                // 比べている間に編集されたら捨てる (次のタイマーで比べ直す)
+                if d.version != version {
+                    return;
+                }
+                let bytes = to_bytes(&d.text, &marks);
+                if let Some(g) = d.git.as_mut() {
+                    g.marks = bytes;
+                    self.redraw = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 状態が変わった: 一覧のタブがあれば作り直す。
+    fn git_status_changed(&mut self) {
+        self.redraw = true;
+        if let Some(doc) = self.git.changes_doc {
+            self.git_fill_changes(doc);
+        }
+    }
+
+    /// 監視の通知が `.git` の中の、状態に関わるファイルか (04 §10.1)。
+    pub(crate) fn git_watch_hit(&self, path: &Path) -> bool {
+        let Some(repo) = &self.git.repo else {
+            return false;
+        };
+        let Ok(rel) = path.strip_prefix(&repo.git_dir) else {
+            return false;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        rel == "index" || rel == "HEAD" || rel.starts_with("refs/heads/")
+    }
+
+    /// `.git` の中が変わった: 状態と比べる相手と、Git の差分のビューを読み直す。
+    pub(crate) fn git_changed(&mut self) {
+        self.git_refresh_status();
+        self.git_refresh_all_docs();
+        let vids: Vec<ViewId> = self
+            .views
+            .values()
+            .filter(|v| {
+                v.source.is_some()
+                    && self.docs.get(&v.doc).is_some_and(|d| {
+                        matches!(
+                            d.diff_extra.as_deref().map(|e| &e.other),
+                            Some(DiffSource::Git { .. })
+                        )
+                    })
+            })
+            .map(|v| v.id)
+            .collect();
+        for vid in vids {
+            self.diff_reread(vid);
+        }
+    }
+
+    /// 監視する `.git` の中のフォルダ。
+    pub(crate) fn git_watched_dirs(&self) -> Vec<PathBuf> {
+        match &self.git.repo {
+            Some(r) => vec![r.git_dir.clone(), r.git_dir.join("refs").join("heads")],
+            None => Vec::new(),
+        }
+    }
+
+    /// ツリーの行の Git の印の表。リポジトリでなければ `None`。
+    pub(crate) fn git_tree_marks(&self) -> Option<TreeMarks> {
+        use evo_ui::GitMark;
+        let repo = self.git.repo.as_ref()?;
+        let info = self.git.info.as_ref()?;
+        let mut files = std::collections::HashMap::new();
+        let mut dirs = std::collections::HashSet::new();
+        let rank = |m: GitMark| match m {
+            GitMark::Conflicted => 3,
+            GitMark::Modified => 2,
+            GitMark::Added => 1,
+            _ => 0,
+        };
+        let changes = info.staged.iter().map(|c| (c, true));
+        for (c, staged) in changes.chain(info.unstaged.iter().map(|c| (c, false))) {
+            let mark = match (c.kind, staged) {
+                (GitChangeKind::Deleted, _) => None,
+                (GitChangeKind::Conflicted, _) => Some(GitMark::Conflicted),
+                (GitChangeKind::Untracked, _) => Some(GitMark::Untracked),
+                (GitChangeKind::Added, true) => Some(GitMark::Added),
+                _ => Some(GitMark::Modified),
+            };
+            if let Some(m) = mark {
+                let e = files.entry(c.path.clone()).or_insert(m);
+                if rank(m) > rank(*e) {
+                    *e = m;
+                }
+            }
+            // 消したファイルも、フォルダには変更として示す
+            for a in c.path.ancestors().skip(1) {
+                if !a.starts_with(&repo.workdir) || !dirs.insert(a.to_path_buf()) {
+                    break;
+                }
+            }
+        }
+        Some(TreeMarks { files, dirs })
+    }
+
+    /// 状態表示のブランチ名。
+    pub(crate) fn git_branch(&self) -> Option<String> {
+        use crate::jobs::GitHead;
+        let info = self.git.info.as_ref()?;
+        Some(match &info.head {
+            GitHead::Branch(b) | GitHead::Unborn(b) => b.clone(),
+            GitHead::Detached(h) => h.clone(),
+        })
+    }
+}
+
+/// 変更の種類の1文字 (git status の短い形と同じ)。
+fn kind_letter(k: GitChangeKind) -> char {
+    match k {
+        GitChangeKind::Added => 'A',
+        GitChangeKind::Modified => 'M',
+        GitChangeKind::Deleted => 'D',
+        GitChangeKind::Untracked => '?',
+        GitChangeKind::Conflicted => 'U',
+    }
+}
+
+/// ツリーの行の Git の印を引く表 (05 §2.8)。
+pub(crate) struct TreeMarks {
+    files: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
+    dirs: std::collections::HashSet<PathBuf>,
+}
+
+impl TreeMarks {
+    /// その行の印。
+    pub(crate) fn get(&self, path: &Path, is_dir: bool) -> Option<evo_ui::GitMark> {
+        if is_dir {
+            self.dirs
+                .contains(path)
+                .then_some(evo_ui::GitMark::Contains)
+        } else {
+            self.files.get(path).copied()
+        }
+    }
+}
+
+impl Core {
+    /// Git のコマンド (`git.*`。05 §2.8)。
+    pub(crate) fn git_command(&mut self, id: &str, env: &Env<'_>) {
+        if self.git.repo.is_none() {
+            self.info("notice-git-no-repo");
+            return;
+        }
+        match id {
+            "git.changes" => self.cmd_git_changes(),
+            "git.stage" => self.cmd_git_stage(true),
+            "git.unstage" => self.cmd_git_stage(false),
+            "git.open_change" => self.git_open_change(env),
+            "git.stage_hunk" => self.git_hunk(true),
+            "git.unstage_hunk" => self.git_hunk(false),
+            "git.commit" => self.cmd_git_commit(),
+            "git.commit_confirm" => self.git_commit_confirm(),
+            _ => {}
+        }
+    }
+
+    /// 前に出ている文書の Git の文脈 (変更の一覧、コミットのメッセージ)。
+    pub(crate) fn git_context(&self) -> Option<Context> {
+        if self.cur_view().source.is_some() {
+            return None;
+        }
+        match self.cur_doc().git_doc {
+            Some(GitDoc::Changes(_)) => Some(Context::Changes),
+            Some(GitDoc::Commit) => Some(Context::Commit),
+            _ => None,
+        }
+    }
+
+    /// 一時の文書をタブで開く (前の同じ役目のタブがあれば前に出す)。
+    fn git_tab(&mut self, existing: Option<DocId>) -> DocId {
+        // ツリーから開いても、編集の領域にフォーカスを移す
+        if let Some(t) = self.tree.as_mut() {
+            t.focused = false;
+        }
+        if let Some(doc) = existing.filter(|d| self.docs.contains_key(d))
+            && let Some(vid) = self.views.values().find(|v| v.doc == doc).map(|v| v.id)
+        {
+            self.show_view(vid);
+            return doc;
+        }
+        let d = self.new_document();
+        let vid = ViewId(self.alloc());
+        let mut view = self.new_view(vid, d);
+        view.wrap = false;
+        self.views.insert(vid, view);
+        self.open_tab(vid);
+        d
+    }
+
+    /// `git.changes`。変更の一覧のタブを開き、状態を求め直す。
+    fn cmd_git_changes(&mut self) {
+        let existing = self.git.changes_doc.filter(|d| {
+            self.docs
+                .get(d)
+                .is_some_and(|d| matches!(d.git_doc, Some(GitDoc::Changes(_))))
+        });
+        let doc = self.git_tab(existing);
+        self.git.changes_doc = Some(doc);
+        self.git_fill_changes(doc);
+        self.git_refresh_status();
+    }
+
+    /// 変更の一覧の本文を作る。
+    fn git_fill_changes(&mut self, doc: DocId) {
+        if !self.docs.contains_key(&doc) {
+            self.git.changes_doc = None;
+            return;
+        }
+        let root = self
+            .git
+            .repo
+            .as_ref()
+            .map(|r| r.workdir.clone())
+            .unwrap_or_default();
+        let label = |c: &Core, id: &str, fallback: &str| {
+            c.labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| fallback.to_string())
+        };
+        let mut out = String::new();
+        let mut rows = Vec::new();
+        if let Some(info) = self.git.info.clone() {
+            for (staged, list, id, fallback) in [
+                (true, &info.staged, "git-changes-staged", "Staged Changes"),
+                (false, &info.unstaged, "git-changes-unstaged", "Changes"),
+            ] {
+                out.push_str(&format!("{} ({})\n", label(self, id, fallback), list.len()));
+                rows.push(None);
+                for c in list {
+                    let rel = c.path.strip_prefix(&root).unwrap_or(&c.path);
+                    out.push_str(&format!(
+                        "  {}  {}\n",
+                        kind_letter(c.kind),
+                        sanitize(&rel.to_string_lossy())
+                    ));
+                    rows.push(Some((c.path.clone(), staged)));
+                }
+                out.push('\n');
+                rows.push(None);
+            }
+        }
+        let title = Message::new("git-changes-title").arg(
+            "branch",
+            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
+        );
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.set_text(evo_text::Text::from_str(&out));
+            d.version += 1;
+            d.read_only = Some(ReadOnly::GitChanges);
+            d.diff_title = Some(title);
+            d.git_doc = Some(GitDoc::Changes(Box::new(ChangesList { rows })));
+        }
+        let len = self.docs.get(&doc).map_or(0, |d| d.text.len_bytes());
+        for v in self.views.values_mut().filter(|v| v.doc == doc) {
+            let p = v.selection.primary().head.min(len);
+            if p != v.selection.primary().head {
+                v.selection = Selection::point(p);
+            }
+        }
+        self.redraw = true;
+    }
+
+    /// 変更の一覧の、カーソルのある行の行き先。
+    fn git_row(&self) -> Option<(PathBuf, bool)> {
+        let doc = self.cur_doc();
+        let Some(GitDoc::Changes(list)) = &doc.git_doc else {
+            return None;
+        };
+        let line = doc.text.line_of(self.cur_view().selection.primary().head);
+        list.rows.get(line).cloned().flatten()
+    }
+
+    /// `git.stage` (`stage` が真) と `git.unstage`。変更の一覧では今の行のファイル (Space は、
+    /// ステージした変更の行なら取り消す)、ほかでは前の文書のファイル。
+    fn cmd_git_stage(&mut self, stage: bool) {
+        let in_list = matches!(self.cur_doc().git_doc, Some(GitDoc::Changes(_)));
+        let (path, stage) = if in_list {
+            let Some((path, staged)) = self.git_row() else {
+                return;
+            };
+            (path, stage && !staged)
+        } else {
+            let Some(path) = self.main().path.clone() else {
+                self.info("notice-no-file");
+                return;
+            };
+            (path, stage)
+        };
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        if !path.starts_with(&repo.workdir) {
+            self.info("notice-git-outside");
+            return;
+        }
+        if stage
+            && self
+                .docs
+                .values()
+                .any(|d| d.path.as_ref() == Some(&path) && d.is_modified())
+        {
+            // 保存した内容をステージする (04 §10.3)
+            self.notice_info(Message::new("notice-git-staged-saved"));
+        }
+        let kind = if stage {
+            JobKind::GitStage {
+                workdir: repo.workdir,
+                path,
+            }
+        } else {
+            JobKind::GitUnstage {
+                workdir: repo.workdir,
+                path,
+            }
+        };
+        let doc = self.main_id();
+        self.start_job(doc, kind, JobPurpose::Git(GitJob::Op(GitOp::Stage)));
+    }
+
+    /// `git.open_change`。今の行の変更の差分を開く。
+    fn git_open_change(&mut self, env: &Env<'_>) {
+        let Some((path, staged)) = self.git_row() else {
+            return;
+        };
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        if staged {
+            // HEAD と index: index の内容を持つ一時の文書を右にする
+            let encoding = self
+                .docs
+                .values()
+                .find(|d| d.path.as_ref() == Some(&path))
+                .map_or(crate::encoding::TextEncoding::Utf8, |d| d.encoding);
+            let doc = self.new_document();
+            if let Some(d) = self.docs.get_mut(&doc) {
+                d.read_only = Some(ReadOnly::GitIndex);
+                d.git_doc = Some(GitDoc::Index);
+            }
+            let other = DiffSource::Git {
+                workdir: repo.workdir,
+                path,
+                encoding,
+                staged: true,
+            };
+            self.start_job(
+                doc,
+                JobKind::Diff {
+                    text: evo_text::Text::new(),
+                    other: other.clone(),
+                },
+                JobPurpose::Diff(other, None),
+            );
+            return;
+        }
+        let deleted = self.git.info.as_ref().is_some_and(|i| {
+            i.unstaged
+                .iter()
+                .any(|c| c.path == path && c.kind == GitChangeKind::Deleted)
+        });
+        if deleted {
+            self.info("notice-git-deleted");
+            return;
+        }
+        self.request_open(path, None, false, env);
+        let d = self.main_mut();
+        if d.is_loading() {
+            d.pending_git_diff = true;
+        } else {
+            let id = d.id;
+            self.git_diff_doc(id);
+        }
+    }
+
+    /// 文書と index の差分を開く。
+    pub(crate) fn git_diff_doc(&mut self, doc: DocId) {
+        let (Some(repo), Some(d)) = (self.git.repo.clone(), self.docs.get(&doc)) else {
+            return;
+        };
+        let Some(path) = d.path.clone() else {
+            return;
+        };
+        let other = DiffSource::Git {
+            workdir: repo.workdir,
+            path,
+            encoding: d.encoding,
+            staged: false,
+        };
+        let text = d.text.clone();
+        self.start_job(
+            doc,
+            JobKind::Diff {
+                text,
+                other: other.clone(),
+            },
+            JobPurpose::Diff(other, None),
+        );
+    }
+
+    /// `git.stage_hunk` (`stage` が真) と `git.unstage_hunk`。差分のビューのカーソルのある
+    /// ハンクだけを、index に当てるか、index から戻す。
+    fn git_hunk(&mut self, stage: bool) {
+        let view = self.cur_view().clone();
+        let (Some(right), Some(lines), Some(extra)) = (
+            view.source,
+            self.cur_doc().diff_lines.clone(),
+            self.cur_doc().diff_extra.clone(),
+        ) else {
+            return;
+        };
+        let DiffSource::Git {
+            workdir,
+            path,
+            encoding,
+            staged,
+        } = extra.other.clone()
+        else {
+            self.info("notice-git-hunk-view");
+            return;
+        };
+        if staged == stage {
+            self.info("notice-git-hunk-view");
+            return;
+        }
+        let dtext = self.cur_doc().text.clone();
+        let line = dtext.line_of(view.selection.primary().head);
+        let kinds: Vec<crate::diff::LineKind> = lines.iter().map(|k| k.0).collect();
+        let Some(h) = crate::diff::hunk_at(&kinds, line) else {
+            self.notice_info(Message::new("notice-diff-no-hunk"));
+            return;
+        };
+        let Some(rdoc) = self.docs.get(&right) else {
+            return;
+        };
+        let (eol, bom) = (rdoc.eol, rdoc.bom);
+        // ステージ: index (左) にハンクの右を入れる。取り消し: index (右) にハンクの左を入れる
+        let mut index = if stage {
+            extra.left.clone()
+        } else {
+            rdoc.text.clone()
+        };
+        let (start, end, from) = crate::diffview::hunk_edit(&dtext, &lines, h, &index, stage, eol);
+        index.remove(start..end);
+        index.insert(start, &from);
+        let bom = bom && encoding.supports_bom();
+        self.start_job(
+            right,
+            JobKind::GitStageText {
+                workdir,
+                path,
+                text: index,
+                encoding,
+                bom,
+            },
+            JobPurpose::Git(GitJob::Op(GitOp::Stage)),
+        );
+    }
+
+    /// `git.commit`。メッセージの一時の文書をタブで開く。
+    fn cmd_git_commit(&mut self) {
+        let existing = self
+            .docs
+            .values()
+            .find(|d| matches!(d.git_doc, Some(GitDoc::Commit)))
+            .map(|d| d.id);
+        let fresh = existing.is_none();
+        let doc = self.git_tab(existing);
+        let title = Message::new("git-commit-title").arg(
+            "branch",
+            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
+        );
+        // 先頭の案内 (`#` で始まる行はコミットに入れない)
+        let guide = self
+            .labels
+            .get("git-commit-guide")
+            .cloned()
+            .unwrap_or_else(|| "Ctrl+Enter: commit. Hooks do not run.".into());
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.git_doc = Some(GitDoc::Commit);
+            d.diff_title = Some(title);
+            d.eol = evo_text::Eol::Lf;
+            if fresh {
+                d.set_text(evo_text::Text::from_str(&format!("\n# {guide}\n")));
+            }
+        }
+        if fresh {
+            for v in self.views.values_mut().filter(|v| v.doc == doc) {
+                v.selection = Selection::point(0);
+            }
+        }
+        self.notice_info(Message::new("notice-git-commit-hint"));
+        self.git_refresh_status();
+    }
+
+    /// `git.commit_confirm`。メッセージの文書の本文でコミットする。
+    fn git_commit_confirm(&mut self) {
+        let doc = self.cur_view().doc;
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        if !matches!(d.git_doc, Some(GitDoc::Commit)) {
+            self.info("notice-git-not-commit-doc");
+            return;
+        }
+        let message = d.text.to_string_lossless().replace("\r\n", "\n");
+        let message: Vec<&str> = message.lines().filter(|l| !l.starts_with('#')).collect();
+        let message = message.join("\n");
+        let message = message.trim();
+        if message.trim().is_empty() {
+            self.info("notice-git-empty-message");
+            return;
+        }
+        if self.git.info.as_ref().is_some_and(|i| i.staged.is_empty()) {
+            self.info("notice-git-nothing-staged");
+            return;
+        }
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        let unsaved = self.docs.values().any(|d| {
+            d.is_modified()
+                && d.path
+                    .as_ref()
+                    .is_some_and(|p| p.starts_with(&repo.workdir))
+        });
+        if unsaved {
+            // 保存していない変更はコミットに入らない (05 §2.8)
+            self.notice_info(Message::new("notice-git-unsaved"));
+        }
+        let message = format!("{message}\n");
+        self.start_job(
+            doc,
+            JobKind::GitCommit {
+                workdir: repo.workdir,
+                message,
+            },
+            JobPurpose::Git(GitJob::Op(GitOp::Commit(doc))),
+        );
+    }
+
+    /// ステージ、取り消し、コミットの結果。
+    fn git_op_done(&mut self, op: GitOp, r: Result<Option<String>, GitError>) {
+        match r {
+            Ok(hash) => {
+                if let GitOp::Commit(doc) = op {
+                    let vids: Vec<ViewId> = self
+                        .views
+                        .values()
+                        .filter(|v| v.doc == doc)
+                        .map(|v| v.id)
+                        .collect();
+                    for v in vids {
+                        self.close_view(v);
+                    }
+                    self.notice_info(
+                        Message::new("notice-git-committed").arg("hash", hash.unwrap_or_default()),
+                    );
+                }
+            }
+            Err(e) => {
+                let m = match e {
+                    GitError::Locked => Message::new("notice-git-locked"),
+                    GitError::NoIdentity => Message::new("notice-git-no-identity"),
+                    GitError::Signing => Message::new("notice-git-signing"),
+                    GitError::NothingStaged => Message::new("notice-git-nothing-staged"),
+                    GitError::Unencodable => Message::new("notice-git-unencodable"),
+                    GitError::Other(s) => {
+                        Message::new("notice-git-failed").arg("reason", sanitize(&s))
+                    }
+                };
+                self.notify(Notice::error(m));
+            }
+        }
+        // 成功しても失敗しても、状態と差分を読み直す (外で変わったかもしれない)
+        self.git_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn t(s: &str) -> Text {
+        Text::from_str(s)
+    }
+
+    #[test]
+    fn marks_added_modified_removed() {
+        let base = t("a\nb\nc\nd\n");
+        assert_eq!(line_marks(Some(&base), &base), vec![]);
+        let m = line_marks(Some(&base), &t("a\nB\nc\nx\nd\n"));
+        assert_eq!(
+            m,
+            vec![
+                LineMark {
+                    lines: 1..2,
+                    kind: DiffKind::Modified
+                },
+                LineMark {
+                    lines: 3..4,
+                    kind: DiffKind::Added
+                },
+            ]
+        );
+        let m = line_marks(Some(&base), &t("a\nd\n"));
+        assert_eq!(
+            m,
+            vec![LineMark {
+                lines: 1..1,
+                kind: DiffKind::Removed
+            }]
+        );
+        // 改行の違いは変更にしない
+        assert_eq!(line_marks(Some(&base), &t("a\r\nb\r\nc\r\nd\r\n")), vec![]);
+        // 未追跡は全体が追加
+        assert_eq!(
+            line_marks(None, &t("x\ny\n")),
+            vec![LineMark {
+                lines: 0..2,
+                kind: DiffKind::Added
+            }]
+        );
+        assert_eq!(line_marks(None, &t("")), vec![]);
+    }
+
+    #[test]
+    fn marks_follow_edits_until_recomputed() {
+        let base = t("a\nb\nc\n");
+        let text = t("a\nB\nc\n");
+        let mut g = DocGit {
+            base: Some(base.clone()),
+            marks: to_bytes(&text, &line_marks(Some(&base), &text)),
+        };
+        assert_eq!(mark_at(&g, 2, 3), Some(DiffKind::Modified));
+        // 先頭に1行足すと、印は1行下へ写る
+        let cs = ChangeSet::from_edits(
+            &text,
+            evo_text::Origin::User,
+            [evo_text::Edit::new(0..0, "z\n")],
+        );
+        for (r, _) in &mut g.marks {
+            *r = cs.map_pos(r.start, Assoc::Before)..cs.map_pos(r.end, Assoc::Before);
+        }
+        assert_eq!(mark_at(&g, 2, 3), None);
+        assert_eq!(mark_at(&g, 4, 5), Some(DiffKind::Modified));
+    }
+
+    fn lines_of(s: &str) -> Vec<&str> {
+        let mut v: Vec<&str> = s.split('\n').collect();
+        if v.last() == Some(&"") {
+            v.pop();
+        }
+        v
+    }
+
+    proptest! {
+        /// 印のない行を並べると、index の内容の部分列になり、印のある行の数と合わせて行の数が合う。
+        #[test]
+        fn marks_cover_every_difference(
+            base in proptest::collection::vec("[abc]{0,2}", 0..12),
+            text in proptest::collection::vec("[abc]{0,2}", 0..12),
+        ) {
+            let b = base.iter().map(|l| format!("{l}\n")).collect::<String>();
+            let a = text.iter().map(|l| format!("{l}\n")).collect::<String>();
+            let marks = line_marks(Some(&t(&b)), &t(&a));
+            let lines = lines_of(&a);
+            let marked = |i: usize| marks.iter().any(|m| m.lines.contains(&i));
+            let kept: Vec<&str> = (0..lines.len()).filter(|i| !marked(*i)).map(|i| lines[i]).collect();
+            let blines = lines_of(&b);
+            let mut it = blines.iter();
+            for k in &kept {
+                prop_assert!(it.any(|x| x == k), "印のない行 {k:?} が index にない");
+            }
+            if b == a {
+                prop_assert!(marks.is_empty());
+            }
+            // 同じ行の数で中身だけ違えば、印のない行の数は共通の部分に等しい
+            let changed_after: usize = marks.iter().map(|m| m.lines.len()).sum();
+            prop_assert_eq!(kept.len() + changed_after, lines.len());
+            // 印は重ならず、前から順
+            for w in marks.windows(2) {
+                prop_assert!(w[0].lines.end <= w[1].lines.start);
+            }
+        }
+    }
+}

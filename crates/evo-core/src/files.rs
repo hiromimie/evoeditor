@@ -445,9 +445,12 @@ impl Core {
             self.detect_language(id);
             // 名前を付けて保存したら、古いスワップを消す
             self.delete_swap(id, u64::MAX);
+            self.git_refresh_doc(id);
         } else {
             self.delete_swap(id, version);
         }
+        // 作業ツリーが変わったので Git の状態を求め直す (04 §10.1)
+        self.git_refresh_status();
         for n in s.notes {
             self.notify(n);
         }
@@ -901,6 +904,11 @@ impl Core {
     /// 監視の通知 (04 §5.6)。同じ文書への通知は、最後の通知から少し待って1回だけ確かめる。
     pub(crate) fn file_changed(&mut self, path: Option<PathBuf>, kind: FileChange, env: &Env<'_>) {
         let all = kind == FileChange::Overflow || path.is_none();
+        if all || path.as_deref().is_some_and(|p| self.git_watch_hit(p)) {
+            // Git の状態の変化 (04 §10.1)。まとめてから読み直す
+            let at = env.now + std::time::Duration::from_millis(WATCH_DELAY_MS);
+            self.set_timer(crate::core::TimerPurpose::GitChanged, at);
+        }
         self.tree_file_changed(if all { None } else { path.as_deref() });
         let ids: Vec<DocId> = self
             .docs
@@ -930,6 +938,7 @@ impl Core {
         if let Some(t) = &self.tree {
             dirs.extend(t.watched_dirs());
         }
+        dirs.extend(self.git_watched_dirs());
         dirs.sort();
         dirs.dedup();
         if dirs != self.watched {
@@ -1061,22 +1070,6 @@ impl Core {
         );
     }
 
-    /// 差分のビューを、同じ相手でもう一度比べる (ハンクの操作の後)。
-    pub(crate) fn rediff(&mut self, source: DocId, other: DiffSource, keep_line: usize) {
-        let Some(doc) = self.docs.get(&source) else {
-            return;
-        };
-        let text = doc.text.clone();
-        self.start_job(
-            source,
-            JobKind::Diff {
-                text,
-                other: other.clone(),
-            },
-            JobPurpose::Diff(other, Some(keep_line)),
-        );
-    }
-
     fn open_diff(
         &mut self,
         source: DocId,
@@ -1094,10 +1087,21 @@ impl Core {
                 row_of[*l] = i;
             }
         }
+        if let Some(t) = r.right.clone()
+            && let Some(d) = self.docs.get_mut(&source)
+        {
+            // HEAD と index の差分: 右は index の内容
+            d.set_text(t);
+        }
         let extra = Box::new(crate::document::DiffExtra {
             inline: r.view.inline.clone(),
             rows,
             row_of,
+            left: if matches!(other, DiffSource::Document(_)) {
+                evo_text::Text::new()
+            } else {
+                r.left.clone()
+            },
             other,
         });
         let lines: Vec<_> = r
@@ -1177,6 +1181,15 @@ impl Core {
             }
         }
         self.release_document(view.doc);
+        // HEAD と index の差分の右 (index の内容の一時の文書) も捨てる
+        if let Some(src) = view.source
+            && self
+                .docs
+                .get(&src)
+                .is_some_and(|d| matches!(d.git_doc, Some(crate::git::GitDoc::Index)))
+        {
+            self.release_document(src);
+        }
         if let Some(pane) = empty {
             if self.panes.len() > 1 {
                 self.panes.remove(&pane);
@@ -1257,6 +1270,21 @@ impl Core {
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
+                self.git_refresh_doc(doc);
+                if std::mem::take(&mut self.main_mut().pending_git_diff) {
+                    self.git_diff_doc(doc);
+                }
+                if let Some((line, column)) = self.main_mut().pending_goto.take() {
+                    // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
+                    let text = &self.main().text;
+                    let l = line.min(text.len_lines().saturating_sub(1));
+                    let pos = (text.line_start(l) + column).min(text.line_end(l));
+                    let pos = crate::core::snap(text, pos);
+                    for v in self.views.values_mut().filter(|v| v.doc == doc) {
+                        v.selection = evo_text::Selection::point(pos);
+                    }
+                    self.ensure_visible(env);
+                }
                 if long {
                     self.start_marks(doc, env);
                 }
@@ -1312,7 +1340,14 @@ impl Core {
             (JobPurpose::Diff(other, keep), JobOutcome::Diff(r)) => {
                 self.open_diff(doc, *r, other, keep, env);
             }
-            (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
+            (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => {
+                self.notify(Notice::error(m));
+                // HEAD と index の差分のために作った一時の文書を捨てる
+                if matches!(self.main().git_doc, Some(crate::git::GitDoc::Index)) {
+                    self.target = None;
+                    self.release_document(doc);
+                }
+            }
             (JobPurpose::Marks(_, opts), JobOutcome::Marks(marks)) => {
                 let d = &self.docs[&doc];
                 // 作っている間に編集されたか、表示の設定が変わったら捨てる

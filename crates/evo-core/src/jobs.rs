@@ -185,6 +185,15 @@ pub enum JobKind {
         /// 比べる相手
         other: DiffSource,
     },
+    /// 2つの本文を比べる (差分のビューの比べ直し、開いている文書同士。v0.4)
+    DiffTexts {
+        /// 左 (古い側)
+        left: Text,
+        /// 右 (新しい側)
+        right: Text,
+        /// 見出し
+        title: Message,
+    },
     /// フォルダの中身を読む (ファイルツリー。再帰しない。05 §2.7)
     ListDir {
         /// フォルダ
@@ -193,9 +202,221 @@ pub enum JobKind {
         root: PathBuf,
         /// 隠す名前 (`tree.exclude`)
         exclude: Vec<String>,
+        /// .gitignore などに当たるものも出す (`tree.show_ignored`)
+        show_ignored: bool,
     },
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
+    /// 信頼の一覧 (`trust.toml`) を書く (06 §6.6)
+    WriteTrust(Vec<PathBuf>),
+    /// ドライブの一覧 (ラベルは読まない。05 §2.7)
+    Volumes,
+    /// ドライブのラベルを読む
+    VolumeLabel(PathBuf),
+    /// プロジェクト全体の検索 (04 §7.2)。途中の結果は `ServiceEvent::Partial` で返す
+    SearchProject(Box<ProjectSearch>),
+    /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
+    GitDiscover(PathBuf),
+    /// Git の状態 (ブランチと変更の一覧) を求める
+    GitStatus(PathBuf),
+    /// index にあるファイルの内容を、文書の文字コードで読む (変更行の比べる相手。04 §10.2)
+    GitBase {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 文書の文字コード
+        encoding: TextEncoding,
+    },
+    /// 作業ツリーのファイルをステージする (なければ削除をステージする)
+    GitStage {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+    },
+    /// ステージを取り消す (index を HEAD の内容に戻す)
+    GitUnstage {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+    },
+    /// 渡した本文を index に書く (ハンク単位のステージと取り消し)
+    GitStageText {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 本文
+        text: Text,
+        /// 文字コード
+        encoding: TextEncoding,
+        /// BOM を付けるか
+        bom: bool,
+    },
+    /// index の内容でコミットする (フックは動かさない)
+    GitCommit {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// メッセージ
+        message: String,
+    },
+    /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
+    GitMarks {
+        /// index の内容。`None` は未追跡 (全体が追加)
+        base: Option<Text>,
+        /// 本文の写し
+        text: Text,
+    },
+}
+
+/// Git のリポジトリの場所 (04 §10.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRepo {
+    /// 作業ツリーの一番上
+    pub workdir: PathBuf,
+    /// `.git` のフォルダ
+    pub git_dir: PathBuf,
+}
+
+/// HEAD の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitHead {
+    /// ブランチ (名前)
+    Branch(String),
+    /// 切り離した HEAD (短いハッシュ)
+    Detached(String),
+    /// まだコミットのないブランチ (名前)
+    Unborn(String),
+}
+
+/// 変更の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitChangeKind {
+    /// 足した
+    Added,
+    /// 変えた
+    Modified,
+    /// 消した
+    Deleted,
+    /// 追跡していない
+    Untracked,
+    /// 競合している
+    Conflicted,
+}
+
+/// 1つの変更。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitChange {
+    /// 絶対パス
+    pub path: PathBuf,
+    /// 種類
+    pub kind: GitChangeKind,
+}
+
+/// Git の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitInfo {
+    /// HEAD
+    pub head: GitHead,
+    /// ステージした変更 (パスの順)
+    pub staged: Vec<GitChange>,
+    /// ステージしていない変更 (未追跡を含む。パスの順)
+    pub unstaged: Vec<GitChange>,
+}
+
+/// Git の操作の失敗 (04 §10.3)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitError {
+    /// index がほかのプログラムにロックされている
+    Locked,
+    /// `user.name` か `user.email` がない
+    NoIdentity,
+    /// 署名が有効 (v0.4 は署名できない)
+    Signing,
+    /// ステージした変更がない
+    NothingStaged,
+    /// 文字コードで表せない文字がある
+    Unencodable,
+    /// その他
+    Other(String),
+}
+
+/// 変更行の印 (本文の行の範囲。削除は範囲が空で、その行の前で消えたことを表す)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineMark {
+    /// 行 (0 から、終わりを含まない)
+    pub lines: std::ops::Range<usize>,
+    /// 種類
+    pub kind: evo_ui::DiffKind,
+}
+
+/// プロジェクト全体の検索の要求。
+#[derive(Debug, Clone)]
+pub struct ProjectSearch {
+    /// 探すフォルダ (ツリーの根)
+    pub root: PathBuf,
+    /// 条件
+    pub query: SearchQuery,
+    /// ファイル名の絞り込み (glob を `,` で区切る。`!` で除く)
+    pub files: String,
+    /// .gitignore などに当たるものも探す
+    pub include_ignored: bool,
+    /// 隠す名前 (`tree.exclude`)
+    pub exclude: Vec<String>,
+    /// 開いている文書 (保存前の本文で探す)
+    pub open: Vec<(PathBuf, Text)>,
+    /// 正規表現のキャッシュの上限
+    pub cache_bytes: usize,
+    /// 一致の数の上限
+    pub cap: usize,
+    /// これより大きいファイルは飛ばす (バイト)
+    pub max_file: u64,
+}
+
+/// 1つのファイルの一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileHits {
+    /// パス
+    pub path: PathBuf,
+    /// 一致 (行の順)
+    pub hits: Vec<Hit>,
+}
+
+/// 1つの一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 行の中身 (前後を切り詰め、制御文字を除く前のもの)
+    pub preview: String,
+}
+
+/// プロジェクト全体の検索の終わり。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProjectSummary {
+    /// 探したファイルの数
+    pub files: usize,
+    /// 大きすぎるかテキストでないので飛ばしたファイルの数
+    pub skipped: usize,
+    /// 上限に達してやめた
+    pub capped: bool,
+    /// 止められた
+    pub stopped: bool,
+    /// 条件の誤り (正規表現か glob)
+    pub error: Option<String>,
+}
+
+/// ドライブの一覧の1件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveInfo {
+    /// 一番上のフォルダ
+    pub root: PathBuf,
+    /// 種類
+    pub kind: evo_ui::DriveKind,
 }
 
 /// ファイルツリーからのファイルの操作。
@@ -213,6 +434,24 @@ pub enum FileOp {
         /// 先
         to: PathBuf,
     },
+    /// ごみ箱へ送る (フォルダは中身ごと)。送れない場所なら何もせず `NoTrash` を返す
+    Trash(PathBuf),
+    /// 完全に消す (フォルダは中身ごと)
+    Remove(PathBuf),
+    /// コピーする (フォルダは中身ごと。先があれば失敗する)
+    Copy {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
+    /// 動かす (先があれば失敗する)。別のボリュームへは、コピーして確かめてから元をごみ箱へ
+    Move {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
 }
 
 /// ファイルの操作の失敗。
@@ -220,6 +459,14 @@ pub enum FileOp {
 pub enum FileOpError {
     /// 同じ名前がある
     Exists,
+    /// ごみ箱へ送れない場所
+    NoTrash,
+    /// フォルダをその中へ動かそうとした
+    IntoItself,
+    /// リンクのフォルダは中身ごとのコピーをしない
+    LinkedFolder(PathBuf),
+    /// コピーした中身が元と合わない
+    Mismatch(PathBuf),
     /// その他 (OS の文)
     Other(String),
 }
@@ -244,6 +491,8 @@ pub struct TreeEntry {
     pub link: Option<bool>,
     /// クラウドだけにあるファイル
     pub offline: bool,
+    /// .gitignore などに当たる (v0.4。05 §2.7)
+    pub ignored: bool,
 }
 
 /// 読み込みの要求。
@@ -297,6 +546,19 @@ pub enum DiffSource {
     },
     /// 別のファイル (文字コードは判定する)
     File(PathBuf),
+    /// 開いている文書 (v0.4。左も編集できる)
+    Document(DocId),
+    /// Git (v0.4。05 §2.8)。`staged` が偽なら index と文書、真なら HEAD と index を比べる
+    Git {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 文書の文字コード
+        encoding: TextEncoding,
+        /// ステージした変更か
+        staged: bool,
+    },
 }
 
 /// スワップ用のスレッドへの依頼。
@@ -449,6 +711,13 @@ pub enum ServiceEvent {
         /// 読み込みの最初の塊の本文 (最初の画面を出すため。ADR-0046)
         preview: Option<Text>,
     },
+    /// ジョブの途中の結果 (プロジェクト全体の検索)。ジョブはまだ終わっていない
+    Partial {
+        /// 番号
+        id: JobId,
+        /// 結果
+        outcome: JobOutcome,
+    },
     /// タイマー
     Timer(TimerId),
     /// スワップを書けたか (NFR-108)
@@ -515,6 +784,26 @@ pub enum JobOutcome {
     Listed(Result<DirListing, String>),
     /// ファイルの操作の結果
     FileOpDone(Result<(), FileOpError>),
+    /// 設定などのファイルを書いた結果。`Err` は OS の文
+    Written(Result<(), String>),
+    /// ドライブの一覧
+    Volumes(Vec<DriveInfo>),
+    /// ドライブのラベル。`None` は中身がないか読めない
+    VolumeLabel(Option<String>),
+    /// プロジェクト全体の検索の途中の結果
+    ProjectHits(Vec<FileHits>),
+    /// プロジェクト全体の検索の終わり
+    ProjectDone(ProjectSummary),
+    /// リポジトリを探した結果 (`None` はリポジトリでない)
+    GitRepo(Option<GitRepo>),
+    /// Git の状態
+    GitStatus(Result<GitInfo, String>),
+    /// index の内容 (`Ok(None)` は index にない)
+    GitBase(Result<Option<Text>, String>),
+    /// 変更行
+    GitMarks(Vec<LineMark>),
+    /// ステージ、取り消し、コミットの結果 (コミットなら短いハッシュ)
+    GitDone(Result<Option<String>, GitError>),
     /// 取り消された
     Cancelled,
 }
@@ -634,6 +923,10 @@ pub struct DiffResult {
     pub view: DiffView,
     /// 見出し
     pub title: Message,
+    /// 左 (比べた相手) の本文
+    pub left: Text,
+    /// 右の本文を読み直したとき (HEAD と index の比較の index)。`None` なら右は文書の本文
+    pub right: Option<Text>,
 }
 
 /// 目印を前もって作る行の長さの下限 (これより短い行は、その場で数えても 16ms に収まる)。

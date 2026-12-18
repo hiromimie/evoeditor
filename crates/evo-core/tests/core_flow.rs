@@ -663,6 +663,8 @@ fn diff_view_is_read_only_and_closes() {
         JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
             view,
             title: Message::new("diff-title-saved"),
+            left: Text::from_str("a\nb\n"),
+            right: None,
         })),
     );
     let shell = h.core.shell();
@@ -887,6 +889,8 @@ fn diff_of(h: &mut H, before: &str) {
         JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
             view,
             title: Message::new("diff-title-saved"),
+            left: Text::from_str(before),
+            right: None,
         })),
     );
 }
@@ -940,7 +944,10 @@ fn diff_side_by_side_hunks_and_revert() {
     assert_eq!(jobs.len(), before + 1, "比べ直すジョブ");
     let source = h.core.document(jobs.last().unwrap().doc).unwrap();
     assert_eq!(source.text.to_string_lossless(), "one\n2two\nthree\nfour\n");
-    assert!(matches!(jobs.last().unwrap().kind, JobKind::Diff { .. }));
+    assert!(matches!(
+        jobs.last().unwrap().kind,
+        JobKind::DiffTexts { .. }
+    ));
 }
 
 /// 試験の OS に合うパス。
@@ -1328,4 +1335,230 @@ fn settings_open_loads_config_file() {
         req.path,
         PathBuf::from(wp("C:\\app\\evoeditor-config\\config.toml"))
     );
+}
+
+/// 差分のビューの本文 (左右の行を並べた写し)。
+fn diff_text(h: &H) -> String {
+    let v = h.core.view_state(h.core.active_view()).unwrap();
+    h.core.document(v.doc).unwrap().text.to_string_lossless()
+}
+
+#[test]
+fn diff_view_edits_go_to_the_document() {
+    let mut h = H::new();
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
+    let saved = "one\ntwo\n";
+    h.done(&a, loaded(saved));
+    h.typ("x");
+    diff_of(&mut h, saved);
+    assert_eq!(diff_text(&h), "one\nxone\ntwo\n");
+    // 削除の行 (左、保存済みの内容) には入れられない
+    h.typ("q");
+    assert_eq!(h.text(), "xone\ntwo\n");
+    // 追加の行で入れると、元の文書に入り、写しにもすぐ出る
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::End, Modifiers::NONE);
+    h.effects.clear();
+    h.typ("!");
+    assert_eq!(h.text(), "xone!\ntwo\n");
+    assert_eq!(diff_text(&h), "one\nxone!\ntwo\n");
+    // 止まって 300ms 後に、裏で比べ直す
+    let mut out = Vec::new();
+    for t in timers(&h.effects) {
+        out.extend(h.send(CoreEvent::Service(ServiceEvent::Timer(t))));
+    }
+    let job = H::jobs(&out)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::DiffTexts { .. }))
+        .expect("比べ直すジョブ");
+    let JobKind::DiffTexts { left, right, title } = job.kind.clone() else {
+        panic!("{:?}", job.kind);
+    };
+    let view = evo_core::diff::build_view(&left, &right);
+    h.done(
+        &job,
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title,
+            left,
+            right: None,
+        })),
+    );
+    // カーソルは同じ位置のまま。続けて入れられる
+    h.typ("?");
+    assert_eq!(h.text(), "xone!?\ntwo\n");
+    // 行の数が変わる編集は、その場で比べ直す
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Home, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "xone!?\n\ntwo\n");
+    assert_eq!(diff_text(&h), "one\nxone!?\n\ntwo\n");
+    h.typ("z");
+    assert_eq!(h.text(), "xone!?\n\nztwo\n");
+    // undo は元の文書の履歴で戻す
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "xone!?\n\ntwo\n");
+}
+
+#[test]
+fn diff_with_open_document_takes_both_ways() {
+    let mut h = H::new();
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
+    h.done(&a, loaded("same\nleft\n"));
+    let b = open(&mut h, &wp("C:\\b.txt"), false);
+    h.done(&b, loaded("same\nright\n"));
+    let out = h.cmd_args(
+        "diff.with_document",
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
+    );
+    let job = H::jobs(&out).pop().unwrap();
+    let JobKind::DiffTexts { left, right, title } = job.kind.clone() else {
+        panic!("{:?}", job.kind);
+    };
+    assert_eq!(left.to_string_lossless(), "same\nleft\n");
+    let view = evo_core::diff::build_view(&left, &right);
+    h.done(
+        &job,
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title,
+            left,
+            right: None,
+        })),
+    );
+    assert_eq!(diff_text(&h), "same\nleft\nright\n");
+    // 削除の行 (左の文書) にも入れられる
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Home, Modifiers::NONE);
+    h.typ("L");
+    let left_doc = |h: &H| {
+        let d = (0..100)
+            .filter_map(|i| h.core.document(evo_core::jobs::DocId(i)))
+            .find(|d| d.path.as_deref() == Some(std::path::Path::new(&wp("C:\\a.txt"))))
+            .unwrap();
+        d.text.to_string_lossless()
+    };
+    assert_eq!(left_doc(&h), "same\nLleft\n");
+    // 右を左へ取り込む
+    h.cmd("diff.take_right");
+    assert_eq!(left_doc(&h), "same\nright\n");
+}
+
+/// 表示行の変更行の印。
+fn gutter_marks(h: &H) -> Vec<Option<evo_ui::DiffKind>> {
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 20,
+        },
+        &env,
+    );
+    vm.lines.iter().map(|l| l.gutter.diff).collect()
+}
+
+/// 出たジョブのうち、条件に合う最後のもの。
+fn job_of(out: &[CoreEffect], f: impl Fn(&JobKind) -> bool) -> Option<JobRequest> {
+    H::jobs(out).into_iter().rev().find(|j| f(&j.kind))
+}
+
+/// 変更行のジョブを、本当に比べて返す。
+fn finish_marks(h: &mut H, out: &[CoreEffect]) {
+    let job = job_of(out, |k| matches!(k, JobKind::GitMarks { .. })).expect("変更行のジョブ");
+    let JobKind::GitMarks { base, text } = &job.kind else {
+        unreachable!()
+    };
+    let marks = evo_core::git::line_marks(base.as_ref(), text);
+    h.done(&job, JobOutcome::GitMarks(marks));
+}
+
+#[test]
+fn git_marks_branch_and_watch() {
+    use evo_core::jobs::{GitHead, GitInfo, GitRepo};
+    use evo_ui::DiffKind;
+    let mut h = H::new();
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("リポジトリを探す");
+    let root = PathBuf::from(wpath(""));
+    let repo = GitRepo {
+        workdir: root.clone(),
+        git_dir: root.join(".git"),
+    };
+    let out = h.done(&disc, JobOutcome::GitRepo(Some(repo.clone())));
+    let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態を求める");
+    h.done(
+        &st,
+        JobOutcome::GitStatus(Ok(GitInfo {
+            head: GitHead::Branch("main".into()),
+            staged: vec![],
+            unstaged: vec![],
+        })),
+    );
+    let status = h.core.shell().status;
+    assert!(
+        status.contains(&StatusItem::Branch("main".into())),
+        "{status:?}"
+    );
+    // .git の中も監視する
+    let a = open(&mut h, &wpath("a.txt"), false);
+    let out = h.done(&a, loaded("one\ntwo\nthree\n"));
+    let w = watched(&h.effects).unwrap();
+    assert!(w.contains(&repo.git_dir), "{w:?}");
+    // 開いたら index の内容を読み、比べる
+    let base = job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).expect("index の内容");
+    let out = h.done(
+        &base,
+        JobOutcome::GitBase(Ok(Some(Text::from_str("one\nTWO\nthree\nfour\n")))),
+    );
+    finish_marks(&mut h, &out);
+    assert_eq!(
+        gutter_marks(&h)[..4],
+        [
+            None,
+            Some(DiffKind::Modified),
+            None,
+            Some(DiffKind::Removed)
+        ]
+    );
+    // 行を足すと、比べ直すまでは印を写す
+    h.cmd("tree.leave");
+    h.effects.clear();
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "\none\ntwo\nthree\n");
+    assert_eq!(gutter_marks(&h)[1..3], [None, Some(DiffKind::Modified)]);
+    let mut out = Vec::new();
+    for t in timers(&h.effects) {
+        out.extend(h.send(CoreEvent::Service(ServiceEvent::Timer(t))));
+    }
+    finish_marks(&mut h, &out);
+    assert_eq!(
+        gutter_marks(&h)[..3],
+        [Some(DiffKind::Added), None, Some(DiffKind::Modified)]
+    );
+    // index が変わった通知で、状態と index の内容を読み直す
+    let out = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(repo.git_dir.join("index")),
+        kind: FileChange::Changed,
+    }));
+    let t = *timers(&out).last().unwrap();
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).is_some());
+    let base = job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).expect("index の内容");
+    // ステージした: 本文と同じ内容なら印は消える
+    let out = h.done(
+        &base,
+        JobOutcome::GitBase(Ok(Some(Text::from_str("\none\ntwo\nthree\n")))),
+    );
+    finish_marks(&mut h, &out);
+    assert!(gutter_marks(&h).iter().all(Option::is_none));
+    // リポジトリの外のファイルには出さない
+    let b = open(&mut h, &wp("C:\\elsewhere\\b.txt"), false);
+    let out = h.done(&b, loaded("x\n"));
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).is_none());
 }

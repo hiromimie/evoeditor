@@ -6,7 +6,7 @@ default-members = ["crates/*", "bins/*"]
 [workspace.package]
 version = "0.3.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 authors = ["hiromimie"]
 repository = "https://github.com/hiromimie/evoeditor"
@@ -22,6 +22,7 @@ evo-platform = { path = "crates/evo-platform" }
 evo-testkit = { path = "crates/evo-testkit" }
 evo-syntax = { path = "crates/evo-syntax" }
 evo-workspace = { path = "crates/evo-workspace" }
+evo-vcs = { path = "crates/evo-vcs" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

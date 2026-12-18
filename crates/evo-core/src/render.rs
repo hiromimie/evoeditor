@@ -360,7 +360,10 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             Vec::new(),
             Gutter {
                 number: Some(line as u64 + 1),
-                diff: None,
+                // Git の変更行 (04 §10.2)
+                diff: c.doc.git.as_deref().and_then(|g| {
+                    crate::git::mark_at(g, c.doc.text.line_start(line), c.doc.text.line_end(line))
+                }),
             },
         ),
     };
@@ -607,6 +610,12 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if main.swap_unavailable {
         items.push(StatusItem::SwapUnavailable);
     }
+    if core.workspace_trusted() == Some(false) {
+        items.push(StatusItem::Restricted);
+    }
+    if let Some(b) = core.git_branch() {
+        items.push(StatusItem::Branch(crate::sanitize::sanitize(&b)));
+    }
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {
@@ -635,6 +644,9 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::SavePath => "input-title-save-as",
         InputKind::DiffPath => "input-title-diff",
         InputKind::FolderPath => "input-title-open-folder",
+        InputKind::MovePath => "input-title-move",
+        InputKind::ProjectFind => "input-title-project-find",
+        InputKind::DiffDocument => "input-title-diff-document",
         InputKind::Name => match &i.purpose {
             crate::ui::InputPurpose::TreeNew { folder: true, .. } => "input-title-new-folder",
             crate::ui::InputPurpose::TreeRename(_) => "input-title-rename",
@@ -664,9 +676,12 @@ fn input_model(core: &Core) -> Option<InputModel> {
             .first()
             .map(ToString::to_string)
     };
-    let toggles = if matches!(i.kind, InputKind::Find | InputKind::Replace) {
+    let toggles = if matches!(
+        i.kind,
+        InputKind::Find | InputKind::Replace | InputKind::ProjectFind
+    ) {
         let q = &core.search.query;
-        vec![
+        let mut t = vec![
             InputToggle {
                 label: Message::new("toggle-case"),
                 command: "search.toggle_case".into(),
@@ -691,7 +706,16 @@ fn input_model(core: &Core) -> Option<InputModel> {
                 key: key("search.toggle_width_insensitive"),
                 on: q.width_insensitive,
             },
-        ]
+        ];
+        if i.kind == InputKind::ProjectFind {
+            t.push(InputToggle {
+                label: Message::new("toggle-include-ignored"),
+                command: "search.toggle_include_ignored".into(),
+                key: key("search.toggle_include_ignored"),
+                on: core.project.include_ignored,
+            });
+        }
+        t
     } else {
         Vec::new()
     };

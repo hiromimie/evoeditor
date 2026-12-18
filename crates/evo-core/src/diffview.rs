@@ -84,16 +84,29 @@ impl Core {
         self.redraw = true;
     }
 
-    /// `diff.revert_hunk` (`diff.apply_hunk` も同じ): カーソルのあるハンクの右 (編集できる側) を、
-    /// 左 (比べた相手) に合わせる。1回の編集で、元の文書の undo で戻せる。
-    pub(crate) fn diff_revert_hunk(&mut self, env: &Env<'_>) {
+    /// `diff.revert_hunk`、`diff.apply_hunk`、`diff.take_left` (`into_left` が偽): カーソルのある
+    /// ハンクの右を左に合わせる。`diff.take_right` (`into_left` が真): 左を右に合わせる (左も
+    /// 編集できる比べ方だけ)。1回の編集で、編集した文書の undo で戻せる。
+    pub(crate) fn diff_take_hunk(&mut self, into_left: bool, env: &Env<'_>) {
+        let vid = self.active_view();
         let view = self.cur_view().clone();
-        let (Some(source), Some(lines), Some(extra)) = (
+        let (Some(right), Some(lines), Some(extra)) = (
             view.source,
             self.cur_doc().diff_lines.clone(),
             self.cur_doc().diff_extra.clone(),
         ) else {
             return;
+        };
+        let target = if into_left {
+            match extra.other {
+                crate::jobs::DiffSource::Document(l) => l,
+                _ => {
+                    self.notice_info(Message::new("notice-diff-left-readonly"));
+                    return;
+                }
+            }
+        } else {
+            right
         };
         let dtext = self.cur_doc().text.clone();
         let line = dtext.line_of(view.selection.primary().head);
@@ -102,7 +115,7 @@ impl Core {
             self.notice_info(Message::new("notice-diff-no-hunk"));
             return;
         };
-        let Some(src) = self.docs.get(&source) else {
+        let Some(src) = self.docs.get(&target) else {
             return;
         };
         if !src.is_editable() {
@@ -110,56 +123,13 @@ impl Core {
             return;
         }
         let stext = src.text.clone();
-        // 左の行 (削除) の本文
-        let mut left = String::new();
-        for l in h.clone() {
-            if kinds[l] == LineKind::Removed {
-                left.push_str(
-                    &dtext.slice_to_string(dtext.line_start(l)..dtext.line_end_with_eol(l)),
-                );
-            }
-        }
-        // 右の行 (追加) の、元の文書での範囲 (行番号は 1 から)
-        let added: Vec<usize> = h
-            .clone()
-            .filter(|&l| kinds[l] == LineKind::Added)
-            .filter_map(|l| lines[l].1.1)
-            .collect();
-        let (start, end) = match (added.first(), added.last()) {
-            (Some(&a), Some(&b)) => (
-                stext.line_start(a - 1),
-                if b < stext.len_lines() {
-                    stext.line_start(b)
-                } else {
-                    stext.len_bytes()
-                },
-            ),
-            _ => {
-                // 削除だけのハンク: 後ろの同じ行の前に入れる
-                let at = lines
-                    .get(h.end)
-                    .and_then(|x| x.1.1)
-                    .map_or(stext.len_bytes(), |n| stext.line_start(n - 1));
-                (at, at)
-            }
-        };
-        let ends_with_eol = |s: &str| s.ends_with('\n') || s.ends_with('\r');
-        if end == stext.len_bytes() && !ends_with_eol(&stext.slice_to_string(0..end)) {
-            // 最後の行に改行がない文書: 差分の一時ビューが足した改行を付けない
-            if ends_with_eol(&left) {
-                let cut = if left.ends_with("\r\n") { 2 } else { 1 };
-                left.truncate(left.len() - cut);
-            }
-            if start == end && start > 0 && !left.is_empty() {
-                left.insert_str(0, src.eol.as_str());
-            }
-        }
-        let cs = ChangeSet::from_edits(&stext, Origin::User, vec![Edit::new(start..end, &left)]);
+        let (start, end, from) = hunk_edit(&dtext, &lines, h, &stext, into_left, src.eol);
+        let cs = ChangeSet::from_edits(&stext, Origin::User, vec![Edit::new(start..end, &from)]);
         if cs.is_identity() {
             return;
         }
-        let sel = Selection::point(start + left.len());
-        let doc = self.docs.get_mut(&source).expect("文書がある");
+        let sel = Selection::point(start + from.len());
+        let doc = self.docs.get_mut(&target).expect("文書がある");
         let protected = doc.saved_state;
         doc.history.seal();
         doc.history.record(
@@ -173,8 +143,76 @@ impl Core {
         doc.history.seal();
         doc.apply(&cs);
         doc.last_edit = Some(env.now);
-        self.with_doc(source, |c| c.after_change(&cs, sel, env));
-        // 比べ直して、差分のビューを同じあたりで開き直す
-        self.rediff(source, extra.other.clone(), h.start);
+        self.with_doc(target, |c| c.after_change(&cs, sel, env));
+        // 比べ直して、差分のビューを同じあたりに保つ
+        self.diff_refresh_job(vid);
     }
+}
+
+/// 差分のビューのハンクを、片側の本文に当てる編集 (置き換える範囲と、入れる文字列)。
+/// `into_left` が真なら左の本文 (`stext`) に右の行を入れ、偽なら右の本文に左の行を入れる。
+pub(crate) fn hunk_edit(
+    dtext: &evo_text::Text,
+    lines: &[crate::document::DiffLineInfo],
+    h: std::ops::Range<usize>,
+    stext: &evo_text::Text,
+    into_left: bool,
+    eol: evo_text::Eol,
+) -> (usize, usize, String) {
+    let kinds: Vec<LineKind> = lines.iter().map(|k| k.0).collect();
+    // 取り込む側の行の種類と、置き換える側の行の種類
+    let (from_kind, to_kind) = if into_left {
+        (LineKind::Added, LineKind::Removed)
+    } else {
+        (LineKind::Removed, LineKind::Added)
+    };
+    let num = |l: usize| {
+        if into_left {
+            lines[l].1.0
+        } else {
+            lines[l].1.1
+        }
+    };
+    let mut from = String::new();
+    for l in h.clone() {
+        if kinds[l] == from_kind {
+            from.push_str(&dtext.slice_to_string(dtext.line_start(l)..dtext.line_end_with_eol(l)));
+        }
+    }
+    // 置き換える行の、文書での範囲 (行番号は 1 から)
+    let replaced: Vec<usize> = h
+        .clone()
+        .filter(|&l| kinds[l] == to_kind)
+        .filter_map(num)
+        .collect();
+    let (start, end) = match (replaced.first(), replaced.last()) {
+        (Some(&a), Some(&b)) => (
+            stext.line_start(a - 1),
+            if b < stext.len_lines() {
+                stext.line_start(b)
+            } else {
+                stext.len_bytes()
+            },
+        ),
+        _ => {
+            // 置き換える行がないハンク: 後ろの同じ行の前に入れる
+            let at = (h.end < lines.len())
+                .then(|| num(h.end))
+                .flatten()
+                .map_or(stext.len_bytes(), |n| stext.line_start(n - 1));
+            (at, at)
+        }
+    };
+    let ends_with_eol = |s: &str| s.ends_with('\n') || s.ends_with('\r');
+    if end == stext.len_bytes() && !ends_with_eol(&stext.slice_to_string(0..end)) {
+        // 最後の行に改行がない文書: 差分の一時ビューが足した改行を付けない
+        if ends_with_eol(&from) {
+            let cut = if from.ends_with("\r\n") { 2 } else { 1 };
+            from.truncate(from.len() - cut);
+        }
+        if start == end && start > 0 && !from.is_empty() {
+            from.insert_str(0, eol.as_str());
+        }
+    }
+    (start, end, from)
 }

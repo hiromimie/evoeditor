@@ -27,6 +27,10 @@ pub struct JobEnv {
     pub markers: PathBuf,
     /// スワップの場所
     pub swaps: PathBuf,
+    /// 設定の場所 (信頼の一覧を書く。06 §6.6)
+    pub config: PathBuf,
+    /// Git のグローバルの除外を読む (試験では外す)
+    pub global_ignores: bool,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -152,8 +156,84 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             path,
             root,
             exclude,
-        } => JobOutcome::Listed(evo_workspace::list_dir(fs, path, root, exclude)),
+            show_ignored,
+        } => {
+            let rules = evo_workspace::IgnoreRules::for_dir(fs, path, env.global_ignores);
+            JobOutcome::Listed(evo_workspace::list_dir(
+                fs,
+                path,
+                root,
+                exclude,
+                Some(&rules),
+                *show_ignored,
+            ))
+        }
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
+        JobKind::WriteTrust(list) => {
+            JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))
+        }
+        JobKind::Volumes => JobOutcome::Volumes(
+            fs.volumes()
+                .into_iter()
+                .map(|v| evo_core::jobs::DriveInfo {
+                    kind: match v.kind {
+                        evo_platform::VolumeKind::Fixed => evo_ui::DriveKind::Fixed,
+                        evo_platform::VolumeKind::Removable => evo_ui::DriveKind::Removable,
+                        evo_platform::VolumeKind::Network => evo_ui::DriveKind::Network,
+                        evo_platform::VolumeKind::Optical => evo_ui::DriveKind::Optical,
+                        evo_platform::VolumeKind::Ram => evo_ui::DriveKind::Ram,
+                        _ => evo_ui::DriveKind::Unknown,
+                    },
+                    root: v.root,
+                })
+                .collect(),
+        ),
+        JobKind::DiffTexts { left, right, title } => JobOutcome::Diff(Box::new(DiffResult {
+            view: evo_core::diff::build_view(left, right),
+            title: title.clone(),
+            left: left.clone(),
+            right: None,
+        })),
+        JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
+        JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
+        JobKind::GitDiscover(dir) => JobOutcome::GitRepo(crate::git::discover(dir)),
+        JobKind::GitStatus(workdir) => JobOutcome::GitStatus(crate::git::status(workdir)),
+        JobKind::GitBase {
+            workdir,
+            path,
+            encoding,
+        } => JobOutcome::GitBase(crate::git::base(workdir, path, *encoding)),
+        JobKind::GitMarks { base, text } => {
+            JobOutcome::GitMarks(evo_core::git::line_marks(base.as_ref(), text))
+        }
+        JobKind::GitStage { workdir, path } => {
+            JobOutcome::GitDone(crate::git::stage(workdir, path).map(|()| None))
+        }
+        JobKind::GitUnstage { workdir, path } => {
+            JobOutcome::GitDone(crate::git::unstage(workdir, path).map(|()| None))
+        }
+        JobKind::GitStageText {
+            workdir,
+            path,
+            text,
+            encoding,
+            bom,
+        } => JobOutcome::GitDone(
+            crate::git::stage_text(workdir, path, text, *encoding, *bom).map(|()| None),
+        ),
+        JobKind::GitCommit { workdir, message } => {
+            JobOutcome::GitDone(crate::git::commit(workdir, message).map(Some))
+        }
+        JobKind::Diff {
+            text,
+            other:
+                DiffSource::Git {
+                    workdir,
+                    path,
+                    encoding,
+                    staged,
+                },
+        } => crate::git::diff(workdir, path, *encoding, *staged, text),
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {
@@ -168,6 +248,8 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     JobOutcome::Diff(Box::new(DiffResult {
                         view,
                         title: Message::new(title).arg("path", show(&path)),
+                        left: l.text,
+                        right: None,
                     }))
                 }
                 Err(None) => JobOutcome::Cancelled,

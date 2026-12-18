@@ -4,9 +4,11 @@
 //! イベントとして Core に返す。フロントエンド (evo-tui) は `Host` だけを見る。
 
 pub mod config;
+pub mod git;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod project;
 pub mod recovery;
 pub mod save;
 pub mod swap;
@@ -119,6 +121,10 @@ impl App {
         });
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
         core.set_config_dir(opts.dirs.config.clone());
+        // 信頼の一覧 (06 §6.6)
+        let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
+        core.set_trust_list(trust);
+        warnings.extend(w);
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = Arc::new(WakerSlot::default());
         let me = ProcessIdentity::current();
@@ -258,6 +264,8 @@ impl App {
             fs: self.fs.clone(),
             markers: self.dirs.markers(),
             swaps: self.dirs.swap(),
+            config: self.dirs.config.clone(),
+            global_ignores: self.jobs_enabled,
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

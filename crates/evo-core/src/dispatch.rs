@@ -16,11 +16,17 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 /// ID ごとの実行の関数 (ID の順。二分探索で引く)。
 const HANDLERS: &[(&str, Handler)] = &[
     ("app.quit", |c, _, e| c.quit(e)),
-    ("diff.apply_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
     ("diff.previous_hunk", |c, _, e| c.diff_step_hunk(false, e)),
-    ("diff.revert_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.refresh", |c, _, _| c.cmd_diff_refresh()),
+    ("diff.revert_hunk", |c, _, e| c.diff_take_hunk(false, e)),
+    ("diff.take_left", |c, _, e| c.diff_take_hunk(false, e)),
+    ("diff.take_right", |c, _, e| c.diff_take_hunk(true, e)),
     ("diff.toggle_layout", |c, _, e| c.diff_toggle_layout(e)),
+    ("diff.with_document", |c, r, _| {
+        c.cmd_diff_with_document(&r.args)
+    }),
     ("diff.with_file", |c, r, _| c.cmd_diff_file(&r.args)),
     ("diff.with_saved", |c, _, _| c.cmd_diff_saved()),
     ("edit.apply", |c, r, e| c.cmd_apply(r, e)),
@@ -61,14 +67,22 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),
+    ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
+    ("search.in_project", |c, r, _| {
+        c.cmd_search_in_project(&r.args)
+    }),
     ("search.next", |c, _, e| c.find_step(true, e)),
+    ("search.open_result", |c, _, e| c.open_result(e)),
     ("search.previous", |c, _, e| c.find_step(false, e)),
     ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
     ("search.replace_all", |c, _, _| c.replace_all()),
     ("search.replace_one", |c, _, e| c.replace_one(e)),
     ("search.toggle_case", |c, _, e| {
         c.toggle_search(|q| q.case_sensitive ^= true, e)
+    }),
+    ("search.toggle_include_ignored", |c, _, _| {
+        c.toggle_include_ignored()
     }),
     ("search.toggle_regex", |c, _, e| {
         c.toggle_search(|q| q.regex ^= true, e)
@@ -97,17 +111,20 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
     ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
+    ("workspace.trust", |c, _, _| c.cmd_trust()),
+    ("workspace.untrust", |c, _, _| c.cmd_untrust()),
 ];
 
 /// 名前空間ごとにまとめて受ける実行の関数 (カーソル、入力欄、確認、メニュー)。
 const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("confirm.", |c, r, e| c.confirm_command(&r.id, &r.args, e)),
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
+    ("git.", |c, r, e| c.git_command(&r.id, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
-    ("tree.", |c, r, e| c.tree_command(&r.id, e)),
+    ("tree.", |c, r, e| c.tree_command(&r.id, &r.args, e)),
 ];
 
 /// 組み込みのコマンドの実行の関数を引く。
@@ -172,6 +189,9 @@ impl Core {
         }
         if self.panes.len() > 1 || self.tree_shown() {
             c = c.and(Conditions::CAN_FOCUS_STEP);
+        }
+        if self.git.repo.is_some() {
+            c = c.and(Conditions::HAS_REPO);
         }
         c
     }

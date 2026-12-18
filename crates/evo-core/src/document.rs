@@ -24,8 +24,10 @@ pub struct DiffExtra {
     pub rows: Vec<(Option<usize>, Option<usize>)>,
     /// 行から、左右並びの行の番号へ
     pub row_of: Vec<usize>,
-    /// 比べた相手 (ハンクの操作の後に比べ直す)
+    /// 比べた相手 (`diff.refresh` で比べ直す)
     pub other: crate::jobs::DiffSource,
+    /// 左の本文 (開いている文書と比べるときは、その文書の本文を使う)
+    pub left: evo_text::Text,
 }
 
 pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
@@ -62,6 +64,12 @@ pub enum ReadOnly {
     LoadAborted,
     /// 差分の一時ビュー
     Diff,
+    /// プロジェクト全体の検索の結果のタブ (v0.4)
+    Results,
+    /// Git の変更の一覧のタブ (v0.4)
+    GitChanges,
+    /// Git の index の内容 (HEAD と index の差分の右。v0.4)
+    GitIndex,
 }
 
 impl ReadOnly {
@@ -74,6 +82,9 @@ impl ReadOnly {
             ReadOnly::OtherProcess => Message::new("status-readonly-other-process"),
             ReadOnly::LoadAborted => Message::new("status-readonly-load-aborted"),
             ReadOnly::Diff => Message::new("status-readonly-diff"),
+            ReadOnly::Results => Message::new("status-readonly-results"),
+            ReadOnly::GitChanges => Message::new("status-readonly-git-changes"),
+            ReadOnly::GitIndex => Message::new("status-readonly-git-index"),
         }
     }
 
@@ -165,6 +176,16 @@ pub struct Document {
     pub(crate) count_job: Option<JobId>,
     /// 構文の色付け (04 §9)
     pub(crate) syntax: crate::syntax::SyntaxState,
+    /// プロジェクト全体の検索の結果のタブ (v0.4)
+    pub(crate) results: Option<Box<crate::project::Results>>,
+    /// 読み終えたら動かす行と列 (行の中のバイト)
+    pub(crate) pending_goto: Option<(usize, usize)>,
+    /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
+    pub(crate) git: Option<Box<crate::git::DocGit>>,
+    /// Git の一時の文書の役目 (変更の一覧、コミットのメッセージ、index の内容。v0.4)
+    pub(crate) git_doc: Option<crate::git::GitDoc>,
+    /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
+    pub(crate) pending_git_diff: bool,
 }
 
 impl Document {
@@ -206,6 +227,11 @@ impl Document {
             matches: None,
             count_job: None,
             syntax: Default::default(),
+            results: None,
+            pending_goto: None,
+            git: None,
+            git_doc: None,
+            pending_git_diff: false,
         }
     }
 
@@ -220,7 +246,9 @@ impl Document {
 
     /// 未保存の変更があるか。
     pub fn is_modified(&self) -> bool {
-        self.diff_lines.is_none() && self.saved_state != Some(self.history.state_id())
+        self.diff_lines.is_none()
+            && self.git_doc.is_none()
+            && self.saved_state != Some(self.history.state_id())
     }
 
     /// 読み込み中か。

@@ -1,0 +1,148 @@
+//! プロジェクト全体の検索のジョブ (04 §7.2、FR-204)。
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use evo_core::jobs::{
+    FileHits, Hit, JobOutcome, JobRequest, ProjectSearch, ProjectSummary, ServiceEvent,
+};
+use evo_platform::FileSystem;
+use evo_text::Text;
+use evo_workspace::{FileFilter, IgnoreRules, walk_files};
+
+use crate::jobs::JobEnv;
+use crate::load::load_simple;
+
+/// 結果の行に出す、一致の前の最大の文字数。
+const BEFORE: usize = 40;
+/// 結果の行に出す最大の文字数。
+const PREVIEW: usize = 200;
+/// 途中の結果を送る間隔。
+const BATCH_EVERY: Duration = Duration::from_millis(150);
+
+/// 探す。途中の結果は `ServiceEvent::Partial` で送り、終わりの集計を返す。
+pub fn search(
+    env: &JobEnv,
+    req: &JobRequest,
+    p: &ProjectSearch,
+    cancel: &AtomicBool,
+) -> JobOutcome {
+    let fs = env.fs.as_ref();
+    let mut sum = ProjectSummary::default();
+    let searcher = match p.query.compile(p.cache_bytes) {
+        Ok(s) => s,
+        Err(e) => {
+            sum.error = Some(e.0);
+            return JobOutcome::ProjectDone(sum);
+        }
+    };
+    let filter = match FileFilter::new(&p.root, &p.files) {
+        Ok(f) => f,
+        Err(e) => {
+            sum.error = Some(e);
+            return JobOutcome::ProjectDone(sum);
+        }
+    };
+    let rules = (!p.include_ignored).then(|| IgnoreRules::for_dir(fs, &p.root, env.global_ignores));
+    let mut batch: Vec<FileHits> = Vec::new();
+    let mut last = Instant::now();
+    let mut total = 0usize;
+    let send = |batch: &mut Vec<FileHits>| {
+        if batch.is_empty() {
+            return;
+        }
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::ProjectHits(std::mem::take(batch)),
+        });
+        (env.wake)();
+    };
+    walk_files(fs, &p.root, &p.exclude, rules, &mut |path| {
+        if cancel.load(Ordering::Relaxed) {
+            sum.stopped = true;
+            return false;
+        }
+        if !filter.accepts(path) {
+            return true;
+        }
+        let open = p
+            .open
+            .iter()
+            .find(|(o, _)| o == path)
+            .map(|(_, t)| t.clone());
+        let text = match open {
+            Some(t) => t,
+            None => match read(fs, path, p.max_file) {
+                Some(t) => t,
+                None => {
+                    sum.skipped += 1;
+                    return true;
+                }
+            },
+        };
+        sum.files += 1;
+        let left = p.cap - total;
+        let m = searcher.find_all(&text, left);
+        if !m.ranges.is_empty() {
+            let mut hits = Vec::new();
+            let mut prev_line = usize::MAX;
+            for r in &m.ranges {
+                let line = text.line_of(r.start);
+                if line == prev_line {
+                    continue; // 1行に1件だけ出す
+                }
+                prev_line = line;
+                let start = text.line_start(line);
+                hits.push(Hit {
+                    line,
+                    column: r.start - start,
+                    preview: preview(&text, line, r.start - start),
+                });
+            }
+            total += m.ranges.len();
+            batch.push(FileHits {
+                path: path.to_path_buf(),
+                hits,
+            });
+        }
+        if total >= p.cap || m.capped {
+            sum.capped = true;
+            return false;
+        }
+        if last.elapsed() >= BATCH_EVERY {
+            send(&mut batch);
+            last = Instant::now();
+        }
+        true
+    });
+    send(&mut batch);
+    JobOutcome::ProjectDone(sum)
+}
+
+/// ファイルを読む。大きすぎるか、テキストでなければ `None`。
+fn read(fs: &dyn FileSystem, path: &std::path::Path, max: u64) -> Option<Text> {
+    let meta = fs.metadata(path).ok()?;
+    if meta.size > max {
+        return None;
+    }
+    load_simple(fs, path, None).ok().map(|l| l.text)
+}
+
+/// 結果の行に出す、行の中身。一致の前は `BEFORE` 文字までにし、全体を `PREVIEW` 文字までにする。
+fn preview(text: &Text, line: usize, column: usize) -> String {
+    let start = text.line_start(line);
+    let end = text.line_end(line);
+    let s = text.slice_to_string(start..end);
+    let col = column.min(s.len());
+    let col = (0..=col)
+        .rev()
+        .find(|&i| s.is_char_boundary(i))
+        .unwrap_or(0);
+    let before: Vec<char> = s[..col].chars().collect();
+    let skip = before.len().saturating_sub(BEFORE);
+    let head: String = before[skip..].iter().collect();
+    let head = if skip > 0 { format!("…{head}") } else { head };
+    let tail: String = s[col..].chars().take(PREVIEW).collect();
+    let out = format!("{head}{tail}");
+    out.trim_start().to_string()
+}

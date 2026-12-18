@@ -26,6 +26,12 @@ pub enum Context {
     Diff,
     /// ファイルツリー (v0.3。ADR-0054)
     Tree,
+    /// 検索の結果のタブ (`editor` の中の文脈。v0.4)
+    Results,
+    /// Git の変更の一覧のタブ (`editor` の中の文脈。v0.4)
+    Changes,
+    /// コミットのメッセージの文書 (`editor` の中の文脈。v0.4)
+    Commit,
 }
 
 impl Context {
@@ -38,6 +44,9 @@ impl Context {
             "menu" => Some(Context::Menu),
             "palette" => Some(Context::Palette),
             "diff" => Some(Context::Diff),
+            "results" => Some(Context::Results),
+            "changes" => Some(Context::Changes),
+            "commit" => Some(Context::Commit),
             "tree" => Some(Context::Tree),
             _ => None,
         }
@@ -52,6 +61,9 @@ impl Context {
             Context::Menu => "menu",
             Context::Palette => "palette",
             Context::Diff => "diff",
+            Context::Results => "results",
+            Context::Changes => "changes",
+            Context::Commit => "commit",
             Context::Tree => "tree",
         }
     }
@@ -96,7 +108,7 @@ impl MenuGroupId {
 
 /// コマンドの有効の条件 (05 §3.2.2。ADR-0053)。決まった条件の AND で、式の言語は持たない。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Conditions(u8);
+pub struct Conditions(u16);
 
 impl Conditions {
     /// 条件なし (いつも有効)
@@ -117,6 +129,8 @@ impl Conditions {
     pub const HAS_TREE: Self = Self(1 << 6);
     /// フォーカスを移す先が2つ以上ある (区画が2つ以上か、ツリーを出している)
     pub const CAN_FOCUS_STEP: Self = Self(1 << 7);
+    /// 開いたフォルダが Git のリポジトリの中 (v0.4)
+    pub const HAS_REPO: Self = Self(1 << 8);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -172,6 +186,9 @@ const WHEN: &[(&str, Conditions)] = &[
     ("diff.next_hunk", Conditions::IN_DIFF),
     ("diff.previous_hunk", Conditions::IN_DIFF),
     ("diff.revert_hunk", Conditions::IN_DIFF),
+    ("diff.refresh", Conditions::IN_DIFF),
+    ("diff.take_left", Conditions::IN_DIFF),
+    ("diff.take_right", Conditions::IN_DIFF),
     ("diff.toggle_layout", Conditions::IN_DIFF),
     ("diff.with_saved", Conditions::HAS_PATH),
     (
@@ -206,6 +223,29 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.new_folder", Conditions::HAS_TREE),
     ("tree.rename", Conditions::HAS_TREE),
     ("tree.parent", Conditions::HAS_TREE),
+    ("tree.delete", Conditions::HAS_TREE),
+    ("tree.cut", Conditions::HAS_TREE),
+    ("tree.copy", Conditions::HAS_TREE),
+    ("tree.paste", Conditions::HAS_TREE),
+    ("tree.move", Conditions::HAS_TREE),
+    ("tree.drives", Conditions::HAS_TREE),
+    ("search.in_project", Conditions::HAS_TREE),
+    ("workspace.trust", Conditions::HAS_TREE),
+    ("workspace.untrust", Conditions::HAS_TREE),
+    ("git.changes", Conditions::HAS_REPO),
+    ("git.stage", Conditions::HAS_REPO),
+    ("git.unstage", Conditions::HAS_REPO),
+    (
+        "git.stage_hunk",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    (
+        "git.unstage_hunk",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    ("git.commit", Conditions::HAS_REPO),
+    ("git.commit_confirm", Conditions::HAS_REPO),
+    ("git.open_change", Conditions::HAS_REPO),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -219,6 +259,8 @@ const ENCODING_ARGS: &str =
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
 const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
+const PROJECT_ARGS: &str =
+    r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -254,6 +296,8 @@ const BUILTINS: &[Builtin] = &[
     ("file.enable_editing", Some(MF), None, true),
     ("file.open_folder", Some(MF), Some(PATH_ARGS), true),
     ("settings.open", Some(MF), None, true),
+    ("workspace.trust", Some(MF), None, true),
+    ("workspace.untrust", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
     // 編集
@@ -283,6 +327,10 @@ const BUILTINS: &[Builtin] = &[
     ("search.toggle_word", None, None, true),
     ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
+    ("search.in_project", Some(MS), Some(PROJECT_ARGS), true),
+    ("search.cancel_project", Some(MS), None, true),
+    ("search.open_result", None, None, false),
+    ("search.toggle_include_ignored", None, None, true),
     // 表示
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
@@ -290,6 +338,10 @@ const BUILTINS: &[Builtin] = &[
     ("diff.previous_hunk", Some(MV), None, true),
     ("diff.apply_hunk", Some(MV), None, true),
     ("diff.revert_hunk", Some(MV), None, true),
+    ("diff.take_left", Some(MV), None, true),
+    ("diff.take_right", Some(MV), None, true),
+    ("diff.refresh", Some(MV), None, true),
+    ("diff.with_document", Some(MV), Some(PATH_ARGS), true),
     ("diff.toggle_layout", Some(MV), None, true),
     ("view.close_diff", Some(MV), None, true),
     ("tab.next", Some(MV), None, true),
@@ -302,6 +354,14 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", None, Some(LANGUAGE_ARGS), false),
+    ("git.changes", Some(MV), None, true),
+    ("git.stage", Some(MF), None, true),
+    ("git.unstage", Some(MF), None, true),
+    ("git.stage_hunk", Some(MV), None, true),
+    ("git.unstage_hunk", Some(MV), None, true),
+    ("git.commit", Some(MF), None, true),
+    ("git.commit_confirm", None, None, true),
+    ("git.open_change", None, None, false),
     ("tree.toggle", Some(MV), None, true),
     ("tree.reveal_active", Some(MV), None, true),
     ("tree.refresh", Some(MV), None, true),
@@ -309,6 +369,12 @@ const BUILTINS: &[Builtin] = &[
     ("tree.new_file", Some(MF), None, true),
     ("tree.new_folder", Some(MF), None, true),
     ("tree.rename", Some(MF), None, true),
+    ("tree.delete", Some(MF), None, true),
+    ("tree.cut", Some(MF), None, true),
+    ("tree.copy", Some(MF), None, true),
+    ("tree.paste", Some(MF), None, true),
+    ("tree.move", Some(MF), Some(PATH_ARGS), true),
+    ("tree.drives", Some(MV), None, true),
     ("tree.open", None, None, false),
     ("tree.expand", None, None, false),
     ("tree.collapse", None, None, false),
@@ -394,6 +460,13 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+h", "search.replace"),
     (Context::Editor, "f3", "search.next"),
     (Context::Editor, "shift+f3", "search.previous"),
+    (Context::Editor, "ctrl+shift+f", "search.in_project"),
+    (Context::Editor, "alt+shift+f", "search.in_project"),
+    (Context::Results, "enter", "search.open_result"),
+    (Context::Results, "esc", "search.cancel_project"),
+    (Context::Changes, "enter", "git.open_change"),
+    (Context::Changes, "space", "git.stage"),
+    (Context::Commit, "ctrl+enter", "git.commit_confirm"),
     (Context::Editor, "ctrl+a", "edit.select_all"),
     (Context::Editor, "ctrl+c", "edit.copy"),
     (Context::Editor, "ctrl+x", "edit.cut"),
@@ -431,6 +504,10 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "left", "tree.collapse"),
     (Context::Tree, "enter", "tree.open"),
     (Context::Tree, "f2", "tree.rename"),
+    (Context::Tree, "delete", "tree.delete"),
+    (Context::Tree, "ctrl+x", "tree.cut"),
+    (Context::Tree, "ctrl+c", "tree.copy"),
+    (Context::Tree, "ctrl+v", "tree.paste"),
     (Context::Tree, "esc", "tree.leave"),
     // 根を変える (05 §2.7)
     (Context::Tree, "backspace", "tree.parent"),
@@ -500,6 +577,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "alt+w", "search.toggle_word"),
     (Context::Input, "alt+k", "search.toggle_width_insensitive"),
     (Context::Input, "alt+r", "search.toggle_regex"),
+    (Context::Input, "alt+i", "search.toggle_include_ignored"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),
     (Context::Input, "ctrl+alt+enter", "search.replace_all"),

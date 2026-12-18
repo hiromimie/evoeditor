@@ -77,6 +77,8 @@ pub struct Settings {
     pub syntax_enabled: bool,
     /// `tree.width` (v0.3。05 §2.7)
     pub tree_width: u32,
+    /// `tree.show_ignored` (v0.4。.gitignore などに当たるものも薄く出す。05 §2.7)
+    pub tree_show_ignored: bool,
     /// `tree.exclude` (v0.3。05 §2.7)
     pub tree_exclude: Vec<String>,
     /// `[language.<名前>]` (v0.3。06 §6.5)。名前の順
@@ -144,6 +146,7 @@ impl Default for Settings {
             syntax_enabled: true,
             tree_width: 30,
             tree_exclude: vec![".git".into()],
+            tree_show_ignored: true,
             languages: BTreeMap::new(),
         }
     }

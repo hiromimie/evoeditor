@@ -27,6 +27,12 @@ cmd-tree-home = ツリー: 先頭
 cmd-tree-end = ツリー: 末尾
 cmd-tree-leave = ファイルツリーから戻る
 cmd-tree-parent = ツリー: 1つ上のフォルダへ
+cmd-tree-delete = ツリーで削除 (ごみ箱へ)
+cmd-tree-cut = ツリーで切り取り
+cmd-tree-copy = ツリーでコピー
+cmd-tree-paste = ツリーで貼り付け
+cmd-tree-move = ツリーで移動
+cmd-tree-drives = ドライブの一覧
 cmd-file-save = 保存
 cmd-file-save-as = 名前を付けて保存
 cmd-file-reload = 読み直す
@@ -62,6 +68,10 @@ cmd-search-toggle-case = 大文字と小文字を区別
 cmd-search-toggle-word = 単語単位
 cmd-search-toggle-width-insensitive = 全角半角とかなを区別しない
 cmd-search-toggle-regex = 正規表現
+cmd-search-in-project = プロジェクト全体の検索
+cmd-search-cancel-project = プロジェクト全体の検索を止める
+cmd-search-open-result = 検索の結果を開く
+cmd-search-toggle-include-ignored = 除外するものも探す
 cmd-diff-with-saved = 保存済みとの差分
 cmd-diff-with-file = ほかのファイルとの差分
 cmd-view-close-diff = 差分を閉じる
@@ -149,6 +159,8 @@ confirm-recover-swap-untitled = 新規の文書の、前回保存されなかっ
 confirm-marker-incomplete = 「{ $path }」の保存が途中で止まっていました。バックアップ「{ $backup }」から戻しますか。
 confirm-leftover-backup = 「{ $original }」の保存の途中のバックアップ「{ $path }」が残っています。
 confirm-leftover-tmp = 「{ $original }」の保存の途中の一時ファイル「{ $path }」が残っています。
+confirm-tree-trash = 「{ $path }」をごみ箱へ送りますか。フォルダは中身ごと送ります。
+confirm-tree-remove = 「{ $path }」はごみ箱へ送れない場所にあります。完全に消しますか。元に戻せません。
 
 ## 選択肢
 choice-save = 保存する
@@ -178,6 +190,8 @@ choice-keep-current = 今のままにする
 choice-later = 後で決める
 choice-delete = 消す
 choice-keep = 残す
+choice-trash = ごみ箱へ送る
+choice-remove-permanently = 完全に消す
 
 ## 知らせ
 notice-unknown-command = 知らないコマンドです: { $id }
@@ -206,8 +220,24 @@ notice-new-file = 新しいファイル「{ $path }」です。保存したと�
 notice-load-changed = 「{ $path }」が読み込みの途中で変更されたので、読み込みを止めました。読み直してください。
 notice-open-directory = フォルダは開けません。{ $reason }
 notice-tree-exists = 「{ $path }」はすでにあります。
-notice-tree-top = これより上のフォルダはありません。
 notice-tree-failed = 「{ $path }」を変更できませんでした。{ $reason }
+notice-tree-trashed = 「{ $path }」をごみ箱へ送りました。
+notice-tree-removed = 「{ $path }」を消しました。
+notice-tree-cut = 「{ $path }」を切り取りました。貼り付ける先のフォルダで Ctrl+V を押してください。
+notice-tree-copied = 「{ $path }」をコピーしました。貼り付ける先のフォルダで Ctrl+V を押してください。
+notice-tree-clip-empty = 切り取りかコピーをしたものがありません。
+notice-tree-no-trash = 「{ $path }」はごみ箱へ送れない場所にあります。
+notice-tree-into-itself = 「{ $path }」は、動かすものの中になるので使えません。
+notice-tree-linked-folder = 「{ $path }」はリンクのフォルダなので、中身ごとのコピーはしません。何も変えていません。
+notice-tree-mismatch = 「{ $path }」のコピーが元と合いませんでした。コピーを消し、元はそのまま残しています。
+notice-project-no-folder = プロジェクト全体の検索は、フォルダを開いてから使えます (Ctrl+O)。
+project-results-title = 検索「{ $pattern }」: { $count } 件、{ $files } ファイル{ $state ->
+    [running] (探しています…)
+    [stopped] (止めました)
+    [capped] (上限に達したのでやめました)
+    [error] (条件の誤り)
+   *[done] {""}
+}
 notice-open-denied = 開く権限がありません。{ $reason }
 notice-open-locked = ほかのプログラムが使っているので開けません。{ $reason }
 notice-open-reserved = この名前のファイルは開けません。{ $reason }
@@ -267,9 +297,11 @@ status-readonly-roundtrip = 読み取り専用 ({ $line } 行 { $column } 列に
 status-readonly-other-process = 読み取り専用 (ほかで編集中)
 status-readonly-load-aborted = 読み取り専用 (読み込みを中止)
 status-readonly-diff = 差分 (読み取り専用)
+status-readonly-results = 検索の結果 (読み取り専用)
 
 ## 入力欄
 input-find = 検索
+input-files = ファイル (例 *.rs, !target)
 input-replace-with = 置換後
 input-path = パス
 input-name = 名前
@@ -279,7 +311,10 @@ input-title-replace = 置換
 input-title-open = 開く
 input-title-save-as = 名前を付けて保存
 input-title-diff = 比べるファイル
+input-title-diff-document = 比べる開いている文書
 input-title-open-folder = フォルダを開く
+input-title-move = 移動 (先のパス)
+input-title-project-find = プロジェクト全体の検索
 input-title-new-file = 新しいファイル
 input-title-new-folder = 新しいフォルダ
 input-title-rename = 名前の変更
@@ -292,10 +327,12 @@ toggle-case = 大小
 toggle-word = 単語
 toggle-regex = 正規表現
 toggle-width = 全半かな
+toggle-include-ignored = 除外も
 
 ## 差分
 diff-title-saved = 保存済みとの差分: { $path }
 diff-title-file = 差分: { $path }
+diff-title-document = 差分: { $path } と比べる
 diff-failed = 「{ $path }」と比べられませんでした ({ $reason })。
 diff-failed-unknown = 差分を作れませんでした。
 
@@ -320,6 +357,13 @@ tui-tree-more = ほか { $count } 件
 tui-tree-error = 読めません: { $reason }
 tui-tree-outside = (外)
 tui-tree-offline = (クラウド)
+tui-tree-drives = ドライブ
+tui-drive-fixed = ディスク
+tui-drive-removable = 取り外せる
+tui-drive-network = ネットワーク
+tui-drive-optical = CD/DVD
+tui-drive-ram = RAM
+tui-drive-unknown = 不明
 tui-status-language-stopped = { $name } (色付けを停止)
 tui-status-search = { $current }/{ $total } 件
 tui-status-search-total = { $total } 件
@@ -359,6 +403,62 @@ cmd-diff-previous-hunk = 前の差分
 cmd-diff-apply-hunk = この差分を取り込む
 cmd-diff-revert-hunk = この差分を元に戻す
 cmd-diff-toggle-layout = 左右並びとインラインの切り替え
+cmd-diff-take-left = 左の内容を右へ取り込む
+cmd-diff-take-right = 右の内容を左へ取り込む
+cmd-diff-refresh = 差分を比べ直す
+cmd-diff-with-document = 開いている文書と比べる
 notice-diff-last-hunk = これより後ろに差分はありません
 notice-diff-first-hunk = これより前に差分はありません
 notice-diff-no-hunk = カーソルの行は差分ではありません
+notice-diff-left-readonly = 左は編集できません (開いている文書同士で比べたときだけ取り込めます)
+notice-diff-no-document = 比べられる、ほかの開いているファイルがありません
+# v0.4: ワークスペースの信頼 (06 §6.6)
+cmd-workspace-trust = このフォルダを信頼する
+cmd-workspace-untrust = このフォルダの信頼をやめる
+category-workspace = ワークスペース
+tui-status-restricted = 制限モード
+tui-status-branch = git:{ $name }
+notice-trust-added = 「{ $path }」を信頼しました。
+notice-trust-removed = 「{ $path }」の信頼をやめました。
+notice-trust-already = このフォルダはすでに信頼しています。
+notice-trust-not-trusted = このフォルダは信頼していません。
+notice-trust-parent = 親のフォルダ「{ $path }」を信頼しているので、このフォルダも信頼したままです。やめるには親のフォルダを開いて信頼をやめてください。
+notice-trust-write-failed = 信頼の一覧を保存できませんでした。{ $reason }
+config-workspace-key = ワークスペースの設定では使えないキーです (無視しました): { $key }
+config-workspace-untrusted = このフォルダを信頼していないので、ワークスペースの設定の一部を無視しました: { $key }
+
+# Git (v0.4。05 §2.8)
+cmd-git-changes = Git の変更の一覧
+cmd-git-stage = Git: ステージする
+cmd-git-unstage = Git: ステージを取り消す
+cmd-git-stage-hunk = Git: このハンクをステージする
+cmd-git-unstage-hunk = Git: このハンクのステージを取り消す
+cmd-git-commit = Git: コミットする
+cmd-git-commit-confirm = Git: このメッセージでコミットする
+cmd-git-open-change = Git: 変更の差分を開く
+category-git = Git
+git-changes-staged = ステージした変更
+git-changes-unstaged = ステージしていない変更
+git-changes-title = Git の変更 ({ $branch })
+git-commit-guide = Ctrl+Enter でコミットします。# で始まる行は入りません。フックは動きません。
+git-commit-title = コミットのメッセージ ({ $branch })
+diff-title-git-unstaged = { $path } (index と作業中の内容)
+diff-title-git-staged = { $path } (HEAD と index)
+status-readonly-git-changes = Git の変更の一覧 (読み取り専用。Enter で差分、Space でステージ)
+status-readonly-git-index = index の内容 (読み取り専用)
+notice-git-no-repo = 開いているフォルダは Git のリポジトリではありません。
+notice-git-outside = このファイルは Git のリポジトリの外にあります。
+notice-git-staged-saved = 保存した内容をステージします (保存していない変更は入りません)。
+notice-git-deleted = 消したファイルは開けません。Space でステージできます。
+notice-git-hunk-view = ハンクのステージは「index と作業中の内容」、取り消しは「HEAD と index」の差分のビューで使えます。
+notice-git-commit-hint = メッセージを書いて Ctrl+Enter でコミットします。
+notice-git-not-commit-doc = コミットのメッセージの文書で使ってください (git.commit)。
+notice-git-empty-message = メッセージが空なのでコミットしません。
+notice-git-nothing-staged = ステージした変更がないのでコミットしません。
+notice-git-unsaved = 保存していない変更はコミットに入りません。
+notice-git-committed = コミットしました ({ $hash })。
+notice-git-locked = ほかのプログラムが Git の index を使っています (index.lock)。終わってからやり直してください。
+notice-git-no-identity = Git の user.name と user.email が設定されていません。git config --global user.name "名前" と git config --global user.email "メール" で設定してください。
+notice-git-signing = このリポジトリはコミットの署名 (commit.gpgsign) が有効です。v0.4 は署名できないので、ほかの道具でコミットしてください。
+notice-git-unencodable = 文字コードで表せない文字があるのでステージできません。
+notice-git-failed = Git の操作に失敗しました: { $reason }

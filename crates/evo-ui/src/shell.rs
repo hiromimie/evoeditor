@@ -153,6 +153,8 @@ pub struct TreeModel {
     pub focused: bool,
     /// 幅 (計測の単位)
     pub width: u32,
+    /// ドライブの一覧を出している (`root` は空)
+    pub drives: bool,
 }
 
 /// ツリーの1行。
@@ -167,6 +169,44 @@ pub struct TreeRow {
     pub kind: TreeRowKind,
     /// 選んでいるか
     pub selected: bool,
+    /// Git の状態の印 (v0.4。05 §2.8)
+    pub git: Option<GitMark>,
+}
+
+/// ツリーの行の Git の状態の印 (05 §2.8)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum GitMark {
+    /// 変えた (ステージしたかを問わない)
+    Modified,
+    /// 足した (ステージした新しいファイル)
+    Added,
+    /// 追跡していない
+    Untracked,
+    /// 競合している
+    Conflicted,
+    /// フォルダの中に変更がある
+    Contains,
+}
+
+/// ドライブの種類 (06 §6.7)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum DriveKind {
+    /// 固定のディスク
+    Fixed,
+    /// 取り外せるドライブ
+    Removable,
+    /// ネットワーク
+    Network,
+    /// CD や DVD
+    Optical,
+    /// RAM ディスク
+    Ram,
+    /// 分からない
+    Unknown,
 }
 
 /// ツリーの行の種類。
@@ -176,6 +216,8 @@ pub struct TreeRow {
 pub enum TreeRowKind {
     /// フォルダ
     Folder {
+        /// .gitignore などに当たる (v0.4。薄く出す)
+        ignored: bool,
         /// 展開しているか
         expanded: bool,
         /// リンク。`Some(true)` は根の外を指す
@@ -183,10 +225,21 @@ pub enum TreeRowKind {
     },
     /// ファイル
     File {
+        /// .gitignore などに当たる (v0.4。薄く出す)
+        ignored: bool,
         /// リンク。`Some(true)` は根の外を指す
         link: Option<bool>,
         /// クラウドだけにある
         offline: bool,
+    },
+    /// ドライブ (ドライブの一覧。v0.4)
+    Drive {
+        /// 種類
+        kind: DriveKind,
+        /// ラベル。`None` はまだ読んでいない
+        label: Option<String>,
+        /// 中身がない (空の CD など。薄く出す)
+        empty: bool,
     },
     /// 読み込み中
     Loading,
@@ -252,6 +305,10 @@ pub enum StatusItem {
     },
     /// スワップを書けない (NFR-108)
     SwapUnavailable,
+    /// 開いているフォルダを信頼していない (v0.4。06 §6.6)
+    Restricted,
+    /// Git のブランチ名 (切り離した HEAD なら短いハッシュ。制御文字を除いた後のもの。v0.4)
+    Branch(String),
     /// 構文の色付けの言語 (04 §9.1)
     Language {
         /// 言語の表示名
@@ -302,6 +359,12 @@ pub enum InputKind {
     FolderPath,
     /// ファイルツリーの新しい名前 (新規、名前の変更。v0.3)
     Name,
+    /// ファイルツリーで動かす先のパス (v0.4)
+    MovePath,
+    /// プロジェクト全体の検索 (v0.4)
+    ProjectFind,
+    /// 比べる開いている文書 (v0.4)
+    DiffDocument,
 }
 
 /// 1つの欄。

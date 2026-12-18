@@ -27,6 +27,12 @@ cmd-tree-home = Tree: First
 cmd-tree-end = Tree: Last
 cmd-tree-leave = Leave File Tree
 cmd-tree-parent = File Tree: Parent Folder
+cmd-tree-delete = File Tree: Delete (to Recycle Bin)
+cmd-tree-cut = File Tree: Cut
+cmd-tree-copy = File Tree: Copy
+cmd-tree-paste = File Tree: Paste
+cmd-tree-move = File Tree: Move
+cmd-tree-drives = File Tree: Drives
 cmd-file-save = Save
 cmd-file-save-as = Save As
 cmd-file-reload = Reload
@@ -62,6 +68,10 @@ cmd-search-toggle-case = Match Case
 cmd-search-toggle-word = Whole Word
 cmd-search-toggle-width-insensitive = Ignore Width and Kana
 cmd-search-toggle-regex = Regular Expression
+cmd-search-in-project = Find in Project
+cmd-search-cancel-project = Stop Find in Project
+cmd-search-open-result = Open Search Result
+cmd-search-toggle-include-ignored = Include Ignored Files
 cmd-diff-with-saved = Compare with Saved
 cmd-diff-with-file = Compare with File
 cmd-view-close-diff = Close Comparison
@@ -149,6 +159,8 @@ confirm-recover-swap-untitled = Unsaved content of a new document from a previou
 confirm-marker-incomplete = Saving "{ $path }" stopped halfway. Restore it from the backup "{ $backup }"?
 confirm-leftover-backup = A backup "{ $path }" left by an interrupted save of "{ $original }" was found.
 confirm-leftover-tmp = A temporary file "{ $path }" left by an interrupted save of "{ $original }" was found.
+confirm-tree-trash = Move "{ $path }" to the trash? Folders are moved with their contents.
+confirm-tree-remove = "{ $path }" is in a place without a trash. Delete it permanently? This cannot be undone.
 
 ## Choices
 choice-save = Save
@@ -178,6 +190,8 @@ choice-keep-current = Keep Current
 choice-later = Decide Later
 choice-delete = Delete
 choice-keep = Keep
+choice-trash = Move to Trash
+choice-remove-permanently = Delete Permanently
 
 ## Notices
 notice-unknown-command = Unknown command: { $id }
@@ -206,8 +220,24 @@ notice-new-file = "{ $path }" is a new file. It will be created when you save.
 notice-load-changed = "{ $path }" changed while loading, so loading was stopped. Please reload.
 notice-open-directory = Folders cannot be opened. { $reason }
 notice-tree-exists = "{ $path }" already exists.
-notice-tree-top = There is no folder above this one.
 notice-tree-failed = Could not change "{ $path }". { $reason }
+notice-tree-trashed = Moved "{ $path }" to the trash.
+notice-tree-removed = Deleted "{ $path }".
+notice-tree-cut = Cut "{ $path }". Press Ctrl+V in the destination folder.
+notice-tree-copied = Copied "{ $path }". Press Ctrl+V in the destination folder.
+notice-tree-clip-empty = Nothing has been cut or copied.
+notice-tree-no-trash = "{ $path }" is in a place without a trash.
+notice-tree-into-itself = "{ $path }" is inside the item being moved.
+notice-tree-linked-folder = "{ $path }" is a linked folder and is not copied with its contents. Nothing was changed.
+notice-tree-mismatch = The copy of "{ $path }" did not match the original. The copy was removed and the original was kept.
+notice-project-no-folder = Open a folder first to search the project (Ctrl+O).
+project-results-title = Search "{ $pattern }": { $count } results in { $files } files{ $state ->
+    [running] {" "}(searching…)
+    [stopped] {" "}(stopped)
+    [capped] {" "}(stopped at the limit)
+    [error] {" "}(invalid query)
+   *[done] {""}
+}
 notice-open-denied = You do not have permission to open it. { $reason }
 notice-open-locked = It cannot be opened because another program is using it. { $reason }
 notice-open-reserved = A file with this name cannot be opened. { $reason }
@@ -267,9 +297,11 @@ status-readonly-roundtrip = Read-only (unconvertible character at line { $line }
 status-readonly-other-process = Read-only (being edited elsewhere)
 status-readonly-load-aborted = Read-only (loading stopped)
 status-readonly-diff = Comparison (read-only)
+status-readonly-results = Search Results (read-only)
 
 ## Input
 input-find = Find
+input-files = Files (e.g. *.rs, !target)
 input-replace-with = Replace with
 input-path = Path
 input-name = Name
@@ -279,7 +311,10 @@ input-title-replace = Replace
 input-title-open = Open
 input-title-save-as = Save As
 input-title-diff = File to Compare
+input-title-diff-document = Open Document to Compare
 input-title-open-folder = Open Folder
+input-title-move = Move (Destination Path)
+input-title-project-find = Find in Project
 input-title-new-file = New File
 input-title-new-folder = New Folder
 input-title-rename = Rename
@@ -292,10 +327,12 @@ toggle-case = Case
 toggle-word = Word
 toggle-regex = Regex
 toggle-width = Width
+toggle-include-ignored = Ignored
 
 ## Comparison
 diff-title-saved = Compared with saved: { $path }
 diff-title-file = Comparison: { $path }
+diff-title-document = Comparison: with { $path }
 diff-failed = Could not compare with "{ $path }" ({ $reason }).
 diff-failed-unknown = Could not make the comparison.
 
@@ -320,6 +357,13 @@ tui-tree-more = { $count } more
 tui-tree-error = Cannot read: { $reason }
 tui-tree-outside = (outside)
 tui-tree-offline = (cloud)
+tui-tree-drives = Drives
+tui-drive-fixed = disk
+tui-drive-removable = removable
+tui-drive-network = network
+tui-drive-optical = CD/DVD
+tui-drive-ram = RAM
+tui-drive-unknown = unknown
 tui-status-language-stopped = { $name } (highlighting stopped)
 tui-status-search = { $current }/{ $total }
 tui-status-search-total = { $total } matches
@@ -359,6 +403,62 @@ cmd-diff-previous-hunk = Previous Change
 cmd-diff-apply-hunk = Take This Change
 cmd-diff-revert-hunk = Revert This Change
 cmd-diff-toggle-layout = Toggle Side-by-Side / Inline
+cmd-diff-take-left = Take Left into Right
+cmd-diff-take-right = Take Right into Left
+cmd-diff-refresh = Compare Again
+cmd-diff-with-document = Compare with Open Document
 notice-diff-last-hunk = No more changes below
 notice-diff-first-hunk = No more changes above
 notice-diff-no-hunk = The cursor is not on a change
+notice-diff-left-readonly = The left side cannot be edited (only when comparing two open documents)
+notice-diff-no-document = There is no other open file to compare with
+# v0.4: workspace trust (06 §6.6)
+cmd-workspace-trust = Trust This Folder
+cmd-workspace-untrust = Stop Trusting This Folder
+category-workspace = Workspace
+tui-status-restricted = Restricted Mode
+tui-status-branch = git:{ $name }
+notice-trust-added = Now trusting "{ $path }".
+notice-trust-removed = Stopped trusting "{ $path }".
+notice-trust-already = This folder is already trusted.
+notice-trust-not-trusted = This folder is not trusted.
+notice-trust-parent = The parent folder "{ $path }" is trusted, so this folder stays trusted. Open the parent folder and stop trusting it instead.
+notice-trust-write-failed = Could not save the trust list. { $reason }
+config-workspace-key = This key cannot be used in workspace settings (ignored): { $key }
+config-workspace-untrusted = This folder is not trusted, so some workspace settings were ignored: { $key }
+
+# Git (v0.4)
+cmd-git-changes = Git Changes
+cmd-git-stage = Git: Stage
+cmd-git-unstage = Git: Unstage
+cmd-git-stage-hunk = Git: Stage Hunk
+cmd-git-unstage-hunk = Git: Unstage Hunk
+cmd-git-commit = Git: Commit
+cmd-git-commit-confirm = Git: Commit with This Message
+cmd-git-open-change = Git: Open Change
+category-git = Git
+git-changes-staged = Staged Changes
+git-changes-unstaged = Changes
+git-changes-title = Git Changes ({ $branch })
+git-commit-guide = Press Ctrl+Enter to commit. Lines starting with # are left out. Hooks do not run.
+git-commit-title = Commit Message ({ $branch })
+diff-title-git-unstaged = { $path } (Index ↔ Working)
+diff-title-git-staged = { $path } (HEAD ↔ Index)
+status-readonly-git-changes = Git changes (read-only. Enter: diff, Space: stage)
+status-readonly-git-index = Index content (read-only)
+notice-git-no-repo = The open folder is not in a Git repository.
+notice-git-outside = This file is outside the Git repository.
+notice-git-staged-saved = Staging the saved content (unsaved changes are not included).
+notice-git-deleted = A deleted file cannot be opened. Press Space to stage the deletion.
+notice-git-hunk-view = Stage a hunk in the "Index ↔ Working" diff, and unstage in the "HEAD ↔ Index" diff.
+notice-git-commit-hint = Write a message and press Ctrl+Enter to commit.
+notice-git-not-commit-doc = Use this in the commit message document (git.commit).
+notice-git-empty-message = The message is empty. Nothing was committed.
+notice-git-nothing-staged = Nothing is staged. Nothing was committed.
+notice-git-unsaved = Unsaved changes are not included in the commit.
+notice-git-committed = Committed ({ $hash }).
+notice-git-locked = Another program is using the Git index (index.lock). Try again when it finishes.
+notice-git-no-identity = Git user.name and user.email are not set. Set them with git config --global user.name "Name" and git config --global user.email "mail".
+notice-git-signing = This repository signs commits (commit.gpgsign). v0.4 cannot sign; commit with another tool.
+notice-git-unencodable = Some characters cannot be encoded in the file's encoding, so it cannot be staged.
+notice-git-failed = Git operation failed: { $reason }

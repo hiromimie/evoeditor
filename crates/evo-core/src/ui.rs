@@ -48,6 +48,12 @@ pub(crate) enum InputPurpose {
     },
     /// ツリーで名前を変える
     TreeRename(PathBuf),
+    /// ツリーで動かす (v0.4)
+    TreeMove(PathBuf),
+    /// プロジェクト全体の検索 (v0.4)
+    ProjectFind,
+    /// 比べる開いている文書 (候補のパス。v0.4)
+    DiffDocument(Vec<String>),
 }
 
 /// 入力欄の状態。
@@ -87,13 +93,20 @@ impl InputState {
     }
 
     pub fn candidates(&self) -> Vec<String> {
-        match self.purpose {
+        match &self.purpose {
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let prefix = self.fields[0].text.to_ascii_lowercase();
                 crate::encoding::ENCODING_CANDIDATES
                     .iter()
                     .filter(|c| self.candidate.is_some() || c.starts_with(prefix.trim()))
                     .map(|c| (*c).to_string())
+                    .collect()
+            }
+            InputPurpose::DiffDocument(list) => {
+                let q = self.fields[0].text.to_lowercase();
+                list.iter()
+                    .filter(|c| self.candidate.is_some() || c.to_lowercase().contains(q.trim()))
+                    .cloned()
                     .collect()
             }
             _ => Vec::new(),
@@ -134,6 +147,10 @@ pub(crate) enum ConfirmAction {
     Recovery(RecoveryAction),
     RestoreSwap(Box<RecoveryItem>),
     Later,
+    /// ツリーの項目をごみ箱へ (v0.4)
+    TreeTrash(PathBuf),
+    /// ツリーの項目を完全に消す (v0.4)
+    TreeRemove(PathBuf),
 }
 
 /// 確認の状態。
@@ -399,6 +416,22 @@ impl Core {
             }
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
+            InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
+            InputPurpose::DiffDocument(_) => self.start_diff_document(text.trim()),
+            InputPurpose::ProjectFind => {
+                let files = self
+                    .input
+                    .as_ref()
+                    .and_then(|i| i.fields.get(1))
+                    .map(|f| f.text.clone())
+                    .unwrap_or_default();
+                let pattern = self
+                    .input
+                    .as_ref()
+                    .map(|i| i.fields[0].text.clone())
+                    .unwrap_or_default();
+                self.project_accept(pattern, files);
+            }
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let Some((enc, bom)) = TextEncoding::parse_with_bom(&text) else {
                     if let Some(i) = self.input.as_mut() {
@@ -475,6 +508,8 @@ impl Core {
                     ConfirmAction::Later
                         | ConfirmAction::Recovery(_)
                         | ConfirmAction::RestoreSwap(_)
+                        | ConfirmAction::TreeTrash(_)
+                        | ConfirmAction::TreeRemove(_)
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -487,6 +522,8 @@ impl Core {
         match a {
             ConfirmAction::Cancel => self.discarded.clear(),
             ConfirmAction::Later => self.next_recovery(env),
+            ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
+            ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

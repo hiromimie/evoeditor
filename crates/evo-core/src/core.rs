@@ -103,6 +103,14 @@ pub(crate) enum JobPurpose {
     Marks(DocId, DisplayOptions),
     /// ファイルツリー (05 §2.7)
     Tree(crate::tree::TreeJob),
+    /// 信頼の一覧を書く (06 §6.6)
+    WriteTrust,
+    /// プロジェクト全体の検索 (04 §7.2)
+    Project,
+    /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
+    DiffUpdate(ViewId, Option<u64>),
+    /// Git (04 §10。v0.4)
+    Git(crate::git::GitJob),
 }
 
 /// 保存に成功したときの続き。
@@ -125,6 +133,12 @@ pub(crate) enum TimerPurpose {
     Recount(DocId),
     /// 監視の通知をまとめてから外部の変更を確かめる (04 §5.6)
     Watch(DocId),
+    /// 差分のビューを比べ直す (05 §2.6。v0.4)
+    DiffRefresh(ViewId),
+    /// Git の変更行を比べ直す (04 §10.2)
+    GitMarks(DocId),
+    /// Git の監視の通知をまとめてから読み直す (04 §10.1)
+    GitChanged,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -189,6 +203,12 @@ pub struct Core {
     pub(crate) watched: Vec<PathBuf>,
     /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
     pub(crate) tree: Option<crate::tree::TreeState>,
+    /// 信頼しているフォルダの一覧 (v0.4。06 §6.6)
+    pub(crate) trust: Vec<PathBuf>,
+    /// プロジェクト全体の検索 (v0.4。04 §7.2)
+    pub(crate) project: crate::project::ProjectState,
+    /// Git (v0.4。04 §10)
+    pub(crate) git: crate::git::GitState,
 }
 
 impl Core {
@@ -217,6 +237,9 @@ impl Core {
             search: SearchState::default(),
             watched: Vec::new(),
             tree: None,
+            trust: Vec::new(),
+            project: Default::default(),
+            git: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -583,11 +606,23 @@ impl Core {
                 let ctx = self.context();
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
+                let in_results = ctx == Context::Editor && self.cur_doc().results.is_some();
+                // Git の変更の一覧とコミットの文書の文脈 (05 §2.8)
+                let git_ctx = (ctx == Context::Editor)
+                    .then(|| self.git_context())
+                    .flatten();
                 // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
                 let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
                 let bound = in_diff
                     .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
                     .flatten()
+                    .or_else(|| {
+                        in_results
+                            .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
+                            .flatten()
+                    })
+                    .or_else(|| git_ctx.and_then(|g| self.keymap.resolve(g, &chord).cloned()))
                     .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
                     .or_else(|| {
                         (ctx == Context::Tree && global)
@@ -642,8 +677,16 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor | Context::Diff => {
-                if self.cur_doc().is_editable() {
+            Context::Editor
+            | Context::Diff
+            | Context::Results
+            | Context::Changes
+            | Context::Commit => {
+                if self.cur_view().source.is_some() {
+                    // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
+                    let s = c.to_string();
+                    self.diff_edit(env, false, |c| c.insert_typed(&s, env));
+                } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                 } else {
                     self.read_only_notice();
@@ -660,7 +703,9 @@ impl Core {
     fn handle_ime(&mut self, ime: ImeEvent, env: &Env<'_>) {
         match ime {
             ImeEvent::Preedit { text, cursor } => {
-                if self.context() == Context::Editor && self.cur_doc().is_editable() {
+                if self.context() == Context::Editor
+                    && (self.cur_doc().is_editable() || self.cur_view().source.is_some())
+                {
                     self.cur_view_mut().preedit = if text.is_empty() {
                         None
                     } else {
@@ -673,6 +718,12 @@ impl Core {
             ImeEvent::Commit { text } => {
                 self.cur_view_mut().preedit = None;
                 match self.context() {
+                    Context::Editor if self.cur_view().source.is_some() => {
+                        self.diff_edit(env, false, |c| {
+                            let text = c.main().eol.normalize(&text);
+                            c.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                        });
+                    }
                     Context::Editor if self.cur_doc().is_editable() => {
                         // IME の確定は1回分 (04 §3)
                         let text = self.main().eol.normalize(&text);
@@ -694,6 +745,12 @@ impl Core {
 
     fn paste(&mut self, text: String, _source: PasteSource, env: &Env<'_>) {
         match self.context() {
+            Context::Editor if self.cur_view().source.is_some() => {
+                self.diff_edit(env, false, |c| {
+                    let text = c.main().eol.normalize(&text);
+                    c.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                });
+            }
             Context::Editor => {
                 if !self.cur_doc().is_editable() {
                     self.read_only_notice();
@@ -817,6 +874,17 @@ impl Core {
         }
         self.redraw = true;
         match crate::dispatch::handler(id) {
+            Some(h) if self.cur_view().source.is_some() && self.is_edit_command(id) => {
+                // 差分のビューの中の編集: 元の文書へ写して実行する (05 §2.6、v0.4)
+                let rebuild = matches!(id, "edit.undo" | "edit.redo");
+                self.diff_edit(env, rebuild, |c| {
+                    if !c.command_enabled(id) && req.invoker != Invoker::Key {
+                        c.notice_info(Message::new("notice-command-disabled"));
+                        return;
+                    }
+                    h(c, &req, env);
+                });
+            }
             Some(h) => {
                 let enabled = self.command_enabled(id);
                 if !enabled && req.invoker != Invoker::Key {
@@ -892,6 +960,8 @@ impl Core {
             self.cur_view_mut().sticky_col = None;
         }
         self.map_matches(cs, env);
+        self.schedule_diff_refresh(main, env);
+        self.git_after_change(main, cs, env);
         self.schedule_swap(env);
         self.ensure_visible(env);
         self.redraw = true;
@@ -1011,7 +1081,11 @@ impl Core {
     }
 
     pub(crate) fn swap_allowed(&self, doc: &Document) -> bool {
-        if doc.is_loading() || doc.diff_lines.is_some() {
+        if doc.is_loading()
+            || doc.diff_lines.is_some()
+            || doc.results.is_some()
+            || doc.git_doc.is_some()
+        {
             return false;
         }
         if matches!(
@@ -1076,6 +1150,9 @@ impl Core {
                 }
             }
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
+            TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
+            TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
+            TimerPurpose::GitChanged => self.git_changed(),
         }
     }
 
@@ -1110,11 +1187,44 @@ impl Core {
                     self.tree_job_done(job, outcome, env);
                     return;
                 }
+                if let JobPurpose::Git(job) = purpose {
+                    self.git_job_done(id, job, version, outcome);
+                    return;
+                }
+                if let JobPurpose::Project = purpose {
+                    self.project_outcome(id, outcome);
+                    return;
+                }
+                if let JobPurpose::DiffUpdate(vid, left_version) = purpose {
+                    // 比べている間に変わっていたら捨てる (次のタイマーで比べ直す)
+                    let fresh = self.docs.get(&doc).is_some_and(|d| d.version == version)
+                        && self.diff_left_version(vid) == left_version;
+                    match outcome {
+                        crate::jobs::JobOutcome::Diff(r) if fresh => self.diff_update(vid, *r),
+                        crate::jobs::JobOutcome::DiffFailed(m) => self.notify(Notice::error(m)),
+                        _ => {}
+                    }
+                    return;
+                }
+                if let JobPurpose::WriteTrust = purpose {
+                    if let crate::jobs::JobOutcome::Written(Err(e)) = outcome {
+                        self.notify(Notice::error(
+                            Message::new("notice-trust-write-failed")
+                                .arg("reason", crate::sanitize::sanitize(&e)),
+                        ));
+                    }
+                    return;
+                }
                 if !self.docs.contains_key(&doc) {
                     return; // 閉じた文書
                 }
                 self.with_doc(doc, |c| c.job_done(id, doc, version, purpose, outcome, env));
                 self.redraw = true;
+            }
+            ServiceEvent::Partial { id, outcome } => {
+                if matches!(self.jobs.get(&id), Some(JobPurpose::Project)) {
+                    self.project_outcome(id, outcome);
+                }
             }
             ServiceEvent::Progress {
                 id,
