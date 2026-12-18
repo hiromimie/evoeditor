@@ -629,6 +629,23 @@ mod tests {
     }
 
     #[test]
+    fn win32_ctrl_shift_tab_keeps_modifiers() {
+        // Ctrl (0x08) と Shift (0x10) を押した Tab
+        let s = "\u{1b}[9;15;9;1;24;1_\u{1b}[9;15;9;0;24;1_";
+        assert_eq!(
+            parse(s),
+            vec![TermEvent::Key(
+                Key::Tab,
+                KeyMods {
+                    shift: true,
+                    ctrl: true,
+                    alt: false
+                }
+            )]
+        );
+    }
+
+    #[test]
     fn win32_surrogate_pairs_join() {
         // 絵文字は UTF-16 の単位ごとに届く
         let s = w32(0, 0xD83D) + &w32(0, 0xDE00);

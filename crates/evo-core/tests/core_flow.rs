@@ -1180,3 +1180,32 @@ fn long_line_marks_are_built_after_load() {
         s.status
     );
 }
+
+#[test]
+fn ctrl_shift_tab_goes_to_previous_tab() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("aaa"));
+    let b = open(&mut h, &wpath("b.txt"), true);
+    h.done(&b, loaded("bbb"));
+    h.cmd("tab.next");
+    h.cmd("tab.next");
+    let c = open(&mut h, &wpath("c.txt"), true);
+    h.done(&c, loaded("ccc"));
+    assert_eq!(h.text(), "aaa");
+    let cs = Modifiers {
+        ctrl: true,
+        shift: true,
+        ..Modifiers::NONE
+    };
+    h.key(KeyCode::Tab, cs);
+    assert_eq!(h.text(), "ccc");
+    h.key(KeyCode::Tab, cs);
+    assert_eq!(h.text(), "bbb");
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    h.key(KeyCode::Tab, ctrl);
+    assert_eq!(h.text(), "ccc");
+}
