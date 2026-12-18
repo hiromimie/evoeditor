@@ -17,6 +17,41 @@ struct Harness {
 }
 
 impl Harness {
+    /// 本物のファイルシステムを使う (Git の試験。設定の場所は `base` の下)。
+    fn os(base: &std::path::Path, w: u16, h: u16) -> Self {
+        let dyn_fs: Arc<dyn FileSystem> = Arc::new(evo_platform::OsFs::new());
+        let dirs = Dirs::at(base.join("config"), base.join("local"));
+        evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
+        let mut app = App::new(AppOptions {
+            fs: dyn_fs,
+            dirs,
+            settings: Settings::default(),
+            binds: Vec::new(),
+            warnings: Vec::new(),
+            capabilities: Capabilities::default(),
+            clock: Box::new(Instant::now),
+        });
+        app.disable_job_threads();
+        let tr = evo_tui::Translator::new(Lang::Ja);
+        let labels = app
+            .label_ids()
+            .into_iter()
+            .map(|id| {
+                let t = tr.id(&id);
+                (id, t)
+            })
+            .collect();
+        app.set_labels(labels);
+        let fe = Frontend::new(Lang::Ja, CellMeasure::default(), w, h);
+        let mut hs = Self {
+            app,
+            fe,
+            fs: Arc::new(FakeFs::new()),
+        };
+        hs.render();
+        hs
+    }
+
     fn new(lang: Lang, w: u16, h: u16) -> Self {
         let fs = Arc::new(FakeFs::new());
         fs.mkdir("C:\\app\\evoeditor-config");
@@ -790,4 +825,169 @@ fn workspace_trust_is_saved_and_shown() {
         h.fs.get_string(std::path::Path::new("C:\\app\\evoeditor-config").join("trust.toml"))
             .unwrap();
     assert!(evo_app::config::parse_trust(&saved).0.is_empty(), "{saved}");
+}
+
+/// 外部の git で答え合わせをする (なければ試験を飛ばす)。
+fn git(dir: &std::path::Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn git_marks_changes_stage_and_commit() {
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+
+    let mut h = Harness::os(&base, 90, 16);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    let all = h.all();
+    // ブランチ名と、変えた行の印
+    assert!(all.contains("git:main"), "{all}");
+    assert!(all.contains("2~ TWO"), "{all}");
+
+    // 変更の一覧から Space でステージする
+    h.command("git.changes", Value::Null);
+    let all = h.all();
+    assert!(all.contains("ステージしていない変更 (1)"), "{all}");
+    assert!(all.contains("M  a.txt"), "{all}");
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    assert!(h.all().contains("ステージした変更 (1)"), "{}", h.all());
+
+    // コミットのメッセージを書いて Ctrl+Enter
+    h.command("git.commit", Value::Null);
+    h.typ("second");
+    h.key(
+        Key::Enter,
+        KeyMods {
+            ctrl: true,
+            shift: false,
+            alt: false,
+        },
+    );
+    h.pump();
+    assert_eq!(
+        git(&repo, &["log", "--format=%s"]).unwrap(),
+        "second\nfirst\n"
+    );
+    assert_eq!(git(&repo, &["status", "--porcelain"]).unwrap(), "");
+    assert!(h.all().contains("コミットしました"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_stages_and_unstages_one_hunk() {
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-hunk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    let lines: String = (1..=12).map(|i| format!("l{i}\n")).collect();
+    std::fs::write(repo.join("a.txt"), &lines).unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let changed = lines.replace("l2\n", "L2\n").replace("l11\n", "L11\n");
+    std::fs::write(repo.join("a.txt"), &changed).unwrap();
+
+    let mut h = Harness::os(&base, 90, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command("git.changes", Value::Null);
+    // ステージしていない変更の a.txt で Enter: index と作業中の内容の差分
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("index"), "{}", h.all());
+    // 最初のハンクだけをステージする
+    h.command("diff.next_hunk", Value::Null);
+    h.command("git.stage_hunk", Value::Null);
+    let cached = git(&repo, &["diff", "--cached", "-U0"]).unwrap();
+    assert!(cached.contains("+L2"), "{cached}");
+    assert!(!cached.contains("L11"), "{cached}");
+    let work = git(&repo, &["diff", "-U0"]).unwrap();
+    assert!(work.contains("+L11") && !work.contains("L2"), "{work}");
+
+    // HEAD と index の差分で取り消す
+    h.command("view.close_diff", Value::Null);
+    h.command("git.changes", Value::Null);
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.command("diff.next_hunk", Value::Null);
+    h.command("git.unstage_hunk", Value::Null);
+    assert_eq!(git(&repo, &["diff", "--cached"]).unwrap(), "");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        changed
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }

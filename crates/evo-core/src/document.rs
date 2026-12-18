@@ -66,6 +66,10 @@ pub enum ReadOnly {
     Diff,
     /// プロジェクト全体の検索の結果のタブ (v0.4)
     Results,
+    /// Git の変更の一覧のタブ (v0.4)
+    GitChanges,
+    /// Git の index の内容 (HEAD と index の差分の右。v0.4)
+    GitIndex,
 }
 
 impl ReadOnly {
@@ -79,6 +83,8 @@ impl ReadOnly {
             ReadOnly::LoadAborted => Message::new("status-readonly-load-aborted"),
             ReadOnly::Diff => Message::new("status-readonly-diff"),
             ReadOnly::Results => Message::new("status-readonly-results"),
+            ReadOnly::GitChanges => Message::new("status-readonly-git-changes"),
+            ReadOnly::GitIndex => Message::new("status-readonly-git-index"),
         }
     }
 
@@ -176,6 +182,10 @@ pub struct Document {
     pub(crate) pending_goto: Option<(usize, usize)>,
     /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
     pub(crate) git: Option<Box<crate::git::DocGit>>,
+    /// Git の一時の文書の役目 (変更の一覧、コミットのメッセージ、index の内容。v0.4)
+    pub(crate) git_doc: Option<crate::git::GitDoc>,
+    /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
+    pub(crate) pending_git_diff: bool,
 }
 
 impl Document {
@@ -220,6 +230,8 @@ impl Document {
             results: None,
             pending_goto: None,
             git: None,
+            git_doc: None,
+            pending_git_diff: false,
         }
     }
 
@@ -234,7 +246,9 @@ impl Document {
 
     /// 未保存の変更があるか。
     pub fn is_modified(&self) -> bool {
-        self.diff_lines.is_none() && self.saved_state != Some(self.history.state_id())
+        self.diff_lines.is_none()
+            && self.git_doc.is_none()
+            && self.saved_state != Some(self.history.state_id())
     }
 
     /// 読み込み中か。

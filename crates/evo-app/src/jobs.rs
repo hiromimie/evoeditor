@@ -192,6 +192,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             view: evo_core::diff::build_view(left, right),
             title: title.clone(),
             left: left.clone(),
+            right: None,
         })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
@@ -205,6 +206,34 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::GitMarks { base, text } => {
             JobOutcome::GitMarks(evo_core::git::line_marks(base.as_ref(), text))
         }
+        JobKind::GitStage { workdir, path } => {
+            JobOutcome::GitDone(crate::git::stage(workdir, path).map(|()| None))
+        }
+        JobKind::GitUnstage { workdir, path } => {
+            JobOutcome::GitDone(crate::git::unstage(workdir, path).map(|()| None))
+        }
+        JobKind::GitStageText {
+            workdir,
+            path,
+            text,
+            encoding,
+            bom,
+        } => JobOutcome::GitDone(
+            crate::git::stage_text(workdir, path, text, *encoding, *bom).map(|()| None),
+        ),
+        JobKind::GitCommit { workdir, message } => {
+            JobOutcome::GitDone(crate::git::commit(workdir, message).map(Some))
+        }
+        JobKind::Diff {
+            text,
+            other:
+                DiffSource::Git {
+                    workdir,
+                    path,
+                    encoding,
+                    staged,
+                },
+        } => crate::git::diff(workdir, path, *encoding, *staged, text),
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {
@@ -220,6 +249,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                         view,
                         title: Message::new(title).arg("path", show(&path)),
                         left: l.text,
+                        right: None,
                     }))
                 }
                 Err(None) => JobOutcome::Cancelled,

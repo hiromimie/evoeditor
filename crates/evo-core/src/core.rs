@@ -608,6 +608,10 @@ impl Core {
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
                 // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
                 let in_results = ctx == Context::Editor && self.cur_doc().results.is_some();
+                // Git の変更の一覧とコミットの文書の文脈 (05 §2.8)
+                let git_ctx = (ctx == Context::Editor)
+                    .then(|| self.git_context())
+                    .flatten();
                 // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
                 let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
                 let bound = in_diff
@@ -618,6 +622,7 @@ impl Core {
                             .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
                             .flatten()
                     })
+                    .or_else(|| git_ctx.and_then(|g| self.keymap.resolve(g, &chord).cloned()))
                     .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
                     .or_else(|| {
                         (ctx == Context::Tree && global)
@@ -672,7 +677,11 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor | Context::Diff | Context::Results => {
+            Context::Editor
+            | Context::Diff
+            | Context::Results
+            | Context::Changes
+            | Context::Commit => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
@@ -1072,7 +1081,11 @@ impl Core {
     }
 
     pub(crate) fn swap_allowed(&self, doc: &Document) -> bool {
-        if doc.is_loading() || doc.diff_lines.is_some() || doc.results.is_some() {
+        if doc.is_loading()
+            || doc.diff_lines.is_some()
+            || doc.results.is_some()
+            || doc.git_doc.is_some()
+        {
             return false;
         }
         if matches!(

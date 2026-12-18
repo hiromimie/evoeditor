@@ -228,6 +228,40 @@ pub enum JobKind {
         /// 文書の文字コード
         encoding: TextEncoding,
     },
+    /// 作業ツリーのファイルをステージする (なければ削除をステージする)
+    GitStage {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+    },
+    /// ステージを取り消す (index を HEAD の内容に戻す)
+    GitUnstage {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+    },
+    /// 渡した本文を index に書く (ハンク単位のステージと取り消し)
+    GitStageText {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 本文
+        text: Text,
+        /// 文字コード
+        encoding: TextEncoding,
+        /// BOM を付けるか
+        bom: bool,
+    },
+    /// index の内容でコミットする (フックは動かさない)
+    GitCommit {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// メッセージ
+        message: String,
+    },
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
         /// index の内容。`None` は未追跡 (全体が追加)
@@ -288,6 +322,23 @@ pub struct GitInfo {
     pub staged: Vec<GitChange>,
     /// ステージしていない変更 (未追跡を含む。パスの順)
     pub unstaged: Vec<GitChange>,
+}
+
+/// Git の操作の失敗 (04 §10.3)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitError {
+    /// index がほかのプログラムにロックされている
+    Locked,
+    /// `user.name` か `user.email` がない
+    NoIdentity,
+    /// 署名が有効 (v0.4 は署名できない)
+    Signing,
+    /// ステージした変更がない
+    NothingStaged,
+    /// 文字コードで表せない文字がある
+    Unencodable,
+    /// その他
+    Other(String),
 }
 
 /// 変更行の印 (本文の行の範囲。削除は範囲が空で、その行の前で消えたことを表す)。
@@ -495,6 +546,17 @@ pub enum DiffSource {
     File(PathBuf),
     /// 開いている文書 (v0.4。左も編集できる)
     Document(DocId),
+    /// Git (v0.4。05 §2.8)。`staged` が偽なら index と文書、真なら HEAD と index を比べる
+    Git {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 文書の文字コード
+        encoding: TextEncoding,
+        /// ステージした変更か
+        staged: bool,
+    },
 }
 
 /// スワップ用のスレッドへの依頼。
@@ -738,6 +800,8 @@ pub enum JobOutcome {
     GitBase(Result<Option<Text>, String>),
     /// 変更行
     GitMarks(Vec<LineMark>),
+    /// ステージ、取り消し、コミットの結果 (コミットなら短いハッシュ)
+    GitDone(Result<Option<String>, GitError>),
     /// 取り消された
     Cancelled,
 }
@@ -859,6 +923,8 @@ pub struct DiffResult {
     pub title: Message,
     /// 左 (比べた相手) の本文
     pub left: Text,
+    /// 右の本文を読み直したとき (HEAD と index の比較の index)。`None` なら右は文書の本文
+    pub right: Option<Text>,
 }
 
 /// 目印を前もって作る行の長さの下限 (これより短い行は、その場で数えても 16ms に収まる)。

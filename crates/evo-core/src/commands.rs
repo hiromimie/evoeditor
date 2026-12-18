@@ -28,6 +28,10 @@ pub enum Context {
     Tree,
     /// 検索の結果のタブ (`editor` の中の文脈。v0.4)
     Results,
+    /// Git の変更の一覧のタブ (`editor` の中の文脈。v0.4)
+    Changes,
+    /// コミットのメッセージの文書 (`editor` の中の文脈。v0.4)
+    Commit,
 }
 
 impl Context {
@@ -41,6 +45,8 @@ impl Context {
             "palette" => Some(Context::Palette),
             "diff" => Some(Context::Diff),
             "results" => Some(Context::Results),
+            "changes" => Some(Context::Changes),
+            "commit" => Some(Context::Commit),
             "tree" => Some(Context::Tree),
             _ => None,
         }
@@ -56,6 +62,8 @@ impl Context {
             Context::Palette => "palette",
             Context::Diff => "diff",
             Context::Results => "results",
+            Context::Changes => "changes",
+            Context::Commit => "commit",
             Context::Tree => "tree",
         }
     }
@@ -100,7 +108,7 @@ impl MenuGroupId {
 
 /// コマンドの有効の条件 (05 §3.2.2。ADR-0053)。決まった条件の AND で、式の言語は持たない。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Conditions(u8);
+pub struct Conditions(u16);
 
 impl Conditions {
     /// 条件なし (いつも有効)
@@ -121,6 +129,8 @@ impl Conditions {
     pub const HAS_TREE: Self = Self(1 << 6);
     /// フォーカスを移す先が2つ以上ある (区画が2つ以上か、ツリーを出している)
     pub const CAN_FOCUS_STEP: Self = Self(1 << 7);
+    /// 開いたフォルダが Git のリポジトリの中 (v0.4)
+    pub const HAS_REPO: Self = Self(1 << 8);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -222,6 +232,20 @@ const WHEN: &[(&str, Conditions)] = &[
     ("search.in_project", Conditions::HAS_TREE),
     ("workspace.trust", Conditions::HAS_TREE),
     ("workspace.untrust", Conditions::HAS_TREE),
+    ("git.changes", Conditions::HAS_REPO),
+    ("git.stage", Conditions::HAS_REPO),
+    ("git.unstage", Conditions::HAS_REPO),
+    (
+        "git.stage_hunk",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    (
+        "git.unstage_hunk",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    ("git.commit", Conditions::HAS_REPO),
+    ("git.commit_confirm", Conditions::HAS_REPO),
+    ("git.open_change", Conditions::HAS_REPO),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -330,6 +354,14 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", None, Some(LANGUAGE_ARGS), false),
+    ("git.changes", Some(MV), None, true),
+    ("git.stage", Some(MF), None, true),
+    ("git.unstage", Some(MF), None, true),
+    ("git.stage_hunk", Some(MV), None, true),
+    ("git.unstage_hunk", Some(MV), None, true),
+    ("git.commit", Some(MF), None, true),
+    ("git.commit_confirm", None, None, true),
+    ("git.open_change", None, None, false),
     ("tree.toggle", Some(MV), None, true),
     ("tree.reveal_active", Some(MV), None, true),
     ("tree.refresh", Some(MV), None, true),
@@ -432,6 +464,9 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "alt+shift+f", "search.in_project"),
     (Context::Results, "enter", "search.open_result"),
     (Context::Results, "esc", "search.cancel_project"),
+    (Context::Changes, "enter", "git.open_change"),
+    (Context::Changes, "space", "git.stage"),
+    (Context::Commit, "ctrl+enter", "git.commit_confirm"),
     (Context::Editor, "ctrl+a", "edit.select_all"),
     (Context::Editor, "ctrl+c", "edit.copy"),
     (Context::Editor, "ctrl+x", "edit.cut"),

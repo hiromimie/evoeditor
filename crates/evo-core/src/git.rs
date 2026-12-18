@@ -11,8 +11,17 @@ use evo_text::{Assoc, ChangeSet, LineToken, Text};
 use evo_ui::DiffKind;
 use imara_diff::{Algorithm, Diff, InternedInput, TokenSource};
 
+use evo_text::Selection;
+use evo_ui::{Message, Notice, ViewId};
+
+use crate::commands::Context;
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
-use crate::jobs::{DocId, GitInfo, GitRepo, JobId, JobKind, JobOutcome, LineMark};
+use crate::document::ReadOnly;
+use crate::jobs::{
+    DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitRepo, JobId, JobKind, JobOutcome,
+    LineMark,
+};
+use crate::sanitize::sanitize;
 
 /// 編集が止まってから変更行を比べ直すまで (04 §10.2)。
 const MARKS_DELAY: Duration = Duration::from_millis(300);
@@ -30,6 +39,34 @@ pub(crate) enum GitJob {
     Base(DocId),
     /// 変更行を求める (文書)
     Marks(DocId),
+    /// ステージ、取り消し、コミット
+    Op(GitOp),
+}
+
+/// Git の操作の続き。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GitOp {
+    /// ステージか取り消し (ファイルかハンク)
+    Stage,
+    /// コミット (メッセージの文書)
+    Commit(DocId),
+}
+
+/// Git の一時の文書の役目。
+#[derive(Debug, Clone)]
+pub(crate) enum GitDoc {
+    /// 変更の一覧のタブ
+    Changes(Box<ChangesList>),
+    /// コミットのメッセージ
+    Commit,
+    /// index の内容 (HEAD と index の差分の右)
+    Index,
+}
+
+/// 変更の一覧の行の行き先 (パス、ステージした変更か)。見出しと空の行は `None`。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ChangesList {
+    rows: Vec<Option<(PathBuf, bool)>>,
 }
 
 /// Core が持つ Git の状態。
@@ -43,6 +80,8 @@ pub(crate) struct GitState {
     status_job: Option<JobId>,
     /// 求めている間に、もう一度求める理由ができた
     status_again: bool,
+    /// 変更の一覧のタブの文書
+    changes_doc: Option<DocId>,
 }
 
 /// 文書ごとの変更行。
@@ -337,6 +376,7 @@ impl Core {
                     }
                 }
             }
+            (GitJob::Op(op), JobOutcome::GitDone(r)) => self.git_op_done(op, r),
             (GitJob::Marks(doc), JobOutcome::GitMarks(marks)) => {
                 let Some(d) = self.docs.get_mut(&doc) else {
                     return;
@@ -355,9 +395,12 @@ impl Core {
         }
     }
 
-    /// 状態が変わった (一覧のタブがあれば作り直す。v0.4 の 7 で使う)。
+    /// 状態が変わった: 一覧のタブがあれば作り直す。
     fn git_status_changed(&mut self) {
         self.redraw = true;
+        if let Some(doc) = self.git.changes_doc {
+            self.git_fill_changes(doc);
+        }
     }
 
     /// 監視の通知が `.git` の中の、状態に関わるファイルか (04 §10.1)。
@@ -372,10 +415,27 @@ impl Core {
         rel == "index" || rel == "HEAD" || rel.starts_with("refs/heads/")
     }
 
-    /// `.git` の中が変わった: 状態と比べる相手を読み直す。
+    /// `.git` の中が変わった: 状態と比べる相手と、Git の差分のビューを読み直す。
     pub(crate) fn git_changed(&mut self) {
         self.git_refresh_status();
         self.git_refresh_all_docs();
+        let vids: Vec<ViewId> = self
+            .views
+            .values()
+            .filter(|v| {
+                v.source.is_some()
+                    && self.docs.get(&v.doc).is_some_and(|d| {
+                        matches!(
+                            d.diff_extra.as_deref().map(|e| &e.other),
+                            Some(DiffSource::Git { .. })
+                        )
+                    })
+            })
+            .map(|v| v.id)
+            .collect();
+        for vid in vids {
+            self.diff_reread(vid);
+        }
     }
 
     /// 監視する `.git` の中のフォルダ。
@@ -394,6 +454,442 @@ impl Core {
             GitHead::Branch(b) | GitHead::Unborn(b) => b.clone(),
             GitHead::Detached(h) => h.clone(),
         })
+    }
+}
+
+/// 変更の種類の1文字 (git status の短い形と同じ)。
+fn kind_letter(k: GitChangeKind) -> char {
+    match k {
+        GitChangeKind::Added => 'A',
+        GitChangeKind::Modified => 'M',
+        GitChangeKind::Deleted => 'D',
+        GitChangeKind::Untracked => '?',
+    }
+}
+
+impl Core {
+    /// Git のコマンド (`git.*`。05 §2.8)。
+    pub(crate) fn git_command(&mut self, id: &str, env: &Env<'_>) {
+        if self.git.repo.is_none() {
+            self.info("notice-git-no-repo");
+            return;
+        }
+        match id {
+            "git.changes" => self.cmd_git_changes(),
+            "git.stage" => self.cmd_git_stage(true),
+            "git.unstage" => self.cmd_git_stage(false),
+            "git.open_change" => self.git_open_change(env),
+            "git.stage_hunk" => self.git_hunk(true),
+            "git.unstage_hunk" => self.git_hunk(false),
+            "git.commit" => self.cmd_git_commit(),
+            "git.commit_confirm" => self.git_commit_confirm(),
+            _ => {}
+        }
+    }
+
+    /// 前に出ている文書の Git の文脈 (変更の一覧、コミットのメッセージ)。
+    pub(crate) fn git_context(&self) -> Option<Context> {
+        if self.cur_view().source.is_some() {
+            return None;
+        }
+        match self.cur_doc().git_doc {
+            Some(GitDoc::Changes(_)) => Some(Context::Changes),
+            Some(GitDoc::Commit) => Some(Context::Commit),
+            _ => None,
+        }
+    }
+
+    /// 一時の文書をタブで開く (前の同じ役目のタブがあれば前に出す)。
+    fn git_tab(&mut self, existing: Option<DocId>) -> DocId {
+        // ツリーから開いても、編集の領域にフォーカスを移す
+        if let Some(t) = self.tree.as_mut() {
+            t.focused = false;
+        }
+        if let Some(doc) = existing.filter(|d| self.docs.contains_key(d))
+            && let Some(vid) = self.views.values().find(|v| v.doc == doc).map(|v| v.id)
+        {
+            self.show_view(vid);
+            return doc;
+        }
+        let d = self.new_document();
+        let vid = ViewId(self.alloc());
+        let mut view = self.new_view(vid, d);
+        view.wrap = false;
+        self.views.insert(vid, view);
+        self.open_tab(vid);
+        d
+    }
+
+    /// `git.changes`。変更の一覧のタブを開き、状態を求め直す。
+    fn cmd_git_changes(&mut self) {
+        let existing = self.git.changes_doc.filter(|d| {
+            self.docs
+                .get(d)
+                .is_some_and(|d| matches!(d.git_doc, Some(GitDoc::Changes(_))))
+        });
+        let doc = self.git_tab(existing);
+        self.git.changes_doc = Some(doc);
+        self.git_fill_changes(doc);
+        self.git_refresh_status();
+    }
+
+    /// 変更の一覧の本文を作る。
+    fn git_fill_changes(&mut self, doc: DocId) {
+        if !self.docs.contains_key(&doc) {
+            self.git.changes_doc = None;
+            return;
+        }
+        let root = self
+            .git
+            .repo
+            .as_ref()
+            .map(|r| r.workdir.clone())
+            .unwrap_or_default();
+        let label = |c: &Core, id: &str, fallback: &str| {
+            c.labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| fallback.to_string())
+        };
+        let mut out = String::new();
+        let mut rows = Vec::new();
+        if let Some(info) = self.git.info.clone() {
+            for (staged, list, id, fallback) in [
+                (true, &info.staged, "git-changes-staged", "Staged Changes"),
+                (false, &info.unstaged, "git-changes-unstaged", "Changes"),
+            ] {
+                out.push_str(&format!("{} ({})\n", label(self, id, fallback), list.len()));
+                rows.push(None);
+                for c in list {
+                    let rel = c.path.strip_prefix(&root).unwrap_or(&c.path);
+                    out.push_str(&format!(
+                        "  {}  {}\n",
+                        kind_letter(c.kind),
+                        sanitize(&rel.to_string_lossy())
+                    ));
+                    rows.push(Some((c.path.clone(), staged)));
+                }
+                out.push('\n');
+                rows.push(None);
+            }
+        }
+        let title = Message::new("git-changes-title").arg(
+            "branch",
+            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
+        );
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.set_text(evo_text::Text::from_str(&out));
+            d.version += 1;
+            d.read_only = Some(ReadOnly::GitChanges);
+            d.diff_title = Some(title);
+            d.git_doc = Some(GitDoc::Changes(Box::new(ChangesList { rows })));
+        }
+        let len = self.docs.get(&doc).map_or(0, |d| d.text.len_bytes());
+        for v in self.views.values_mut().filter(|v| v.doc == doc) {
+            let p = v.selection.primary().head.min(len);
+            if p != v.selection.primary().head {
+                v.selection = Selection::point(p);
+            }
+        }
+        self.redraw = true;
+    }
+
+    /// 変更の一覧の、カーソルのある行の行き先。
+    fn git_row(&self) -> Option<(PathBuf, bool)> {
+        let doc = self.cur_doc();
+        let Some(GitDoc::Changes(list)) = &doc.git_doc else {
+            return None;
+        };
+        let line = doc.text.line_of(self.cur_view().selection.primary().head);
+        list.rows.get(line).cloned().flatten()
+    }
+
+    /// `git.stage` (`stage` が真) と `git.unstage`。変更の一覧では今の行のファイル (Space は、
+    /// ステージした変更の行なら取り消す)、ほかでは前の文書のファイル。
+    fn cmd_git_stage(&mut self, stage: bool) {
+        let in_list = matches!(self.cur_doc().git_doc, Some(GitDoc::Changes(_)));
+        let (path, stage) = if in_list {
+            let Some((path, staged)) = self.git_row() else {
+                return;
+            };
+            (path, stage && !staged)
+        } else {
+            let Some(path) = self.main().path.clone() else {
+                self.info("notice-no-file");
+                return;
+            };
+            (path, stage)
+        };
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        if !path.starts_with(&repo.workdir) {
+            self.info("notice-git-outside");
+            return;
+        }
+        if stage
+            && self
+                .docs
+                .values()
+                .any(|d| d.path.as_ref() == Some(&path) && d.is_modified())
+        {
+            // 保存した内容をステージする (04 §10.3)
+            self.notice_info(Message::new("notice-git-staged-saved"));
+        }
+        let kind = if stage {
+            JobKind::GitStage {
+                workdir: repo.workdir,
+                path,
+            }
+        } else {
+            JobKind::GitUnstage {
+                workdir: repo.workdir,
+                path,
+            }
+        };
+        let doc = self.main_id();
+        self.start_job(doc, kind, JobPurpose::Git(GitJob::Op(GitOp::Stage)));
+    }
+
+    /// `git.open_change`。今の行の変更の差分を開く。
+    fn git_open_change(&mut self, env: &Env<'_>) {
+        let Some((path, staged)) = self.git_row() else {
+            return;
+        };
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        if staged {
+            // HEAD と index: index の内容を持つ一時の文書を右にする
+            let encoding = self
+                .docs
+                .values()
+                .find(|d| d.path.as_ref() == Some(&path))
+                .map_or(crate::encoding::TextEncoding::Utf8, |d| d.encoding);
+            let doc = self.new_document();
+            if let Some(d) = self.docs.get_mut(&doc) {
+                d.read_only = Some(ReadOnly::GitIndex);
+                d.git_doc = Some(GitDoc::Index);
+            }
+            let other = DiffSource::Git {
+                workdir: repo.workdir,
+                path,
+                encoding,
+                staged: true,
+            };
+            self.start_job(
+                doc,
+                JobKind::Diff {
+                    text: evo_text::Text::new(),
+                    other: other.clone(),
+                },
+                JobPurpose::Diff(other, None),
+            );
+            return;
+        }
+        let deleted = self.git.info.as_ref().is_some_and(|i| {
+            i.unstaged
+                .iter()
+                .any(|c| c.path == path && c.kind == GitChangeKind::Deleted)
+        });
+        if deleted {
+            self.info("notice-git-deleted");
+            return;
+        }
+        self.request_open(path, None, false, env);
+        let d = self.main_mut();
+        if d.is_loading() {
+            d.pending_git_diff = true;
+        } else {
+            let id = d.id;
+            self.git_diff_doc(id);
+        }
+    }
+
+    /// 文書と index の差分を開く。
+    pub(crate) fn git_diff_doc(&mut self, doc: DocId) {
+        let (Some(repo), Some(d)) = (self.git.repo.clone(), self.docs.get(&doc)) else {
+            return;
+        };
+        let Some(path) = d.path.clone() else {
+            return;
+        };
+        let other = DiffSource::Git {
+            workdir: repo.workdir,
+            path,
+            encoding: d.encoding,
+            staged: false,
+        };
+        let text = d.text.clone();
+        self.start_job(
+            doc,
+            JobKind::Diff {
+                text,
+                other: other.clone(),
+            },
+            JobPurpose::Diff(other, None),
+        );
+    }
+
+    /// `git.stage_hunk` (`stage` が真) と `git.unstage_hunk`。差分のビューのカーソルのある
+    /// ハンクだけを、index に当てるか、index から戻す。
+    fn git_hunk(&mut self, stage: bool) {
+        let view = self.cur_view().clone();
+        let (Some(right), Some(lines), Some(extra)) = (
+            view.source,
+            self.cur_doc().diff_lines.clone(),
+            self.cur_doc().diff_extra.clone(),
+        ) else {
+            return;
+        };
+        let DiffSource::Git {
+            workdir,
+            path,
+            encoding,
+            staged,
+        } = extra.other.clone()
+        else {
+            self.info("notice-git-hunk-view");
+            return;
+        };
+        if staged == stage {
+            self.info("notice-git-hunk-view");
+            return;
+        }
+        let dtext = self.cur_doc().text.clone();
+        let line = dtext.line_of(view.selection.primary().head);
+        let kinds: Vec<crate::diff::LineKind> = lines.iter().map(|k| k.0).collect();
+        let Some(h) = crate::diff::hunk_at(&kinds, line) else {
+            self.notice_info(Message::new("notice-diff-no-hunk"));
+            return;
+        };
+        let Some(rdoc) = self.docs.get(&right) else {
+            return;
+        };
+        let (eol, bom) = (rdoc.eol, rdoc.bom);
+        // ステージ: index (左) にハンクの右を入れる。取り消し: index (右) にハンクの左を入れる
+        let mut index = if stage {
+            extra.left.clone()
+        } else {
+            rdoc.text.clone()
+        };
+        let (start, end, from) = crate::diffview::hunk_edit(&dtext, &lines, h, &index, stage, eol);
+        index.remove(start..end);
+        index.insert(start, &from);
+        let bom = bom && encoding.supports_bom();
+        self.start_job(
+            right,
+            JobKind::GitStageText {
+                workdir,
+                path,
+                text: index,
+                encoding,
+                bom,
+            },
+            JobPurpose::Git(GitJob::Op(GitOp::Stage)),
+        );
+    }
+
+    /// `git.commit`。メッセージの一時の文書をタブで開く。
+    fn cmd_git_commit(&mut self) {
+        let existing = self
+            .docs
+            .values()
+            .find(|d| matches!(d.git_doc, Some(GitDoc::Commit)))
+            .map(|d| d.id);
+        let doc = self.git_tab(existing);
+        let title = Message::new("git-commit-title").arg(
+            "branch",
+            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
+        );
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.git_doc = Some(GitDoc::Commit);
+            d.diff_title = Some(title);
+            d.eol = evo_text::Eol::Lf;
+        }
+        self.notice_info(Message::new("notice-git-commit-hint"));
+        self.git_refresh_status();
+    }
+
+    /// `git.commit_confirm`。メッセージの文書の本文でコミットする。
+    fn git_commit_confirm(&mut self) {
+        let doc = self.cur_view().doc;
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        if !matches!(d.git_doc, Some(GitDoc::Commit)) {
+            self.info("notice-git-not-commit-doc");
+            return;
+        }
+        let message = d.text.to_string_lossless().replace("\r\n", "\n");
+        let message = message.trim_end();
+        if message.trim().is_empty() {
+            self.info("notice-git-empty-message");
+            return;
+        }
+        if self.git.info.as_ref().is_some_and(|i| i.staged.is_empty()) {
+            self.info("notice-git-nothing-staged");
+            return;
+        }
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        let unsaved = self.docs.values().any(|d| {
+            d.is_modified()
+                && d.path
+                    .as_ref()
+                    .is_some_and(|p| p.starts_with(&repo.workdir))
+        });
+        if unsaved {
+            // 保存していない変更はコミットに入らない (05 §2.8)
+            self.notice_info(Message::new("notice-git-unsaved"));
+        }
+        let message = format!("{message}\n");
+        self.start_job(
+            doc,
+            JobKind::GitCommit {
+                workdir: repo.workdir,
+                message,
+            },
+            JobPurpose::Git(GitJob::Op(GitOp::Commit(doc))),
+        );
+    }
+
+    /// ステージ、取り消し、コミットの結果。
+    fn git_op_done(&mut self, op: GitOp, r: Result<Option<String>, GitError>) {
+        match r {
+            Ok(hash) => {
+                if let GitOp::Commit(doc) = op {
+                    let vids: Vec<ViewId> = self
+                        .views
+                        .values()
+                        .filter(|v| v.doc == doc)
+                        .map(|v| v.id)
+                        .collect();
+                    for v in vids {
+                        self.close_view(v);
+                    }
+                    self.notice_info(
+                        Message::new("notice-git-committed").arg("hash", hash.unwrap_or_default()),
+                    );
+                }
+            }
+            Err(e) => {
+                let m = match e {
+                    GitError::Locked => Message::new("notice-git-locked"),
+                    GitError::NoIdentity => Message::new("notice-git-no-identity"),
+                    GitError::Signing => Message::new("notice-git-signing"),
+                    GitError::NothingStaged => Message::new("notice-git-nothing-staged"),
+                    GitError::Unencodable => Message::new("notice-git-unencodable"),
+                    GitError::Other(s) => {
+                        Message::new("notice-git-failed").arg("reason", sanitize(&s))
+                    }
+                };
+                self.notify(Notice::error(m));
+            }
+        }
+        // 成功しても失敗しても、状態と差分を読み直す (外で変わったかもしれない)
+        self.git_changed();
     }
 }
 

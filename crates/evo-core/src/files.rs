@@ -1087,6 +1087,12 @@ impl Core {
                 row_of[*l] = i;
             }
         }
+        if let Some(t) = r.right.clone()
+            && let Some(d) = self.docs.get_mut(&source)
+        {
+            // HEAD と index の差分: 右は index の内容
+            d.set_text(t);
+        }
         let extra = Box::new(crate::document::DiffExtra {
             inline: r.view.inline.clone(),
             rows,
@@ -1175,6 +1181,15 @@ impl Core {
             }
         }
         self.release_document(view.doc);
+        // HEAD と index の差分の右 (index の内容の一時の文書) も捨てる
+        if let Some(src) = view.source
+            && self
+                .docs
+                .get(&src)
+                .is_some_and(|d| matches!(d.git_doc, Some(crate::git::GitDoc::Index)))
+        {
+            self.release_document(src);
+        }
         if let Some(pane) = empty {
             if self.panes.len() > 1 {
                 self.panes.remove(&pane);
@@ -1256,6 +1271,9 @@ impl Core {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
                 self.git_refresh_doc(doc);
+                if std::mem::take(&mut self.main_mut().pending_git_diff) {
+                    self.git_diff_doc(doc);
+                }
                 if let Some((line, column)) = self.main_mut().pending_goto.take() {
                     // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
                     let text = &self.main().text;
@@ -1322,7 +1340,14 @@ impl Core {
             (JobPurpose::Diff(other, keep), JobOutcome::Diff(r)) => {
                 self.open_diff(doc, *r, other, keep, env);
             }
-            (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => self.notify(Notice::error(m)),
+            (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => {
+                self.notify(Notice::error(m));
+                // HEAD と index の差分のために作った一時の文書を捨てる
+                if matches!(self.main().git_doc, Some(crate::git::GitDoc::Index)) {
+                    self.target = None;
+                    self.release_document(doc);
+                }
+            }
             (JobPurpose::Marks(_, opts), JobOutcome::Marks(marks)) => {
                 let d = &self.docs[&doc];
                 // 作っている間に編集されたか、表示の設定が変わったら捨てる

@@ -283,6 +283,7 @@ impl Core {
                 view,
                 title,
                 left: l,
+                right: None,
             },
         );
     }
@@ -334,6 +335,11 @@ impl Core {
     /// `diff.refresh`。ファイルと比べているなら、ファイルを読み直して比べる。
     pub(crate) fn cmd_diff_refresh(&mut self) {
         let vid = self.active_view();
+        self.diff_reread(vid);
+    }
+
+    /// 差分のビューを比べ直す。ファイルや Git の内容と比べるビューは、相手を読み直す。
+    pub(crate) fn diff_reread(&mut self, vid: ViewId) {
         let Some((ddoc, right, _)) = self.diff_info(vid) else {
             return;
         };
@@ -342,7 +348,7 @@ impl Core {
             .as_ref()
             .map(|e| e.other.clone());
         match other {
-            Some(o @ (DiffSource::Saved { .. } | DiffSource::File(_))) => {
+            Some(o @ (DiffSource::Saved { .. } | DiffSource::File(_) | DiffSource::Git { .. })) => {
                 let text = self.docs[&right].text.clone();
                 self.start_job(
                     right,
@@ -359,6 +365,13 @@ impl Core {
         let Some((ddoc, right, left)) = self.diff_info(vid) else {
             return;
         };
+        if let Some(t) = r.right.clone()
+            && let Some(d) = self.docs.get_mut(&right)
+            && matches!(d.git_doc, Some(crate::git::GitDoc::Index))
+        {
+            // HEAD と index の差分: 右の index の内容を入れ替える
+            d.set_text(t);
+        }
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
             (d.text.clone(), d.diff_lines.clone().unwrap_or_default())

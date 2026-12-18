@@ -664,6 +664,7 @@ fn diff_view_is_read_only_and_closes() {
             view,
             title: Message::new("diff-title-saved"),
             left: Text::from_str("a\nb\n"),
+            right: None,
         })),
     );
     let shell = h.core.shell();
@@ -889,6 +890,7 @@ fn diff_of(h: &mut H, before: &str) {
             view,
             title: Message::new("diff-title-saved"),
             left: Text::from_str(before),
+            right: None,
         })),
     );
 }
@@ -1375,7 +1377,12 @@ fn diff_view_edits_go_to_the_document() {
     let view = evo_core::diff::build_view(&left, &right);
     h.done(
         &job,
-        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult { view, title, left })),
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title,
+            left,
+            right: None,
+        })),
     );
     // カーソルは同じ位置のまま。続けて入れられる
     h.typ("?");
@@ -1412,7 +1419,12 @@ fn diff_with_open_document_takes_both_ways() {
     let view = evo_core::diff::build_view(&left, &right);
     h.done(
         &job,
-        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult { view, title, left })),
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title,
+            left,
+            right: None,
+        })),
     );
     assert_eq!(diff_text(&h), "same\nleft\nright\n");
     // 削除の行 (左の文書) にも入れられる
