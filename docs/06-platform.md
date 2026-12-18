@@ -221,7 +221,7 @@ display.wrap = true
 
 ### 6.6 ワークスペースの信頼 (v0.4)
 
-**提案** (ADR-0056、NFR-302)。
+**確定** (ADR-0056、NFR-302)。
 
 | 項目 | 内容 |
 |---|---|
@@ -234,7 +234,7 @@ display.wrap = true
 
 ### 6.7 ごみ箱とドライブの一覧 (v0.4)
 
-**提案** (ADR-0056)。evo-platform に置く。
+**確定** (ADR-0056)。evo-platform に置く。
 
 | 機能 | Windows | Linux |
 |---|---|---|
