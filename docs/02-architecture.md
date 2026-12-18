@@ -70,7 +70,7 @@ hiromimie/evoeditor-pro (非公開)
 | evo-i18n | evo-tui のモジュール | 翻訳はフロントエンドが行う (ADR-0012)。evo-gui の試作で共有が要るときに切り出す |
 | (設定と引数の解析) | 型と既定値、キーの文字列の解析は evo-core。TOML の読み込みと警告、雛形の書き出しは evo-app。コマンドラインは bins (lexopt) | 新しいクレートは作らない (確定、ADR-0048) |
 | (文言の置き場所) | evo-i18n (最初は evo-tui のモジュール) の `locales/ja/*.ftl` と `locales/en/*.ftl` | 実行ファイルに埋め込む。文言 ID は `領域-項目-詳細`。見つからなければ英語に戻る。言語は bins が決めて (設定の `ui.language`、`auto` なら `Locale` の OS の言語) evo-tui に渡す。`--help` は OS の言語で出す。日本語と英語のキーの一致は CI で調べる (09 §4、ADR-0046) |
-| evo-workspace、evo-syntax、evo-lsp、evo-vcs | v0.2 以降。始めから別のクレートにする | v0.1 の範囲外 (ADR-0020) |
+| evo-workspace、evo-syntax、evo-lsp、evo-vcs | 始めから別のクレートにする。evo-syntax と evo-workspace は v0.3 (ADR-0054)、evo-lsp と evo-vcs は v0.4 | v0.1 の範囲外 (ADR-0020) |
 | evo-api、evo-ai、evo-automation | 有償版や AI 連携を始める前に作る。始めから別のクレートにする | v0.1 の範囲外 (ADR-0043、ADR-0045) |
 
 ## 2. 設計の柱
@@ -238,13 +238,14 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 文字コード | encoding_rs、chardetng | MIT/Apache 系 | evo-encoding |
 | 正規表現 | regex、regex-cursor | MIT OR Apache-2.0 | evo-core |
 | diff | imara-diff 0.2 | Apache-2.0 | evo-diff |
-| 構文解析 | tree-sitter | MIT | evo-syntax |
+| 構文解析 | tree-sitter 0.27 と各言語の文法 (04 §9.1) | MIT | evo-syntax |
 | LSP | lsp-types と自前の JSON-RPC | MIT | evo-lsp |
 | Git | gix | MIT OR Apache-2.0 | evo-vcs |
 | HTTP と TLS | ureq、rustls | MIT/Apache 系 (webpki-roots は CDLA-Permissive-2.0。ADR-0014 の注意、OQ-18) | evo-vcs |
 | Win32 API | windows-sys | MIT OR Apache-2.0 | evo-platform |
 | 資格情報 | keyring | MIT OR Apache-2.0 | evo-platform |
 | ファイル監視 | notify | CC0-1.0 | evo-platform |
+| クリップボード (Linux) | arboard | MIT OR Apache-2.0 | evo-platform |
 | 多言語 | fluent-bundle、unic-langid (evo-i18n)、sys-locale (evo-platform の Locale) | Apache-2.0 OR MIT | evo-i18n、evo-platform |
 | コマンドラインの引数 | lexopt | MIT | bins |
 | ログ | log (出力は自前のファイル出力。`--log` のときだけ) | MIT OR Apache-2.0 | evo-app、bins |
