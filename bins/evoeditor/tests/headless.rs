@@ -937,6 +937,60 @@ fn git_marks_changes_stage_and_commit() {
 }
 
 #[test]
+fn git_changes_full_width_space_stages_and_heading_tells() {
+    // 変更の一覧: 全角の空白 (日本語入力がオン) でもステージする。見出しの行では知らせる
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-zenkaku-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "ONE\n").unwrap();
+
+    let mut h = Harness::os(&base, 90, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command("git.changes", Value::Null);
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert!(
+        h.all().contains("ファイルの行を選んでください"),
+        "{}",
+        h.all()
+    );
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char('\u{3000}'), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn git_diff_ignores_eol_conversion_by_autocrlf() {
     // core.autocrlf=true で、改行が LF のまま置いたファイルの差分は、変えた行だけになる
     use evo_app::ui::Value;

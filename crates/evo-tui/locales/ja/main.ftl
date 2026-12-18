@@ -448,6 +448,7 @@ status-readonly-git-changes = Git の変更の一覧 (読み取り専用。Enter
 status-readonly-git-index = index の内容 (読み取り専用)
 notice-git-no-repo = 開いているフォルダは Git のリポジトリではありません。
 notice-git-outside = このファイルは Git のリポジトリの外にあります。
+notice-git-pick-file = ファイルの行を選んでください。
 notice-git-staged-saved = 保存した内容をステージします (保存していない変更は入りません)。
 notice-git-deleted = 消したファイルは開けません。Space でステージできます。
 notice-git-hunk-view = ハンクのステージは「index と作業中の内容」、取り消しは「HEAD と index」の差分のビューで使えます。

@@ -232,7 +232,7 @@ display.wrap = true
 | 信頼しないときに無視するキー | 外部のコマンドを動かすキー (`lsp.*`、`git.*` のうち外部の実行ファイルを指すもの)。無視したことを Notice で1回だけ知らせる |
 | v0.4 で使う所 | v0.4 には信頼が要る機能がない。仕組み、画面、`trust.toml` だけを作り、v0.5 の LSP と外部の git で使う |
 
-実装で決めた細部 (v0.4 の実装。**提案**):
+実装で決めた細部 (v0.4 の実装。**確定**、2026-12-18 にユーザーが確認):
 
 - 「初めて使うときに尋ねる」画面は、信頼が要る機能が入る v0.5 で作る。v0.4 は `workspace.trust`、`workspace.untrust` と、状態表示の「制限モード」だけ。
 - ワークスペースの設定 (`.evoeditor\config.toml`) は、起動したときに開いたフォルダのものだけを読む。動作中にフォルダを開き直しても読み直さない (§6.5 の「動作中の読み直しはしない」と同じ)。
@@ -246,7 +246,7 @@ display.wrap = true
 | ごみ箱へ送る | trash クレート (シェルの API)。送れない場所かは、送る前に `GetDriveTypeW` で判定し、送れなければ利用者に確かめてから完全に消す | trash クレート (FreeDesktop のごみ箱の方式。同じファイルシステムの `.Trash-<uid>`)。送れなければ確かめてから完全に消す |
 | ドライブの一覧 | `GetLogicalDrives` と `GetDriveTypeW`。ラベルは `GetVolumeInformationW` を裏のジョブで呼ぶ | `/`、`$HOME`、`/proc/self/mounts` のうち `/mnt` と `/media` の下 |
 
-実装で決めた細部 (v0.4 の実装。**提案**):
+実装で決めた細部 (v0.4 の実装。**確定**、2026-12-18 にユーザーが確認):
 
 - Windows のごみ箱は、trash クレートではなく windows-sys の `SHFileOperationW` (`FOF_ALLOWUNDO`) を直接呼ぶ。trash クレートの Windows 版は windows-sys とは別の Win32 のクレートを引くため (ADR-0035 で Win32 の呼び出しは windows-sys にそろえている)。送るのは固定のディスク (`DRIVE_FIXED`) の上だけで、ほかは「ごみ箱がない場所」として扱う。
 - Linux は、ホームのごみ箱 (`$XDG_DATA_HOME/Trash`) と同じファイルシステムの上だけをごみ箱へ送る。ほかは「ごみ箱がない場所」として扱う。

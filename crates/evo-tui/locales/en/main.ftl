@@ -448,6 +448,7 @@ status-readonly-git-changes = Git changes (read-only. Enter: diff, Space: stage)
 status-readonly-git-index = Index content (read-only)
 notice-git-no-repo = The open folder is not in a Git repository.
 notice-git-outside = This file is outside the Git repository.
+notice-git-pick-file = Select a file row.
 notice-git-staged-saved = Staging the saved content (unsaved changes are not included).
 notice-git-deleted = A deleted file cannot be opened. Press Space to stage the deletion.
 notice-git-hunk-view = Stage a hunk in the "Index ↔ Working" diff, and unstage in the "HEAD ↔ Index" diff.
