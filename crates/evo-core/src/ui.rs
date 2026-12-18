@@ -39,6 +39,15 @@ pub(crate) enum InputPurpose {
     DiffFile,
     Reopen,
     SaveEncoding,
+    /// フォルダを開く (v0.3)
+    OpenFolder,
+    /// ツリーで新しいファイルかフォルダを作る
+    TreeNew {
+        dir: PathBuf,
+        folder: bool,
+    },
+    /// ツリーで名前を変える
+    TreeRename(PathBuf),
 }
 
 /// 入力欄の状態。
@@ -381,6 +390,15 @@ impl Core {
                 self.input = None;
                 self.start_diff_file(PathBuf::from(text.trim()));
             }
+            InputPurpose::OpenFolder => {
+                if text.trim().is_empty() {
+                    return;
+                }
+                self.input = None;
+                self.open_folder(PathBuf::from(text.trim()));
+            }
+            InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
+            InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let Some((enc, bom)) = TextEncoding::parse_with_bom(&text) else {
                     if let Some(i) = self.input.as_mut() {

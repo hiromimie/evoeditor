@@ -38,6 +38,11 @@ pub enum Event {
         /// 本文を描ける幅 (行番号の欄を除く)
         width: u32,
     },
+    /// ファイルツリーの表示できる行数 (v0.3。05 §2.7)
+    TreeResize {
+        /// 行数
+        rows: u32,
+    },
     /// フォーカスを得た (true) か失った (false)
     Focus(bool),
     /// コマンド

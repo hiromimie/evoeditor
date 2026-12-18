@@ -24,6 +24,8 @@ pub enum Context {
     Palette,
     /// 差分のビュー (`editor` の中の文脈。割り当てがなければ `editor` で解決する)
     Diff,
+    /// ファイルツリー (v0.3。ADR-0054)
+    Tree,
 }
 
 impl Context {
@@ -36,6 +38,7 @@ impl Context {
             "menu" => Some(Context::Menu),
             "palette" => Some(Context::Palette),
             "diff" => Some(Context::Diff),
+            "tree" => Some(Context::Tree),
             _ => None,
         }
     }
@@ -49,6 +52,7 @@ impl Context {
             Context::Menu => "menu",
             Context::Palette => "palette",
             Context::Diff => "diff",
+            Context::Tree => "tree",
         }
     }
 }
@@ -109,6 +113,10 @@ impl Conditions {
     pub const HAS_SPLIT: Self = Self(1 << 4);
     /// 検索の条件が入っている
     pub const SEARCHING: Self = Self(1 << 5);
+    /// フォルダを開いている (ファイルツリーがある)
+    pub const HAS_TREE: Self = Self(1 << 6);
+    /// フォーカスを移す先が2つ以上ある (区画が2つ以上か、ツリーを出している)
+    pub const CAN_FOCUS_STEP: Self = Self(1 << 7);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -187,8 +195,16 @@ const WHEN: &[(&str, Conditions)] = &[
     ),
     ("view.close_diff", Conditions::IN_DIFF),
     ("view.close_pane", Conditions::HAS_SPLIT),
-    ("view.focus_next", Conditions::HAS_SPLIT),
-    ("view.focus_previous", Conditions::HAS_SPLIT),
+    ("view.focus_next", Conditions::CAN_FOCUS_STEP),
+    ("view.focus_previous", Conditions::CAN_FOCUS_STEP),
+    ("tree.refresh", Conditions::HAS_TREE),
+    (
+        "tree.reveal_active",
+        Conditions::HAS_TREE.and(Conditions::HAS_PATH),
+    ),
+    ("tree.new_file", Conditions::HAS_TREE),
+    ("tree.new_folder", Conditions::HAS_TREE),
+    ("tree.rename", Conditions::HAS_TREE),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -235,6 +251,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.set_eol", Some(MF), Some(EOL_ARGS), true),
     ("file.cancel_load", Some(MF), None, true),
     ("file.enable_editing", Some(MF), None, true),
+    ("file.open_folder", Some(MF), Some(PATH_ARGS), true),
     ("settings.open", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
@@ -284,6 +301,22 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", None, Some(LANGUAGE_ARGS), false),
+    ("tree.toggle", Some(MV), None, true),
+    ("tree.reveal_active", Some(MV), None, true),
+    ("tree.refresh", Some(MV), None, true),
+    ("tree.new_file", Some(MF), None, true),
+    ("tree.new_folder", Some(MF), None, true),
+    ("tree.rename", Some(MF), None, true),
+    ("tree.open", None, None, false),
+    ("tree.expand", None, None, false),
+    ("tree.collapse", None, None, false),
+    ("tree.up", None, None, false),
+    ("tree.down", None, None, false),
+    ("tree.page_up", None, None, false),
+    ("tree.page_down", None, None, false),
+    ("tree.home", None, None, false),
+    ("tree.end", None, None, false),
+    ("tree.leave", None, None, false),
     ("palette.open", Some(MV), None, true),
     ("palette.accept", None, None, false),
     ("palette.cancel", None, None, false),
@@ -384,6 +417,19 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     // Windows Terminal と多くの Linux の端末で Ctrl+Shift+P が届かないため (ADR-0054)
     (Context::Editor, "alt+p", "palette.open"),
     (Context::Input, "alt+p", "palette.open"),
+    (Context::Editor, "ctrl+b", "tree.toggle"),
+    (Context::Tree, "ctrl+b", "tree.toggle"),
+    (Context::Tree, "up", "tree.up"),
+    (Context::Tree, "down", "tree.down"),
+    (Context::Tree, "pageup", "tree.page_up"),
+    (Context::Tree, "pagedown", "tree.page_down"),
+    (Context::Tree, "home", "tree.home"),
+    (Context::Tree, "end", "tree.end"),
+    (Context::Tree, "right", "tree.expand"),
+    (Context::Tree, "left", "tree.collapse"),
+    (Context::Tree, "enter", "tree.open"),
+    (Context::Tree, "f2", "tree.rename"),
+    (Context::Tree, "esc", "tree.leave"),
     (Context::Diff, "f7", "diff.next_hunk"),
     (Context::Diff, "shift+f7", "diff.previous_hunk"),
     (Context::Palette, "ctrl+shift+p", "palette.cancel"),

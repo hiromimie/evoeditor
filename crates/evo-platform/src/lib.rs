@@ -20,7 +20,8 @@ pub use win::pty::Pty;
 use std::path::{Path, PathBuf};
 
 pub use fs::{
-    FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle, now_file_time,
+    DirEntry, FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle,
+    now_file_time,
 };
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,

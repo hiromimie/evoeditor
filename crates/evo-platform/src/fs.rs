@@ -7,6 +7,19 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// フォルダの中の1つの項目 (ファイルツリー。05 §2.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    /// 名前
+    pub name: String,
+    /// フォルダか (リンクはたどった先で決める)
+    pub is_dir: bool,
+    /// シンボリックリンクかジャンクション
+    pub is_link: bool,
+    /// クラウドだけにあるファイル (開くとダウンロードされる。06 §3.2)
+    pub offline: bool,
+}
+
 /// ファイル ID (ボリュームのシリアル番号と ID)。
 pub type FileId = (u64, u128);
 
@@ -180,6 +193,9 @@ pub trait FileSystem: Send + Sync {
     fn create_dir_all(&self, path: &Path, private: bool) -> FsResult<()>;
     /// フォルダの中のファイル (フォルダを除く)。
     fn list_files(&self, dir: &Path) -> FsResult<Vec<PathBuf>>;
+    /// フォルダの中の項目 (フォルダを含む。再帰しない。並びは決まらない)。
+    /// 中身は開かず、属性だけを見る (06 §3.2)。
+    fn list_dir(&self, dir: &Path) -> FsResult<Vec<DirEntry>>;
     /// 読み取り専用の属性を変える。
     fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()>;
     /// 実体のパス (シンボリックリンクとジャンクションをたどる)。
@@ -397,6 +413,37 @@ impl FileSystem for OsFs {
             }
         }
         out.sort();
+        Ok(out)
+    }
+
+    fn list_dir(&self, dir: &Path) -> FsResult<Vec<DirEntry>> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let ft = e.file_type()?;
+            let is_link = ft.is_symlink();
+            // リンクは先をたどって決める (先がなければファイルとして出す)
+            let is_dir = if is_link {
+                std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir())
+            } else {
+                ft.is_dir()
+            };
+            #[cfg(windows)]
+            let offline = {
+                use std::os::windows::fs::MetadataExt;
+                // FILE_ATTRIBUTE_OFFLINE、RECALL_ON_OPEN、RECALL_ON_DATA_ACCESS
+                e.metadata()
+                    .is_ok_and(|m| m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0)
+            };
+            #[cfg(not(windows))]
+            let offline = false;
+            out.push(DirEntry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                is_dir,
+                is_link,
+                offline,
+            });
+        }
         Ok(out)
     }
 

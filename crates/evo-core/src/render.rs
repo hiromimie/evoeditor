@@ -634,6 +634,12 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::OpenPath => "input-title-open",
         InputKind::SavePath => "input-title-save-as",
         InputKind::DiffPath => "input-title-diff",
+        InputKind::FolderPath => "input-title-open-folder",
+        InputKind::Name => match &i.purpose {
+            crate::ui::InputPurpose::TreeNew { folder: true, .. } => "input-title-new-folder",
+            crate::ui::InputPurpose::TreeRename(_) => "input-title-rename",
+            _ => "input-title-new-file",
+        },
         InputKind::Encoding => match i.purpose {
             crate::ui::InputPurpose::Reopen => "input-title-reopen",
             _ => "input-title-save-encoding",
@@ -889,5 +895,6 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         notice: core.notice.clone(),
         menu: menu_model(core),
         help: help_model(core),
+        tree: core.tree_model(),
     }
 }

@@ -27,6 +27,7 @@ pub mod search;
 pub mod settings;
 pub(crate) mod syntax;
 mod tabs;
+mod tree;
 mod ui;
 mod workspace;
 

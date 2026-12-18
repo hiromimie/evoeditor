@@ -249,6 +249,25 @@ impl Core {
                 d.read_only = Some(ReadOnly::LoadAborted);
                 self.warn(Message::new("notice-load-changed").arg("path", name));
             }
+            LoadError::IsDirectory if path.is_some() => {
+                // フォルダはツリーの根にする (04 §8.3、ADR-0054)。空になったタブは、
+                // 区画にほかのタブがあれば閉じる
+                self.reset_failed_load();
+                let id = self.main_id();
+                let extra: Vec<evo_ui::ViewId> = self
+                    .panes
+                    .values()
+                    .filter(|p| p.tabs.len() > 1)
+                    .flat_map(|p| p.tabs.iter().copied())
+                    .filter(|v| self.views.get(v).is_some_and(|v| v.doc == id))
+                    .collect();
+                for v in extra {
+                    self.close_view(v);
+                }
+                if let Some(p) = path {
+                    self.open_folder(p);
+                }
+            }
             other => {
                 self.reset_failed_load();
                 let m = match other {
@@ -882,6 +901,7 @@ impl Core {
     /// 監視の通知 (04 §5.6)。同じ文書への通知は、最後の通知から少し待って1回だけ確かめる。
     pub(crate) fn file_changed(&mut self, path: Option<PathBuf>, kind: FileChange, env: &Env<'_>) {
         let all = kind == FileChange::Overflow || path.is_none();
+        self.tree_file_changed(if all { None } else { path.as_deref() });
         let ids: Vec<DocId> = self
             .docs
             .values()
@@ -907,6 +927,9 @@ impl Core {
             .filter_map(|d| d.path.as_deref()?.parent().map(Path::to_path_buf))
             .filter(|p| !p.as_os_str().is_empty())
             .collect();
+        if let Some(t) = &self.tree {
+            dirs.extend(t.watched_dirs());
+        }
         dirs.sort();
         dirs.dedup();
         if dirs != self.watched {

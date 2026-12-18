@@ -48,6 +48,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
     ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
+    ("file.open_folder", |c, r, _| c.cmd_open_folder(&r.args)),
     ("file.reload", |c, _, _| c.cmd_reload()),
     ("file.reopen_with_encoding", |c, r, e| {
         c.cmd_reopen_with_encoding(&r.args, e)
@@ -106,6 +107,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
+    ("tree.", |c, r, e| c.tree_command(&r.id, e)),
 ];
 
 /// 組み込みのコマンドの実行の関数を引く。
@@ -164,6 +166,12 @@ impl Core {
         }
         if !self.search.query.pattern.is_empty() {
             c = c.and(Conditions::SEARCHING);
+        }
+        if self.tree.is_some() {
+            c = c.and(Conditions::HAS_TREE);
+        }
+        if self.panes.len() > 1 || self.tree_shown() {
+            c = c.and(Conditions::CAN_FOCUS_STEP);
         }
         c
     }

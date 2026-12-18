@@ -3,7 +3,8 @@
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
     InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment, Severity,
-    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, ViewId, ViewModel, WhitespaceKind,
+    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId,
+    ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -63,6 +64,8 @@ pub struct Layout {
     pub panel_top: u16,
     /// 状態表示の行
     pub status_row: u16,
+    /// ファイルツリーの幅と、行の数 (見出しの行を除く)。出していなければ `None`
+    pub tree: Option<(u16, u16)>,
 }
 
 impl Layout {
@@ -148,6 +151,17 @@ pub fn layout(
         focus: 0,
         panel_top: editor_rows,
         status_row,
+        tree: None,
+    };
+    // ファイルツリーは編集の領域の左に固定する (05 §2.7)。右に仕切りを1列
+    let left = match &shell.tree {
+        Some(t) if width > 4 => {
+            let tw = (t.width.min(u32::from(u16::MAX)) as u16).clamp(1, width / 2);
+            lay.tree = Some((tw, editor_rows.saturating_sub(1).max(1)));
+            lay.separators.push((tw, 0, editor_rows));
+            tw + 1
+        }
+        _ => 0,
     };
     let split = shell.panes.len() > 1;
     let mut place = |id: PaneId, (x, y, w, h): Rect, lay: &mut Layout| {
@@ -193,7 +207,7 @@ pub fn layout(
     } else {
         split_rects(
             &shell.layout,
-            (0, 0, width, editor_rows),
+            (left, 0, width.saturating_sub(left).max(1), editor_rows),
             &mut lay,
             &mut place,
         );
@@ -634,6 +648,79 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
         };
         x = scr.put_str(x, y, label, st, end);
         x = (x + 1).min(end);
+    }
+}
+
+/// ファイルツリーを左の `width` 列に描く (05 §2.7)。1行目は根の名前。
+fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
+    let head = Style {
+        bold: true,
+        underline: t.focused,
+        ..Style::default()
+    };
+    scr.put_str(0, 0, &format!(" {}", t.root), head, width);
+    for (i, r) in t.rows.iter().enumerate() {
+        let y = 1 + i as u16;
+        let indent = " ".repeat((r.depth as usize * 2 + 1).min(usize::from(width)));
+        let mark = |link: &Option<bool>| match link {
+            Some(true) => format!(" {}", tr.id("tui-tree-outside")),
+            Some(false) => " →".to_owned(),
+            None => String::new(),
+        };
+        let (text, dim) = match &r.kind {
+            TreeRowKind::Folder { expanded, link } => (
+                format!(
+                    "{indent}{} {}{}",
+                    if *expanded { "▾" } else { "▸" },
+                    r.name,
+                    mark(link)
+                ),
+                false,
+            ),
+            TreeRowKind::File { link, offline } => {
+                let cloud = if *offline {
+                    format!(" {}", tr.id("tui-tree-offline"))
+                } else {
+                    String::new()
+                };
+                (format!("{indent}  {}{}{cloud}", r.name, mark(link)), false)
+            }
+            TreeRowKind::Loading => (format!("{indent}{}", tr.id("tui-tree-loading")), true),
+            TreeRowKind::More(n) => (
+                format!(
+                    "{indent}{}",
+                    tr.tr(&Message::new("tui-tree-more").arg("count", *n))
+                ),
+                true,
+            ),
+            TreeRowKind::Error(e) => (
+                format!(
+                    "{indent}{}",
+                    tr.tr(&Message::new("tui-tree-error").arg("reason", e.as_str()))
+                ),
+                true,
+            ),
+            _ => (indent, true),
+        };
+        let st = if r.selected && t.focused {
+            Style::reversed()
+        } else if r.selected {
+            Style {
+                underline: true,
+                ..Style::default()
+            }
+        } else if dim {
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            }
+        } else {
+            Style::default()
+        };
+        if r.selected {
+            scr.fill(y, 0, width, st);
+        }
+        scr.put_str(0, y, &text, st, width);
     }
 }
 
@@ -1107,11 +1194,17 @@ pub fn draw(
     shell: &ShellModel,
     views: &[ViewModel],
 ) {
+    // ツリーにフォーカスがあるときは、編集の区画のカーソルを出さない
+    let in_tree = shell.tree.as_ref().is_some_and(|t| t.focused);
     for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
-        draw_view(scr, rect, vm, i == lay.focus);
+        let focused = i == lay.focus && !in_tree;
+        draw_view(scr, rect, vm, focused);
         if let Some(p) = shell.panes.iter().find(|p| p.id == rect.pane) {
-            draw_tabs(scr, tr, rect, p, i == lay.focus);
+            draw_tabs(scr, tr, rect, p, focused);
         }
+    }
+    if let (Some(t), Some((w, _))) = (&shell.tree, lay.tree) {
+        draw_tree(scr, tr, t, w);
     }
     let sep = Style {
         fg: Color::Gray,

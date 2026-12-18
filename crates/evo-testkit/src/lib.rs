@@ -509,11 +509,43 @@ impl FileSystem for FakeFs {
         self.check(Op::Rename, to)?;
         let (f, t) = (key(from), key(to));
         let mut s = self.lock();
-        if !overwrite && s.files.contains_key(&t) {
+        if !overwrite && (s.files.contains_key(&t) || s.dirs.contains(&t)) {
             return Err(err(FsErrorKind::Exists));
         }
         if !Self::parent_exists(&s, to) {
             return Err(err(FsErrorKind::NotFound));
+        }
+        if s.dirs.contains(&f) {
+            // フォルダは、下のフォルダとファイルもまとめて移す
+            let under = |k: &str| k == f || Path::new(k).starts_with(Path::new(&f));
+            let moved = |k: &str| {
+                let rest = Path::new(k)
+                    .strip_prefix(Path::new(&f))
+                    .unwrap_or(Path::new(""));
+                if rest.as_os_str().is_empty() {
+                    key(to)
+                } else {
+                    key(&to.join(rest))
+                }
+            };
+            let dirs: Vec<String> = s.dirs.iter().filter(|k| under(k)).cloned().collect();
+            for k in dirs {
+                s.dirs.remove(&k);
+                s.dirs.insert(moved(&k));
+            }
+            let files: Vec<String> = s.files.keys().filter(|k| under(k)).cloned().collect();
+            for k in files {
+                if let Some(mut n) = s.files.remove(&k) {
+                    let rest = n
+                        .name
+                        .strip_prefix(from)
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default();
+                    n.name = to.join(rest);
+                    s.files.insert(moved(&k), n);
+                }
+            }
+            return Ok(());
         }
         let mut n = s
             .files
@@ -571,6 +603,40 @@ impl FileSystem for FakeFs {
             .filter(|(k, _)| Path::new(k.as_str()).parent().map(key).as_deref() == Some(&d))
             .map(|(_, n)| n.name.clone())
             .collect())
+    }
+
+    fn list_dir(&self, dir: &Path) -> FsResult<Vec<evo_platform::DirEntry>> {
+        let d = key(dir);
+        let s = self.lock();
+        if !s.dirs.contains(&d) {
+            return Err(err(FsErrorKind::NotFound));
+        }
+        let parent_is = |k: &str| Path::new(k).parent().map(key).as_deref() == Some(d.as_str());
+        let name_of = |p: &Path| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let mut out: Vec<evo_platform::DirEntry> = s
+            .dirs
+            .iter()
+            .filter(|k| parent_is(k))
+            .map(|k| evo_platform::DirEntry {
+                name: name_of(Path::new(k)),
+                is_dir: true,
+                is_link: false,
+                offline: false,
+            })
+            .collect();
+        out.extend(s.files.iter().filter(|(k, _)| parent_is(k)).map(|(_, n)| {
+            evo_platform::DirEntry {
+                name: name_of(&n.name),
+                is_dir: false,
+                is_link: false,
+                offline: false,
+            }
+        }));
+        Ok(out)
     }
 
     fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()> {

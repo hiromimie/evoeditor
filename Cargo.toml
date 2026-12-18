@@ -21,6 +21,7 @@ evo-tui = { path = "crates/evo-tui" }
 evo-platform = { path = "crates/evo-platform" }
 evo-testkit = { path = "crates/evo-testkit" }
 evo-syntax = { path = "crates/evo-syntax" }
+evo-workspace = { path = "crates/evo-workspace" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

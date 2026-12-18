@@ -125,15 +125,34 @@ impl Core {
     }
 
     /// 次の区画、前の区画 (`view.focus_next`、`view.focus_previous`)。
+    /// 出ているツリーも、区画の前に入れる (ツリー → 編集の区画の順。05 §2.7)。
     pub(crate) fn focus_step(&mut self, forward: bool) {
         let order = crate::workspace::panes(&self.layout);
-        let n = order.len();
-        if let Some(i) = order.iter().position(|p| *p == self.focus) {
-            self.focus = if forward {
-                order[(i + 1) % n]
+        // 移る先の列。`None` はツリー
+        let mut stops: Vec<Option<PaneId>> = Vec::new();
+        if self.tree_shown() {
+            stops.push(None);
+        }
+        stops.extend(order.iter().copied().map(Some));
+        let cur = if self.tree_focused() {
+            None
+        } else {
+            Some(self.focus)
+        };
+        let m = stops.len();
+        if let Some(i) = stops.iter().position(|s| *s == cur) {
+            let next = if forward {
+                stops[(i + 1) % m]
             } else {
-                order[(i + n - 1) % n]
+                stops[(i + m - 1) % m]
             };
+            match next {
+                None => self.tree_focus(),
+                Some(p) => {
+                    self.tree_unfocus();
+                    self.focus = p;
+                }
+            }
         }
         self.redraw = true;
     }

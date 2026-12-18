@@ -229,6 +229,7 @@ dependencies = [
  "evo-testkit",
  "evo-text",
  "evo-ui",
+ "evo-workspace",
  "log",
  "toml",
 ]
@@ -323,6 +324,15 @@ name = "evo-ui"
 version = "0.2.1"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "evo-workspace"
+version = "0.2.1"
+dependencies = [
+ "evo-core",
+ "evo-platform",
+ "evo-testkit",
 ]
 
 [[package]]

@@ -101,6 +101,8 @@ pub(crate) enum JobPurpose {
     Diff(crate::jobs::DiffSource, Option<usize>),
     /// 長い行の目印を前もって作る (ADR-0033)
     Marks(DocId, DisplayOptions),
+    /// ファイルツリー (05 §2.7)
+    Tree(crate::tree::TreeJob),
 }
 
 /// 保存に成功したときの続き。
@@ -185,6 +187,8 @@ pub struct Core {
     pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
     /// 監視を頼んでいるフォルダ (04 §5.6)
     pub(crate) watched: Vec<PathBuf>,
+    /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
+    pub(crate) tree: Option<crate::tree::TreeState>,
 }
 
 impl Core {
@@ -212,6 +216,7 @@ impl Core {
             notice: None,
             search: SearchState::default(),
             watched: Vec::new(),
+            tree: None,
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -477,6 +482,8 @@ impl Core {
             Context::Palette
         } else if self.input.is_some() {
             Context::Input
+        } else if self.tree_focused() {
+            Context::Tree
         } else {
             Context::Editor
         }
@@ -576,13 +583,22 @@ impl Core {
                 let ctx = self.context();
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
+                let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
                 let bound = in_diff
                     .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
                     .flatten()
-                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned());
+                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
+                    .or_else(|| {
+                        (ctx == Context::Tree && global)
+                            .then(|| self.keymap.resolve(Context::Editor, &chord).cloned())
+                            .flatten()
+                    });
                 if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
+                } else if ctx == Context::Tree {
+                    // ツリーでは文字を入れない
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
                     if !k.mods.ctrl && !k.mods.alt {
                         self.type_char(c, env);
@@ -594,9 +610,14 @@ impl Core {
                     }
                 }
             }
+            Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
-            Event::Pointer(p) => self.pointer(p, env),
+            Event::Pointer(p) => {
+                self.tree_unfocus();
+                self.pointer(p, env);
+            }
+            Event::TreeResize { rows } => self.tree_resize(rows),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
             Event::Resize { pane, rows, width } => {
                 let id = pane.unwrap_or(self.focus);
@@ -632,6 +653,7 @@ impl Core {
             Context::Palette => self.palette_insert(&c.to_string()),
             Context::Confirm => self.confirm_hotkey(c, env),
             Context::Menu => self.menu_hotkey(c, env),
+            Context::Tree => {}
         }
     }
 
@@ -1084,6 +1106,10 @@ impl Core {
                 let Some(purpose) = self.jobs.remove(&id) else {
                     return; // 取り消したジョブ
                 };
+                if let JobPurpose::Tree(job) = purpose {
+                    self.tree_job_done(job, outcome, env);
+                    return;
+                }
                 if !self.docs.contains_key(&doc) {
                     return; // 閉じた文書
                 }

@@ -93,6 +93,8 @@ pub struct Frontend {
     prev: Option<Screen>,
     layout: Layout,
     sent_size: BTreeMap<PaneId, (u32, u32)>,
+    /// 送ったツリーの行数
+    sent_tree_rows: Option<u32>,
     views: Vec<ViewModel>,
     last_shell: Option<ShellModel>,
     /// 左のボタンで引いている区画 (`layout.panes` の番号)
@@ -112,6 +114,7 @@ impl Frontend {
             prev: None,
             layout: Layout::default(),
             sent_size: BTreeMap::new(),
+            sent_tree_rows: None,
             views: Vec::new(),
             last_shell: None,
             dragging: None,
@@ -351,6 +354,14 @@ impl Frontend {
             }
             self.sent_size
                 .retain(|id, _| lay.panes.iter().any(|p| p.pane == *id));
+            if let Some((_, rows)) = lay.tree
+                && self.sent_tree_rows != Some(u32::from(rows))
+            {
+                self.sent_tree_rows = Some(u32::from(rows));
+                resize.push(Event::TreeResize {
+                    rows: u32::from(rows),
+                });
+            }
             if !resize.is_empty() {
                 let _ = host.handle(resize);
                 shell = host.shell();

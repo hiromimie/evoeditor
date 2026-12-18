@@ -185,6 +185,65 @@ pub enum JobKind {
         /// 比べる相手
         other: DiffSource,
     },
+    /// フォルダの中身を読む (ファイルツリー。再帰しない。05 §2.7)
+    ListDir {
+        /// フォルダ
+        path: PathBuf,
+        /// ツリーの根 (リンクが根の外を指すかを見る)
+        root: PathBuf,
+        /// 隠す名前 (`tree.exclude`)
+        exclude: Vec<String>,
+    },
+    /// ファイルの操作 (ファイルツリー。05 §2.7)
+    FileOp(FileOp),
+}
+
+/// ファイルツリーからのファイルの操作。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileOp {
+    /// 空のファイルを作る (あれば失敗する)
+    CreateFile(PathBuf),
+    /// フォルダを作る (あれば失敗する)
+    CreateDir(PathBuf),
+    /// 名前を変える (先があれば失敗する)
+    Rename {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
+}
+
+/// ファイルの操作の失敗。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileOpError {
+    /// 同じ名前がある
+    Exists,
+    /// その他 (OS の文)
+    Other(String),
+}
+
+/// フォルダの中身 (並べ、隠すものを除いた後)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DirListing {
+    /// 項目 (フォルダが先、名前の順)
+    pub entries: Vec<TreeEntry>,
+    /// 上限を超えて省いた数
+    pub more: usize,
+}
+
+/// フォルダの中の1つの項目。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// 名前
+    pub name: String,
+    /// フォルダか
+    pub is_dir: bool,
+    /// リンク。`Some(true)` は根の外を指す
+    pub link: Option<bool>,
+    /// クラウドだけにあるファイル
+    pub offline: bool,
 }
 
 /// 読み込みの要求。
@@ -452,6 +511,10 @@ pub enum JobOutcome {
     Diff(Box<DiffResult>),
     /// 差分を作れなかった (文言)
     DiffFailed(Message),
+    /// フォルダの中身。`Err` は読めなかった理由 (OS の文)
+    Listed(Result<DirListing, String>),
+    /// ファイルの操作の結果
+    FileOpDone(Result<(), FileOpError>),
     /// 取り消された
     Cancelled,
 }

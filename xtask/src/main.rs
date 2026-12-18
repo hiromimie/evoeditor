@@ -158,6 +158,18 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
             ][..],
         ),
         (
+            "evo-workspace",
+            &[
+                "evo-text",
+                "evo-ui",
+                "evo-platform",
+                "evo-layout",
+                "evo-diff",
+                "evo-encoding",
+                "evo-core",
+            ][..],
+        ),
+        (
             "evo-syntax",
             &[
                 "evo-text",

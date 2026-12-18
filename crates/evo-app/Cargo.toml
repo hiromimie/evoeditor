@@ -15,6 +15,7 @@ evo-ui.workspace = true
 evo-core.workspace = true
 evo-platform.workspace = true
 evo-syntax.workspace = true
+evo-workspace.workspace = true
 log = { version = "0.4.35", features = ["std"] }
 toml = "1.2.3"
 

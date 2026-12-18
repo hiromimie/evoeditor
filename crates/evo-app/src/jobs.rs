@@ -148,6 +148,12 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 .map_err(ReplaceAllError::TooMany),
             Err(e) => Err(ReplaceAllError::Pattern(e.0)),
         }),
+        JobKind::ListDir {
+            path,
+            root,
+            exclude,
+        } => JobOutcome::Listed(evo_workspace::list_dir(fs, path, root, exclude)),
+        JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {
