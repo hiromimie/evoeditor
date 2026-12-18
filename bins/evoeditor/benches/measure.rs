@@ -69,6 +69,10 @@ struct Run {
 
 impl Run {
     fn new() -> Self {
+        Self::with(Settings::default())
+    }
+
+    fn with(settings: Settings) -> Self {
         let dir = work_dir().join("dirs");
         let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
         let dirs = Dirs::at(dir.join("evoeditor-config"), dir.join("local"));
@@ -76,7 +80,7 @@ impl Run {
         let app = App::new(AppOptions {
             fs,
             dirs,
-            settings: Settings::default(),
+            settings,
             binds: Vec::new(),
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
@@ -133,6 +137,17 @@ impl Run {
             let _ = self.rx.recv_timeout(Duration::from_millis(50));
         }
     }
+
+    /// 読み込みの後のジョブ (長い行の目印づくり。ADR-0033) が終わるまで待つ。
+    fn until_idle(&mut self) {
+        loop {
+            let _ = self.app.handle(Vec::new());
+            if self.app.running_jobs() == 0 {
+                return;
+            }
+            let _ = self.rx.recv_timeout(Duration::from_millis(50));
+        }
+    }
 }
 
 fn ms(d: Duration) -> String {
@@ -155,7 +170,7 @@ fn key(c: char) -> Event {
 }
 
 fn open(path: &Path) -> Event {
-    App::open_event(path, None)
+    App::open_event(path, None, false)
 }
 
 /// 中ほどへ移って1文字入れ、次の表示モデルが出るまでの時間。
@@ -260,13 +275,46 @@ fn scenario(name: &str) {
             let first = t.elapsed();
             r.until_loaded();
             let all = t.elapsed();
+            r.until_idle();
+            let marks = t.elapsed();
             let (jump, worst) = edit_middle(&mut r, 100 * MB);
             println!(
-                "| 100MB が1行 | 最初の画面 {} / 読み終わり {} / 中ほどへ {} / 入力から表示モデル (最悪) {} | {} |",
+                "| 100MB が1行 | 最初の画面 {} / 読み終わり {} / 目印ができるまで {} / 中ほどへ {} / 入力から表示モデル (最悪) {} | {} |",
                 ms(first),
                 ms(all),
+                ms(marks),
                 ms(jump),
                 ms(worst),
+                mem()
+            );
+        }
+        "100mb-1line-wrap" => {
+            let p = dir.join("100mb-1line.txt");
+            generate(&p, 100 * MB, false);
+            let mut r = Run::with(Settings {
+                wrap: true,
+                ..Settings::default()
+            });
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_text();
+            r.frame();
+            r.until_loaded();
+            r.until_idle();
+            let (jump, worst) = edit_middle(&mut r, 100 * MB);
+            let t = Instant::now();
+            for _ in 0..20 {
+                let _ = r.app.handle(vec![Event::Key(KeyEvent::new(
+                    KeyCode::PageUp,
+                    Modifiers::NONE,
+                ))]);
+                let _ = r.view();
+            }
+            let page = t.elapsed() / 20;
+            println!(
+                "| 100MB が1行 (折り返す) | 中ほどへ {} / 入力から表示モデル (最悪) {} / Page Up (平均) {} | {} |",
+                ms(jump),
+                ms(worst),
+                ms(page),
                 mem()
             );
         }
@@ -326,7 +374,14 @@ fn main() {
         scenario(&args[pos + 1]);
         return;
     }
-    let mut list = vec!["empty", "1mb", "100mb", "100mb-1line", "long-edit"];
+    let mut list = vec![
+        "empty",
+        "1mb",
+        "100mb",
+        "100mb-1line",
+        "100mb-1line-wrap",
+        "long-edit",
+    ];
     if args.iter().any(|a| a == "--1gb") {
         list.push("1gb");
     }

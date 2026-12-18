@@ -2,7 +2,8 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
-    InputModel, MenuModel, Message, Notice, Severity, ShellModel, StatusItem, ViewModel,
+    InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment, Severity,
+    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -11,21 +12,68 @@ use evo_text::layout::CellMeasure;
 
 use crate::screen::{Color, CursorState, Screen, Style};
 
-/// 画面の区画。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Layout {
-    /// 編集の領域の上の行
-    pub editor_top: u16,
-    /// 編集の領域の行数
-    pub editor_rows: u16,
+/// 画面の矩形 (左の列、上の行、幅、行数)。
+type Rect = (u16, u16, u16, u16);
+
+/// 区画1つの場所 (05 §7.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneRect {
+    /// 区画
+    pub pane: PaneId,
+    /// 前に出ているビュー
+    pub view: ViewId,
+    /// 左の列
+    pub x: u16,
+    /// 本文の上の行 (タブの行の下)
+    pub y: u16,
+    /// 幅 (行番号の欄を含む)
+    pub width: u16,
+    /// 本文の行数
+    pub rows: u16,
+    /// タブの行。出さないなら `None`
+    pub tab_row: Option<u16>,
     /// 行番号の欄の幅
     pub gutter: u16,
     /// 本文の幅
     pub text_width: u16,
+}
+
+impl PaneRect {
+    /// 画面の位置が、この区画の本文の中にあるか。
+    pub fn contains_text(&self, col: u16, row: u16) -> bool {
+        col >= self.x && col < self.x + self.width && row >= self.y && row < self.y + self.rows
+    }
+}
+
+/// 画面の区画。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Layout {
+    /// 編集の領域の上の行
+    pub editor_top: u16,
+    /// 編集の領域の行数 (タブの行を含む)
+    pub editor_rows: u16,
+    /// 区画 (分割の木の葉の順)
+    pub panes: Vec<PaneRect>,
+    /// 左右の分割の境目 (列、上の行、行数)
+    pub separators: Vec<(u16, u16, u16)>,
+    /// 前に出ている区画の番号 (`panes` の中)
+    pub focus: usize,
     /// 下の区画 (入力欄、確認、知らせ) の上の行
     pub panel_top: u16,
     /// 状態表示の行
     pub status_row: u16,
+}
+
+impl Layout {
+    /// 前に出ている区画。
+    pub fn focused(&self) -> Option<&PaneRect> {
+        self.panes.get(self.focus)
+    }
+
+    /// 画面の位置にある区画の本文。
+    pub fn pane_at(&self, col: u16, row: u16) -> Option<&PaneRect> {
+        self.panes.iter().find(|p| p.contains_text(col, row))
+    }
 }
 
 /// 知らせと確認の文の、折り返す行数の上限。
@@ -79,26 +127,118 @@ fn panel_rows(
     n.min(height.saturating_sub(2))
 }
 
-/// 区画を決める。
+/// 区画を決める。`digits` は区画ごとの行番号の桁数。
 pub fn layout(
     shell: &ShellModel,
     tr: &Translator,
     m: &CellMeasure,
     width: u16,
     height: u16,
-    gutter_digits: u32,
+    digits: &dyn Fn(PaneId) -> u32,
 ) -> Layout {
     let status_row = height.saturating_sub(1);
     let panel = panel_rows(shell, tr, m, width, height);
     let editor_rows = height.saturating_sub(1 + panel).max(1);
-    let gutter = (gutter_digits as u16 + 2).min(width / 2);
-    Layout {
+    let mut lay = Layout {
         editor_top: 0,
         editor_rows,
-        gutter,
-        text_width: width.saturating_sub(gutter).max(1),
+        panes: Vec::new(),
+        separators: Vec::new(),
+        focus: 0,
         panel_top: editor_rows,
         status_row,
+    };
+    let split = shell.panes.len() > 1;
+    let mut place = |id: PaneId, (x, y, w, h): Rect, lay: &mut Layout| {
+        let Some(p) = shell.panes.iter().find(|p| p.id == id) else {
+            return;
+        };
+        let tabs = split || p.tabs.len() > 1;
+        let (tab_row, y, h) = if tabs && h > 1 {
+            (Some(y), y + 1, h - 1)
+        } else {
+            (None, y, h)
+        };
+        let gutter = (digits(id) as u16 + 2).min(w / 2);
+        if id == shell.focus {
+            lay.focus = lay.panes.len();
+        }
+        lay.panes.push(PaneRect {
+            pane: id,
+            view: p.active_view().unwrap_or(shell.editor),
+            x,
+            y,
+            width: w,
+            rows: h.max(1),
+            tab_row,
+            gutter,
+            text_width: w.saturating_sub(gutter).max(1),
+        });
+    };
+    if shell.panes.is_empty() {
+        // 区画を知らないホスト (v0.1 の形) では、編集の領域を1つとして扱う
+        let gutter = (digits(PaneId::default()) as u16 + 2).min(width / 2);
+        lay.panes.push(PaneRect {
+            pane: PaneId::default(),
+            view: shell.editor,
+            x: 0,
+            y: 0,
+            width,
+            rows: editor_rows,
+            tab_row: None,
+            gutter,
+            text_width: width.saturating_sub(gutter).max(1),
+        });
+    } else {
+        split_rects(
+            &shell.layout,
+            (0, 0, width, editor_rows),
+            &mut lay,
+            &mut place,
+        );
+    }
+    lay
+}
+
+/// 分割の木を等分して区画を置く。
+fn split_rects(
+    node: &SplitModel,
+    (x, y, w, h): Rect,
+    lay: &mut Layout,
+    place: &mut dyn FnMut(PaneId, Rect, &mut Layout),
+) {
+    match node {
+        SplitModel::Leaf(id) => place(*id, (x, y, w, h), lay),
+        SplitModel::Node { dir, children } => {
+            let n = children.len().max(1) as u16;
+            match dir {
+                SplitDir::Horizontal => {
+                    // 境目に1列ずつ使う
+                    let avail = w.saturating_sub(n - 1);
+                    let each = avail / n;
+                    let mut cx = x;
+                    for (i, c) in children.iter().enumerate() {
+                        let last = i as u16 == n - 1;
+                        let cw = if last { x + w - cx } else { each };
+                        split_rects(c, (cx, y, cw.max(1), h), lay, place);
+                        cx += cw;
+                        if !last {
+                            lay.separators.push((cx, y, h));
+                            cx += 1;
+                        }
+                    }
+                }
+                _ => {
+                    let each = h / n;
+                    let mut cy = y;
+                    for (i, c) in children.iter().enumerate() {
+                        let ch = if i as u16 == n - 1 { y + h - cy } else { each };
+                        split_rects(c, (x, cy, w, ch.max(1)), lay, place);
+                        cy += ch;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -126,6 +266,15 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
                 s.bold = true;
             }
             Decoration::Preedit => s.underline = true,
+            Decoration::DiffInline(k) => {
+                s.bold = true;
+                s.fg = Color::Black;
+                s.bg = match k {
+                    DiffKind::Added => Color::Green,
+                    DiffKind::Removed => Color::Red,
+                    _ => Color::Yellow,
+                };
+            }
             Decoration::ControlChar(ControlCharKind::Bidi) => {
                 s.bg = Color::Red;
                 s.fg = Color::White;
@@ -139,8 +288,35 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
     s
 }
 
+/// 空白の可視化 (FR-107) の記号。空白の区間でなければ `None`。
+/// 改行の記号は幅 0 の区間に出すので、行の後ろの1列を使う。
+fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
+    let kind = seg.decorations.iter().find_map(|d| match d {
+        Decoration::Whitespace(k) => Some(*k),
+        _ => None,
+    })?;
+    let n = seg.width as usize;
+    // 曖昧幅を全角で数える設定では、1 列の ASCII の記号に替える
+    let pick = |s: &'static str, ascii: &'static str| {
+        if scr.text_width(s) == 1 { s } else { ascii }
+    };
+    Some(match kind {
+        WhitespaceKind::Space => pick("·", ".").repeat(seg.text.chars().count()),
+        WhitespaceKind::Ideographic => {
+            // 全角空白は幅 2 の四角。曖昧幅で 1 列なら空白で埋める
+            let one = "□".to_string() + if scr.text_width("□") < 2 { " " } else { "" };
+            one.repeat(seg.text.chars().count())
+        }
+        WhitespaceKind::Tab => format!("{}{}", pick("→", ">"), " ".repeat(n.saturating_sub(1))),
+        WhitespaceKind::CrLf => pick("↵", "$").into(),
+        WhitespaceKind::Lf => pick("↓", "$").into(),
+        WhitespaceKind::Cr => pick("←", "$").into(),
+        _ => return None,
+    })
+}
+
 /// 1行を描く。
-fn draw_line(scr: &mut Screen, y: u16, lay: &Layout, line: &DisplayLine, digits: u32) {
+fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digits: u32) {
     let gstyle = Style {
         fg: Color::Gray,
         ..Style::default()
@@ -156,14 +332,18 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &Layout, line: &DisplayLine, digits:
         Some(_) => "~",
         None => " ",
     };
-    let x = scr.put_str(0, y, &num, gstyle, lay.gutter);
-    let x = scr.put_str(x, y, mark, gstyle, lay.gutter);
-    scr.fill(y, x, lay.gutter, Style::default());
-    let max = lay.gutter + lay.text_width;
-    let mut x = lay.gutter;
+    let gend = lay.x + lay.gutter;
+    let x = scr.put_str(lay.x, y, &num, gstyle, gend);
+    let x = scr.put_str(x, y, mark, gstyle, gend);
+    scr.fill(y, x, gend, Style::default());
+    let max = gend + lay.text_width;
+    let mut x = gend;
     for seg in &line.segments {
         let st = deco_style(&seg.decorations, &line.line_decorations);
-        x = scr.put_str(x, y, &seg.text, st, max);
+        x = match whitespace_text(scr, seg) {
+            Some(t) => scr.put_str(x, y, &t, st, max),
+            None => scr.put_str(x, y, &seg.text, st, max),
+        };
         if x >= max {
             break;
         }
@@ -254,46 +434,162 @@ pub fn pos_at(scr: &Screen, line: &DisplayLine, x: u16) -> usize {
         })
 }
 
-/// 編集の領域を描き、カーソルの位置を決める。
-pub fn draw_view(scr: &mut Screen, lay: &Layout, vm: &ViewModel) {
-    for row in 0..lay.editor_rows {
-        let y = lay.editor_top + row;
-        match vm.lines.get(row as usize) {
+/// 区画の本文の列 (左右並びの差分のビューなら2つ) と、その表示行。
+pub fn view_columns<'a>(lay: &PaneRect, vm: &'a ViewModel) -> Vec<(PaneRect, &'a [DisplayLine])> {
+    if vm.columns.len() < 2 {
+        return vec![(lay.clone(), &vm.lines[..])];
+    }
+    // 左右に分け、間に1列の仕切りを置く。行番号の欄は列ごとに持つ
+    let col_w = lay.width.saturating_sub(1) / 2;
+    let mk = |x: u16, w: u16| {
+        let gutter = lay.gutter.min(w / 2);
+        PaneRect {
+            x,
+            width: w,
+            gutter,
+            text_width: w.saturating_sub(gutter).max(1),
+            ..lay.clone()
+        }
+    };
+    vec![
+        (mk(lay.x, col_w), &vm.columns[0][..]),
+        (
+            mk(lay.x + col_w + 1, lay.width.saturating_sub(col_w + 1)),
+            &vm.columns[1][..],
+        ),
+    ]
+}
+
+/// 区画の本文を描く。`cursor` なら主カーソルの位置を決める。
+pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool) {
+    let cols = view_columns(lay, vm);
+    if cols.len() > 1 {
+        let sep = Style {
+            fg: Color::Gray,
+            ..Style::default()
+        };
+        let x = cols[1].0.x - 1;
+        for r in 0..lay.rows {
+            scr.put_str(x, lay.y + r, "│", sep, x + 1);
+        }
+    }
+    if cursor {
+        scr.cursor = CursorState::Hidden;
+    }
+    for (rect, lines) in cols {
+        draw_lines(scr, &rect, lines, vm, cursor);
+    }
+}
+
+fn draw_lines(
+    scr: &mut Screen,
+    lay: &PaneRect,
+    lines: &[DisplayLine],
+    vm: &ViewModel,
+    cursor: bool,
+) {
+    let end = lay.x + lay.width;
+    for row in 0..lay.rows {
+        let y = lay.y + row;
+        match lines.get(row as usize) {
             Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits),
             None => {
-                scr.fill(y, 0, scr.width, Style::default());
+                scr.fill(y, lay.x, end, Style::default());
                 scr.put_str(
-                    0,
+                    lay.x,
                     y,
                     "~",
                     Style {
                         fg: Color::Gray,
                         ..Style::default()
                     },
-                    lay.gutter,
+                    lay.x + lay.gutter,
                 );
             }
         }
     }
-    scr.cursor = CursorState::Hidden;
+    if !cursor {
+        return;
+    }
     if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
-        for (row, line) in vm.lines.iter().enumerate() {
-            if c.pos < line.range.start || c.pos > line.range.end {
-                continue;
-            }
-            if let Some(col) = column_of(scr, line, c.pos)
-                && col < lay.text_width
+        // 折り返しの境目の位置は、後ろの表示行に出す
+        if let Some(row) = lines
+            .iter()
+            .rposition(|l| l.range.start <= c.pos && c.pos <= l.range.end)
+        {
+            let line = &lines[row];
+            // 折り返しで幅を超えて残した空白の後ろは、右の端に出す
+            if let Some(col) = column_of(scr, line, c.pos).map(|col| {
+                if col == lay.text_width {
+                    col.saturating_sub(1)
+                } else {
+                    col
+                }
+            }) && col < lay.text_width
             {
-                let x = lay.gutter + col;
-                let y = lay.editor_top + row as u16;
+                let x = lay.x + lay.gutter + col;
+                let y = lay.y + row as u16;
                 scr.cursor = match vm.cursor_shape {
                     CursorShape::Block => CursorState::Block(x, y),
                     CursorShape::Hidden => CursorState::Hidden,
                     _ => CursorState::Bar(x, y),
                 };
             }
+        }
+    }
+}
+
+/// タブの名前。
+fn tab_label(tr: &Translator, t: &TabModel) -> String {
+    let mut s = match (&t.diff_title, &t.title) {
+        (Some(d), _) => tr.tr(d),
+        (None, Some(n)) => n.clone(),
+        (None, None) => tr.id("tui-status-untitled"),
+    };
+    if t.modified {
+        s.push_str(" *");
+    }
+    format!(" {s} ")
+}
+
+/// 区画のタブの行を描く。前に出ているタブが入るように、左のタブを省く。
+fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel, focused: bool) {
+    let Some(y) = lay.tab_row else {
+        return;
+    };
+    let end = lay.x + lay.width;
+    let bar = Style {
+        fg: Color::Gray,
+        ..Style::reversed()
+    };
+    scr.fill(y, lay.x, end, bar);
+    let labels: Vec<String> = pane.tabs.iter().map(|t| tab_label(tr, t)).collect();
+    let widths: Vec<u16> = labels.iter().map(|l| scr.text_width(l) + 1).collect();
+    let mut first = 0;
+    while first < pane.active
+        && widths[first..=pane.active.min(widths.len().saturating_sub(1))]
+            .iter()
+            .sum::<u16>()
+            > lay.width
+    {
+        first += 1;
+    }
+    let mut x = lay.x;
+    for (i, label) in labels.iter().enumerate().skip(first) {
+        if x >= end {
             break;
         }
+        let st = if i == pane.active {
+            Style {
+                bold: focused,
+                underline: !focused,
+                ..Style::default()
+            }
+        } else {
+            bar
+        };
+        x = scr.put_str(x, y, label, st, end);
+        x = (x + 1).min(end);
     }
 }
 
@@ -595,6 +891,92 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     scr.cursor = CursorState::Hidden;
 }
 
+/// コマンドパレットを編集の領域の上に重ねて描く (05 §3.2.2)。
+fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows: u16) {
+    let w = scr.width;
+    let box_w = w.saturating_sub(4).clamp(1, 72);
+    let x0 = (w - box_w) / 2;
+    let x1 = x0 + box_w;
+    let field = Style {
+        underline: true,
+        ..Style::default()
+    };
+    scr.fill(0, x0, x1, Style::reversed());
+    let px = scr.put_str(x0 + 1, 0, "> ", Style::reversed(), x1);
+    scr.fill(0, px, x1.saturating_sub(1), field);
+    // 長い入力は、カーソルが見えるように左を切る
+    let avail = x1.saturating_sub(px + 1);
+    let mut start = 0;
+    while scr.text_width(&p.query[start..]) >= avail && start < p.query.len() {
+        start += p.query[start..].graphemes(true).next().map_or(1, str::len);
+    }
+    let end = scr.put_str(px, 0, &p.query[start..], field, x1.saturating_sub(1));
+    scr.cursor = CursorState::Bar(end.min(x1.saturating_sub(1)), 0);
+    let max_rows = editor_rows.saturating_sub(1).clamp(1, 12) as usize;
+    if p.items.is_empty() {
+        scr.fill(1, x0, x1, Style::default());
+        scr.put_str(
+            x0 + 1,
+            1,
+            &tr.id("tui-palette-empty"),
+            Style {
+                fg: Color::Gray,
+                ..Style::default()
+            },
+            x1,
+        );
+        return;
+    }
+    let first = p.selected.saturating_sub(max_rows - 1);
+    for (row, (i, item)) in p
+        .items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(max_rows)
+        .enumerate()
+    {
+        let y = 1 + row as u16;
+        let st = if i == p.selected {
+            Style::reversed()
+        } else {
+            Style::default()
+        };
+        scr.fill(y, x0, x1, st);
+        let key = item.key.clone().unwrap_or_default();
+        let kw = scr.text_width(&key);
+        let label_end = x1.saturating_sub(kw + 2);
+        let cat = format!("{}: ", tr.tr(&item.category));
+        let x = scr.put_str(
+            x0 + 1,
+            y,
+            &cat,
+            Style {
+                fg: if i == p.selected {
+                    Color::Default
+                } else {
+                    Color::Gray
+                },
+                ..st
+            },
+            label_end,
+        );
+        // 一致した文字を太く出す
+        let label = tr.tr(&item.label);
+        let mut x = x;
+        for (ci, g) in label.chars().enumerate() {
+            let gs = if item.matched.contains(&ci) {
+                Style { bold: true, ..st }
+            } else {
+                st
+            };
+            let mut b = [0u8; 4];
+            x = scr.put_str(x, y, g.encode_utf8(&mut b), gs, label_end);
+        }
+        scr.put_str(x1.saturating_sub(kw + 1), y, &key, st, x1);
+    }
+}
+
 fn draw_help(scr: &mut Screen, tr: &Translator, h: &HelpModel, rows: u16) {
     let w = scr.width;
     for y in 0..rows {
@@ -664,9 +1046,29 @@ fn draw_help(scr: &mut Screen, tr: &Translator, h: &HelpModel, rows: u16) {
     scr.cursor = CursorState::Hidden;
 }
 
-/// 画面全体を描く。
-pub fn draw(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel, vm: &ViewModel) {
-    draw_view(scr, lay, vm);
+/// 画面全体を描く。`views` は `lay.panes` と同じ順の表示モデル。
+pub fn draw(
+    scr: &mut Screen,
+    lay: &Layout,
+    tr: &Translator,
+    shell: &ShellModel,
+    views: &[ViewModel],
+) {
+    for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
+        draw_view(scr, rect, vm, i == lay.focus);
+        if let Some(p) = shell.panes.iter().find(|p| p.id == rect.pane) {
+            draw_tabs(scr, tr, rect, p, i == lay.focus);
+        }
+    }
+    let sep = Style {
+        fg: Color::Gray,
+        ..Style::default()
+    };
+    for &(x, y, rows) in &lay.separators {
+        for r in y..y + rows {
+            scr.put_str(x, r, "│", sep, x + 1);
+        }
+    }
     let mut y = lay.panel_top;
     if let Some(n) = &shell.notice
         && y < lay.status_row
@@ -684,6 +1086,8 @@ pub fn draw(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel,
         draw_help(scr, tr, h, lay.status_row);
     } else if let Some(m) = &shell.menu {
         draw_menu(scr, tr, m, lay.editor_rows);
+    } else if let Some(p) = &shell.palette {
+        draw_palette(scr, tr, p, lay.editor_rows);
     }
 }
 

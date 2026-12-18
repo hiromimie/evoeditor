@@ -20,6 +20,10 @@ pub enum Context {
     Confirm,
     /// メニュー (とヘルプ)
     Menu,
+    /// コマンドパレット (v0.2。ADR-0053)
+    Palette,
+    /// 差分のビュー (`editor` の中の文脈。割り当てがなければ `editor` で解決する)
+    Diff,
 }
 
 impl Context {
@@ -30,6 +34,8 @@ impl Context {
             "input" => Some(Context::Input),
             "confirm" => Some(Context::Confirm),
             "menu" => Some(Context::Menu),
+            "palette" => Some(Context::Palette),
+            "diff" => Some(Context::Diff),
             _ => None,
         }
     }
@@ -41,6 +47,8 @@ impl Context {
             Context::Input => "input",
             Context::Confirm => "confirm",
             Context::Menu => "menu",
+            Context::Palette => "palette",
+            Context::Diff => "diff",
         }
     }
 }
@@ -82,6 +90,37 @@ impl MenuGroupId {
     }
 }
 
+/// コマンドの有効の条件 (05 §3.2.2。ADR-0053)。決まった条件の AND で、式の言語は持たない。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Conditions(u8);
+
+impl Conditions {
+    /// 条件なし (いつも有効)
+    pub const NONE: Self = Self(0);
+    /// 文書が読み取り専用でなく、読み込み中でもない
+    pub const EDITABLE: Self = Self(1);
+    /// 空でない選択がある
+    pub const HAS_SELECTION: Self = Self(1 << 1);
+    /// 文書に名前 (パス) がある
+    pub const HAS_PATH: Self = Self(1 << 2);
+    /// 前に出ているビューが差分のビュー
+    pub const IN_DIFF: Self = Self(1 << 3);
+    /// 区画が2つ以上ある
+    pub const HAS_SPLIT: Self = Self(1 << 4);
+    /// 検索の条件が入っている
+    pub const SEARCHING: Self = Self(1 << 5);
+
+    /// 両方の条件。
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// `other` の条件をすべて含むか。
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
 /// コマンドの説明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandSpec {
@@ -95,6 +134,8 @@ pub struct CommandSpec {
     pub listed: bool,
     /// 拡張が登録したコマンドか (実行は evo-app に任せる。ADR-0045)
     pub extension: bool,
+    /// 有効の条件
+    pub when: Conditions,
 }
 
 impl CommandSpec {
@@ -117,10 +158,50 @@ type Builtin = (
     bool,
 );
 
+/// 組み込みのコマンドの有効の条件。ここにないコマンドは、いつも有効。
+const WHEN: &[(&str, Conditions)] = &[
+    ("diff.apply_hunk", Conditions::IN_DIFF),
+    ("diff.next_hunk", Conditions::IN_DIFF),
+    ("diff.previous_hunk", Conditions::IN_DIFF),
+    ("diff.revert_hunk", Conditions::IN_DIFF),
+    ("diff.toggle_layout", Conditions::IN_DIFF),
+    ("diff.with_saved", Conditions::HAS_PATH),
+    (
+        "edit.cut",
+        Conditions::EDITABLE.and(Conditions::HAS_SELECTION),
+    ),
+    ("edit.copy", Conditions::HAS_SELECTION),
+    ("edit.delete_backward", Conditions::EDITABLE),
+    ("edit.delete_forward", Conditions::EDITABLE),
+    ("edit.delete_word_backward", Conditions::EDITABLE),
+    ("edit.delete_word_forward", Conditions::EDITABLE),
+    ("edit.indent", Conditions::EDITABLE),
+    ("edit.newline", Conditions::EDITABLE),
+    ("edit.outdent", Conditions::EDITABLE),
+    ("edit.paste", Conditions::EDITABLE),
+    ("file.reload", Conditions::HAS_PATH),
+    ("file.reopen_with_encoding", Conditions::HAS_PATH),
+    (
+        "search.replace_all",
+        Conditions::EDITABLE.and(Conditions::SEARCHING),
+    ),
+    ("view.close_diff", Conditions::IN_DIFF),
+    ("view.close_pane", Conditions::HAS_SPLIT),
+    ("view.focus_next", Conditions::HAS_SPLIT),
+    ("view.focus_previous", Conditions::HAS_SPLIT),
+];
+
+fn builtin_when(id: &str) -> Conditions {
+    WHEN.iter()
+        .find(|(i, _)| *i == id)
+        .map_or(Conditions::NONE, |(_, c)| *c)
+}
+
 const ENCODING_ARGS: &str =
     r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
+const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -132,7 +213,8 @@ use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
     // ファイル
-    ("file.open", Some(MF), Some(PATH_ARGS), true),
+    ("file.new", Some(MF), None, true),
+    ("file.open", Some(MF), Some(OPEN_ARGS), true),
     ("file.save", Some(MF), None, true),
     ("file.save_as", Some(MF), Some(PATH_ARGS), true),
     ("file.reload", Some(MF), None, true),
@@ -151,6 +233,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.set_eol", Some(MF), Some(EOL_ARGS), true),
     ("file.cancel_load", Some(MF), None, true),
     ("file.enable_editing", Some(MF), None, true),
+    ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
     // 編集
     ("edit.undo", Some(ME), None, true),
@@ -177,11 +260,32 @@ const BUILTINS: &[Builtin] = &[
     ("search.replace_all", Some(MS), None, true),
     ("search.toggle_case", None, None, true),
     ("search.toggle_word", None, None, true),
+    ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
     // 表示
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
+    ("diff.next_hunk", Some(MV), None, true),
+    ("diff.previous_hunk", Some(MV), None, true),
+    ("diff.apply_hunk", Some(MV), None, true),
+    ("diff.revert_hunk", Some(MV), None, true),
+    ("diff.toggle_layout", Some(MV), None, true),
     ("view.close_diff", Some(MV), None, true),
+    ("tab.next", Some(MV), None, true),
+    ("tab.previous", Some(MV), None, true),
+    ("view.split_right", Some(MV), None, true),
+    ("view.split_down", Some(MV), None, true),
+    ("view.focus_next", Some(MV), None, true),
+    ("view.focus_previous", Some(MV), None, true),
+    ("view.close_pane", Some(MV), None, true),
+    ("view.toggle_wrap", Some(MV), None, true),
+    ("view.toggle_whitespace", Some(MV), None, true),
+    ("palette.open", Some(MV), None, true),
+    ("palette.accept", None, None, false),
+    ("palette.cancel", None, None, false),
+    ("palette.next", None, None, false),
+    ("palette.previous", None, None, false),
+    ("palette.delete_backward", None, None, false),
     // ヘルプ
     ("help.show", Some(MH), None, true),
     ("menu.open", None, None, true),
@@ -258,6 +362,26 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "f10", "menu.open"),
     (Context::Editor, "alt", "menu.open"),
     (Context::Editor, "f1", "help.show"),
+    (Context::Editor, "ctrl+n", "file.new"),
+    (Context::Editor, "ctrl+w", "tab.close"),
+    (Context::Editor, "ctrl+f4", "tab.close"),
+    (Context::Editor, "ctrl+tab", "tab.next"),
+    (Context::Editor, "ctrl+shift+tab", "tab.previous"),
+    (Context::Editor, "ctrl+pagedown", "tab.next"),
+    (Context::Editor, "ctrl+pageup", "tab.previous"),
+    (Context::Editor, "f6", "view.focus_next"),
+    (Context::Editor, "shift+f6", "view.focus_previous"),
+    (Context::Editor, "alt+z", "view.toggle_wrap"),
+    (Context::Editor, "ctrl+shift+p", "palette.open"),
+    (Context::Input, "ctrl+shift+p", "palette.open"),
+    (Context::Diff, "f7", "diff.next_hunk"),
+    (Context::Diff, "shift+f7", "diff.previous_hunk"),
+    (Context::Palette, "ctrl+shift+p", "palette.cancel"),
+    (Context::Palette, "esc", "palette.cancel"),
+    (Context::Palette, "enter", "palette.accept"),
+    (Context::Palette, "down", "palette.next"),
+    (Context::Palette, "up", "palette.previous"),
+    (Context::Palette, "backspace", "palette.delete_backward"),
     (Context::Editor, "ctrl+q", "app.quit"),
     (Context::Editor, "left", "cursor.left"),
     (Context::Editor, "right", "cursor.right"),
@@ -311,6 +435,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "ctrl+v", "edit.paste"),
     (Context::Input, "alt+c", "search.toggle_case"),
     (Context::Input, "alt+w", "search.toggle_word"),
+    (Context::Input, "alt+k", "search.toggle_width_insensitive"),
     (Context::Input, "alt+r", "search.toggle_regex"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),
@@ -361,6 +486,7 @@ impl Registry {
                 args_schema: schema.map(str::to_owned),
                 listed: *listed,
                 extension: false,
+                when: builtin_when(id),
             })
             .collect();
         Self { specs }

@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use evo_text::layout::{DisplayOptions, Measure};
 use evo_text::{ChangeSet, Edit, Origin, Range, Selection, Text};
 use evo_ui::{
-    Capabilities, ClipboardRequest, CommandRequest, EditOrigin, Effect, Event, ImeEvent, Invoker,
-    Message, Notice, PasteSource, PointerButton, PointerEvent, PointerKind, ScrollAmount, Value,
-    ViewId, ViewModel, ViewRequest,
+    Capabilities, CommandRequest, EditOrigin, Effect, Event, ImeEvent, Invoker, Message, Notice,
+    PasteSource, PointerButton, PointerEvent, PointerKind, ScrollAmount, ViewId, ViewModel,
+    ViewRequest,
 };
 
 use crate::commands::{Context, Keymap, Registry};
@@ -19,11 +19,17 @@ use crate::jobs::{DocId, JobId, JobKind, JobRequest, ServiceEffect, ServiceEvent
 use crate::keys::KeyChord;
 use crate::settings::Settings;
 use crate::ui::{ConfirmState, HelpState, InputState, MenuState};
+use crate::workspace::Pane;
+use evo_ui::{PaneId, SplitModel as Split};
 
 /// 表示に依存する問い合わせ (05 §2.2)。evo-app が evo-layout と計測から作り、`Env` に入れて毎回渡す。
 pub trait LayoutQuery {
     /// 計測。
     fn measure(&self) -> &dyn Measure;
+    /// 固定幅の計測なら、その値 (ジョブのスレッドへ渡して、長い行の目印を前もって作る。ADR-0033)。
+    fn cells(&self) -> Option<evo_text::layout::CellMeasure> {
+        None
+    }
 }
 
 /// 固定幅 (端末のセル幅) の問い合わせ。試験と TUI で使う。
@@ -33,6 +39,10 @@ pub struct CellLayout(pub evo_text::layout::CellMeasure);
 impl LayoutQuery for CellLayout {
     fn measure(&self) -> &dyn Measure {
         &self.0
+    }
+
+    fn cells(&self) -> Option<evo_text::layout::CellMeasure> {
+        Some(self.0)
     }
 }
 
@@ -77,18 +87,20 @@ pub(crate) enum JobPurpose {
     Open,
     /// 別の文字コードで開き直す
     Reopen,
-    /// 読み直す
-    Reload,
+    /// 読み直す。`auto` は監視による自動の読み直し (04 §5.6)
+    Reload { auto: bool },
     /// 保存。`then` は成功したときの続き
     Save { then: Option<AfterSave> },
     /// 外部の変更の確かめ
-    CheckExternal,
+    CheckExternal(DocId),
     /// 一致を数える
     Count,
     /// すべて置換
     ReplaceAll,
-    /// 差分
-    Diff,
+    /// 差分 (相手と、開き直すときに保つ行)
+    Diff(crate::jobs::DiffSource, Option<usize>),
+    /// 長い行の目印を前もって作る (ADR-0033)
+    Marks(DocId, DisplayOptions),
 }
 
 /// 保存に成功したときの続き。
@@ -96,8 +108,10 @@ pub(crate) enum JobPurpose {
 pub(crate) enum AfterSave {
     /// 終了する
     Quit,
-    /// 開く
-    Open(PathBuf, Option<crate::encoding::TextEncoding>),
+    /// タブを閉じる
+    CloseView(ViewId),
+    /// 区画を閉じる
+    ClosePane(PaneId),
 }
 
 /// タイマーの目的。
@@ -106,10 +120,12 @@ pub(crate) enum TimerPurpose {
     /// スワップを書く時機
     Swap(DocId),
     /// 一致を数え直す
-    Recount,
+    Recount(DocId),
+    /// 監視の通知をまとめてから外部の変更を確かめる (04 §5.6)
+    Watch(DocId),
 }
 
-/// 検索の状態。
+/// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SearchState {
     /// 条件
@@ -118,14 +134,6 @@ pub(crate) struct SearchState {
     pub replacement: String,
     /// 組み立てた検索
     pub searcher: Option<crate::search::Searcher>,
-    /// 一致 (元にした版番号と)。写せないほど古くなったら捨てる
-    pub matches: Option<(u64, crate::search::Matches)>,
-    /// 数えているジョブ
-    pub count_job: Option<JobId>,
-    /// 一致を見せるか (検索欄を閉じて Esc を押すまで)
-    pub highlight: bool,
-    /// 入力しながらの検索の起点
-    pub origin: Option<usize>,
 }
 
 /// コアの本体。
@@ -137,19 +145,28 @@ pub struct Core {
     pub(crate) keymap: Keymap,
     pub(crate) docs: BTreeMap<DocId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
-    pub(crate) view: ViewId,
-    /// 編集する文書 (差分の一時ビューを見ている間も、こちらが本体)
-    pub(crate) main_doc: DocId,
-    /// 差分の一時ビューを開く前の選択とスクロール
-    pub(crate) main_view_state: Option<View>,
+    /// 区画 (05 §2.5)
+    pub(crate) panes: BTreeMap<PaneId, Pane>,
+    /// 分割の木
+    pub(crate) layout: Split,
+    /// 前に出ている区画
+    pub(crate) focus: PaneId,
+    /// いま処理している文書 (ジョブの結果、確認、入力欄の対象)。`None` なら前に出ているビューの文書
+    pub(crate) target: Option<DocId>,
+    /// 終了やタブを閉じるときに「保存しない」と答えた文書 (同じ操作の中で二度尋ねない)
+    pub(crate) discarded: std::collections::BTreeSet<DocId>,
     pub(crate) input: Option<InputState>,
     pub(crate) confirms: VecDeque<ConfirmState>,
     pub(crate) menu: Option<MenuState>,
     pub(crate) help: Option<HelpState>,
+    /// コマンドパレット (05 §3.2.2)
+    pub(crate) palette: Option<crate::palette::PaletteState>,
+    /// パレットで使ったコマンド (新しい順。保存しない)
+    pub(crate) palette_recent: Vec<String>,
+    /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
+    pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) search: SearchState,
-    pub(crate) rows: u32,
-    pub(crate) width: u32,
     next_id: u64,
     pub(crate) jobs: BTreeMap<JobId, JobPurpose>,
     pub(crate) timers: BTreeMap<TimerId, TimerPurpose>,
@@ -163,13 +180,9 @@ pub struct Core {
     /// 復旧の確認を出しているか
     pub(crate) recovery_active: bool,
     /// 復旧の確認の後に開くファイル
-    pub(crate) deferred_open: Option<(PathBuf, Option<crate::encoding::TextEncoding>)>,
-    /// 最後の読み込みの要求 (確認の後に出し直す)
-    pub(crate) last_load: Option<crate::jobs::LoadRequest>,
-    /// 最後の保存の要求 (確認の後に出し直す)
-    pub(crate) last_save: Option<(crate::jobs::SaveRequest, Option<AfterSave>)>,
-    /// 保存のジョブの後に待たせた保存
-    pub(crate) save_queued: Option<Option<AfterSave>>,
+    pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
+    /// 監視を頼んでいるフォルダ (04 §5.6)
+    pub(crate) watched: Vec<PathBuf>,
 }
 
 impl Core {
@@ -181,17 +194,21 @@ impl Core {
             keymap,
             docs: BTreeMap::new(),
             views: BTreeMap::new(),
-            view: ViewId(1),
-            main_doc: DocId(1),
-            main_view_state: None,
+            panes: BTreeMap::new(),
+            layout: Split::Leaf(PaneId(0)),
+            focus: PaneId(0),
+            target: None,
+            discarded: Default::default(),
             input: None,
             confirms: VecDeque::new(),
             menu: None,
             help: None,
+            palette: None,
+            palette_recent: Vec::new(),
+            labels: Default::default(),
             notice: None,
             search: SearchState::default(),
-            rows: 24,
-            width: 80,
+            watched: Vec::new(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -201,17 +218,17 @@ impl Core {
             help_footer: Vec::new(),
             recovery: VecDeque::new(),
             recovery_active: false,
-            deferred_open: None,
-            last_load: None,
-            last_save: None,
-            save_queued: None,
+            deferred_open: Vec::new(),
             settings,
         };
         let doc = core.new_document();
-        core.main_doc = doc;
         let vid = ViewId(core.alloc());
-        core.views.insert(vid, View::new(vid, doc));
-        core.view = vid;
+        let view = core.new_view(vid, doc);
+        core.views.insert(vid, view);
+        let pane = PaneId(core.alloc());
+        core.panes.insert(pane, Pane::new(vid, 24, 80));
+        core.layout = Split::Leaf(pane);
+        core.focus = pane;
         core
     }
 
@@ -245,14 +262,29 @@ impl Core {
         self.caps
     }
 
-    /// 編集の領域のビュー。
+    /// 前に出ているビュー。
     pub fn active_view(&self) -> ViewId {
-        self.view
+        self.panes[&self.focus].active_view()
     }
 
-    /// 編集する文書。
+    /// 前に出ているビューのコマンドが向く文書 (差分のビューなら比べている元の文書)。
     pub fn main_document(&self) -> DocId {
-        self.main_doc
+        self.main_id()
+    }
+
+    /// 前に出ている区画。
+    pub fn focused_pane(&self) -> PaneId {
+        self.focus
+    }
+
+    /// 分割の木。
+    pub fn layout(&self) -> &Split {
+        &self.layout
+    }
+
+    /// 区画のタブと、前に出ているタブの番号。
+    pub fn pane_tabs(&self, pane: PaneId) -> Option<(&[ViewId], usize)> {
+        self.panes.get(&pane).map(|p| (p.tabs.as_slice(), p.active))
     }
 
     /// 文書を読む (試験と問い合わせ用)。
@@ -299,6 +331,7 @@ impl Core {
             CoreEvent::Ui(e) => self.handle_ui(e, env),
             CoreEvent::Service(e) => self.handle_service(e, env),
         }
+        self.after_handle();
         if self.redraw {
             self.out.push(CoreEffect::Ui(Effect::Redraw(Vec::new())));
         }
@@ -371,6 +404,8 @@ impl Core {
             Context::Confirm
         } else if self.menu.is_some() || self.help.is_some() {
             Context::Menu
+        } else if self.palette.is_some() {
+            Context::Palette
         } else if self.input.is_some() {
             Context::Input
         } else {
@@ -379,23 +414,90 @@ impl Core {
     }
 
     pub(crate) fn cur_view(&self) -> &View {
-        &self.views[&self.view]
+        &self.views[&self.active_view()]
     }
 
     pub(crate) fn cur_view_mut(&mut self) -> &mut View {
-        self.views.get_mut(&self.view).expect("ビューがある")
+        let id = self.active_view();
+        self.views.get_mut(&id).expect("ビューがある")
     }
 
     pub(crate) fn cur_doc(&self) -> &Document {
         &self.docs[&self.cur_view().doc]
     }
 
+    /// 前に出ている区画。
+    pub(crate) fn pane(&self) -> &Pane {
+        &self.panes[&self.focus]
+    }
+
+    /// ビューを持つ区画。
+    pub(crate) fn pane_of(&self, view: ViewId) -> Option<&Pane> {
+        self.panes.values().find(|p| p.tabs.contains(&view))
+    }
+
+    pub(crate) fn pane_mut(&mut self) -> &mut Pane {
+        self.panes.get_mut(&self.focus).expect("区画がある")
+    }
+
+    /// 処理の対象の文書。`target` があればそれ、なければ前に出ているビューのコマンドが向く文書。
+    pub(crate) fn main_id(&self) -> DocId {
+        self.target.unwrap_or_else(|| {
+            let v = self.cur_view();
+            v.source.unwrap_or(v.doc)
+        })
+    }
+
     pub(crate) fn main(&self) -> &Document {
-        &self.docs[&self.main_doc]
+        &self.docs[&self.main_id()]
     }
 
     pub(crate) fn main_mut(&mut self) -> &mut Document {
-        self.docs.get_mut(&self.main_doc).expect("文書がある")
+        let id = self.main_id();
+        self.docs.get_mut(&id).expect("文書がある")
+    }
+
+    /// 表示している文書 (検索の対象)。`target` があればそれ、なければ前に出ているビューの文書。
+    pub(crate) fn shown_id(&self) -> DocId {
+        self.target.unwrap_or_else(|| self.cur_view().doc)
+    }
+
+    pub(crate) fn shown_mut(&mut self) -> &mut Document {
+        let id = self.shown_id();
+        self.docs.get_mut(&id).expect("文書がある")
+    }
+
+    /// 文書を表示するビューのどれかが検索の一致を見せているか。
+    pub(crate) fn highlighting(&self, doc: DocId) -> bool {
+        self.views
+            .values()
+            .any(|v| v.doc == doc && v.search_highlight)
+    }
+
+    /// 処理の対象の文書の選択。前に出ているビューが表示していればその選択、なければ文書を表示するほかのビューの選択。
+    pub(crate) fn main_selection(&self) -> Selection {
+        let main = self.main_id();
+        if self.cur_view().doc == main {
+            return self.cur_view().selection.clone();
+        }
+        self.views
+            .values()
+            .find(|v| v.doc == main)
+            .map(|v| v.selection.clone())
+            .unwrap_or_default()
+    }
+
+    /// 前に出ているビューが処理の対象の文書を表示しているか。
+    pub(crate) fn cur_view_is_main(&self) -> bool {
+        self.cur_view().doc == self.main_id()
+    }
+
+    /// `doc` を処理の対象にして `f` を呼ぶ (ジョブの結果、確認、入力欄の続き)。
+    pub(crate) fn with_doc<R>(&mut self, doc: DocId, f: impl FnOnce(&mut Self) -> R) -> R {
+        let prev = self.target.replace(doc);
+        let r = f(self);
+        self.target = prev;
+        r
     }
 
     fn handle_ui(&mut self, e: Event, env: &Env<'_>) {
@@ -403,7 +505,13 @@ impl Core {
             Event::Key(k) => {
                 let chord = KeyChord::from_event(&k);
                 let ctx = self.context();
-                if let Some(b) = self.keymap.resolve(ctx, &chord).cloned() {
+                // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
+                let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                let bound = in_diff
+                    .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
+                    .flatten()
+                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned());
+                if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
@@ -421,13 +529,17 @@ impl Core {
             Event::Paste { text, source } => self.paste(text, source, env),
             Event::Pointer(p) => self.pointer(p, env),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
-            Event::Resize { rows, width } => {
-                self.rows = rows.max(1);
-                self.width = width.max(1);
+            Event::Resize { pane, rows, width } => {
+                let id = pane.unwrap_or(self.focus);
+                let Some(p) = self.panes.get_mut(&id) else {
+                    return;
+                };
+                p.rows = rows.max(1);
+                p.width = width.max(1);
                 self.ensure_visible(env);
                 self.redraw = true;
             }
-            Event::Focus(true) => self.check_external(),
+            Event::Focus(true) => self.check_all_external(),
             Event::Focus(false) => {}
             Event::Command(req) => self.command(req, env),
             Event::CapabilitiesChanged(c) => {
@@ -440,7 +552,7 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor => {
+            Context::Editor | Context::Diff => {
                 if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                 } else {
@@ -448,6 +560,7 @@ impl Core {
                 }
             }
             Context::Input => self.input_insert(&c.to_string(), env),
+            Context::Palette => self.palette_insert(&c.to_string()),
             Context::Confirm => self.confirm_hotkey(c, env),
             Context::Menu => self.menu_hotkey(c, env),
         }
@@ -475,6 +588,7 @@ impl Core {
                         self.replace_selection(&text, GroupKind::Other, Origin::User, env);
                     }
                     Context::Input => self.input_insert(&text, env),
+                    Context::Palette => self.palette_insert(&text),
                     _ => {}
                 }
                 self.redraw = true;
@@ -507,6 +621,7 @@ impl Core {
                 };
                 self.input_insert(&text, env);
             }
+            Context::Palette => self.palette_insert(&text),
             _ => {}
         }
     }
@@ -515,7 +630,9 @@ impl Core {
         if p.button != PointerButton::Left || self.context() != Context::Editor {
             return;
         }
-        if p.view != self.view {
+        if p.view != self.active_view()
+            && !(p.kind == PointerKind::Press && self.focus_view(p.view))
+        {
             return;
         }
         let text = self.cur_doc().text.clone();
@@ -549,10 +666,7 @@ impl Core {
         self.redraw = true;
     }
 
-    fn scroll(&mut self, view: ViewId, amount: ScrollAmount, _env: &Env<'_>) {
-        if view != self.view && view != ViewId(0) {
-            return;
-        }
+    fn scroll(&mut self, view: ViewId, amount: ScrollAmount, env: &Env<'_>) {
         if self.help.is_some() {
             if let (Some(h), ScrollAmount::Lines(n)) = (self.help.as_mut(), amount) {
                 h.scroll = (h.scroll as i64 + n as i64).max(0) as u32;
@@ -560,8 +674,29 @@ impl Core {
             self.redraw = true;
             return;
         }
-        let lines = self.cur_doc().text.len_lines();
-        let v = self.cur_view_mut();
+        // 区画に出ているビューなら、前に出ていなくても動かす (ポインタの下の区画)
+        let view = if view == ViewId(0) {
+            self.active_view()
+        } else {
+            view
+        };
+        if self.pane_of(view).is_none() {
+            return;
+        }
+        let Some(v) = self.views.get(&view) else {
+            return;
+        };
+        if self.wrap_options(v).is_some() {
+            if let ScrollAmount::Lines(n) = amount {
+                self.scroll_rows(view, i64::from(n), env);
+            }
+            self.redraw = true;
+            return;
+        }
+        let lines = self.docs.get(&v.doc).map_or(1, |d| d.text.len_lines());
+        let Some(v) = self.views.get_mut(&view) else {
+            return;
+        };
         match amount {
             ScrollAmount::Lines(n) => {
                 let max = lines.saturating_sub(1) as i64;
@@ -590,74 +725,19 @@ impl Core {
             self.help = None;
         }
         self.redraw = true;
-        let args = req.args.clone();
-        match id {
-            "app.quit" => self.quit(env),
-            "file.open" => self.cmd_open(&args, env),
-            "file.save" => self.cmd_save(None, env),
-            "file.save_as" => self.cmd_save_as(&args, None, env),
-            "file.reload" => self.cmd_reload(),
-            "file.reopen_with_encoding" => self.cmd_reopen_with_encoding(&args, env),
-            "file.set_save_encoding" => self.cmd_set_save_encoding(&args, env),
-            "file.set_eol" => self.cmd_set_eol(&args, env),
-            "file.cancel_load" => self.cmd_cancel_load(),
-            "file.enable_editing" => self.cmd_enable_editing(),
-            "edit.undo" => self.undo(env),
-            "edit.redo" => self.redo(env),
-            "edit.copy" => self.copy(false, env),
-            "edit.cut" => self.copy(true, env),
-            "edit.paste" => self.emit_ui(Effect::Clipboard(ClipboardRequest::Read)),
-            "edit.select_all" => {
-                if self.context() == Context::Input {
-                    self.input_select_all();
-                } else {
-                    let len = self.cur_doc().text.len_bytes();
-                    self.cur_view_mut().selection = Selection::single(Range::new(0, len));
-                    self.main_mut().history.seal();
+        match crate::dispatch::handler(id) {
+            Some(h) => {
+                let enabled = self.command_enabled(id);
+                if !enabled && req.invoker != Invoker::Key {
+                    // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
+                    // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
+                    self.notice_info(Message::new("notice-command-disabled"));
+                    return;
                 }
+                h(self, &req, env);
             }
-            "edit.indent" => self.indent(false, env),
-            "edit.outdent" => self.indent(true, env),
-            "edit.newline" => self.newline(env),
-            "edit.delete_backward" => self.delete(false, false, env),
-            "edit.delete_forward" => self.delete(true, false, env),
-            "edit.delete_word_backward" => self.delete(false, true, env),
-            "edit.delete_word_forward" => self.delete(true, true, env),
-            "edit.insert_text" => {
-                if let Some(t) = args.get("text").and_then(Value::as_str) {
-                    if self.cur_doc().is_editable() {
-                        let t = self.main().eol.normalize(t);
-                        let origin = edit_origin(req.origin);
-                        self.replace_selection(&t, GroupKind::Other, origin, env);
-                    } else {
-                        self.read_only_notice();
-                    }
-                }
-            }
-            "edit.apply" => self.cmd_apply(&req, env),
-            "search.find" => self.open_find(false, &args, env),
-            "search.replace" => self.open_find(true, &args, env),
-            "search.next" => self.find_step(true, env),
-            "search.previous" => self.find_step(false, env),
-            "search.replace_one" => self.replace_one(env),
-            "search.replace_all" => self.replace_all(),
-            "search.toggle_case" => self.toggle_search(|q| q.case_sensitive ^= true, env),
-            "search.toggle_word" => self.toggle_search(|q| q.whole_word ^= true, env),
-            "search.toggle_regex" => self.toggle_search(|q| q.regex ^= true, env),
-            "diff.with_saved" => self.cmd_diff_saved(),
-            "diff.with_file" => self.cmd_diff_file(&args),
-            "view.close_diff" => self.close_diff(env),
-            "view.cancel" => self.view_cancel(env),
-            "help.show" => self.toggle_help(),
-            "menu.open" => self.open_menu(),
-            _ if id.starts_with("cursor.") || id.starts_with("select.") => {
-                self.cursor_command(id, env);
-            }
-            _ if id.starts_with("input.") => self.input_command(id, env),
-            _ if id.starts_with("confirm.") => self.confirm_command(id, &args, env),
-            _ if id.starts_with("menu.") => self.menu_command(id, env),
-            _ => {
-                // 拡張が登録した ID の実行は evo-app に任せる (ADR-0045)。v0.1 にはない
+            None => {
+                // 拡張が登録した ID の実行は evo-app に任せる (ADR-0045)。v0.2 にはまだない
                 self.warn(
                     Message::new("notice-unknown-command").arg("id", crate::sanitize::sanitize(id)),
                 );
@@ -690,8 +770,8 @@ impl Core {
         if cs.is_identity() {
             return;
         }
-        let sel_before = self.cur_view().selection.clone();
-        let doc_id = self.main_doc;
+        let sel_before = self.main_selection();
+        let doc_id = self.main_id();
         let doc = self.docs.get_mut(&doc_id).expect("文書がある");
         let protected = doc.saved_state;
         doc.history.record(
@@ -710,20 +790,18 @@ impl Core {
     /// 本文が変わった後の共通の処理 (選択、検索の一致、スワップの時機)。
     pub(crate) fn after_change(&mut self, cs: &ChangeSet, sel_after: Selection, env: &Env<'_>) {
         let len = self.main().text.len_bytes();
+        let main = self.main_id();
         for v in self.views.values_mut() {
-            if v.doc == self.main_doc {
+            if v.doc == main {
                 v.selection = v.selection.map(cs).clamp(len);
             }
         }
-        if self.cur_view().doc == self.main_doc {
+        if self.cur_view_is_main() {
             self.cur_view_mut().selection = sel_after.clamp(len);
-        }
-        if let Some(state) = self.main_view_state.as_mut() {
-            state.selection = state.selection.map(cs).clamp(len);
+            self.cur_view_mut().sticky_col = None;
         }
         self.map_matches(cs, env);
         self.schedule_swap(env);
-        self.cur_view_mut().sticky_col = None;
         self.ensure_visible(env);
         self.redraw = true;
     }
@@ -771,8 +849,23 @@ impl Core {
 
     /// 主カーソルが見えるようにスクロールする。
     pub(crate) fn ensure_visible(&mut self, env: &Env<'_>) {
-        let rows = self.rows as usize;
-        let width = self.width;
+        if self.target.is_some() && !self.cur_view_is_main() {
+            // 後ろのタブの文書の処理では、前のビューを動かさない
+            return;
+        }
+        let rows = self.pane().rows as usize;
+        let width = self.pane().width;
+        if let Some(wo) = self.wrap_options(self.cur_view()) {
+            self.ensure_visible_wrapped(&wo, rows.max(1), env);
+            return;
+        }
+        let side_by_side = self.side_by_side();
+        let width = if side_by_side {
+            // 左右並びは、区画の幅を2つの列で分ける
+            (width / 2).saturating_sub(1).max(1)
+        } else {
+            width
+        };
         let opts = self.display_options();
         let text = self.cur_doc().text.clone();
         let head = self
@@ -787,8 +880,12 @@ impl Core {
             .cols(&opts)
             .column_at(&text, head, &opts, env.layout.measure())
             .col;
+        if side_by_side {
+            self.ensure_visible_rows(rows.max(1));
+        }
         let v = self.cur_view_mut();
-        if line < v.scroll_line {
+        if side_by_side {
+        } else if line < v.scroll_line {
             v.scroll_line = line;
         } else if line >= v.scroll_line + rows {
             v.scroll_line = line + 1 - rows;
@@ -882,7 +979,12 @@ impl Core {
                 }
                 self.emit(ServiceEffect::Swap(req));
             }
-            TimerPurpose::Recount => self.recount(),
+            TimerPurpose::Recount(doc) => {
+                if self.docs.contains_key(&doc) {
+                    self.with_doc(doc, Self::recount);
+                }
+            }
+            TimerPurpose::Watch(doc) => self.check_external_doc(doc),
         }
     }
 
@@ -913,7 +1015,10 @@ impl Core {
                 let Some(purpose) = self.jobs.remove(&id) else {
                     return; // 取り消したジョブ
                 };
-                self.job_done(id, doc, version, purpose, outcome, env);
+                if !self.docs.contains_key(&doc) {
+                    return; // 閉じた文書
+                }
+                self.with_doc(doc, |c| c.job_done(id, doc, version, purpose, outcome, env));
                 self.redraw = true;
             }
             ServiceEvent::Progress {
@@ -948,20 +1053,35 @@ impl Core {
             }
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
+            ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
         }
     }
 
     // ---- 終了 (04 §8.6) ----
 
-    fn quit(&mut self, env: &Env<'_>) {
-        if self.main().is_loading() {
-            // 読み込み中は保存できないので、取り消して終わる
-            if let DocState::Loading { job, .. } = self.main().state {
-                self.cancel_job(job);
-            }
+    /// 終了。未保存の文書を順に前に出して尋ねる (04 §8.6、05 §2.5.3)。
+    pub(crate) fn quit(&mut self, env: &Env<'_>) {
+        self.target = None;
+        // 読み込み中は保存できないので、取り消して終わる
+        let loading: Vec<JobId> = self
+            .docs
+            .values()
+            .filter_map(|d| match d.state {
+                DocState::Loading { job, .. } => Some(job),
+                _ => None,
+            })
+            .collect();
+        for job in loading {
+            self.cancel_job(job);
         }
-        if self.main().is_modified() && !self.main().is_loading() {
-            self.ask_save_before(crate::ui::Pending::Quit, env);
+        let ask = self
+            .docs
+            .values()
+            .find(|d| d.is_modified() && !d.is_loading() && !self.discarded.contains(&d.id))
+            .map(|d| d.id);
+        if let Some(doc) = ask {
+            self.show_document(doc);
+            self.with_doc(doc, |c| c.ask_save_before(crate::ui::Pending::Quit, env));
             return;
         }
         self.finish_quit();

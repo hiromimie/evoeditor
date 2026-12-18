@@ -1,0 +1,197 @@
+//! コマンドの実行の関数の表 (05 §3.2.2。ADR-0053)。
+//!
+//! 登録簿 (commands.rs) がコマンドの説明を持ち、ここが組み込みのコマンドの実行の関数を持つ。
+//! Core は ID で表を引いて呼ぶだけにし、大きな分岐を持たない。
+
+use evo_text::{Range, Selection};
+use evo_ui::{ClipboardRequest, CommandRequest, Effect, Value};
+
+use crate::commands::{Conditions, Context};
+use crate::core::{Core, Env};
+use crate::history::GroupKind;
+
+/// 実行の関数。
+pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
+
+/// ID ごとの実行の関数 (ID の順。二分探索で引く)。
+const HANDLERS: &[(&str, Handler)] = &[
+    ("app.quit", |c, _, e| c.quit(e)),
+    ("diff.apply_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
+    ("diff.previous_hunk", |c, _, e| c.diff_step_hunk(false, e)),
+    ("diff.revert_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.toggle_layout", |c, _, e| c.diff_toggle_layout(e)),
+    ("diff.with_file", |c, r, _| c.cmd_diff_file(&r.args)),
+    ("diff.with_saved", |c, _, _| c.cmd_diff_saved()),
+    ("edit.apply", |c, r, e| c.cmd_apply(r, e)),
+    ("edit.copy", |c, _, e| c.copy(false, e)),
+    ("edit.cut", |c, _, e| c.copy(true, e)),
+    ("edit.delete_backward", |c, _, e| c.delete(false, false, e)),
+    ("edit.delete_forward", |c, _, e| c.delete(true, false, e)),
+    ("edit.delete_word_backward", |c, _, e| {
+        c.delete(false, true, e)
+    }),
+    ("edit.delete_word_forward", |c, _, e| {
+        c.delete(true, true, e)
+    }),
+    ("edit.indent", |c, _, e| c.indent(false, e)),
+    ("edit.insert_text", insert_text),
+    ("edit.newline", |c, _, e| c.newline(e)),
+    ("edit.outdent", |c, _, e| c.indent(true, e)),
+    ("edit.paste", |c, _, _| {
+        c.emit_ui(Effect::Clipboard(ClipboardRequest::Read))
+    }),
+    ("edit.redo", |c, _, e| c.redo(e)),
+    ("edit.select_all", select_all),
+    ("edit.undo", |c, _, e| c.undo(e)),
+    ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
+    ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
+    ("file.new", |c, _, e| c.cmd_new(e)),
+    ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
+    ("file.reload", |c, _, _| c.cmd_reload()),
+    ("file.reopen_with_encoding", |c, r, e| {
+        c.cmd_reopen_with_encoding(&r.args, e)
+    }),
+    ("file.save", |c, _, e| c.cmd_save(None, e)),
+    ("file.save_as", |c, r, e| c.cmd_save_as(&r.args, None, e)),
+    ("file.set_eol", |c, r, e| c.cmd_set_eol(&r.args, e)),
+    ("file.set_save_encoding", |c, r, e| {
+        c.cmd_set_save_encoding(&r.args, e)
+    }),
+    ("help.show", |c, _, _| c.toggle_help()),
+    ("menu.open", |c, _, _| c.open_menu()),
+    ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
+    ("search.next", |c, _, e| c.find_step(true, e)),
+    ("search.previous", |c, _, e| c.find_step(false, e)),
+    ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
+    ("search.replace_all", |c, _, _| c.replace_all()),
+    ("search.replace_one", |c, _, e| c.replace_one(e)),
+    ("search.toggle_case", |c, _, e| {
+        c.toggle_search(|q| q.case_sensitive ^= true, e)
+    }),
+    ("search.toggle_regex", |c, _, e| {
+        c.toggle_search(|q| q.regex ^= true, e)
+    }),
+    ("search.toggle_width_insensitive", |c, _, e| {
+        c.toggle_search(|q| q.width_insensitive ^= true, e)
+    }),
+    ("search.toggle_word", |c, _, e| {
+        c.toggle_search(|q| q.whole_word ^= true, e)
+    }),
+    ("tab.close", |c, _, e| c.close_tab(None, e)),
+    ("tab.next", |c, _, _| c.tab_step(true)),
+    ("tab.previous", |c, _, _| c.tab_step(false)),
+    ("view.cancel", |c, _, e| c.view_cancel(e)),
+    ("view.close_diff", |c, _, e| c.close_diff(e)),
+    ("view.close_pane", |c, _, e| c.close_pane(None, e)),
+    ("view.focus_next", |c, _, _| c.focus_step(true)),
+    ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.split_down", |c, _, e| {
+        c.split_view(evo_ui::SplitDir::Vertical, e)
+    }),
+    ("view.split_right", |c, _, e| {
+        c.split_view(evo_ui::SplitDir::Horizontal, e)
+    }),
+    ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
+    ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
+];
+
+/// 名前空間ごとにまとめて受ける実行の関数 (カーソル、入力欄、確認、メニュー)。
+const PREFIX_HANDLERS: &[(&str, Handler)] = &[
+    ("confirm.", |c, r, e| c.confirm_command(&r.id, &r.args, e)),
+    ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
+    ("input.", |c, r, e| c.input_command(&r.id, e)),
+    ("menu.", |c, r, e| c.menu_command(&r.id, e)),
+    ("palette.", |c, r, e| c.palette_command(&r.id, e)),
+    ("select.", |c, r, e| c.cursor_command(&r.id, e)),
+];
+
+/// 組み込みのコマンドの実行の関数を引く。
+pub(crate) fn handler(id: &str) -> Option<Handler> {
+    if let Ok(i) = HANDLERS.binary_search_by(|(k, _)| (*k).cmp(id)) {
+        return Some(HANDLERS[i].1);
+    }
+    PREFIX_HANDLERS
+        .iter()
+        .find(|(p, _)| id.starts_with(p))
+        .map(|(_, h)| *h)
+}
+
+fn insert_text(c: &mut Core, r: &CommandRequest, env: &Env<'_>) {
+    let Some(t) = r.args.get("text").and_then(Value::as_str) else {
+        return;
+    };
+    if c.cur_doc().is_editable() {
+        let t = c.main().eol.normalize(t);
+        let origin = crate::core::edit_origin(r.origin);
+        c.replace_selection(&t, GroupKind::Other, origin, env);
+    } else {
+        c.read_only_notice();
+    }
+}
+
+fn select_all(c: &mut Core, _: &CommandRequest, _: &Env<'_>) {
+    if c.context() == Context::Input {
+        c.input_select_all();
+    } else {
+        let len = c.cur_doc().text.len_bytes();
+        c.cur_view_mut().selection = Selection::single(Range::new(0, len));
+        c.main_mut().history.seal();
+    }
+}
+
+impl Core {
+    /// 今の状態で満たしている条件。
+    pub(crate) fn conditions(&self) -> Conditions {
+        let mut c = Conditions::NONE;
+        let doc = self.main();
+        if self.cur_doc().is_editable() {
+            c = c.and(Conditions::EDITABLE);
+        }
+        if !self.cur_view().selection.primary().is_empty() {
+            c = c.and(Conditions::HAS_SELECTION);
+        }
+        if doc.path.is_some() {
+            c = c.and(Conditions::HAS_PATH);
+        }
+        if self.cur_view().source.is_some() {
+            c = c.and(Conditions::IN_DIFF);
+        }
+        if self.panes.len() > 1 {
+            c = c.and(Conditions::HAS_SPLIT);
+        }
+        if !self.search.query.pattern.is_empty() {
+            c = c.and(Conditions::SEARCHING);
+        }
+        c
+    }
+
+    /// コマンドが今の状態で有効か (メニューとパレットで薄く出すかに使う)。
+    pub fn command_enabled(&self, id: &str) -> bool {
+        self.registry
+            .get(id)
+            .is_some_and(|s| self.conditions().contains(s.when))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::Registry;
+
+    #[test]
+    fn handlers_are_sorted() {
+        assert!(HANDLERS.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn every_builtin_has_a_handler() {
+        for spec in Registry::new().all() {
+            assert!(
+                handler(&spec.id).is_some(),
+                "{} に実行の関数がない",
+                spec.id
+            );
+        }
+    }
+}

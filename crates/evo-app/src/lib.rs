@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use evo_core::commands::{Keymap, Registry, UserBinding};
-use evo_core::jobs::{JobId, ServiceEffect, ServiceEvent, TimerId};
+use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, TimerId};
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
 use evo_platform::{Dirs, FileSystem, ProcessIdentity};
 use evo_ui::{
@@ -90,6 +90,9 @@ pub struct App {
     swap: swap::SwapHandle,
     clock: Clock,
     jobs_enabled: bool,
+    /// ファイルの監視 (04 §5.6)。最初の依頼で作る
+    watcher: Option<Box<dyn evo_platform::Watcher>>,
+    watcher_tried: bool,
 }
 
 impl std::fmt::Debug for App {
@@ -139,6 +142,8 @@ impl App {
             swap,
             clock: opts.clock,
             jobs_enabled: true,
+            watcher: None,
+            watcher_tried: false,
         }
     }
 
@@ -172,6 +177,16 @@ impl App {
         self.core.set_help_footer(footer);
     }
 
+    /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。
+    pub fn label_ids(&self) -> Vec<String> {
+        self.core.label_ids()
+    }
+
+    /// 訳した名前を渡す (文言 ID、訳)。パレットの絞り込みに使う (05 §3.2.2)。
+    pub fn set_labels(&mut self, labels: Vec<(String, String)>) {
+        self.core.set_labels(labels);
+    }
+
     /// 置き場所。
     pub fn dirs(&self) -> &Dirs {
         &self.dirs
@@ -199,10 +214,14 @@ impl App {
     }
 
     /// 引数のファイルを開く要求を作る (04 §8.1)。
-    pub fn open_event(path: &Path, encoding: Option<&str>) -> Event {
+    /// `background` なら、前に出さずに区画の最後のタブとして開く (2つ目以降のファイル)。
+    pub fn open_event(path: &Path, encoding: Option<&str>, background: bool) -> Event {
         let mut args = vec![("path", Value::String(path.to_string_lossy().into_owned()))];
         if let Some(e) = encoding {
             args.push(("encoding", Value::String(e.to_owned())));
+        }
+        if background {
+            args.push(("background", Value::Bool(true)));
         }
         Event::Command(
             CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),
@@ -212,6 +231,12 @@ impl App {
     /// 知らせを入れる (起動時の警告など)。
     pub fn notify(&self, notice: Notice) {
         let _ = self.tx.send(ServiceEvent::Notice(notice));
+    }
+
+    /// 走っているジョブの数 (ベンチマークで、読み込みの後の目印づくりを待つのに使う)。
+    #[doc(hidden)]
+    pub fn running_jobs(&self) -> usize {
+        self.cancels.len()
     }
 
     /// 試験用: ジョブをスレッドで走らせずに、`take_jobs` で取り出せるようにする。
@@ -250,6 +275,39 @@ impl App {
         }
     }
 
+    /// 監視するフォルダを置き換える。通知はシェルの通知として Core に渡す (04 §5.6)。
+    /// 試験 (`disable_job_threads`) では監視しない。
+    fn watch(&mut self, dirs: &[PathBuf]) {
+        if !self.jobs_enabled {
+            return;
+        }
+        if self.watcher.is_none() && !self.watcher_tried {
+            self.watcher_tried = true;
+            let tx = self.tx.clone();
+            let w = self.waker.clone();
+            self.watcher = evo_platform::os_watcher(Box::new(move |ev| {
+                let kind = match ev.kind {
+                    evo_platform::WatchKind::Changed => FileChange::Changed,
+                    evo_platform::WatchKind::Removed => FileChange::Removed,
+                    evo_platform::WatchKind::Renamed => FileChange::Renamed,
+                    evo_platform::WatchKind::Overflow => FileChange::Overflow,
+                };
+                if tx
+                    .send(ServiceEvent::FileChanged {
+                        path: ev.path,
+                        kind,
+                    })
+                    .is_ok()
+                {
+                    w.wake();
+                }
+            }));
+        }
+        if let Some(w) = self.watcher.as_mut() {
+            w.set_dirs(dirs);
+        }
+    }
+
     fn service(&mut self, s: ServiceEffect) {
         match s {
             ServiceEffect::Job(req) => {
@@ -280,6 +338,7 @@ impl App {
                     let _ = self.tx.send(ServiceEvent::Notice(n));
                 }
             }
+            ServiceEffect::Watch(dirs) => self.watch(&dirs),
             _ => {}
         }
     }

@@ -29,6 +29,46 @@ struct Mark {
 struct LineMarks {
     start: usize,
     marks: Vec<Mark>,
+    /// 書記素の数だけの目印 (位置、書記素の数)。計測を持たない呼び出し (状態表示の列) が作る
+    gmarks: Vec<(usize, u64)>,
+}
+
+/// 前もって作った、長い行の目印 (ジョブで作り、[`ColumnCache::insert`] で入れる)。
+#[derive(Debug, Clone)]
+pub struct PrebuiltMarks {
+    line: LineMarks,
+}
+
+impl PrebuiltMarks {
+    /// 行の始まりから `end` (行の終わり) までの目印を作る。`cancelled` が真を返したらやめて `None`。
+    /// 最初の移動で行の始まりから数えずに済むよう、読み込みの後にジョブで作る (ADR-0033)。
+    pub fn build(
+        text: &Text,
+        start: usize,
+        end: usize,
+        opts: &DisplayOptions,
+        m: &dyn Measure,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Self> {
+        let mut marks = vec![Mark::zero(start)];
+        let mut stop = false;
+        extend(&mut marks, text, end, opts, m, |_, _| {
+            stop = stop || cancelled();
+            stop
+        });
+        (!stop).then(|| Self {
+            line: LineMarks {
+                start,
+                marks,
+                gmarks: vec![(start, 0)],
+            },
+        })
+    }
+
+    /// 行の始まり。
+    pub fn start(&self) -> usize {
+        self.line.start
+    }
 }
 
 /// 長い行の目印。表示の設定と計測が変わったら [`ColumnCache::clear`] で捨てる。
@@ -57,6 +97,15 @@ impl ColumnCache {
         self.lines.clear();
     }
 
+    /// 前もって作った目印を入れる。作ったときと本文と表示の設定が同じであること。
+    pub fn insert(&mut self, p: PrebuiltMarks) {
+        self.lines.retain(|l| l.start != p.line.start);
+        if self.lines.len() >= MAX_LINES {
+            self.lines.remove(0);
+        }
+        self.lines.push(p.line);
+    }
+
     fn entry(&mut self, start: usize) -> &mut LineMarks {
         if let Some(i) = self.lines.iter().position(|l| l.start == start) {
             // 最近使ったものを後ろへ
@@ -73,6 +122,7 @@ impl ColumnCache {
                     col: 0,
                     graphemes: 0,
                 }],
+                gmarks: vec![(start, 0)],
             });
         }
         self.lines.last_mut().expect("今入れた")
@@ -121,6 +171,57 @@ impl ColumnCache {
             p = next;
             n += 1;
         }
+        n
+    }
+
+    /// `pos` までの、行の始まりからの書記素の数。長い行では書記素の数だけの目印を作るので、
+    /// 2回目からは近くの目印から数える (計測によらない)。
+    pub fn graphemes_mut(&mut self, text: &Text, pos: usize) -> u64 {
+        let pos = pos.min(text.len_bytes());
+        let line = text.line_of(pos);
+        let start = text.line_start(line);
+        let end = text.line_end(line);
+        if end - start < MIN_LINE_BYTES {
+            return self.graphemes_at(text, pos);
+        }
+        let e = self.entry(start);
+        // 表示桁の目印の方が近ければ、そちらから数える
+        let i = e.marks.partition_point(|k| k.byte <= pos).max(1) - 1;
+        let from_marks = (e.marks[i].byte, e.marks[i].graphemes);
+        let (mut b, mut n) = *e.gmarks.last().expect("最初の目印がある");
+        if from_marks.0 > b {
+            b = from_marks.0;
+            n = from_marks.1;
+            e.gmarks.push((b, n));
+        }
+        if b <= pos {
+            let mut next = b + STEP;
+            let o = DisplayOptions::default();
+            let m = crate::layout::CellMeasure::default();
+            layout_range(text, b..pos, 0, &o, &m, |g| {
+                if g.start >= next {
+                    e.gmarks.push((g.start, n));
+                    next = g.start + STEP;
+                }
+                n += 1;
+                true
+            });
+            return n;
+        }
+        let j = e.gmarks.partition_point(|k| k.0 <= pos).max(1) - 1;
+        let (gb, gn) = e.gmarks[j];
+        let (b, n) = if from_marks.0 > gb {
+            from_marks
+        } else {
+            (gb, gn)
+        };
+        let mut n = n;
+        let o = DisplayOptions::default();
+        let m = crate::layout::CellMeasure::default();
+        layout_range(text, b..pos, 0, &o, &m, |_| {
+            n += 1;
+            true
+        });
         n
     }
 
@@ -198,6 +299,9 @@ impl ColumnCache {
                 for k in &mut l.marks {
                     k.byte = shift(k.byte);
                 }
+                for k in &mut l.gmarks {
+                    k.0 = shift(k.0);
+                }
                 true
             } else if first < l.start {
                 // 行の始まりにかかる変更: 捨てる
@@ -205,6 +309,7 @@ impl ColumnCache {
             } else {
                 let keep = first.saturating_sub(GUARD);
                 l.marks.retain(|k| k.byte <= keep || k.byte == l.start);
+                l.gmarks.retain(|k| k.0 <= keep || k.0 == l.start);
                 true
             }
         });
@@ -228,7 +333,7 @@ fn extend(
     end: usize,
     opts: &DisplayOptions,
     m: &dyn Measure,
-    stop: impl Fn(usize, u32) -> bool,
+    mut stop: impl FnMut(usize, u32) -> bool,
 ) {
     let last = *marks.last().expect("最初の目印がある");
     if stop(last.byte, last.col) || last.byte >= end {
@@ -272,6 +377,29 @@ mod tests {
     use super::*;
     use crate::change::{ChangeSetBuilder, Origin};
     use crate::layout::{CellMeasure, column_of, pos_at_column};
+
+    #[test]
+    fn prebuilt_marks_give_same_columns() {
+        let t = long_text();
+        let o = DisplayOptions::default();
+        let m = CellMeasure::default();
+        let end = t.line_end(0);
+        let p = PrebuiltMarks::build(&t, 0, end, &o, &m, &|| false).unwrap();
+        assert_eq!(p.start(), 0);
+        let mut pre = ColumnCache::new();
+        pre.insert(p);
+        let mut plain = ColumnCache::new();
+        for pos in [end / 3, end / 2, end - 3, end] {
+            let pos = (pos..=end).find(|&b| t.is_char_boundary(b)).unwrap();
+            assert_eq!(
+                pre.column_at(&t, pos, &o, &m),
+                plain.column_at(&t, pos, &o, &m)
+            );
+            assert_eq!(pre.graphemes_at(&t, pos), plain.graphemes_mut(&t, pos));
+        }
+        // 取り消されたら作らない
+        assert!(PrebuiltMarks::build(&t, 0, end, &o, &m, &|| true).is_none());
+    }
 
     fn long_text() -> Text {
         let mut s = String::new();
@@ -327,6 +455,13 @@ mod tests {
             n
         };
         assert_eq!(c.graphemes_at(&t, p), plain);
+        let mut fresh = ColumnCache::new();
+        assert_eq!(fresh.graphemes_mut(&t, p), plain);
+        assert_eq!(
+            fresh.graphemes_mut(&t, p - 3_000),
+            c.graphemes_at(&t, p - 3_000)
+        );
+        assert_eq!(fresh.graphemes_mut(&t, p), plain);
         assert_eq!(c.column_at(&t, p, &o, &m).graphemes, plain);
         let (b0, c0) = c.seek(&t, 0, 45_000, &o, &m);
         assert_eq!(c0, column_of(&t, b0, &o, &m));

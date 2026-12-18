@@ -23,6 +23,7 @@ impl Core {
             ("case", &mut self.search.query.case_sensitive),
             ("word", &mut self.search.query.whole_word),
             ("regex", &mut self.search.query.regex),
+            ("width", &mut self.search.query.width_insensitive),
         ] {
             if let Some(b) = args.get(key).and_then(Value::as_bool) {
                 *slot = b;
@@ -52,15 +53,17 @@ impl Core {
             (InputKind::Find, InputPurpose::Find)
         };
         self.open_input(InputState::new(kind, purpose, fields));
-        self.search.origin = Some(sel.start());
-        self.search.highlight = true;
+        let v = self.cur_view_mut();
+        v.search_origin = Some(sel.start());
+        v.search_highlight = true;
         self.incremental_search(env);
     }
 
     /// 条件を組み立て直し、起点から次の一致を選び、数えるジョブを出す。
     pub(crate) fn incremental_search(&mut self, env: &Env<'_>) {
-        self.search.matches = None;
-        if let Some(j) = self.search.count_job.take() {
+        let d = self.shown_mut();
+        d.matches = None;
+        if let Some(j) = d.count_job.take() {
             self.cancel_job(j);
         }
         let cache = self.settings.cache_regex_bytes as usize;
@@ -80,8 +83,8 @@ impl Core {
                 return;
             }
         }
-        self.search.highlight = true;
-        if let Some(origin) = self.search.origin {
+        self.cur_view_mut().search_highlight = true;
+        if let Some(origin) = self.cur_view().search_origin {
             let text = self.cur_doc().text.clone();
             if let Some((r, _)) = self
                 .search
@@ -99,14 +102,14 @@ impl Core {
 
     /// 一致を数えるジョブを出す。
     pub(crate) fn recount(&mut self) {
-        if self.search.searcher.is_none() || !self.search.highlight {
+        let id = self.shown_id();
+        if self.search.searcher.is_none() || !self.highlighting(id) {
             return;
         }
-        if let Some(j) = self.search.count_job.take() {
+        if let Some(j) = self.shown_mut().count_job.take() {
             self.cancel_job(j);
         }
-        let doc = self.cur_doc();
-        let (id, text) = (doc.id, doc.text.clone());
+        let text = self.docs[&id].text.clone();
         let job = self.start_job(
             id,
             JobKind::Search {
@@ -116,13 +119,13 @@ impl Core {
             },
             JobPurpose::Count,
         );
-        self.search.count_job = Some(job);
+        self.shown_mut().count_job = Some(job);
     }
 
     /// 数えた結果を受ける。古ければ間の変更で写す (02 §3.3)。
     pub(crate) fn matches_done(&mut self, version: u64, m: Matches) {
-        self.search.count_job = None;
-        let doc = self.cur_doc();
+        self.shown_mut().count_job = None;
+        let doc = &self.docs[&self.shown_id()];
         let Some(changes) = doc.changes_since(version) else {
             self.recount();
             return;
@@ -131,21 +134,24 @@ impl Core {
         for cs in changes {
             map_ranges(&mut m, cs);
         }
-        self.search.matches = Some((doc.version, m));
+        let v = doc.version;
+        self.shown_mut().matches = Some((v, m));
         self.redraw = true;
     }
 
     /// 編集の後、持っている一致を写し、少し後で数え直す。
     pub(crate) fn map_matches(&mut self, cs: &ChangeSet, env: &Env<'_>) {
-        if !self.search.highlight || self.search.searcher.is_none() {
+        let id = self.main_id();
+        if !self.highlighting(id) || self.search.searcher.is_none() {
             return;
         }
-        let version = self.cur_doc().version;
-        if let Some((v, m)) = self.search.matches.as_mut() {
+        let d = self.main_mut();
+        let version = d.version;
+        if let Some((v, m)) = d.matches.as_mut() {
             map_ranges(m, cs);
             *v = version;
         }
-        self.set_timer(TimerPurpose::Recount, env.now + RECOUNT_DELAY);
+        self.set_timer(TimerPurpose::Recount(id), env.now + RECOUNT_DELAY);
     }
 
     pub(crate) fn find_step(&mut self, forward: bool, env: &Env<'_>) {
@@ -161,8 +167,9 @@ impl Core {
                 Err(_) => return,
             }
         }
-        self.search.highlight = true;
-        self.search.origin = None;
+        let v = self.cur_view_mut();
+        v.search_highlight = true;
+        v.search_origin = None;
         let text = self.cur_doc().text.clone();
         let sel = self.cur_view().selection.primary();
         let Some(s) = self.search.searcher.as_ref() else {
@@ -189,7 +196,7 @@ impl Core {
             }
             None => self.notice_info(Message::new("notice-search-not-found")),
         }
-        if self.search.matches.is_none() {
+        if self.cur_doc().matches.is_none() {
             self.recount();
         }
         self.redraw = true;
@@ -301,7 +308,7 @@ impl Core {
 
     /// 今の一致の番号 (1 から) と一致の数。
     pub(crate) fn match_position(&self) -> Option<(Option<u64>, u64, bool)> {
-        let (_, m) = self.search.matches.as_ref()?;
+        let (_, m) = self.cur_doc().matches.as_ref()?;
         let sel = self.cur_view().selection.primary();
         let cur = m
             .ranges

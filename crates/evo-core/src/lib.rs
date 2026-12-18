@@ -6,20 +6,27 @@
 pub mod commands;
 mod core;
 pub mod diff;
+mod diffview;
+mod dispatch;
 mod document;
 mod edit;
 pub mod encoding;
 mod files;
 mod find;
+pub mod fold;
 pub mod history;
 pub mod jobs;
 pub mod keys;
+mod palette;
 mod query;
 mod render;
 pub mod sanitize;
+mod scroll;
 pub mod search;
 pub mod settings;
+mod tabs;
 mod ui;
+mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
 pub use document::{DocState, Document, ReadOnly, View};

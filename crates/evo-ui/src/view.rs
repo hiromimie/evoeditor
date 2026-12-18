@@ -35,6 +35,10 @@ pub struct ViewModel {
     pub scroll: ScrollInfo,
     /// 行番号の欄の最大の桁数 (欄の幅を決めるため)
     pub gutter_digits: u32,
+    /// 左右並びの差分のビューの列 (05 §2.6)。列の行は位置合わせした行でそろえ、
+    /// 片側にない行は、本文の範囲を持たない空の行 (`line` が `u64::MAX`) で埋める。
+    /// 空でなければ `lines` は使わない
+    pub columns: Vec<Vec<DisplayLine>>,
 }
 
 /// 表示行。

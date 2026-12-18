@@ -65,6 +65,9 @@ pub enum ServiceEffect {
     Swap(SwapRequest),
     /// 復旧の操作 (起動時の確認の結果)
     Recovery(RecoveryAction),
+    /// これらのフォルダを再帰なしで監視する (前の指定を置き換える。04 §5.6)。
+    /// 監視できない場所はシェルが外す
+    Watch(Vec<PathBuf>),
 }
 
 /// ジョブの要求。
@@ -88,6 +91,15 @@ pub enum JobKind {
     Load(LoadRequest),
     /// 保存 (04 §5)
     Save(SaveRequest),
+    /// 長い行の表示桁の目印を前もって作る (ADR-0033)
+    Marks {
+        /// 本文の写し
+        text: Text,
+        /// 表示の設定
+        opts: evo_text::layout::DisplayOptions,
+        /// 計測
+        measure: evo_text::layout::CellMeasure,
+    },
     /// 外部の変更を確かめる (NFR-106)
     CheckExternal {
         /// パス
@@ -342,6 +354,27 @@ pub enum ServiceEvent {
     Recovery(Vec<RecoveryItem>),
     /// 利用者に知らせること (設定の警告など)
     Notice(Notice),
+    /// 監視しているファイルが変わったかもしれない (シェルの通知。04 §5.6)
+    FileChanged {
+        /// パス。`None` は監視があふれた (どれが変わったか分からない)
+        path: Option<PathBuf>,
+        /// 種類
+        kind: FileChange,
+    },
+}
+
+/// 監視の通知の種類 (04 §5.6)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileChange {
+    /// 変わった (作られた、書かれた)
+    Changed,
+    /// 消えた
+    Removed,
+    /// 名前が変わった
+    Renamed,
+    /// 監視があふれた
+    Overflow,
 }
 
 /// ジョブの結果。
@@ -360,6 +393,8 @@ pub enum JobOutcome {
     External(ExternalState),
     /// 一致
     Matches(Matches),
+    /// 長い行の目印
+    Marks(Vec<evo_text::colcache::PrebuiltMarks>),
     /// すべて置換の変更セットと件数。`Err` は上限を超えた (ADR-0048) か、パターンの誤り
     ReplaceAll(Result<(ChangeSet, usize), ReplaceAllError>),
     /// 差分
@@ -486,3 +521,34 @@ pub struct DiffResult {
     /// 見出し
     pub title: Message,
 }
+
+/// 目印を前もって作る行の長さの下限 (これより短い行は、その場で数えても 16ms に収まる)。
+pub const PREBUILD_MIN_LINE: usize = 256 * 1024;
+
+/// 長い行の目印を作る (ジョブのスレッドで呼ぶ。ADR-0033)。作るのは長い順でなく先頭から
+/// [`PREBUILD_MAX_LINES`] 行まで。`cancelled` が真を返したら、そこまでのものを返す。
+pub fn build_marks(
+    text: &Text,
+    opts: &evo_text::layout::DisplayOptions,
+    measure: &evo_text::layout::CellMeasure,
+    cancelled: &dyn Fn() -> bool,
+) -> Vec<evo_text::colcache::PrebuiltMarks> {
+    let mut out = Vec::new();
+    for line in 0..text.len_lines() {
+        if out.len() >= PREBUILD_MAX_LINES || cancelled() {
+            break;
+        }
+        let (start, end) = (text.line_start(line), text.line_end(line));
+        if end - start < PREBUILD_MIN_LINE {
+            continue;
+        }
+        match evo_text::colcache::PrebuiltMarks::build(text, start, end, opts, measure, cancelled) {
+            Some(m) => out.push(m),
+            None => break,
+        }
+    }
+    out
+}
+
+/// 目印を前もって作る行の数の上限 (目印のキャッシュが持つ行の数より少なくする)。
+pub const PREBUILD_MAX_LINES: usize = 4;

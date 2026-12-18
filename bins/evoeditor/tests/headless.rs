@@ -35,6 +35,16 @@ impl Harness {
             clock: Box::new(Instant::now),
         });
         app.disable_job_threads();
+        let tr = evo_tui::Translator::new(lang);
+        let labels = app
+            .label_ids()
+            .into_iter()
+            .map(|id| {
+                let t = tr.id(&id);
+                (id, t)
+            })
+            .collect();
+        app.set_labels(labels);
         let fe = Frontend::new(lang, CellMeasure::default(), w, h);
         let mut hs = Self { app, fe, fs };
         hs.render();
@@ -190,4 +200,155 @@ fn gutter_widens_in_the_same_frame() {
     };
     assert_eq!(x, 5, "{}", h.all());
     assert!(h.row(y).starts_with("121"), "{:?}", h.row(y));
+}
+
+fn click(h: &mut Harness, col: u16, row: u16) {
+    let ev = |kind| TermEvent::Mouse {
+        kind,
+        button: MouseButton::Left,
+        mods: KeyMods::default(),
+        col,
+        row,
+    };
+    h.send(vec![ev(MouseKind::Press), ev(MouseKind::Release)]);
+}
+
+#[test]
+fn tabs_and_split_are_drawn() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 41, 8);
+    h.typ("abc");
+    // 1つ目のタブだけならタブの行は出さない
+    assert!(h.row(0).contains("abc"), "{}", h.all());
+    h.key(Key::Char('n'), KeyMods::CTRL);
+    h.typ("xyz");
+    let tabs = h.row(0);
+    assert_eq!(tabs.matches("New").count(), 2, "{tabs:?}");
+    assert!(tabs.contains('*'), "{tabs:?}");
+    assert!(h.row(1).contains("xyz"), "{}", h.all());
+    // 左右に分けると、新しい区画が右に出て前に出る
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.split_right",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    let row = h.row(1);
+    assert_eq!(row.matches("xyz").count(), 2, "{}", h.all());
+    assert!(row.contains('│'), "{row:?}");
+    let CursorState::Bar(x, 1) = h.cursor() else {
+        panic!("{:?}\n{}", h.cursor(), h.all());
+    };
+    assert!(x > 20, "{x}");
+    // 左の区画を押すと、そちらが前に出る
+    click(&mut h, 4, 1);
+    let CursorState::Bar(x, 1) = h.cursor() else {
+        panic!("{:?}\n{}", h.cursor(), h.all());
+    };
+    assert!(x < 20, "{x}");
+    // 区画を閉じると、タブの行は2つのタブのために残る
+    h.key(Key::F(6), KeyMods::default());
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.close_pane",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    assert!(!h.row(1).contains('│'), "{}", h.all());
+    assert_eq!(h.row(0).matches("New").count(), 2, "{}", h.all());
+}
+
+#[test]
+fn wrap_toggle_draws_rows_and_cursor() {
+    let mut h = Harness::new(Lang::Ja, 12, 6);
+    let alt = KeyMods {
+        alt: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char('z'), alt);
+    // 行番号の欄 3 列、本文 9 列。句点は行頭に来ないので「え」と一緒に追い出す
+    h.typ("あいうえ。かきく");
+    assert!(h.row(0).starts_with("1  あいう"), "{}", h.all());
+    assert!(!h.row(0).contains('え'), "{}", h.all());
+    assert!(h.row(1).starts_with("   え。かき"), "{}", h.all());
+    assert!(h.row(2).starts_with("   く"), "{}", h.all());
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 2, 2));
+    // 押した位置にカーソルが来る
+    click(&mut h, 3 + 4, 1);
+    assert_eq!(h.cursor(), CursorState::Bar(3 + 4, 1));
+}
+
+#[test]
+fn whitespace_is_shown_when_toggled() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 30, 6);
+    h.send(vec![TermEvent::Paste("a b\t\u{3000}c\r\nd".into())]);
+    assert!(h.row(0).starts_with("1  a b \u{3000}c"), "{:?}", h.row(0));
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "view.toggle_whitespace",
+        Invoker::Palette,
+    ))]);
+    h.render();
+    let row = h.row(0);
+    assert!(row.starts_with("1  a·b→□ c↵"), "{row:?}");
+    // 最後の行には改行がない
+    assert!(!h.row(1).contains('↵'), "{}", h.row(1));
+}
+
+#[test]
+fn palette_filters_and_runs_commands() {
+    let mut h = Harness::new(Lang::En, 60, 12);
+    let ctrl_shift = KeyMods {
+        ctrl: true,
+        shift: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char('p'), ctrl_shift);
+    assert!(h.row(0).contains(">"), "{}", h.all());
+    h.typ("splr");
+    let all = h.all();
+    assert!(h.row(1).contains("View: Split Right"), "{all}");
+    // 全角で入れても同じ候補になる
+    h.key(Key::Backspace, KeyMods::default());
+    h.key(Key::Backspace, KeyMods::default());
+    h.typ("ｌｒ");
+    assert!(h.row(1).contains("View: Split Right"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.row(1).contains('│'), "{}", h.all());
+    // 使ったコマンドは、空の入力で先頭に出る
+    h.key(Key::Char('p'), ctrl_shift);
+    assert!(h.row(1).contains("Split Right"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    assert!(!h.row(0).contains(">"), "{}", h.all());
+}
+
+#[test]
+fn diff_is_drawn_side_by_side() {
+    use evo_app::ui::{CommandRequest, Event, Invoker};
+    let mut h = Harness::new(Lang::En, 41, 10);
+    h.send(vec![TermEvent::Paste("one\ntwo\n".into())]);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\a.txt");
+    h.key(Key::Enter, KeyMods::default());
+    h.key(Key::Up, KeyMods::default());
+    h.typ("2");
+    let _ = h.app.handle(vec![Event::Command(CommandRequest::user(
+        "diff.with_saved",
+        Invoker::Palette,
+    ))]);
+    // ジョブの結果を待つ
+    for _ in 0..100 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.row(1).contains('│') {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    // 左に保存済み、右に今の本文。間に仕切り
+    let row = h.row(2);
+    assert!(
+        row.contains("two") && row.contains("2two") && row.contains('│'),
+        "{all}"
+    );
+    assert!(h.row(1).matches("one").count() == 2, "{all}");
 }

@@ -168,6 +168,17 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     app.set_help_footer(vec![
         Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
     ]);
+    // パレットの絞り込みは、今の表示の言語の名前で行う
+    let tr = evo_tui::Translator::new(lang);
+    let labels = app
+        .label_ids()
+        .into_iter()
+        .map(|id| {
+            let t = tr.id(&id);
+            (id, t)
+        })
+        .collect();
+    app.set_labels(labels);
 
     // 2. panic のフックと、コンソールを閉じる処理 (渡し済みのスワップを書き終えるのを待つ)
     let swap = app.swap_handle();
@@ -196,22 +207,13 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     app.startup_recovery(expire);
 
     // 7. 引数のファイル
+    // すべてをタブで開き、最初のファイルを前に出す (04 §8.1、05 §2.5.3)
     let mut first_events = Vec::new();
-    if let Some(path) = args.files.first() {
+    for (i, path) in args.files.iter().enumerate() {
         // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
         // 残ったファイルの検索が、起動した場所によらないように)
         let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
-        first_events.push(App::open_event(&path, args.encoding.as_deref()));
-    }
-    if args.files.len() > 1 {
-        let rest: Vec<String> = args.files[1..]
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
-        log::info!("開かなかった引数: {}", rest.len());
-        app.notify(Notice::warning(
-            Message::new("tui-extra-files").arg("files", rest.join(", ")),
-        ));
+        first_events.push(App::open_event(&path, args.encoding.as_deref(), i > 0));
     }
     let _ = app.handle(first_events);
 

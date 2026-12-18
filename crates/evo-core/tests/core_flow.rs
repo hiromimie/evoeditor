@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use evo_core::commands::Keymap;
 use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
-    FileRecord, JobKind, JobOutcome, JobRequest, LoadError, Loaded, SaveFailKind, SaveFailure,
-    Saved, ServiceEffect, ServiceEvent, SwapRequest,
+    ExternalState, FileChange, FileRecord, FileStamp, JobKind, JobOutcome, JobRequest, LoadError,
+    Loaded, SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
 };
 use evo_core::settings::Settings;
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
@@ -672,4 +672,511 @@ fn diff_view_is_read_only_and_closes() {
     h.key(KeyCode::Esc, Modifiers::NONE);
     h.typ("y");
     assert_eq!(h.text(), "xya\nb\n");
+}
+
+fn open(h: &mut H, path: &str, background: bool) -> JobRequest {
+    h.cmd_args(
+        "file.open",
+        Value::object([
+            ("path", Value::from(path)),
+            ("background", Value::Bool(background)),
+        ]),
+    );
+    H::jobs(&h.effects).pop().unwrap()
+}
+
+fn tab_count(h: &H) -> usize {
+    let s = h.core.shell();
+    s.panes.iter().find(|p| p.id == s.focus).unwrap().tabs.len()
+}
+
+#[test]
+fn tabs_open_switch_and_close() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    // 手つかずの空の文書は使い回す
+    assert_eq!(tab_count(&h), 1);
+    let b = open(&mut h, "C:\\b.txt", false);
+    h.done(&b, loaded("bbb"));
+    assert_eq!(tab_count(&h), 2);
+    assert_eq!(h.text(), "bbb");
+    // 開いているファイルは、そのタブへ移るだけ
+    let jobs = H::jobs(&h.effects).len();
+    h.cmd_args(
+        "file.open",
+        Value::object([("path", Value::from("C:\\a.txt"))]),
+    );
+    assert_eq!(H::jobs(&h.effects).len(), jobs);
+    assert_eq!(h.text(), "aaa");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "bbb");
+    // 変更のあるタブを閉じるときは確かめる
+    h.typ("x");
+    h.cmd("tab.close");
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-unsaved"));
+    h.choose(1);
+    assert_eq!(tab_count(&h), 1);
+    assert_eq!(h.text(), "aaa");
+    // 最後のタブを閉じると空の文書が残る
+    h.cmd("tab.close");
+    assert_eq!(tab_count(&h), 1);
+    assert_eq!(h.text(), "");
+}
+
+#[test]
+fn background_load_goes_to_its_document() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    let b = open(&mut h, "C:\\b.txt", true);
+    assert_ne!(a.doc, b.doc);
+    // 後ろのタブの結果が先に届いても、前のタブには入らない
+    h.done(&b, loaded("bbb"));
+    assert_eq!(h.text(), "");
+    h.done(&a, loaded("aaa"));
+    assert_eq!(h.text(), "aaa");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "bbb");
+    assert!(!h.modified());
+}
+
+#[test]
+fn split_shares_document_and_close_pane() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    let first = h.core.focused_pane();
+    h.cmd("view.split_right");
+    let s = h.core.shell();
+    assert_eq!(s.panes.len(), 2);
+    assert_ne!(s.focus, first);
+    h.typ("x");
+    assert!(h.text().contains('x'));
+    h.cmd("view.focus_next");
+    assert_eq!(h.core.focused_pane(), first);
+    // 同じ文書が別の区画に残るので、閉じても確かめない
+    h.cmd("view.close_pane");
+    assert!(h.confirm_message().is_none());
+    assert_eq!(h.core.shell().panes.len(), 1);
+    assert!(h.text().contains('x'));
+    // 1つしかない区画は閉じられない
+    h.cmd("view.close_pane");
+    assert_eq!(h.core.shell().panes.len(), 1);
+}
+
+#[test]
+fn quit_asks_for_each_modified_document() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    h.done(&a, loaded("aaa"));
+    h.typ("x");
+    h.cmd("file.new");
+    h.typ("y");
+    assert_eq!(tab_count(&h), 2);
+    let out = h.cmd("app.quit");
+    assert!(!has_quit(&out));
+    assert!(h.confirm_message().unwrap().starts_with("confirm-unsaved"));
+    let out = h.choose(1);
+    assert!(!has_quit(&out));
+    assert!(h.confirm_message().unwrap().starts_with("confirm-unsaved"));
+    let out = h.choose(1);
+    assert!(has_quit(&out));
+}
+
+fn rows_of(h: &H, rows: u32) -> Vec<(String, Option<u64>)> {
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows,
+        },
+        &env,
+    );
+    vm.lines
+        .iter()
+        .map(|l| {
+            (
+                l.segments.iter().map(|s| s.text.as_str()).collect(),
+                l.gutter.number,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn wrap_rows_cursor_and_scroll() {
+    let mut h = H::with(Settings {
+        wrap: true,
+        ..Settings::default()
+    });
+    h.ui(Event::Resize {
+        pane: None,
+        rows: 2,
+        width: 8,
+    });
+    h.typ("hello world foo bar");
+    // 3 つ目の表示行にカーソルがあり、2 行の画面の下に来る
+    assert_eq!(
+        rows_of(&h, 2),
+        vec![("world ".into(), None), ("foo bar".into(), None)]
+    );
+    // 上へは表示行で動き、表示桁を保つ
+    h.key(KeyCode::Up, Modifiers::NONE);
+    h.key(KeyCode::Up, Modifiers::NONE);
+    let sel = h.core.query(&evo_core::Query::Selection {
+        view: h.core.active_view(),
+    });
+    let evo_core::QueryResult::Selection { ranges, .. } = sel else {
+        panic!();
+    };
+    assert_eq!(ranges[0].1, 5, "1 行目の最後の文字の前 (境目は次の表示行)");
+    assert_eq!(
+        rows_of(&h, 2),
+        vec![("hello ".into(), Some(1)), ("world ".into(), None)]
+    );
+    // 折り返しを切ると、論理行1つに戻る
+    h.cmd("view.toggle_wrap");
+    assert_eq!(rows_of(&h, 2).len(), 1);
+    // ホイールは表示行で動く
+    h.cmd("view.toggle_wrap");
+    h.ui(Event::Scroll {
+        view: h.core.active_view(),
+        amount: evo_ui::ScrollAmount::Lines(2),
+    });
+    assert_eq!(rows_of(&h, 2)[0].0, "foo bar");
+}
+
+#[test]
+fn palette_filters_by_label_and_runs() {
+    let mut h = H::new();
+    h.core.set_labels(vec![
+        (
+            "cmd-view-split-right".to_string(),
+            "Split Right".to_string(),
+        ),
+        ("category-view".to_string(), "View".to_string()),
+    ]);
+    h.key(
+        KeyCode::Char('p'),
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert!(h.core.shell().palette.is_some());
+    h.typ("splr");
+    let p = h.core.shell().palette.unwrap();
+    assert_eq!(p.query, "splr");
+    assert_eq!(p.items[0].command, "view.split_right");
+    assert_eq!(p.items[0].matched, vec![0, 1, 2, 6]);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(h.core.shell().palette.is_none());
+    assert_eq!(h.core.shell().panes.len(), 2);
+}
+
+fn diff_of(h: &mut H, before: &str) {
+    let out = h.cmd("diff.with_saved");
+    let job = H::jobs(&out).pop().unwrap();
+    let view = evo_core::diff::build_view(&Text::from_str(before), &Text::from_str(&h.text()));
+    h.done(
+        &job,
+        JobOutcome::Diff(Box::new(evo_core::jobs::DiffResult {
+            view,
+            title: Message::new("diff-title-saved"),
+        })),
+    );
+}
+
+#[test]
+fn diff_side_by_side_hunks_and_revert() {
+    let mut h = H::new();
+    let a = open(&mut h, "C:\\a.txt", false);
+    let saved = "one\ntwo\nthree\nfour\n";
+    h.done(&a, loaded(saved));
+    // 2行目を変え、4行目の後ろに足す
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.typ("2");
+    h.cmd("cursor.doc_end");
+    h.typ("five\n");
+    assert_eq!(h.text(), "one\n2two\nthree\nfour\nfive\n");
+    diff_of(&mut h, saved);
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 10,
+        },
+        &env,
+    );
+    // 左右並び: 位置合わせした行は 5 行 (one, two|2two, three, four, -|five)
+    assert_eq!(vm.columns.len(), 2);
+    assert_eq!(vm.columns[0].len(), 5);
+    assert_eq!(vm.columns[0][4].line, u64::MAX);
+    // 行内の差分は「2」だけ
+    let inline: Vec<String> = vm.columns[1][1]
+        .segments
+        .iter()
+        .filter(|s| {
+            s.decorations
+                .iter()
+                .any(|d| matches!(d, Decoration::DiffInline(_)))
+        })
+        .map(|s| s.text.clone())
+        .collect();
+    assert_eq!(inline, vec!["2"]);
+    // F7 で次の差分へ移り、元に戻すと元の文書が変わって比べ直す
+    h.key(KeyCode::F(7), Modifiers::NONE);
+    h.key(KeyCode::F(7), Modifiers::NONE);
+    let before = H::jobs(&h.effects).len();
+    h.cmd("diff.revert_hunk");
+    let jobs = H::jobs(&h.effects);
+    assert_eq!(jobs.len(), before + 1, "比べ直すジョブ");
+    let source = h.core.document(jobs.last().unwrap().doc).unwrap();
+    assert_eq!(source.text.to_string_lossless(), "one\n2two\nthree\nfour\n");
+    assert!(matches!(jobs.last().unwrap().kind, JobKind::Diff { .. }));
+}
+
+/// 試験の OS に合うパス。
+fn wpath(name: &str) -> String {
+    if cfg!(windows) {
+        format!("C:\\w\\{name}")
+    } else {
+        format!("/w/{name}")
+    }
+}
+
+fn timers(out: &[CoreEffect]) -> Vec<evo_core::jobs::TimerId> {
+    out.iter()
+        .filter_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Timer { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn watched(out: &[CoreEffect]) -> Option<Vec<PathBuf>> {
+    out.iter().rev().find_map(|e| match e {
+        CoreEffect::Service(ServiceEffect::Watch(d)) => Some(d.clone()),
+        _ => None,
+    })
+}
+
+/// 監視の通知を送り、まとめのタイマーを鳴らして、出た確かめのジョブを返す。
+fn changed(h: &mut H, name: &str) -> Option<JobRequest> {
+    let out = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath(name))),
+        kind: FileChange::Changed,
+    }));
+    let t = *timers(&out).last()?;
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    H::jobs(&out)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::CheckExternal { .. }))
+}
+
+fn stamp(size: u64) -> ExternalState {
+    ExternalState::Changed(FileStamp {
+        size,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn watch_follows_open_documents() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let dir = PathBuf::from(wpath("a.txt"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(watched(&h.effects), Some(vec![dir]));
+    // 同じフォルダの2つ目では頼み直さない
+    h.effects.clear();
+    let b = open(&mut h, &wpath("b.txt"), true);
+    h.done(&b, loaded("b"));
+    assert_eq!(watched(&h.effects), None);
+    // すべて閉じたら外す
+    h.cmd("tab.close");
+    h.cmd("tab.close");
+    assert_eq!(watched(&h.effects), Some(vec![]));
+}
+
+#[test]
+fn watch_debounces_and_auto_reloads() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a\nb\n"));
+    // 続けて来た通知は、最後のタイマーだけが確かめる
+    let o1 = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("a.txt"))),
+        kind: FileChange::Changed,
+    }));
+    let o2 = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("a.txt"))),
+        kind: FileChange::Changed,
+    }));
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timers(&o1)[0])));
+    assert!(H::jobs(&out).is_empty());
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timers(&o2)[0])));
+    let check = H::jobs(&out).pop().unwrap();
+    assert!(matches!(check.kind, JobKind::CheckExternal { .. }));
+    // ほかのファイルの通知では何もしない
+    let other = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(PathBuf::from(wpath("z.txt"))),
+        kind: FileChange::Changed,
+    }));
+    assert!(timers(&other).is_empty());
+    // 未保存の変更がないので、尋ねずに読み直す
+    let out = h.done(&check, JobOutcome::External(stamp(9)));
+    assert!(h.confirm_message().is_none());
+    let reload = H::jobs(&out).pop().unwrap();
+    let JobKind::Load(req) = &reload.kind else {
+        panic!()
+    };
+    let before = req.reload_from.clone().unwrap();
+    let after = Text::from_str("a\nB\n");
+    let hunks = evo_core::diff::diff_lines(&before, &after);
+    let cs =
+        evo_core::diff::changeset_from_hunks(&before, &after, &hunks, evo_text::Origin::External);
+    let JobOutcome::Loaded(mut l) = loaded("a\nB\n") else {
+        panic!()
+    };
+    l.reload_changes = Some(cs);
+    let out = h.done(&reload, JobOutcome::Loaded(l));
+    assert_eq!(h.text(), "a\nB\n");
+    assert!(!h.modified());
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Notice(n)) if n.message.id == "notice-auto-reloaded"
+    )));
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a\nb\n");
+    // 未保存の変更があれば確認を出す
+    let check = changed(&mut h, "a.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(10)));
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+}
+
+#[test]
+fn auto_reload_can_be_turned_off() {
+    let mut h = H::with(Settings {
+        auto_reload: false,
+        ..Settings::default()
+    });
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let check = changed(&mut h, "a.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(9)));
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+}
+
+#[test]
+fn background_tab_asks_when_shown() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    let b = open(&mut h, &wpath("b.txt"), true);
+    h.done(&b, loaded("b"));
+    h.cmd("tab.next");
+    h.typ("x");
+    h.cmd("tab.next");
+    assert_eq!(h.text(), "a");
+    let check = changed(&mut h, "b.txt").unwrap();
+    h.done(&check, JobOutcome::External(stamp(9)));
+    // 後ろのタブなので、まだ尋ねずにタブに印を付ける
+    assert!(h.confirm_message().is_none());
+    let s = h.core.shell();
+    let tabs = &s.panes[0].tabs;
+    assert!(tabs.iter().any(|t| t.external_changed));
+    h.cmd("tab.next");
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-external-changed")
+    );
+    assert!(
+        !h.core.shell().panes[0]
+            .tabs
+            .iter()
+            .any(|t| t.external_changed)
+    );
+}
+
+#[test]
+fn change_during_save_is_checked_after_save() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("a"));
+    h.typ("x");
+    h.effects.clear();
+    h.cmd("file.save");
+    let save = H::jobs(&h.effects)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::Save(_)))
+        .unwrap();
+    // 保存の最中は確かめない
+    assert!(changed(&mut h, "a.txt").is_none());
+    let out = h.done(
+        &save,
+        JobOutcome::Saved(Saved {
+            record: FileRecord::default(),
+            notes: vec![],
+        }),
+    );
+    assert!(
+        H::jobs(&out)
+            .iter()
+            .any(|j| matches!(j.kind, JobKind::CheckExternal { .. }))
+    );
+}
+
+#[test]
+fn long_line_marks_are_built_after_load() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("long.txt"), false);
+    let body = "abcdefghi ".repeat(30_000);
+    let JobOutcome::Loaded(mut l) = loaded(&body) else {
+        panic!()
+    };
+    l.max_line_len = body.len();
+    let out = h.done(&a, JobOutcome::Loaded(l));
+    let job = H::jobs(&out)
+        .into_iter()
+        .find(|j| matches!(j.kind, JobKind::Marks { .. }))
+        .expect("目印を作るジョブが出る");
+    let JobKind::Marks {
+        text,
+        opts,
+        measure,
+    } = &job.kind
+    else {
+        panic!()
+    };
+    let marks = evo_core::jobs::build_marks(text, opts, measure, &|| false);
+    assert_eq!(marks.len(), 1);
+    h.done(&job, JobOutcome::Marks(marks));
+    // 入れた後も列は正しい
+    h.cmd("cursor.doc_end");
+    let s = h.core.shell();
+    assert!(
+        s.status.contains(&StatusItem::Position {
+            line: 1,
+            column: body.len() as u64 + 1
+        }),
+        "{:?}",
+        s.status
+    );
 }

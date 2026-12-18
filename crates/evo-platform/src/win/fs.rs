@@ -191,3 +191,24 @@ pub(crate) fn encrypt(path: &Path) -> FsResult<()> {
     let ok = unsafe { EncryptFileW(p.as_ptr()) };
     if ok == 0 { Err(last_error()) } else { Ok(()) }
 }
+
+/// ローカルの固定ドライブ (または RAM ディスク) の上のパスか (監視できる場所。04 §5.6)。
+/// UNC のパス (ネットワーク、WSL) と、ネットワーク、取り外せる、CD のドライブは偽。
+pub(crate) fn local_fixed_drive(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    // GetDriveTypeW の値 (WindowsProgramming の DRIVE_FIXED、DRIVE_RAMDISK)
+    const DRIVE_FIXED: u32 = 3;
+    const DRIVE_RAMDISK: u32 = 6;
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let letter = match abs.components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(l) | Prefix::VerbatimDisk(l) => l,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let root = super::wide(std::ffi::OsStr::new(&format!("{}:\\", letter as char)));
+    // SAFETY: root は NUL で終わる UTF-16 の列で、呼び出しの間は生きている。
+    let t = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
+    t == DRIVE_FIXED || t == DRIVE_RAMDISK
+}

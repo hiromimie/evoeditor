@@ -218,11 +218,28 @@ fn resize_redraws() {
 }
 
 #[test]
+fn external_change_is_reloaded_when_unmodified() {
+    // 未保存の変更がなければ、監視の通知で尋ねずに読み直す (04 §5.6)
+    let sb = Sandbox::new("watch");
+    std::fs::write(sb.work("a.txt"), "old\r\n").unwrap();
+    let mut t = sb.spawn(&["a.txt"]);
+    t.wait_for("old");
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(sb.work("a.txt"), "new contents\r\n").unwrap();
+    t.wait_for("new contents");
+    t.wait_for("読み直しました");
+    quit(&mut t);
+}
+
+#[test]
 fn focus_detects_external_change() {
+    // 未保存の変更があれば確認を出す (画面に戻ったときにも確かめる)
     let sb = Sandbox::new("focus");
     std::fs::write(sb.work("a.txt"), "old\r\n").unwrap();
     let mut t = sb.spawn(&["a.txt"]);
     t.wait_for("old");
+    t.type_text("x");
+    t.wait_for("xold");
     std::thread::sleep(Duration::from_millis(50));
     std::fs::write(sb.work("a.txt"), "new contents\r\n").unwrap();
     t.send(b"\x1b[O\x1b[I");

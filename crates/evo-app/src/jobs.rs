@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use evo_core::jobs::{
@@ -121,6 +121,13 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             Err(f) => JobOutcome::SaveFailed(f),
         },
         JobKind::CheckExternal { path, record } => JobOutcome::External(check(fs, path, record)),
+        JobKind::Marks {
+            text,
+            opts,
+            measure,
+        } => JobOutcome::Marks(evo_core::jobs::build_marks(text, opts, measure, &|| {
+            cancel.load(Ordering::Relaxed)
+        })),
         JobKind::Search {
             text,
             query,

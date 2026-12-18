@@ -15,6 +15,19 @@ use crate::jobs::{DocId, FileRecord, JobId};
 const RECENT_CHANGES: usize = 64;
 
 /// 差分の一時ビューの1行: 種類と、(前の本文, 後の本文) の行番号。
+/// 差分の一時ビューの付け足し (05 §2.6)。
+#[derive(Debug, Clone)]
+pub struct DiffExtra {
+    /// 行ごとの行内の差分 (行の始まりからのバイト範囲)
+    pub inline: Vec<Vec<std::ops::Range<usize>>>,
+    /// 左右並びの行 (左に出す行、右に出す行)
+    pub rows: Vec<(Option<usize>, Option<usize>)>,
+    /// 行から、左右並びの行の番号へ
+    pub row_of: Vec<usize>,
+    /// 比べた相手 (ハンクの操作の後に比べ直す)
+    pub other: crate::jobs::DiffSource,
+}
+
 pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
 
 /// 文書の状態。
@@ -128,8 +141,24 @@ pub struct Document {
     pub diff_lines: Option<Vec<DiffLineInfo>>,
     /// 差分の見出し
     pub diff_title: Option<Message>,
+    /// 差分の一時ビューの、行内の差分と左右並びの行 (v0.2)
+    pub diff_extra: Option<Box<DiffExtra>>,
     /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
     pub ignored_external: Option<crate::jobs::FileStamp>,
+    /// 後ろのタブで外部の変更が見つかった。前に出したときに確認を出す (04 §5.6)
+    pub external_pending: Option<crate::jobs::FileStamp>,
+    /// 読み込みか保存の最中に監視の通知が来た。終わってから確かめる (04 §5.6)
+    pub recheck: bool,
+    /// 最後の読み込みの要求 (確認の後に出し直す)
+    pub(crate) last_load: Option<crate::jobs::LoadRequest>,
+    /// 最後の保存の要求 (確認の後に出し直す)
+    pub(crate) last_save: Option<(crate::jobs::SaveRequest, Option<crate::core::AfterSave>)>,
+    /// 保存のジョブの後に待たせた保存
+    pub(crate) save_queued: Option<Option<crate::core::AfterSave>>,
+    /// 検索の一致 (元にした版番号と)。写せないほど古くなったら捨てる (05 §2.5.2)
+    pub(crate) matches: Option<(u64, crate::search::Matches)>,
+    /// 一致を数えているジョブ
+    pub(crate) count_job: Option<JobId>,
 }
 
 impl Document {
@@ -159,8 +188,25 @@ impl Document {
             swap_unavailable: false,
             diff_lines: None,
             diff_title: None,
+            diff_extra: None,
             ignored_external: None,
+            external_pending: None,
+            recheck: false,
+            last_load: None,
+            last_save: None,
+            save_queued: None,
+            matches: None,
+            count_job: None,
         }
+    }
+
+    /// 名前がなく、何も書いていない文書か (開くときにタブを使い回す)。
+    pub fn is_pristine(&self) -> bool {
+        self.path.is_none()
+            && self.version == 0
+            && self.diff_lines.is_none()
+            && !self.is_loading()
+            && self.text.len_bytes() == 0
     }
 
     /// 未保存の変更があるか。
@@ -264,16 +310,30 @@ pub struct View {
     pub doc: DocId,
     /// 選択
     pub selection: Selection,
-    /// 先頭に見えている論理行 (05 §4.3。v0.1 は折り返さない)
+    /// 先頭に見えている論理行 (05 §4.3)
     pub scroll_line: usize,
-    /// 横のスクロール (計測の単位)
+    /// 先頭に見えている表示行の、論理行の中のバイト位置 (折り返すときだけ使う。05 §4.3)
+    pub scroll_off: usize,
+    /// 横のスクロール (計測の単位。折り返さないときだけ使う)
     pub scroll_col: u32,
+    /// 折り返すか (FR-106)
+    pub wrap: bool,
+    /// 空白と改行を見せるか (FR-107)
+    pub show_whitespace: bool,
+    /// 差分のビューをインライン (1列) で見せるか。既定は左右並び (05 §2.6)
+    pub diff_inline: bool,
     /// 上下移動で保つ列 (計測の単位)
     pub sticky_col: Option<u32>,
     /// IME の未確定文字列と、その中のカーソル (バイト)
     pub preedit: Option<(String, usize)>,
     /// マウスで選択中か
     pub dragging: bool,
+    /// 差分のビューのとき、比べている元の文書 (保存などのコマンドはこちらへ向ける)
+    pub source: Option<DocId>,
+    /// 検索の一致を見せるか (検索欄を閉じて Esc を押すまで)
+    pub(crate) search_highlight: bool,
+    /// 入力しながらの検索の起点
+    pub(crate) search_origin: Option<usize>,
 }
 
 impl View {
@@ -284,10 +344,17 @@ impl View {
             doc,
             selection: Selection::point(0),
             scroll_line: 0,
+            scroll_off: 0,
             scroll_col: 0,
+            wrap: false,
+            show_whitespace: false,
+            diff_inline: false,
             sticky_col: None,
             preedit: None,
             dragging: false,
+            source: None,
+            search_highlight: false,
+            search_origin: None,
         }
     }
 }
