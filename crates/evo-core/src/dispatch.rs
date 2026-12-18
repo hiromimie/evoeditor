@@ -109,7 +109,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
-    ("tree.", |c, r, e| c.tree_command(&r.id, e)),
+    ("tree.", |c, r, e| c.tree_command(&r.id, &r.args, e)),
 ];
 
 /// 組み込みのコマンドの実行の関数を引く。

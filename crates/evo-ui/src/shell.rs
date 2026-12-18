@@ -153,6 +153,8 @@ pub struct TreeModel {
     pub focused: bool,
     /// 幅 (計測の単位)
     pub width: u32,
+    /// ドライブの一覧を出している (`root` は空)
+    pub drives: bool,
 }
 
 /// ツリーの1行。
@@ -167,6 +169,25 @@ pub struct TreeRow {
     pub kind: TreeRowKind,
     /// 選んでいるか
     pub selected: bool,
+}
+
+/// ドライブの種類 (06 §6.7)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum DriveKind {
+    /// 固定のディスク
+    Fixed,
+    /// 取り外せるドライブ
+    Removable,
+    /// ネットワーク
+    Network,
+    /// CD や DVD
+    Optical,
+    /// RAM ディスク
+    Ram,
+    /// 分からない
+    Unknown,
 }
 
 /// ツリーの行の種類。
@@ -191,6 +212,15 @@ pub enum TreeRowKind {
         link: Option<bool>,
         /// クラウドだけにある
         offline: bool,
+    },
+    /// ドライブ (ドライブの一覧。v0.4)
+    Drive {
+        /// 種類
+        kind: DriveKind,
+        /// ラベル。`None` はまだ読んでいない
+        label: Option<String>,
+        /// 中身がない (空の CD など。薄く出す)
+        empty: bool,
     },
     /// 読み込み中
     Loading,
@@ -308,6 +338,8 @@ pub enum InputKind {
     FolderPath,
     /// ファイルツリーの新しい名前 (新規、名前の変更。v0.3)
     Name,
+    /// ファイルツリーで動かす先のパス (v0.4)
+    MovePath,
 }
 
 /// 1つの欄。

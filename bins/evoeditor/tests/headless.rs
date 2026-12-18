@@ -425,6 +425,16 @@ impl Harness {
 }
 
 /// 試験のパスを OS の書き方にする (Linux では `C:\\` を `/` に)。
+/// ボリュームの一番上 (Linux では末尾の `/` を付けない)。
+fn vol(p: &str) -> String {
+    let v = wp(p);
+    if v.len() > 1 {
+        v.trim_end_matches('/').to_owned()
+    } else {
+        v
+    }
+}
+
 fn wp(p: &str) -> String {
     if cfg!(windows) {
         p.to_owned()
@@ -502,10 +512,25 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Up, KeyMods::ALT);
     h.pump();
     assert!(h.row(0).contains(&wp("C:\\")), "{}", h.all());
-    // 一番上では何もせずに知らせる
+    // 一番上ではドライブの一覧を出す。ラベルは後から読む
+    h.fs.add_volume(vol("C:\\"), evo_platform::VolumeKind::Fixed, Some("System"));
+    h.fs.add_volume(
+        vol("D:\\"),
+        evo_platform::VolumeKind::Removable,
+        Some("USB"),
+    );
     h.key(Key::Backspace, KeyMods::default());
     h.pump();
-    assert!(h.all().contains("no folder above"), "{}", h.all());
+    let all = h.all();
+    assert!(h.row(0).contains("Drives"), "{all}");
+    assert!(h.row(1).contains("System (disk)"), "{all}");
+    assert!(h.row(2).contains("USB (removable)"), "{all}");
+    // 選んだドライブを根にする
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("data"), "{}", h.all());
+    assert!(!h.row(0).contains("Drives"), "{}", h.all());
     // ツリーの中の Ctrl+O で別のドライブを根にする
     h.key(Key::Char('o'), KeyMods::CTRL);
     for _ in 0..10 {
@@ -559,6 +584,73 @@ fn file_tree_creates_and_renames() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("already exists"), "{}", h.all());
+}
+
+#[test]
+fn file_tree_moves_and_deletes() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    h.fs.add_volume(vol("C:\\"), evo_platform::VolumeKind::Fixed, Some(""));
+    h.fs.add_volume(vol("D:\\"), evo_platform::VolumeKind::Network, Some(""));
+    h.fs.set_no_trash(vol("D:\\"));
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"a\n");
+    h.fs.mkdir(wp("C:\\work\\p\\sub"));
+    h.fs.put(wp("C:\\work\\p\\z.txt"), b"z\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // a.txt を開いてから、切り取って sub へ貼り付ける。文書のパスも付け替わる
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.pump();
+    h.key(Key::Char('x'), KeyMods::CTRL);
+    assert!(h.all().contains("Cut"), "{}", h.all());
+    h.key(Key::Up, KeyMods::default());
+    h.key(Key::Char('v'), KeyMods::CTRL);
+    h.pump();
+    assert!(
+        h.fs.get(wp("C:\\work\\p\\sub\\a.txt")).is_some(),
+        "{}",
+        h.all()
+    );
+    assert!(h.fs.get(wp("C:\\work\\p\\a.txt")).is_none());
+    h.command("tree.reveal_active", Value::Null);
+    assert!(h.row(2).contains("a.txt"), "{}", h.all());
+    // コピーして元のフォルダへ貼り付ける
+    h.key(Key::Char('c'), KeyMods::CTRL);
+    h.key(Key::End, KeyMods::default());
+    h.key(Key::Char('v'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.fs.get(wp("C:\\work\\p\\a.txt")).is_some(), "{}", h.all());
+    // 削除はごみ箱へ。開いている文書のタブは残る
+    h.key(Key::Home, KeyMods::default());
+    h.key(Key::Delete, KeyMods::default());
+    assert!(h.all().contains("to the trash?"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(
+        h.fs.trashed(),
+        [std::path::PathBuf::from(wp("C:\\work\\p\\sub"))],
+        "{}",
+        h.all()
+    );
+    // ごみ箱がない場所では、完全に消えることを確かめる
+    h.fs.put(wp("D:\\x.txt"), b"x\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(vol("D:\\").as_str()))]),
+    );
+    h.key(Key::Delete, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("Delete it permanently?"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.fs.get(wp("D:\\x.txt")).is_none(), "{}", h.all());
+    assert!(h.all().contains("Deleted"), "{}", h.all());
 }
 
 #[test]

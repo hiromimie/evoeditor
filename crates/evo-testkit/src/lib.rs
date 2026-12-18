@@ -41,6 +41,10 @@ pub enum Op {
     SetReadonly,
     /// 暗号化
     Encrypt,
+    /// ごみ箱へ送る
+    Trash,
+    /// 中身ごと消す
+    RemoveAll,
 }
 
 /// 注入する失敗。
@@ -111,6 +115,12 @@ struct State {
     faults: Vec<Fault>,
     log: Vec<(Op, PathBuf)>,
     coarse: bool,
+    /// ごみ箱へ送れないパスの先頭 (小文字で比べる)
+    no_trash: Vec<String>,
+    /// ごみ箱へ送ったもの (元のパス)
+    trashed: Vec<PathBuf>,
+    /// ボリュームの一番上 (登録順が識別)
+    volumes: Vec<(PathBuf, evo_platform::VolumeKind, Option<String>)>,
 }
 
 /// メモリ上のファイルシステム。パスは大文字と小文字を区別しない (Windows と同じ)。
@@ -267,6 +277,43 @@ impl FakeFs {
         if let Some(n) = self.lock().files.get_mut(&key(p.as_ref())) {
             n.modified = t;
         }
+    }
+
+    /// そのパスの下をごみ箱へ送れない場所にする。
+    pub fn set_no_trash(&self, prefix: impl AsRef<Path>) {
+        self.lock().no_trash.push(key(prefix.as_ref()));
+    }
+
+    /// ごみ箱へ送ったもの。
+    pub fn trashed(&self) -> Vec<PathBuf> {
+        self.lock().trashed.clone()
+    }
+
+    /// ボリュームを足す (`volume_id` はこの一番上で分ける。ラベルが `None` なら中身がない)。
+    pub fn add_volume(
+        &self,
+        root: impl AsRef<Path>,
+        kind: evo_platform::VolumeKind,
+        label: Option<&str>,
+    ) {
+        self.lock()
+            .volumes
+            .push((root.as_ref().to_path_buf(), kind, label.map(str::to_string)));
+    }
+
+    /// フォルダか。
+    pub fn is_dir(&self, p: impl AsRef<Path>) -> bool {
+        self.lock().dirs.contains(&key(p.as_ref()))
+    }
+
+    /// その下 (それ自身を含む) をすべて消す。
+    fn drop_tree(s: &mut State, p: &Path) -> bool {
+        let k = key(p);
+        let under = |x: &str| x == k || Path::new(x).starts_with(Path::new(&k));
+        let before = s.files.len() + s.dirs.len();
+        s.files.retain(|x, _| !under(x));
+        s.dirs.retain(|x| !under(x));
+        before != s.files.len() + s.dirs.len()
     }
 
     /// 操作の記録。
@@ -664,6 +711,71 @@ impl FileSystem for FakeFs {
             n.encrypted = true;
         }
         Ok(())
+    }
+
+    fn remove_all(&self, path: &Path) -> FsResult<()> {
+        self.check(Op::RemoveAll, path)?;
+        if Self::drop_tree(&mut self.lock(), path) {
+            Ok(())
+        } else {
+            Err(err(FsErrorKind::NotFound))
+        }
+    }
+
+    fn can_trash(&self, path: &Path) -> bool {
+        let k = key(path);
+        !self
+            .lock()
+            .no_trash
+            .iter()
+            .any(|p| k == *p || Path::new(&k).starts_with(Path::new(p)))
+    }
+
+    fn trash(&self, path: &Path) -> FsResult<()> {
+        self.check(Op::Trash, path)?;
+        if !self.can_trash(path) {
+            return Err(err(FsErrorKind::Other));
+        }
+        let mut s = self.lock();
+        if Self::drop_tree(&mut s, path) {
+            s.trashed.push(path.to_path_buf());
+            Ok(())
+        } else {
+            Err(err(FsErrorKind::NotFound))
+        }
+    }
+
+    fn volume_id(&self, path: &Path) -> Option<u64> {
+        let k = key(path);
+        let s = self.lock();
+        let best = s
+            .volumes
+            .iter()
+            .enumerate()
+            .filter(|(_, (r, _, _))| Path::new(&k).starts_with(Path::new(&key(r))))
+            .max_by_key(|(_, (r, _, _))| r.as_os_str().len())
+            .map(|(i, _)| i as u64 + 1);
+        Some(best.unwrap_or(0))
+    }
+
+    fn volumes(&self) -> Vec<evo_platform::Volume> {
+        self.lock()
+            .volumes
+            .iter()
+            .map(|(root, kind, _)| evo_platform::Volume {
+                root: root.clone(),
+                kind: *kind,
+            })
+            .collect()
+    }
+
+    fn volume_label(&self, root: &Path) -> Option<String> {
+        let k = key(root);
+        self.lock()
+            .volumes
+            .iter()
+            .find(|(r, _, _)| key(r) == k)
+            .and_then(|(_, _, l)| l.clone())
     }
 }
 

@@ -1,10 +1,10 @@
 //! 表示モデルとシェルのモデルを画面に描く (05 §4、§7)。
 
 use evo_ui::{
-    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, HelpModel,
-    InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment, Severity,
-    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId,
-    ViewModel, WhitespaceKind,
+    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, DriveKind,
+    HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment,
+    Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind,
+    ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -658,7 +658,12 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
         underline: t.focused,
         ..Style::default()
     };
-    scr.put_str(0, 0, &format!(" {}", t.root), head, width);
+    let title = if t.drives {
+        tr.id("tui-tree-drives")
+    } else {
+        t.root.clone()
+    };
+    scr.put_str(0, 0, &format!(" {title}"), head, width);
     for (i, r) in t.rows.iter().enumerate() {
         let y = 1 + i as u16;
         let indent = " ".repeat((r.depth as usize * 2 + 1).min(usize::from(width)));
@@ -695,6 +700,21 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
                     format!("{indent}  {}{}{cloud}", r.name, mark(link)),
                     *ignored,
                 )
+            }
+            TreeRowKind::Drive { kind, label, empty } => {
+                let kind = tr.id(match kind {
+                    DriveKind::Fixed => "tui-drive-fixed",
+                    DriveKind::Removable => "tui-drive-removable",
+                    DriveKind::Network => "tui-drive-network",
+                    DriveKind::Optical => "tui-drive-optical",
+                    DriveKind::Ram => "tui-drive-ram",
+                    _ => "tui-drive-unknown",
+                });
+                let label = match label {
+                    Some(l) if !l.is_empty() => format!(" {l}"),
+                    _ => String::new(),
+                };
+                (format!("{indent}{}{label} ({kind})", r.name), *empty)
             }
             TreeRowKind::Loading => (format!("{indent}{}", tr.id("tui-tree-loading")), true),
             TreeRowKind::More(n) => (

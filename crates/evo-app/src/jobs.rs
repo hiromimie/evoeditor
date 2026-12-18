@@ -172,6 +172,23 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::WriteTrust(list) => {
             JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))
         }
+        JobKind::Volumes => JobOutcome::Volumes(
+            fs.volumes()
+                .into_iter()
+                .map(|v| evo_core::jobs::DriveInfo {
+                    kind: match v.kind {
+                        evo_platform::VolumeKind::Fixed => evo_ui::DriveKind::Fixed,
+                        evo_platform::VolumeKind::Removable => evo_ui::DriveKind::Removable,
+                        evo_platform::VolumeKind::Network => evo_ui::DriveKind::Network,
+                        evo_platform::VolumeKind::Optical => evo_ui::DriveKind::Optical,
+                        evo_platform::VolumeKind::Ram => evo_ui::DriveKind::Ram,
+                        _ => evo_ui::DriveKind::Unknown,
+                    },
+                    root: v.root,
+                })
+                .collect(),
+        ),
+        JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {

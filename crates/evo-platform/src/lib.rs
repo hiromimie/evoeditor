@@ -5,6 +5,7 @@
 
 pub mod fs;
 pub mod terminal;
+pub mod volume;
 pub mod vt;
 pub mod watch;
 
@@ -28,6 +29,7 @@ pub use fs::{
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
 };
+pub use volume::{Volume, VolumeKind};
 pub use watch::{WatchEvent, WatchKind, Watcher, os_watcher, watchable};
 
 /// クリップボード (06 §5)。

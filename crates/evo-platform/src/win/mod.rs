@@ -6,6 +6,7 @@ pub(crate) mod fs;
 pub(crate) mod process;
 #[cfg(feature = "pty")]
 pub mod pty;
+pub(crate) mod volume;
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

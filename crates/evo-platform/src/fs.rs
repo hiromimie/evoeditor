@@ -207,6 +207,34 @@ pub trait FileSystem: Send + Sync {
         let _ = path;
         Ok(())
     }
+    /// 中身ごと完全に消す (ファイルならそのファイル)。
+    fn remove_all(&self, path: &Path) -> FsResult<()> {
+        self.remove(path)
+    }
+    /// ごみ箱へ送れる場所か (06 §6.7)。
+    fn can_trash(&self, path: &Path) -> bool {
+        let _ = path;
+        false
+    }
+    /// ごみ箱へ送る (フォルダは中身ごと)。
+    fn trash(&self, path: &Path) -> FsResult<()> {
+        let _ = path;
+        Err(FsError::new(FsErrorKind::Other))
+    }
+    /// ボリュームの識別。同じ値なら名前の変更で動かせる。分からなければ `None`。
+    fn volume_id(&self, path: &Path) -> Option<u64> {
+        let _ = path;
+        None
+    }
+    /// ドライブとマウントの一覧 (ラベルは読まない)。
+    fn volumes(&self) -> Vec<crate::volume::Volume> {
+        Vec::new()
+    }
+    /// ドライブのラベル。中身がないか読めなければ `None`。
+    fn volume_label(&self, root: &Path) -> Option<String> {
+        let _ = root;
+        None
+    }
 }
 
 /// 予約名か、末尾が点か空白の名前か (06 §3.1)。
@@ -497,6 +525,30 @@ impl FileSystem for OsFs {
             let _ = path;
             Ok(())
         }
+    }
+
+    fn remove_all(&self, path: &Path) -> FsResult<()> {
+        crate::volume::remove_all(path)
+    }
+
+    fn can_trash(&self, path: &Path) -> bool {
+        crate::volume::can_trash(path)
+    }
+
+    fn trash(&self, path: &Path) -> FsResult<()> {
+        crate::volume::trash(path)
+    }
+
+    fn volume_id(&self, path: &Path) -> Option<u64> {
+        crate::volume::volume_id(path)
+    }
+
+    fn volumes(&self) -> Vec<crate::volume::Volume> {
+        crate::volume::list()
+    }
+
+    fn volume_label(&self, root: &Path) -> Option<String> {
+        crate::volume::label(root)
     }
 }
 

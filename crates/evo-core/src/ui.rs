@@ -48,6 +48,8 @@ pub(crate) enum InputPurpose {
     },
     /// ツリーで名前を変える
     TreeRename(PathBuf),
+    /// ツリーで動かす (v0.4)
+    TreeMove(PathBuf),
 }
 
 /// 入力欄の状態。
@@ -134,6 +136,10 @@ pub(crate) enum ConfirmAction {
     Recovery(RecoveryAction),
     RestoreSwap(Box<RecoveryItem>),
     Later,
+    /// ツリーの項目をごみ箱へ (v0.4)
+    TreeTrash(PathBuf),
+    /// ツリーの項目を完全に消す (v0.4)
+    TreeRemove(PathBuf),
 }
 
 /// 確認の状態。
@@ -399,6 +405,7 @@ impl Core {
             }
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
+            InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let Some((enc, bom)) = TextEncoding::parse_with_bom(&text) else {
                     if let Some(i) = self.input.as_mut() {
@@ -475,6 +482,8 @@ impl Core {
                     ConfirmAction::Later
                         | ConfirmAction::Recovery(_)
                         | ConfirmAction::RestoreSwap(_)
+                        | ConfirmAction::TreeTrash(_)
+                        | ConfirmAction::TreeRemove(_)
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -487,6 +496,8 @@ impl Core {
         match a {
             ConfirmAction::Cancel => self.discarded.clear(),
             ConfirmAction::Later => self.next_recovery(env),
+            ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
+            ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

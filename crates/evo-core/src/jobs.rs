@@ -200,6 +200,19 @@ pub enum JobKind {
     FileOp(FileOp),
     /// 信頼の一覧 (`trust.toml`) を書く (06 §6.6)
     WriteTrust(Vec<PathBuf>),
+    /// ドライブの一覧 (ラベルは読まない。05 §2.7)
+    Volumes,
+    /// ドライブのラベルを読む
+    VolumeLabel(PathBuf),
+}
+
+/// ドライブの一覧の1件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveInfo {
+    /// 一番上のフォルダ
+    pub root: PathBuf,
+    /// 種類
+    pub kind: evo_ui::DriveKind,
 }
 
 /// ファイルツリーからのファイルの操作。
@@ -217,6 +230,24 @@ pub enum FileOp {
         /// 先
         to: PathBuf,
     },
+    /// ごみ箱へ送る (フォルダは中身ごと)。送れない場所なら何もせず `NoTrash` を返す
+    Trash(PathBuf),
+    /// 完全に消す (フォルダは中身ごと)
+    Remove(PathBuf),
+    /// コピーする (フォルダは中身ごと。先があれば失敗する)
+    Copy {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
+    /// 動かす (先があれば失敗する)。別のボリュームへは、コピーして確かめてから元をごみ箱へ
+    Move {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
 }
 
 /// ファイルの操作の失敗。
@@ -224,6 +255,14 @@ pub enum FileOp {
 pub enum FileOpError {
     /// 同じ名前がある
     Exists,
+    /// ごみ箱へ送れない場所
+    NoTrash,
+    /// フォルダをその中へ動かそうとした
+    IntoItself,
+    /// リンクのフォルダは中身ごとのコピーをしない
+    LinkedFolder(PathBuf),
+    /// コピーした中身が元と合わない
+    Mismatch(PathBuf),
     /// その他 (OS の文)
     Other(String),
 }
@@ -523,6 +562,10 @@ pub enum JobOutcome {
     FileOpDone(Result<(), FileOpError>),
     /// 設定などのファイルを書いた結果。`Err` は OS の文
     Written(Result<(), String>),
+    /// ドライブの一覧
+    Volumes(Vec<DriveInfo>),
+    /// ドライブのラベル。`None` は中身がないか読めない
+    VolumeLabel(Option<String>),
     /// 取り消された
     Cancelled,
 }
