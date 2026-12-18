@@ -12,9 +12,24 @@ use evo_platform::{FileSystem, FsErrorKind};
 use evo_testkit::{FakeFs, Fault, Op};
 use evo_text::Text;
 
+// 試験のパスは OS の書き方に合わせる (Linux では `C:\` が親のフォルダとして読めない)。
+#[cfg(windows)]
 const DIR: &str = r"C:\w";
+#[cfg(windows)]
 const FILE: &str = r"C:\w\a.txt";
+#[cfg(windows)]
 const MARKERS: &str = r"C:\local\markers";
+#[cfg(not(windows))]
+const DIR: &str = "/w";
+#[cfg(not(windows))]
+const FILE: &str = "/w/a.txt";
+#[cfg(not(windows))]
+const MARKERS: &str = "/local/markers";
+
+/// `DIR` の下のパス。
+fn at(name: &str) -> PathBuf {
+    Path::new(DIR).join(name)
+}
 
 fn setup(content: &[u8]) -> (FakeFs, FileRecord) {
     let fs = FakeFs::new();
@@ -247,7 +262,7 @@ fn readonly_and_exists_and_reserved() {
 
     if cfg!(windows) {
         let mut r = req("x", None);
-        r.path = PathBuf::from(r"C:\w\CON.txt");
+        r.path = at("CON.txt");
         let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
         assert_eq!(f.message.id, "save-failed-reserved");
     }
@@ -257,7 +272,7 @@ fn readonly_and_exists_and_reserved() {
 fn new_file_in_missing_folder() {
     let fs = FakeFs::new();
     let mut r = req("x", None);
-    r.path = PathBuf::from(r"C:\nope\a.txt");
+    r.path = Path::new(DIR).with_file_name("nope").join("a.txt");
     let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
     assert_eq!(f.message.id, "save-failed-no-folder");
 }
@@ -338,8 +353,8 @@ fn backup_delete_failure_is_success_with_note() {
 #[test]
 fn load_detects_and_records() {
     let fs = FakeFs::new();
-    fs.put(r"C:\w\sj.txt", b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x95\xb6\x8f\xcd\r\n\x82\xa0\x82\xa2\x82\xa4\x82\xa6\x82\xa8\r\n");
-    let l = load_simple(&fs, Path::new(r"C:\w\sj.txt"), None).unwrap();
+    fs.put(at("sj.txt"), b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x95\xb6\x8f\xcd\r\n\x82\xa0\x82\xa2\x82\xa4\x82\xa6\x82\xa8\r\n");
+    let l = load_simple(&fs, &at("sj.txt"), None).unwrap();
     assert_eq!(l.encoding.name(), "Shift_JIS");
     assert_eq!(
         l.text.to_string_lossless(),
@@ -348,8 +363,8 @@ fn load_detects_and_records() {
     assert_eq!(l.eols.crlf, 2);
     assert_eq!(l.roundtrip_error, None);
 
-    fs.put(r"C:\w\bom.txt", b"\xef\xbb\xbfabc");
-    let l = load_simple(&fs, Path::new(r"C:\w\bom.txt"), None).unwrap();
+    fs.put(at("bom.txt"), b"\xef\xbb\xbfabc");
+    let l = load_simple(&fs, &at("bom.txt"), None).unwrap();
     assert!(l.bom);
     assert_eq!(l.text.to_string_lossless(), "abc");
 }
@@ -357,13 +372,13 @@ fn load_detects_and_records() {
 #[test]
 fn load_errors() {
     let fs = FakeFs::new();
-    fs.mkdir(r"C:\w\dir");
-    let e = |p: &str| load_simple(&fs, Path::new(p), None).unwrap_err().unwrap();
-    assert_eq!(e(r"C:\w\none.txt"), LoadError::NotFound);
-    assert_eq!(e(r"C:\w\dir"), LoadError::IsDirectory);
-    fs.put(r"C:\w\bin", &[0u8, 1, 2, 0, 0, 3, 0, 0, 0, 0, 0, 7]);
+    fs.mkdir(at("dir"));
+    let e = |p: &Path| load_simple(&fs, p, None).unwrap_err().unwrap();
+    assert_eq!(e(&at("none.txt")), LoadError::NotFound);
+    assert_eq!(e(&at("dir")), LoadError::IsDirectory);
+    fs.put(at("bin"), &[0u8, 1, 2, 0, 0, 3, 0, 0, 0, 0, 0, 7]);
     let r = LoadRequest {
-        path: PathBuf::from(r"C:\w\bin"),
+        path: at("bin"),
         encoding: None,
         allow_binary: false,
         allow_other_encoding: false,
@@ -374,7 +389,7 @@ fn load_errors() {
         Some(LoadError::Binary)
     );
     fs.inject(Fault::once(Op::OpenRead, FsErrorKind::Sharing));
-    assert_eq!(e(r"C:\w\bin"), LoadError::Locked);
+    assert_eq!(e(&at("bin")), LoadError::Locked);
 }
 
 #[test]
@@ -383,8 +398,8 @@ fn load_roundtrip_failure_is_reported() {
     // 先頭は UTF-8 として正しく、後ろの塊に不正なバイトがある
     let mut data = "あ".repeat(400_000).into_bytes();
     data.extend_from_slice(b"\xff\xfe tail");
-    fs.put(r"C:\w\big.txt", &data);
-    let l = load_simple(&fs, Path::new(r"C:\w\big.txt"), None).unwrap();
+    fs.put(at("big.txt"), &data);
+    let l = load_simple(&fs, &at("big.txt"), None).unwrap();
     assert_eq!(l.encoding, TextEncoding::Utf8);
     assert_eq!(l.roundtrip_error, Some(1_200_000));
 }
@@ -392,7 +407,7 @@ fn load_roundtrip_failure_is_reported() {
 #[test]
 fn load_aborts_when_changed() {
     let fs = FakeFs::new();
-    fs.put(r"C:\w\big.txt", &vec![b'a'; 5 << 20]);
+    fs.put(at("big.txt"), &vec![b'a'; 5 << 20]);
     // 2つ目の塊を読む前に外部で書き換わる
     let fs2 = fs.clone();
     struct P(FakeFs, bool);
@@ -400,12 +415,12 @@ fn load_aborts_when_changed() {
         fn progress(&mut self, _: u64, _: u64, _: Option<Text>) {
             if !self.1 {
                 self.1 = true;
-                self.0.put(r"C:\w\big.txt", b"short");
+                self.0.put(at("big.txt"), b"short");
             }
         }
     }
     let r = LoadRequest {
-        path: PathBuf::from(r"C:\w\big.txt"),
+        path: at("big.txt"),
         encoding: None,
         allow_binary: false,
         allow_other_encoding: false,

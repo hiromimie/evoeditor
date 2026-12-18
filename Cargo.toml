@@ -6,7 +6,7 @@ default-members = ["crates/*", "bins/*"]
 [workspace.package]
 version = "0.2.1"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.91"
 license = "MIT OR Apache-2.0"
 authors = ["hiromimie"]
 repository = "https://github.com/hiromimie/evoeditor"

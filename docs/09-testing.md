@@ -171,7 +171,7 @@
 | fmt | Linux | push と PR ごと | `cargo fmt --check` |
 | clippy | Linux | push と PR ごと | `cargo clippy -D warnings` |
 | test-windows | Windows (x86_64、MSVC) | push と PR ごと | ビルド、全試験、実ファイルの試験 |
-| check-linux (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
+| ~~check-linux~~ (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
 | test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |

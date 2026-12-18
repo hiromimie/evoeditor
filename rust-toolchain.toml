@@ -1,6 +1,7 @@
-# ADR-0046: Rust 1.97 に固定する。MSRV は Cargo.toml の rust-version (1.88)。
+# ADR-0046、ADR-0054: Rust 1.97 に固定する。MSRV は Cargo.toml の rust-version (1.91)。
+# Linux の配布物 (musl) も作る (06 §9.1)。
 [toolchain]
 channel = "1.97"
 components = ["rustfmt", "clippy"]
-targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]
 profile = "minimal"

@@ -126,8 +126,14 @@ impl std::fmt::Debug for FakeFs {
     }
 }
 
+/// 表の鍵。Windows では大文字と小文字を区別せず `\\` にそろえる (NTFS と同じ)。
+/// ほかの OS ではそのまま使う (区別する)。
 fn key(p: &Path) -> String {
-    p.to_string_lossy().replace('/', "\\").to_lowercase()
+    if cfg!(windows) {
+        p.to_string_lossy().replace('/', "\\").to_lowercase()
+    } else {
+        p.to_string_lossy().into_owned()
+    }
 }
 
 fn err(kind: FsErrorKind) -> FsError {
