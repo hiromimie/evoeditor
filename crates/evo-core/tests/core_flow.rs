@@ -1209,3 +1209,53 @@ fn ctrl_shift_tab_goes_to_previous_tab() {
     h.key(KeyCode::Tab, ctrl);
     assert_eq!(h.text(), "ccc");
 }
+
+#[test]
+fn ctrl_pageup_after_new_tab() {
+    let mut h = H::new();
+    h.typ("one");
+    h.key(
+        KeyCode::Char('n'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(tab_count(&h), 2);
+    h.typ("two");
+    assert_eq!(h.text(), "two");
+    h.key(
+        KeyCode::PageUp,
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(h.text(), "one");
+    h.key(
+        KeyCode::PageDown,
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(h.text(), "two");
+    // 端末に取られにくい Ctrl+F6 / Ctrl+Shift+F6
+    h.key(
+        KeyCode::F(6),
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(h.text(), "one");
+    h.key(
+        KeyCode::F(6),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(h.text(), "two");
+}
