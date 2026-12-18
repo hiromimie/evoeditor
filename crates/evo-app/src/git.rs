@@ -140,8 +140,8 @@ pub fn diff(
     staged: bool,
     text: &Text,
 ) -> JobOutcome {
-    let show =
-        evo_core::sanitize::sanitize(&path.strip_prefix(workdir).unwrap_or(path).to_string_lossy());
+    let rel = evo_core::paths::relative(path, workdir).unwrap_or_else(|| path.to_path_buf());
+    let show = evo_core::sanitize::sanitize(&rel.to_string_lossy());
     let fail = |e: evo_vcs::Error| {
         JobOutcome::DiffFailed(
             Message::new("diff-failed")

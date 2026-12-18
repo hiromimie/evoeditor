@@ -194,18 +194,17 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let line_start = text.line_start(r.line);
     let inline: &[std::ops::Range<usize>] = c
         .doc
-        .diff_extra
-        .as_ref()
-        .and_then(|e| e.inline.get(r.line))
+        .diff()
+        .and_then(|d| d.extra.inline.get(r.line))
         .map_or(&[], |v| &v[..]);
-    let inline_kind = c.doc.diff_lines.as_ref().and_then(|k| match k.get(r.line) {
+    let inline_kind = c.doc.diff().and_then(|d| match d.lines.get(r.line) {
         Some((LineKind::Added, _)) => Some(DiffKind::Added),
         Some((LineKind::Removed, _)) => Some(DiffKind::Removed),
         _ => None,
     });
     inline.hash(&mut hasher);
     // 構文の色 (04 §9)。差分のビューでは付けない
-    let spans: &[crate::jobs::SyntaxSpan] = if c.doc.diff_lines.is_none() {
+    let spans: &[crate::jobs::SyntaxSpan] = if !c.doc.is_diff() {
         let all = &c.doc.syntax.spans;
         let lo = all.partition_point(|x| x.range.end <= from);
         let hi = all.partition_point(|x| x.range.start < end.max(from + 1));
@@ -332,7 +331,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     }
     b.flush();
     let line = r.line;
-    let (line_decorations, mut gutter) = match &c.doc.diff_lines {
+    let (line_decorations, mut gutter) = match c.doc.diff().map(|d| &d.lines) {
         Some(kinds) => {
             let (kind, nums) = kinds
                 .get(line)
@@ -434,7 +433,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let mut lines = Vec::new();
     let mut columns: Vec<Vec<DisplayLine>> = Vec::new();
     let mut total_rows = total;
-    if let Some(extra) = doc.diff_extra.as_ref().filter(|_| !view.diff_inline) {
+    if let Some(extra) = doc.diff().map(|d| &d.extra).filter(|_| !view.diff_inline) {
         // 左右並び (05 §2.6): 基準は位置合わせした行の番号
         total_rows = extra.rows.len();
         let first = view.scroll_line.min(total_rows.saturating_sub(1));
@@ -553,7 +552,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         version: doc.version,
         lines,
         cursors,
-        cursor_shape: if doc.diff_lines.is_some() {
+        cursor_shape: if doc.is_diff() {
             CursorShape::Block
         } else {
             CursorShape::Bar
@@ -572,7 +571,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     let doc: &Document = &core.docs[&view.doc];
     let main = core.main();
     let mut items = Vec::new();
-    if let Some(t) = &doc.diff_title {
+    if let Some(t) = &doc.title {
         items.push(StatusItem::DiffTitle(t.clone()));
     } else {
         match main.file_name() {
@@ -583,7 +582,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
             items.push(StatusItem::Modified);
         }
     }
-    if doc.diff_title.is_none()
+    if doc.title.is_none()
         && let Some((name, stopped)) = core.syntax_status(main)
     {
         items.push(StatusItem::Language {
@@ -747,7 +746,7 @@ fn enabled(core: &Core, id: &str) -> bool {
         return false;
     }
     let main = core.main();
-    let in_diff = core.cur_doc().diff_lines.is_some();
+    let in_diff = core.cur_doc().is_diff();
     match id {
         "file.cancel_load" => main.is_loading(),
         "file.enable_editing" => matches!(
@@ -880,7 +879,7 @@ fn pane_models(core: &Core) -> Vec<PaneModel> {
                     Some(TabModel {
                         view: *v,
                         title: title_of(*v),
-                        diff_title: doc.diff_title.clone(),
+                        diff_title: doc.title.clone(),
                         modified: source.unwrap_or(doc).is_modified(),
                         read_only: doc.read_only.is_some() || doc.is_loading(),
                         external_changed: source.unwrap_or(doc).external_pending.is_some(),

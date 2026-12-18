@@ -109,7 +109,7 @@ impl Core {
             Query::Documents => QueryResult::Documents(
                 self.docs
                     .values()
-                    .filter(|d| d.diff_lines.is_none())
+                    .filter(|d| !d.is_diff())
                     .map(|d| DocumentInfo {
                         doc: d.id,
                         path: d.path.clone(),

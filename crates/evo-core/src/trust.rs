@@ -9,21 +9,8 @@ use evo_ui::{Message, Notice};
 
 use crate::core::{Core, JobPurpose};
 use crate::jobs::JobKind;
+use crate::paths::within;
 use crate::sanitize::sanitize;
-
-/// パスを比べるための形 (Windows は大文字と小文字を区別しない)。
-fn key(p: &Path) -> PathBuf {
-    if cfg!(windows) {
-        PathBuf::from(p.to_string_lossy().to_lowercase())
-    } else {
-        p.to_path_buf()
-    }
-}
-
-/// `dir` が `base` と同じか、その下にあるか。
-fn within(dir: &Path, base: &Path) -> bool {
-    key(dir).starts_with(key(base))
-}
 
 /// 一覧のどれかが `dir` を信頼しているか (親を信頼すれば下も信頼する)。
 pub fn is_trusted(list: &[PathBuf], dir: &Path) -> bool {

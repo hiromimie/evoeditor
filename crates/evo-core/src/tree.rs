@@ -10,6 +10,7 @@ use evo_ui::{DriveKind, InputKind, Message, Notice, TreeModel, TreeRow, TreeRowK
 
 use crate::core::{Core, Env, JobPurpose};
 use crate::jobs::{DirListing, DriveInfo, FileOp, FileOpError, JobId, JobKind, JobOutcome};
+use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
@@ -239,9 +240,9 @@ impl TreeState {
         self.expanded
             .iter()
             .filter(|d| {
-                d.starts_with(&self.root)
+                within(d, &self.root)
                     && d.ancestors()
-                        .take_while(|a| a.starts_with(&self.root))
+                        .take_while(|a| within(a, &self.root))
                         .skip(1)
                         .all(|a| self.expanded.contains(a))
             })
@@ -425,7 +426,7 @@ impl Core {
             (TreeJob::Move { from, to }, JobOutcome::FileOpDone(r)) => match r {
                 Ok(()) => {
                     if let Some(t) = self.tree.as_mut()
-                        && t.clip.as_ref().is_some_and(|(p, _)| p.starts_with(&from))
+                        && t.clip.as_ref().is_some_and(|(p, _)| within(p, &from))
                     {
                         t.clip = None;
                     }
@@ -467,7 +468,7 @@ impl Core {
     /// 名前を変えた。開いている文書のパスと、ツリーの状態を合わせる。
     fn renamed(&mut self, from: &Path, to: &Path) {
         let moved = |p: &Path| -> Option<PathBuf> {
-            let rest = p.strip_prefix(from).ok()?;
+            let rest = relative(p, from)?;
             Some(if rest.as_os_str().is_empty() {
                 to.to_path_buf()
             } else {
@@ -487,7 +488,7 @@ impl Core {
                 .into_iter()
                 .map(|p| moved(&p).unwrap_or(p))
                 .collect();
-            t.dirs.retain(|p, _| !p.starts_with(from));
+            t.dirs.retain(|p, _| !within(p, from));
             t.selected = Some(to.to_path_buf());
         }
         for d in [from.parent(), to.parent()].into_iter().flatten() {
@@ -499,7 +500,7 @@ impl Core {
             .map(|t| {
                 t.expanded
                     .iter()
-                    .filter(|p| p.starts_with(to))
+                    .filter(|p| within(p, to))
                     .cloned()
                     .collect()
             })
@@ -662,8 +663,8 @@ impl Core {
         }
         // 閉じたフォルダかファイルの上では、親へ移る
         if let Some(parent) = p.parent()
-            && parent != t.root
-            && parent.starts_with(&t.root)
+            && !same(parent, &t.root)
+            && within(parent, &t.root)
         {
             t.selected = Some(parent.to_path_buf());
             t.fix_scroll();
@@ -701,12 +702,12 @@ impl Core {
         if t.drives.is_some() {
             return;
         }
-        if !path.starts_with(&t.root) || path == t.root {
+        if !within(&path, &t.root) || same(&path, &t.root) {
             return;
         }
         let mut need = Vec::new();
         for a in path.ancestors().skip(1) {
-            if !a.starts_with(&t.root) {
+            if !within(a, &t.root) {
                 break;
             }
             if t.expanded.insert(a.to_path_buf()) || !t.dirs.contains_key(a) {
@@ -880,16 +881,16 @@ impl Core {
         let ids: Vec<_> = self
             .docs
             .iter()
-            .filter(|(_, d)| d.path.as_deref().is_some_and(|p| p.starts_with(path)))
+            .filter(|(_, d)| d.path.as_deref().is_some_and(|p| within(p, path)))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
             self.check_external_doc(id);
         }
         if let Some(t) = self.tree.as_mut() {
-            t.expanded.retain(|p| !p.starts_with(path));
-            t.dirs.retain(|p, _| !p.starts_with(path));
-            if t.clip.as_ref().is_some_and(|(p, _)| p.starts_with(path)) {
+            t.expanded.retain(|p| !within(p, path));
+            t.dirs.retain(|p, _| !within(p, path));
+            if t.clip.as_ref().is_some_and(|(p, _)| within(p, path)) {
                 t.clip = None;
             }
             if t.selected.as_deref() == Some(path) {
@@ -1038,7 +1039,7 @@ impl Core {
         // 一覧を出す前の根を含むドライブを選ぶ
         let pick = list
             .iter()
-            .filter(|v| d.from.starts_with(&v.root))
+            .filter(|v| within(&d.from, &v.root))
             .max_by_key(|v| v.root.as_os_str().len())
             .map(|v| v.root.clone());
         d.items = Some(

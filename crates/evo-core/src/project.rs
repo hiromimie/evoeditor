@@ -9,8 +9,9 @@ use evo_text::Selection;
 use evo_ui::{InputKind, Message, Value, ViewId};
 
 use crate::core::{Core, Env, JobPurpose};
-use crate::document::ReadOnly;
+use crate::document::{DocRole, ReadOnly};
 use crate::jobs::{DocId, FileHits, JobId, JobKind, JobOutcome, ProjectSearch, ProjectSummary};
+use crate::paths::{relative, within};
 use crate::sanitize::sanitize;
 use crate::ui::{Field, InputPurpose, InputState};
 
@@ -55,7 +56,7 @@ impl Results {
         let mut out = String::new();
         self.targets.clear();
         for f in &self.files {
-            let rel = f.path.strip_prefix(&self.root).unwrap_or(&f.path);
+            let rel = relative(&f.path, &self.root).unwrap_or_else(|| f.path.clone());
             out.push_str(&sanitize(&rel.to_string_lossy()));
             out.push_str(&format!(" ({})\n", f.hits.len()));
             self.targets.push(Some((f.path.clone(), 0, 0)));
@@ -152,10 +153,10 @@ impl Core {
         let open = self
             .docs
             .values()
-            .filter(|d| d.results.is_none() && d.diff_lines.is_none())
+            .filter(|d| !d.is_results() && !d.is_diff())
             .filter_map(|d| {
                 let p = d.path.as_ref()?;
-                (p.starts_with(&root) && !d.is_loading()).then(|| (p.clone(), d.text.clone()))
+                (within(p, &root) && !d.is_loading()).then(|| (p.clone(), d.text.clone()))
             })
             .collect();
         let req = ProjectSearch {
@@ -189,7 +190,7 @@ impl Core {
         let existing = self
             .project
             .doc
-            .filter(|d| self.docs.get(d).is_some_and(|d| d.results.is_some()));
+            .filter(|d| self.docs.get(d).is_some_and(|d| d.is_results()));
         let doc = match existing {
             Some(d) => d,
             None => {
@@ -221,8 +222,8 @@ impl Core {
             d.set_text(evo_text::Text::from_str(&text));
             d.version += 1;
             d.read_only = Some(ReadOnly::Results);
-            d.diff_title = Some(title);
-            d.results = Some(Box::new(results));
+            d.title = Some(title);
+            d.role = DocRole::Results(Box::new(results));
         }
         // カーソルを本文の中に収める
         let len = self.docs.get(&doc).map_or(0, |d| d.text.len_bytes());
@@ -246,7 +247,10 @@ impl Core {
             self.project.job = None;
             return;
         };
-        let Some(mut r) = self.docs.get_mut(&doc).and_then(|d| d.results.take()) else {
+        let Some(d) = self.docs.get_mut(&doc).filter(|d| d.is_results()) else {
+            return;
+        };
+        let DocRole::Results(mut r) = std::mem::take(&mut d.role) else {
             return;
         };
         match outcome {
@@ -279,7 +283,7 @@ impl Core {
     /// `search.open_result`。結果のタブの今の行の一致の位置を開く。
     pub(crate) fn open_result(&mut self, env: &Env<'_>) {
         let doc = self.cur_doc();
-        let Some(r) = doc.results.as_ref() else {
+        let DocRole::Results(r) = &doc.role else {
             return;
         };
         let line = doc.text.line_of(self.cur_view().selection.primary().head);

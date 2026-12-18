@@ -612,9 +612,9 @@ impl Core {
                 }
                 let chord = KeyChord::from_event(&k);
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
-                let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                let in_diff = ctx == Context::Editor && self.cur_doc().is_diff();
                 // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
-                let in_results = ctx == Context::Editor && self.cur_doc().results.is_some();
+                let in_results = ctx == Context::Editor && self.cur_doc().is_results();
                 // Git の変更の一覧とコミットの文書の文脈 (05 §2.8)
                 let git_ctx = (ctx == Context::Editor)
                     .then(|| self.git_context())
@@ -979,10 +979,7 @@ impl Core {
             self.cur_view_mut().selection = sel_after.clamp(len);
             self.cur_view_mut().sticky_col = None;
         }
-        self.map_matches(cs, env);
-        self.schedule_diff_refresh(main, env);
-        self.git_after_change(main, cs, env);
-        self.schedule_swap(env);
+        self.on_doc_changed(main, cs, env);
         self.ensure_visible(env);
         self.redraw = true;
     }
@@ -1101,11 +1098,7 @@ impl Core {
     }
 
     pub(crate) fn swap_allowed(&self, doc: &Document) -> bool {
-        if doc.is_loading()
-            || doc.diff_lines.is_some()
-            || doc.results.is_some()
-            || doc.git_doc.is_some()
-        {
+        if doc.is_loading() || !doc.is_normal() {
             return false;
         }
         if matches!(
