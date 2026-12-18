@@ -12,12 +12,12 @@ impl Core {
     /// 前に出ているビューが左右並びの差分のビューか。
     pub(crate) fn side_by_side(&self) -> bool {
         let v = self.cur_view();
-        !v.diff_inline && self.cur_doc().diff_extra.is_some()
+        !v.diff_inline && self.cur_doc().is_diff()
     }
 
     /// `diff.toggle_layout`: 左右並びとインラインを切り替える。見ている行は保つ。
     pub(crate) fn diff_toggle_layout(&mut self, env: &Env<'_>) {
-        let Some(extra) = self.cur_doc().diff_extra.clone() else {
+        let Some(extra) = self.cur_doc().diff().map(|d| d.extra.clone()) else {
             return;
         };
         let v = self.cur_view_mut();
@@ -37,7 +37,7 @@ impl Core {
 
     /// 左右並びの差分のビューで、主カーソルが見えるように縦の基準 (左右並びの行) を動かす。
     pub(crate) fn ensure_visible_rows(&mut self, rows: usize) {
-        let Some(extra) = self.cur_doc().diff_extra.as_ref() else {
+        let Some(extra) = self.cur_doc().diff().map(|d| &d.extra) else {
             return;
         };
         let text = &self.cur_doc().text;
@@ -58,7 +58,7 @@ impl Core {
 
     /// `diff.next_hunk`、`diff.previous_hunk`。
     pub(crate) fn diff_step_hunk(&mut self, forward: bool, env: &Env<'_>) {
-        let Some(kinds) = self.cur_doc().diff_lines.as_ref() else {
+        let Some(kinds) = self.cur_doc().diff().map(|d| &d.lines) else {
             return;
         };
         let kinds: Vec<LineKind> = kinds.iter().map(|k| k.0).collect();
@@ -90,13 +90,10 @@ impl Core {
     pub(crate) fn diff_take_hunk(&mut self, into_left: bool, env: &Env<'_>) {
         let vid = self.active_view();
         let view = self.cur_view().clone();
-        let (Some(right), Some(lines), Some(extra)) = (
-            view.source,
-            self.cur_doc().diff_lines.clone(),
-            self.cur_doc().diff_extra.clone(),
-        ) else {
+        let (Some(right), Some(diff)) = (view.source, self.cur_doc().diff().cloned()) else {
             return;
         };
+        let crate::document::DiffData { lines, extra } = diff;
         let target = if into_left {
             match extra.other {
                 crate::jobs::DiffSource::Document(l) => l,

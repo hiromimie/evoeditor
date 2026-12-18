@@ -14,12 +14,7 @@ impl Core {
     /// ビューの折り返しの設定。折り返さないなら `None`。
     pub(crate) fn wrap_options(&self, view: &View) -> Option<WrapOptions> {
         // 差分のビューでは折り返さない (05 §2.6)
-        if !view.wrap
-            || self
-                .docs
-                .get(&view.doc)
-                .is_some_and(|d| d.diff_lines.is_some())
-        {
+        if !view.wrap || self.docs.get(&view.doc).is_some_and(|d| d.is_diff()) {
             return None;
         }
         let width = self.pane_of(view.id).map_or(80, |p| p.width).max(1);

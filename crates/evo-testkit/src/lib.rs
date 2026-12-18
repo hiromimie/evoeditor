@@ -2,6 +2,7 @@
 //!
 //! - `FakeFs`: メモリ上のファイルシステム。操作ごとにエラーコード単位の失敗を注入できる (09 §2.3)。
 //! - `ManualClock`: 手で進める時計。
+//! - `FakeSpawner`: 子プロセスの偽物。起動したコマンドと、子への入力を記録する (06 §6.3)。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -809,5 +810,178 @@ impl ManualClock {
     pub fn as_fn(&self) -> impl Fn() -> Instant + Send + 'static {
         let c = self.clone();
         move || c.now()
+    }
+}
+
+/// 偽の子プロセスの起動 (06 §6.3、ADR-0057)。起動したコマンドを記録し、決めた出力を返す。
+#[derive(Debug, Clone, Default)]
+pub struct FakeSpawner {
+    inner: Arc<Mutex<SpawnerState>>,
+}
+
+#[derive(Debug, Default)]
+struct SpawnerState {
+    /// 起動したコマンド
+    spawned: Vec<evo_platform::ProcessCommand>,
+    /// 子への入力 (起動した順)
+    inputs: Vec<Arc<Mutex<Vec<u8>>>>,
+    /// 次に起動する子の出力
+    stdout: Vec<u8>,
+    /// 起動を失敗させる
+    fail: Option<std::io::ErrorKind>,
+}
+
+impl FakeSpawner {
+    /// 作る。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn state(&self) -> MutexGuard<'_, SpawnerState> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 次に起動する子の標準出力を決める。
+    pub fn set_stdout(&self, bytes: &[u8]) {
+        self.state().stdout = bytes.to_vec();
+    }
+
+    /// 起動を失敗させる (`None` で戻す)。
+    pub fn set_fail(&self, kind: Option<std::io::ErrorKind>) {
+        self.state().fail = kind;
+    }
+
+    /// 起動したコマンド。
+    pub fn spawned(&self) -> Vec<evo_platform::ProcessCommand> {
+        self.state().spawned.clone()
+    }
+
+    /// `i` 番目に起動した子へ書かれた入力。
+    pub fn input(&self, i: usize) -> Vec<u8> {
+        self.state()
+            .inputs
+            .get(i)
+            .map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            .unwrap_or_default()
+    }
+}
+
+impl evo_platform::ProcessSpawner for FakeSpawner {
+    fn spawn(
+        &self,
+        cmd: &evo_platform::ProcessCommand,
+    ) -> std::io::Result<Box<dyn evo_platform::ChildProcess>> {
+        let mut st = self.state();
+        if let Some(k) = st.fail {
+            return Err(std::io::Error::from(k));
+        }
+        if !cmd.program.is_absolute() {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        st.spawned.push(cmd.clone());
+        let input = Arc::new(Mutex::new(Vec::new()));
+        st.inputs.push(input.clone());
+        let id = u32::try_from(st.spawned.len()).unwrap_or(u32::MAX);
+        Ok(Box::new(FakeChild {
+            id,
+            stdin: Some(input),
+            stdout: Some(std::mem::take(&mut st.stdout)),
+            exit: None,
+        }))
+    }
+}
+
+#[derive(Debug)]
+struct FakeChild {
+    id: u32,
+    stdin: Option<Arc<Mutex<Vec<u8>>>>,
+    stdout: Option<Vec<u8>>,
+    exit: Option<Option<i32>>,
+}
+
+#[derive(Debug)]
+struct SharedWriter(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for SharedWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl evo_platform::ChildProcess for FakeChild {
+    fn take_stdin(&mut self) -> Option<Box<dyn std::io::Write + Send>> {
+        self.stdin
+            .take()
+            .map(|b| Box::new(SharedWriter(b)) as Box<dyn std::io::Write + Send>)
+    }
+
+    fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+        self.stdout
+            .take()
+            .map(|b| Box::new(std::io::Cursor::new(b)) as Box<dyn std::io::Read + Send>)
+    }
+
+    fn take_stderr(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+        Some(Box::new(std::io::empty()))
+    }
+
+    fn id(&self) -> u32 {
+        self.id
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<Option<i32>>> {
+        Ok(self.exit)
+    }
+
+    fn wait(&mut self) -> std::io::Result<Option<i32>> {
+        Ok(*self.exit.get_or_insert(Some(0)))
+    }
+
+    fn kill(&mut self) -> std::io::Result<()> {
+        self.exit.get_or_insert(None);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod spawner_tests {
+    use super::*;
+    use evo_platform::{ProcessCommand, ProcessSpawner};
+    use std::io::{Read, Write};
+
+    #[test]
+    fn records_commands_and_input() {
+        let sp = FakeSpawner::new();
+        sp.set_stdout(b"out");
+        let prog = std::env::temp_dir().join("server");
+        let mut c = sp
+            .spawn(&ProcessCommand::new(&prog).arg("--stdio"))
+            .expect("起動できる");
+        c.take_stdin()
+            .expect("入力")
+            .write_all(b"in")
+            .expect("書ける");
+        let mut s = String::new();
+        c.take_stdout()
+            .expect("出力")
+            .read_to_string(&mut s)
+            .expect("読める");
+        assert_eq!(s, "out");
+        assert_eq!(sp.input(0), b"in");
+        assert_eq!(
+            sp.spawned()[0].args,
+            vec![std::ffi::OsString::from("--stdio")]
+        );
+        assert!(sp.spawn(&ProcessCommand::new("server")).is_err());
+        c.kill().expect("止められる");
+        assert_eq!(c.try_wait().expect("問い合わせ"), Some(None));
     }
 }

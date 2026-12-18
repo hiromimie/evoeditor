@@ -670,7 +670,7 @@ impl Core {
     // ---- Esc ----
 
     pub(crate) fn view_cancel(&mut self, env: &Env<'_>) {
-        if self.cur_doc().diff_lines.is_some() {
+        if self.cur_doc().is_diff() {
             self.close_diff(env);
             return;
         }

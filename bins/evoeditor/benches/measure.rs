@@ -3,7 +3,8 @@
 //! `cargo bench -p evoeditor --bench measure` で回す。場面ごとに自分を子プロセスとして
 //! 起こし、メモリの最大値が場面どうしで混ざらないようにする。生成するファイルは
 //! `EVO_TMP` (なければ OS の一時フォルダ) の下の `bench\` に置く (ADR-0042)。
-//! 1GB の場面は `--1gb` を付けたときだけ回す。
+//! 1GB の場面は `--1gb` を付けたときだけ回す。フォルダ、Git、全体の検索の場面は、
+//! このリポジトリ自身を開いて測る (v0.4.1。09 §5)。
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -171,6 +172,46 @@ fn key(c: char) -> Event {
 
 fn open(path: &Path) -> Event {
     App::open_event(path, None, false)
+}
+
+/// コマンドを送る。
+fn command(id: &str, args: evo_app::ui::Value) -> Event {
+    use evo_app::ui::{CommandRequest, Invoker};
+    Event::Command(CommandRequest::user(id, Invoker::Palette).with_args(args))
+}
+
+/// このリポジトリの一番上 (Git のリポジトリとして開く。v0.4.1、09 §5)。
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("bins/evoeditor の2つ上")
+        .to_path_buf()
+}
+
+/// フォルダを開いて、ツリーと Git の状態が出そろうまで回す。
+fn open_repo(r: &mut Run) {
+    let root = repo_root();
+    let _ = r.app.handle(vec![command(
+        "file.open_folder",
+        evo_app::ui::Value::object([(
+            "path",
+            evo_app::ui::Value::from(root.to_string_lossy().as_ref()),
+        )]),
+    )]);
+    let limit = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _ = r.app.handle(Vec::new());
+        let branch = r
+            .shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Branch(_)));
+        if (branch && r.app.running_jobs() == 0) || Instant::now() > limit {
+            return;
+        }
+        let _ = r.rx.recv_timeout(Duration::from_millis(50));
+    }
 }
 
 /// 中ほどへ移って1文字入れ、次の表示モデルが出るまでの時間。
@@ -364,6 +405,74 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        "folder-git" => {
+            let t = Instant::now();
+            let mut r = Run::new();
+            open_repo(&mut r);
+            let ready = t.elapsed();
+            r.frame();
+            println!(
+                "| フォルダを開く (ツリーと Git。このリポジトリ) | 状態が出そろうまで {} | {} |",
+                ms(ready),
+                mem()
+            );
+        }
+        "syntax-1mb" => {
+            let p = dir.join("1mb.rs");
+            if !p.exists() {
+                let mut f = std::io::BufWriter::new(std::fs::File::create(&p).expect("作れる"));
+                let mut i = 0usize;
+                let mut written = 0;
+                while written < MB {
+                    let l = format!("fn f{i}() {{ let s = \"日本語 {i}\"; }}\n");
+                    f.write_all(l.as_bytes()).expect("書ける");
+                    written += l.len();
+                    i += 1;
+                }
+                f.flush().expect("書ける");
+            }
+            let t = Instant::now();
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            let limit = Instant::now() + Duration::from_secs(30);
+            loop {
+                let _ = r.app.handle(Vec::new());
+                let colored = r
+                    .view()
+                    .lines
+                    .iter()
+                    .any(|l| l.segments.iter().any(|s| !s.decorations.is_empty()));
+                if colored || Instant::now() > limit {
+                    break;
+                }
+                let _ = r.rx.recv_timeout(Duration::from_millis(20));
+            }
+            let first = t.elapsed();
+            r.frame();
+            println!(
+                "| 1MB の Rust を開く (色付け) | 最初の色まで {} | {} |",
+                ms(first),
+                mem()
+            );
+        }
+        "project-search" => {
+            let mut r = Run::new();
+            open_repo(&mut r);
+            let t = Instant::now();
+            let _ = r.app.handle(vec![command(
+                "search.in_project",
+                evo_app::ui::Value::object([("query", evo_app::ui::Value::from("fn"))]),
+            )]);
+            r.until_idle();
+            let done = t.elapsed();
+            r.frame();
+            println!(
+                "| プロジェクト全体の検索 (このリポジトリで fn) | 終わるまで {} | {} |",
+                ms(done),
+                mem()
+            );
+        }
         other => panic!("知らない場面: {other}"),
     }
 }
@@ -381,6 +490,9 @@ fn main() {
         "100mb-1line",
         "100mb-1line-wrap",
         "long-edit",
+        "folder-git",
+        "syntax-1mb",
+        "project-search",
     ];
     if args.iter().any(|a| a == "--1gb") {
         list.push("1gb");

@@ -64,6 +64,18 @@ pub(crate) fn memory() -> Option<(u64, u64)> {
     }
 }
 
+/// プロセスグループ `pgid` の全体に SIGKILL を送る (06 §9.2。子プロセスを止める)。
+pub(crate) fn kill_group(pgid: u32) {
+    let Ok(pgid) = libc::pid_t::try_from(pgid) else {
+        return;
+    };
+    if pgid <= 1 {
+        return;
+    }
+    // SAFETY: 負の番号はプロセスグループを表す。自分で起こした子のグループにだけ送る。
+    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+}
+
 /// SIGHUP と SIGTERM を受けたら `f` を呼び、端末を戻して終わる (06 §9.2)。
 pub(crate) fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
     use signal_hook::consts::{SIGHUP, SIGTERM};

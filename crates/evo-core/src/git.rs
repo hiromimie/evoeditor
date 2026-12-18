@@ -16,11 +16,12 @@ use evo_ui::{Message, Notice, ViewId};
 
 use crate::commands::Context;
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
-use crate::document::ReadOnly;
+use crate::document::{DocRole, ReadOnly};
 use crate::jobs::{
     DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitRepo, JobId, JobKind, JobOutcome,
     LineMark,
 };
+use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 
 /// 編集が止まってから変更行を比べ直すまで (04 §10.2)。
@@ -50,17 +51,6 @@ pub(crate) enum GitOp {
     Stage,
     /// コミット (メッセージの文書)
     Commit(DocId),
-}
-
-/// Git の一時の文書の役目。
-#[derive(Debug, Clone)]
-pub(crate) enum GitDoc {
-    /// 変更の一覧のタブ
-    Changes(Box<ChangesList>),
-    /// コミットのメッセージ
-    Commit,
-    /// index の内容 (HEAD と index の差分の右)
-    Index,
 }
 
 /// 変更の一覧の行の行き先 (パス、ステージした変更か)。見出しと空の行は `None`。
@@ -238,9 +228,9 @@ impl Core {
             return;
         };
         if d.is_loading()
-            || d.diff_lines.is_some()
+            || d.is_diff()
             || d.text.len_bytes() > MARKS_MAX
-            || !path.starts_with(&repo.workdir)
+            || !within(&path, &repo.workdir)
         {
             if let Some(d) = self.docs.get_mut(&doc)
                 && d.git.take().is_some()
@@ -408,7 +398,7 @@ impl Core {
         let Some(repo) = &self.git.repo else {
             return false;
         };
-        let Ok(rel) = path.strip_prefix(&repo.git_dir) else {
+        let Some(rel) = relative(path, &repo.git_dir) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -426,7 +416,7 @@ impl Core {
                 v.source.is_some()
                     && self.docs.get(&v.doc).is_some_and(|d| {
                         matches!(
-                            d.diff_extra.as_deref().map(|e| &e.other),
+                            d.diff().map(|e| &e.extra.other),
                             Some(DiffSource::Git { .. })
                         )
                     })
@@ -476,7 +466,7 @@ impl Core {
             }
             // 消したファイルも、フォルダには変更として示す
             for a in c.path.ancestors().skip(1) {
-                if !a.starts_with(&repo.workdir) || !dirs.insert(a.to_path_buf()) {
+                if !within(a, &repo.workdir) || !dirs.insert(a.to_path_buf()) {
                     break;
                 }
             }
@@ -550,9 +540,9 @@ impl Core {
         if self.cur_view().source.is_some() {
             return None;
         }
-        match self.cur_doc().git_doc {
-            Some(GitDoc::Changes(_)) => Some(Context::Changes),
-            Some(GitDoc::Commit) => Some(Context::Commit),
+        match self.cur_doc().role {
+            DocRole::GitChanges(_) => Some(Context::Changes),
+            DocRole::CommitMessage => Some(Context::Commit),
             _ => None,
         }
     }
@@ -583,7 +573,7 @@ impl Core {
         let existing = self.git.changes_doc.filter(|d| {
             self.docs
                 .get(d)
-                .is_some_and(|d| matches!(d.git_doc, Some(GitDoc::Changes(_))))
+                .is_some_and(|d| matches!(d.role, DocRole::GitChanges(_)))
         });
         let doc = self.git_tab(existing);
         self.git.changes_doc = Some(doc);
@@ -619,7 +609,7 @@ impl Core {
                 out.push_str(&format!("{} ({})\n", label(self, id, fallback), list.len()));
                 rows.push(None);
                 for c in list {
-                    let rel = c.path.strip_prefix(&root).unwrap_or(&c.path);
+                    let rel = relative(&c.path, &root).unwrap_or_else(|| c.path.clone());
                     out.push_str(&format!(
                         "  {}  {}\n",
                         kind_letter(c.kind),
@@ -639,8 +629,8 @@ impl Core {
             d.set_text(evo_text::Text::from_str(&out));
             d.version += 1;
             d.read_only = Some(ReadOnly::GitChanges);
-            d.diff_title = Some(title);
-            d.git_doc = Some(GitDoc::Changes(Box::new(ChangesList { rows })));
+            d.title = Some(title);
+            d.role = DocRole::GitChanges(Box::new(ChangesList { rows }));
         }
         let len = self.docs.get(&doc).map_or(0, |d| d.text.len_bytes());
         for v in self.views.values_mut().filter(|v| v.doc == doc) {
@@ -655,7 +645,7 @@ impl Core {
     /// 変更の一覧の、カーソルのある行の行き先。
     fn git_row(&self) -> Option<(PathBuf, bool)> {
         let doc = self.cur_doc();
-        let Some(GitDoc::Changes(list)) = &doc.git_doc else {
+        let DocRole::GitChanges(list) = &doc.role else {
             return None;
         };
         let line = doc.text.line_of(self.cur_view().selection.primary().head);
@@ -665,7 +655,7 @@ impl Core {
     /// `git.stage` (`stage` が真) と `git.unstage`。変更の一覧では今の行のファイル (Space は、
     /// ステージした変更の行なら取り消す)、ほかでは前の文書のファイル。
     fn cmd_git_stage(&mut self, stage: bool) {
-        let in_list = matches!(self.cur_doc().git_doc, Some(GitDoc::Changes(_)));
+        let in_list = matches!(self.cur_doc().role, DocRole::GitChanges(_));
         let (path, stage) = if in_list {
             let Some((path, staged)) = self.git_row() else {
                 // 見出しや空の行では、何に効くかを知らせる
@@ -683,7 +673,7 @@ impl Core {
         let Some(repo) = self.git.repo.clone() else {
             return;
         };
-        if !path.starts_with(&repo.workdir) {
+        if !within(&path, &repo.workdir) {
             self.info("notice-git-outside");
             return;
         }
@@ -691,7 +681,7 @@ impl Core {
             && self
                 .docs
                 .values()
-                .any(|d| d.path.as_ref() == Some(&path) && d.is_modified())
+                .any(|d| d.path.as_deref().is_some_and(|p| same(p, &path)) && d.is_modified())
         {
             // 保存した内容をステージする (04 §10.3)
             self.notice_info(Message::new("notice-git-staged-saved"));
@@ -725,12 +715,12 @@ impl Core {
             let encoding = self
                 .docs
                 .values()
-                .find(|d| d.path.as_ref() == Some(&path))
+                .find(|d| d.path.as_deref().is_some_and(|p| same(p, &path)))
                 .map_or(crate::encoding::TextEncoding::Utf8, |d| d.encoding);
             let doc = self.new_document();
             if let Some(d) = self.docs.get_mut(&doc) {
                 d.read_only = Some(ReadOnly::GitIndex);
-                d.git_doc = Some(GitDoc::Index);
+                d.role = DocRole::GitIndex;
             }
             let other = DiffSource::Git {
                 workdir: repo.workdir,
@@ -796,13 +786,10 @@ impl Core {
     /// ハンクだけを、index に当てるか、index から戻す。
     fn git_hunk(&mut self, stage: bool) {
         let view = self.cur_view().clone();
-        let (Some(right), Some(lines), Some(extra)) = (
-            view.source,
-            self.cur_doc().diff_lines.clone(),
-            self.cur_doc().diff_extra.clone(),
-        ) else {
+        let (Some(right), Some(diff)) = (view.source, self.cur_doc().diff().cloned()) else {
             return;
         };
+        let crate::document::DiffData { lines, extra } = diff;
         let DiffSource::Git {
             workdir,
             path,
@@ -856,7 +843,7 @@ impl Core {
         let existing = self
             .docs
             .values()
-            .find(|d| matches!(d.git_doc, Some(GitDoc::Commit)))
+            .find(|d| matches!(d.role, DocRole::CommitMessage))
             .map(|d| d.id);
         let fresh = existing.is_none();
         let doc = self.git_tab(existing);
@@ -871,8 +858,8 @@ impl Core {
             .cloned()
             .unwrap_or_else(|| "Ctrl+Enter: commit. Hooks do not run.".into());
         if let Some(d) = self.docs.get_mut(&doc) {
-            d.git_doc = Some(GitDoc::Commit);
-            d.diff_title = Some(title);
+            d.role = DocRole::CommitMessage;
+            d.title = Some(title);
             d.eol = evo_text::Eol::Lf;
             if fresh {
                 d.set_text(evo_text::Text::from_str(&format!("\n# {guide}\n")));
@@ -893,7 +880,7 @@ impl Core {
         let Some(d) = self.docs.get(&doc) else {
             return;
         };
-        if !matches!(d.git_doc, Some(GitDoc::Commit)) {
+        if !matches!(d.role, DocRole::CommitMessage) {
             self.info("notice-git-not-commit-doc");
             return;
         }
@@ -912,12 +899,10 @@ impl Core {
         let Some(repo) = self.git.repo.clone() else {
             return;
         };
-        let unsaved = self.docs.values().any(|d| {
-            d.is_modified()
-                && d.path
-                    .as_ref()
-                    .is_some_and(|p| p.starts_with(&repo.workdir))
-        });
+        let unsaved = self
+            .docs
+            .values()
+            .any(|d| d.is_modified() && d.path.as_ref().is_some_and(|p| within(p, &repo.workdir)));
         if unsaved {
             // 保存していない変更はコミットに入らない (05 §2.8)
             self.notice_info(Message::new("notice-git-unsaved"));

@@ -138,7 +138,7 @@ impl Core {
             && !d.syntax.too_large
             && !d.syntax.timed_out
             && !d.is_loading()
-            && d.diff_lines.is_none()
+            && !d.is_diff()
             && d.text.len_bytes() <= SYNTAX_MAX_BYTES;
         ok.then_some(lang.id)
     }

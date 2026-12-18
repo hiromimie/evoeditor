@@ -11,7 +11,7 @@ use evo_ui::{InputKind, Message, Value, ViewId};
 
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::diff::LineKind;
-use crate::document::{DiffExtra, DiffLineInfo};
+use crate::document::{DiffData, DiffExtra, DiffLineInfo, DocRole};
 use crate::jobs::{DiffResult, DiffSource, DocId, JobKind};
 use crate::ui::{Field, InputPurpose, InputState};
 
@@ -91,7 +91,7 @@ impl Core {
         let v = self.views.get(&vid)?;
         let source = v.source?;
         let d = self.docs.get(&v.doc)?;
-        let extra = d.diff_extra.as_ref()?;
+        let extra = &d.diff()?.extra;
         let left = match extra.other {
             DiffSource::Document(l) => Some(l),
             _ => None,
@@ -110,7 +110,10 @@ impl Core {
         };
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (d.text.clone(), d.diff_lines.clone().unwrap_or_default())
+            (
+                d.text.clone(),
+                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
+            )
         };
         let view = self.views[&vid].clone();
         // カーソルの行で、編集する側を決める (削除の行は左、ほかは右)
@@ -188,7 +191,10 @@ impl Core {
         // 選択を差分のビューへ写し戻す
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (d.text.clone(), d.diff_lines.clone().unwrap_or_default())
+            (
+                d.text.clone(),
+                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
+            )
         };
         let mapped: Option<Vec<Range>> = sel
             .ranges()
@@ -215,7 +221,7 @@ impl Core {
         let Some(d) = self.docs.get(&ddoc) else {
             return false;
         };
-        let lines = d.diff_lines.clone().unwrap_or_default();
+        let lines = d.diff().map(|x| x.lines.clone()).unwrap_or_default();
         let dtext = d.text.clone();
         let mut edits = Vec::new();
         let mut seen = Vec::new();
@@ -234,7 +240,7 @@ impl Core {
         let cs = ChangeSet::from_edits(&dtext, Origin::User, edits);
         let d = self.docs.get_mut(&ddoc).expect("ある");
         d.apply(&cs);
-        if let Some(extra) = d.diff_extra.as_mut() {
+        if let Some(extra) = d.diff_mut().map(|x| &mut x.extra) {
             for &sl in &seen {
                 if let Some(l) = view_line(&lines, sl, side)
                     && let Some(i) = extra.inline.get_mut(l)
@@ -255,7 +261,7 @@ impl Core {
     /// 左と右の今の本文。
     fn diff_texts(&self, vid: ViewId) -> Option<(Text, Text)> {
         let (ddoc, right, left) = self.diff_info(vid)?;
-        let extra = self.docs.get(&ddoc)?.diff_extra.as_ref()?;
+        let extra = &self.docs.get(&ddoc)?.diff()?.extra;
         let l = match left {
             Some(l) => self.docs.get(&l)?.text.clone(),
             None => extra.left.clone(),
@@ -272,7 +278,7 @@ impl Core {
             .views
             .get(&vid)
             .and_then(|v| self.docs.get(&v.doc))
-            .and_then(|d| d.diff_title.clone())
+            .and_then(|d| d.title.clone())
         else {
             return;
         };
@@ -317,7 +323,7 @@ impl Core {
         let Some((ddoc, right, left)) = self.diff_info(vid) else {
             return;
         };
-        let Some(title) = self.docs.get(&ddoc).and_then(|d| d.diff_title.clone()) else {
+        let Some(title) = self.docs.get(&ddoc).and_then(|d| d.title.clone()) else {
             return;
         };
         let lv = left.and_then(|l| self.docs.get(&l)).map(|d| d.version);
@@ -343,10 +349,7 @@ impl Core {
         let Some((ddoc, right, _)) = self.diff_info(vid) else {
             return;
         };
-        let other = self.docs[&ddoc]
-            .diff_extra
-            .as_ref()
-            .map(|e| e.other.clone());
+        let other = self.docs[&ddoc].diff().map(|d| d.extra.other.clone());
         match other {
             Some(o @ (DiffSource::Saved { .. } | DiffSource::File(_) | DiffSource::Git { .. })) => {
                 let text = self.docs[&right].text.clone();
@@ -367,14 +370,17 @@ impl Core {
         };
         if let Some(t) = r.right.clone()
             && let Some(d) = self.docs.get_mut(&right)
-            && matches!(d.git_doc, Some(crate::git::GitDoc::Index))
+            && matches!(d.role, DocRole::GitIndex)
         {
             // HEAD と index の差分: 右の index の内容を入れ替える
             d.set_text(t);
         }
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (d.text.clone(), d.diff_lines.clone().unwrap_or_default())
+            (
+                d.text.clone(),
+                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
+            )
         };
         let view = self.views[&vid].clone();
         // カーソルの元の文書での位置 (側、行、列)
@@ -394,9 +400,8 @@ impl Core {
             }
         }
         let other = self.docs[&ddoc]
-            .diff_extra
-            .as_ref()
-            .map_or(DiffSource::Document(right), |e| e.other.clone());
+            .diff()
+            .map_or(DiffSource::Document(right), |d| d.extra.other.clone());
         let extra = Box::new(DiffExtra {
             inline: r.view.inline.clone(),
             rows,
@@ -425,9 +430,11 @@ impl Core {
         if let Some(d) = self.docs.get_mut(&ddoc) {
             d.set_text(new_text);
             d.version += 1;
-            d.diff_lines = Some(new_lines);
-            d.diff_title = Some(r.title);
-            d.diff_extra = Some(extra);
+            d.role = DocRole::Diff(Box::new(DiffData {
+                lines: new_lines,
+                extra,
+            }));
+            d.title = Some(r.title);
         }
         if let Some(v) = self.views.get_mut(&vid) {
             v.selection = Selection::point(pos);
@@ -446,7 +453,7 @@ impl Core {
         let mut candidates: Vec<String> = self
             .docs
             .values()
-            .filter(|d| d.id != me && d.diff_lines.is_none() && d.results.is_none())
+            .filter(|d| d.id != me && !d.is_diff() && !d.is_results())
             .filter_map(|d| d.path.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .collect();
         candidates.sort();
@@ -470,7 +477,7 @@ impl Core {
             .values()
             .find(|d| {
                 d.id != me
-                    && d.diff_lines.is_none()
+                    && !d.is_diff()
                     && d.path.as_ref().is_some_and(|p| p.to_string_lossy() == path)
             })
             .map(|d| d.id)

@@ -3,6 +3,7 @@
 pub(crate) mod clipboard;
 pub(crate) mod console;
 pub(crate) mod fs;
+pub(crate) mod job;
 pub(crate) mod process;
 #[cfg(feature = "pty")]
 pub mod pty;

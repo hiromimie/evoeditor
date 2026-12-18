@@ -103,6 +103,33 @@ pub(crate) struct ColState {
     cache: evo_text::colcache::ColumnCache,
 }
 
+/// 文書の役目 (04 §1.4、ADR-0057)。特別なタブは、役目ごとのデータをここに持つ。
+#[derive(Debug, Clone, Default)]
+pub(crate) enum DocRole {
+    /// 普通の文書
+    #[default]
+    Normal,
+    /// 差分のビュー
+    Diff(Box<DiffData>),
+    /// プロジェクト全体の検索の結果のタブ (v0.4)
+    Results(Box<crate::project::Results>),
+    /// Git の変更の一覧のタブ (v0.4)
+    GitChanges(Box<crate::git::ChangesList>),
+    /// Git のコミットのメッセージ (v0.4)
+    CommitMessage,
+    /// Git の index の内容 (HEAD と index の差分の右。v0.4)
+    GitIndex,
+}
+
+/// 差分のビューのデータ。
+#[derive(Debug, Clone)]
+pub(crate) struct DiffData {
+    /// 行の種類と行番号
+    pub lines: Vec<DiffLineInfo>,
+    /// 行内の差分と左右並びの行 (v0.2)
+    pub extra: Box<DiffExtra>,
+}
+
 /// 文書。
 #[derive(Debug, Clone)]
 pub struct Document {
@@ -152,12 +179,10 @@ pub struct Document {
     pub last_edit: Option<std::time::Instant>,
     /// スワップを書けない
     pub swap_unavailable: bool,
-    /// 差分の一時ビューの行の種類と行番号
-    pub diff_lines: Option<Vec<DiffLineInfo>>,
-    /// 差分の見出し
-    pub diff_title: Option<Message>,
-    /// 差分の一時ビューの、行内の差分と左右並びの行 (v0.2)
-    pub diff_extra: Option<Box<DiffExtra>>,
+    /// 文書の役目 (普通の文書か、差分のビューなどの特別なタブか。04 §1.4、ADR-0057)
+    pub(crate) role: DocRole,
+    /// 特別なタブの見出し (差分、検索の結果、変更の一覧、コミットのメッセージ)
+    pub(crate) title: Option<Message>,
     /// 外部の変更を無視すると答えた比べる値 (同じ変更を何度も尋ねない)
     pub ignored_external: Option<crate::jobs::FileStamp>,
     /// 後ろのタブで外部の変更が見つかった。前に出したときに確認を出す (04 §5.6)
@@ -176,14 +201,10 @@ pub struct Document {
     pub(crate) count_job: Option<JobId>,
     /// 構文の色付け (04 §9)
     pub(crate) syntax: crate::syntax::SyntaxState,
-    /// プロジェクト全体の検索の結果のタブ (v0.4)
-    pub(crate) results: Option<Box<crate::project::Results>>,
     /// 読み終えたら動かす行と列 (行の中のバイト)
     pub(crate) pending_goto: Option<(usize, usize)>,
     /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
     pub(crate) git: Option<Box<crate::git::DocGit>>,
-    /// Git の一時の文書の役目 (変更の一覧、コミットのメッセージ、index の内容。v0.4)
-    pub(crate) git_doc: Option<crate::git::GitDoc>,
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
 }
@@ -215,9 +236,8 @@ impl Document {
             swapped_version: None,
             last_edit: None,
             swap_unavailable: false,
-            diff_lines: None,
-            diff_title: None,
-            diff_extra: None,
+            role: DocRole::Normal,
+            title: None,
             ignored_external: None,
             external_pending: None,
             recheck: false,
@@ -227,28 +247,58 @@ impl Document {
             matches: None,
             count_job: None,
             syntax: Default::default(),
-            results: None,
             pending_goto: None,
             git: None,
-            git_doc: None,
             pending_git_diff: false,
         }
+    }
+
+    /// 普通の文書か (特別なタブでないか)。
+    pub(crate) fn is_normal(&self) -> bool {
+        matches!(self.role, DocRole::Normal)
+    }
+
+    /// 差分のビューか。
+    pub(crate) fn is_diff(&self) -> bool {
+        matches!(self.role, DocRole::Diff(_))
+    }
+
+    /// 差分のビューのデータ。
+    pub(crate) fn diff(&self) -> Option<&DiffData> {
+        match &self.role {
+            DocRole::Diff(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// 差分のビューのデータ (書き換える)。
+    pub(crate) fn diff_mut(&mut self) -> Option<&mut DiffData> {
+        match &mut self.role {
+            DocRole::Diff(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// 検索の結果のタブか。
+    pub(crate) fn is_results(&self) -> bool {
+        matches!(self.role, DocRole::Results(_))
     }
 
     /// 名前がなく、何も書いていない文書か (開くときにタブを使い回す)。
     pub fn is_pristine(&self) -> bool {
         self.path.is_none()
             && self.version == 0
-            && self.diff_lines.is_none()
+            && !self.is_diff()
             && !self.is_loading()
             && self.text.len_bytes() == 0
     }
 
     /// 未保存の変更があるか。
     pub fn is_modified(&self) -> bool {
-        self.diff_lines.is_none()
-            && self.git_doc.is_none()
-            && self.saved_state != Some(self.history.state_id())
+        !matches!(
+            self.role,
+            DocRole::Diff(_) | DocRole::GitChanges(_) | DocRole::CommitMessage | DocRole::GitIndex
+        ) && self.saved_state != Some(self.history.state_id())
     }
 
     /// 読み込み中か。

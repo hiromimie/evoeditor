@@ -14,6 +14,7 @@ use crate::jobs::{
     LoadError, LoadRequest, Loaded, MarkerState, RecoveryAction, RecoveryItem, SaveFailKind,
     SaveFailure, SaveRequest, Saved, ServiceEffect,
 };
+use crate::paths::same as same_path;
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
@@ -82,7 +83,11 @@ impl Core {
         let pane = self.pane().tabs.clone();
         if let Some(v) = pane.iter().copied().find(|v| {
             self.views.get(v).is_some_and(|v| {
-                v.source.is_none() && self.docs[&v.doc].path.as_ref() == Some(&path)
+                v.source.is_none()
+                    && self.docs[&v.doc]
+                        .path
+                        .as_deref()
+                        .is_some_and(|p| same_path(p, &path))
             })
         }) {
             if !background {
@@ -381,7 +386,7 @@ impl Core {
             return;
         }
         let doc = self.main();
-        let same = doc.path.as_ref() == Some(&path);
+        let same = doc.path.as_deref().is_some_and(|p| same_path(p, &path));
         let req = SaveRequest {
             record: if same { doc.record } else { None },
             path,
@@ -441,16 +446,7 @@ impl Core {
             d.path = Some(p);
         }
         let id = d.id;
-        if renamed {
-            self.detect_language(id);
-            // 名前を付けて保存したら、古いスワップを消す
-            self.delete_swap(id, u64::MAX);
-            self.git_refresh_doc(id);
-        } else {
-            self.delete_swap(id, version);
-        }
-        // 作業ツリーが変わったので Git の状態を求め直す (04 §10.1)
-        self.git_refresh_status();
+        self.on_doc_saved(id, version, renamed);
         for n in s.notes {
             self.notify(n);
         }
@@ -845,7 +841,7 @@ impl Core {
     // ---- 長い行の目印 (ADR-0033) ----
 
     /// 長い行の目印を作るジョブを出す。固定幅の計測のときだけ (計測をスレッドへ渡せるので)。
-    fn start_marks(&mut self, doc: DocId, env: &Env<'_>) {
+    pub(crate) fn start_marks(&mut self, doc: DocId, env: &Env<'_>) {
         let Some(measure) = env.layout.cells() else {
             return;
         };
@@ -1117,9 +1113,11 @@ impl Core {
         if let Some(d) = self.docs.get_mut(&id) {
             d.set_text(r.view.text);
             d.read_only = Some(ReadOnly::Diff);
-            d.diff_lines = Some(lines);
-            d.diff_title = Some(r.title);
-            d.diff_extra = Some(extra);
+            d.role = crate::document::DocRole::Diff(Box::new(crate::document::DiffData {
+                lines,
+                extra,
+            }));
+            d.title = Some(r.title);
         }
         // 差分のビューは、今のタブの右に新しいタブで開く (05 §2.6)
         let vid = evo_ui::ViewId(self.alloc());
@@ -1186,7 +1184,7 @@ impl Core {
             && self
                 .docs
                 .get(&src)
-                .is_some_and(|d| matches!(d.git_doc, Some(crate::git::GitDoc::Index)))
+                .is_some_and(|d| matches!(d.role, crate::document::DocRole::GitIndex))
         {
             self.release_document(src);
         }
@@ -1222,33 +1220,7 @@ impl Core {
         let Some(d) = self.docs.remove(&doc) else {
             return;
         };
-        if let DocState::Loading { job, .. } = d.state {
-            self.cancel_job(job);
-        }
-        if let Some(j) = d.count_job {
-            self.cancel_job(j);
-        }
-        if d.syntax.is_sent() {
-            self.emit(ServiceEffect::Syntax(crate::jobs::SyntaxRequest::Close(
-                doc,
-            )));
-        }
-        // 目印づくりは本文の写しを持つので、すぐ止めてメモリを返す (NFR-206)
-        let marks: Vec<JobId> = self
-            .jobs
-            .iter()
-            .filter(|(_, p)| matches!(p, JobPurpose::Marks(d, _) if *d == doc))
-            .map(|(id, _)| *id)
-            .collect();
-        for j in marks {
-            self.cancel_job(j);
-        }
-        if let Some((j, _)) = d.saving {
-            // 走っている保存は最後まで行う (結果は捨てる)
-            self.jobs.remove(&j);
-        }
-        self.timers
-            .retain(|_, p| *p != crate::core::TimerPurpose::Swap(doc));
+        self.on_doc_closed(d);
     }
 
     // ---- ジョブの結果 ----
@@ -1270,31 +1242,7 @@ impl Core {
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
-                self.git_refresh_doc(doc);
-                if std::mem::take(&mut self.main_mut().pending_git_diff) {
-                    self.git_diff_doc(doc);
-                }
-                if let Some((line, column)) = self.main_mut().pending_goto.take() {
-                    // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
-                    let text = &self.main().text;
-                    let l = line.min(text.len_lines().saturating_sub(1));
-                    let pos = (text.line_start(l) + column).min(text.line_end(l));
-                    let pos = crate::core::snap(text, pos);
-                    for v in self.views.values_mut().filter(|v| v.doc == doc) {
-                        v.selection = evo_text::Selection::point(pos);
-                    }
-                    self.ensure_visible(env);
-                }
-                if long {
-                    self.start_marks(doc, env);
-                }
-                if self
-                    .views
-                    .values()
-                    .any(|v| v.doc == doc && v.search_highlight)
-                {
-                    self.recount();
-                }
+                self.on_doc_loaded(doc, long, env);
             }
             (JobPurpose::Open, JobOutcome::LoadFailed(e)) => self.load_failed(e),
             (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {
@@ -1343,7 +1291,7 @@ impl Core {
             (JobPurpose::Diff(..), JobOutcome::DiffFailed(m)) => {
                 self.notify(Notice::error(m));
                 // HEAD と index の差分のために作った一時の文書を捨てる
-                if matches!(self.main().git_doc, Some(crate::git::GitDoc::Index)) {
+                if matches!(self.main().role, crate::document::DocRole::GitIndex) {
                     self.target = None;
                     self.release_document(doc);
                 }
@@ -1574,13 +1522,3 @@ impl Core {
 
 /// 監視の通知をまとめる待ち時間 (04 §5.6。案)。
 pub(crate) const WATCH_DELAY_MS: u64 = 300;
-
-/// 同じパスか。Windows は大文字と小文字を区別しない。
-fn same_path(a: &Path, b: &Path) -> bool {
-    if cfg!(windows) {
-        a.as_os_str().to_string_lossy().to_lowercase()
-            == b.as_os_str().to_string_lossy().to_lowercase()
-    } else {
-        a == b
-    }
-}
