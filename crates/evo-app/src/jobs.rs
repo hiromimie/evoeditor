@@ -29,6 +29,8 @@ pub struct JobEnv {
     pub swaps: PathBuf,
     /// 設定の場所 (信頼の一覧を書く。06 §6.6)
     pub config: PathBuf,
+    /// Git のグローバルの除外を読む (試験では外す)
+    pub global_ignores: bool,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -154,7 +156,18 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             path,
             root,
             exclude,
-        } => JobOutcome::Listed(evo_workspace::list_dir(fs, path, root, exclude)),
+            show_ignored,
+        } => {
+            let rules = evo_workspace::IgnoreRules::for_dir(fs, path, env.global_ignores);
+            JobOutcome::Listed(evo_workspace::list_dir(
+                fs,
+                path,
+                root,
+                exclude,
+                Some(&rules),
+                *show_ignored,
+            ))
+        }
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
         JobKind::WriteTrust(list) => {
             JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))

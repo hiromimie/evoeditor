@@ -124,11 +124,13 @@ impl TreeState {
                 TreeRowKind::Folder {
                     expanded,
                     link: e.link,
+                    ignored: e.ignored,
                 }
             } else {
                 TreeRowKind::File {
                     link: e.link,
                     offline: e.offline,
+                    ignored: e.ignored,
                 }
             };
             out.push(Row {
@@ -258,6 +260,7 @@ impl Core {
         t.dirs.insert(dir.clone(), DirState::Loading(prev));
         let root = t.root.clone();
         let exclude = self.settings.tree_exclude.clone();
+        let show_ignored = self.settings.tree_show_ignored;
         let doc = self.main_id();
         self.start_job(
             doc,
@@ -265,6 +268,7 @@ impl Core {
                 path: dir.clone(),
                 root,
                 exclude,
+                show_ignored,
             },
             JobPurpose::Tree(TreeJob::List(dir)),
         );

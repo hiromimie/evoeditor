@@ -44,6 +44,7 @@ version = 1
 [tree]
 # width = 30                # ファイルツリーの幅 / file tree width
 # exclude = [".git"]
+# show_ignored = true       # .gitignore に当たるものも薄く出す / show git-ignored files dimmed
 
 [files]
 # auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
@@ -277,6 +278,10 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         "tree.width" => match int(v) {
             Some(n @ 10..=200) => s.tree_width = n as u32,
             _ => bad = true,
+        },
+        "tree.show_ignored" => match v.as_bool() {
+            Some(b) => s.tree_show_ignored = b,
+            None => bad = true,
         },
         "tree.exclude" => match v.as_array() {
             Some(a) if a.iter().all(|x| x.is_str()) => {

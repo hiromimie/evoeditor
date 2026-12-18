@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 evo-core.workspace = true
 evo-platform.workspace = true
+# .gitignore の読み方 (05 §2.7、ADR-0056)。ファイルは FileSystem で読み、照合だけを使う
+ignore = "0.4.35"
 
 [dev-dependencies]
 evo-testkit.workspace = true

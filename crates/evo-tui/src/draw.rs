@@ -668,22 +668,33 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
             None => String::new(),
         };
         let (text, dim) = match &r.kind {
-            TreeRowKind::Folder { expanded, link } => (
+            TreeRowKind::Folder {
+                expanded,
+                link,
+                ignored,
+            } => (
                 format!(
                     "{indent}{} {}{}",
                     if *expanded { "▾" } else { "▸" },
                     r.name,
                     mark(link)
                 ),
-                false,
+                *ignored,
             ),
-            TreeRowKind::File { link, offline } => {
+            TreeRowKind::File {
+                link,
+                offline,
+                ignored,
+            } => {
                 let cloud = if *offline {
                     format!(" {}", tr.id("tui-tree-offline"))
                 } else {
                     String::new()
                 };
-                (format!("{indent}  {}{}{cloud}", r.name, mark(link)), false)
+                (
+                    format!("{indent}  {}{}{cloud}", r.name, mark(link)),
+                    *ignored,
+                )
             }
             TreeRowKind::Loading => (format!("{indent}{}", tr.id("tui-tree-loading")), true),
             TreeRowKind::More(n) => (

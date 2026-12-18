@@ -193,6 +193,8 @@ pub enum JobKind {
         root: PathBuf,
         /// 隠す名前 (`tree.exclude`)
         exclude: Vec<String>,
+        /// .gitignore などに当たるものも出す (`tree.show_ignored`)
+        show_ignored: bool,
     },
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
@@ -246,6 +248,8 @@ pub struct TreeEntry {
     pub link: Option<bool>,
     /// クラウドだけにあるファイル
     pub offline: bool,
+    /// .gitignore などに当たる (v0.4。05 §2.7)
+    pub ignored: bool,
 }
 
 /// 読み込みの要求。

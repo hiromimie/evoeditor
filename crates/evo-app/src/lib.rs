@@ -263,6 +263,7 @@ impl App {
             markers: self.dirs.markers(),
             swaps: self.dirs.swap(),
             config: self.dirs.config.clone(),
+            global_ignores: self.jobs_enabled,
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

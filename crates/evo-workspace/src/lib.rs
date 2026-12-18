@@ -3,7 +3,10 @@
 //! evo-platform の `FileSystem` の trait だけを使う (02 §4.1)。evo-app がジョブのスレッドで呼ぶ。
 
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use ignore::Match;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use evo_core::jobs::{DirListing, FileOp, FileOpError, TreeEntry};
 use evo_platform::{FileSystem, FsErrorKind};
@@ -11,12 +14,116 @@ use evo_platform::{FileSystem, FsErrorKind};
 /// 1つのフォルダで出す項目の上限 (残りは「ほか N 件」にまとめる)。
 pub const MAX_ENTRIES: usize = 10_000;
 
-/// フォルダの中身を読み、隠す名前を除いて並べる。
+/// .gitignore などの除外の規則 (05 §2.7、ADR-0056)。ファイルは `FileSystem` で読む。
+#[derive(Debug, Default)]
+pub struct IgnoreRules {
+    /// フォルダごとの規則 (`.gitignore` と `.ignore`)。深いものが先
+    levels: Vec<Gitignore>,
+    /// `.git/info/exclude`
+    exclude: Option<Gitignore>,
+    /// Git のグローバルの除外 (`core.excludesFile`)
+    global: Option<Gitignore>,
+}
+
+impl IgnoreRules {
+    /// `dir` とその上のフォルダの規則を読む。上へはリポジトリの一番上 (`.git` がある
+    /// フォルダ) まで、リポジトリでなければドライブの一番上までたどる。
+    /// `global` なら Git のグローバルの除外も読む (試験では外す)。
+    pub fn for_dir(fs: &dyn FileSystem, dir: &Path, global: bool) -> Self {
+        let mut rules = Self::default();
+        let mut top: Option<PathBuf> = None;
+        for a in dir.ancestors() {
+            let mut b = GitignoreBuilder::new(a);
+            // Windows の Git は大文字と小文字を区別しない (core.ignorecase の既定)
+            let _ = b.case_insensitive(cfg!(windows));
+            let mut any = false;
+            // 後に足した行が勝つ。.ignore を .gitignore より強くする
+            for name in [".gitignore", ".ignore"] {
+                if let Some(src) = read(fs, &a.join(name)) {
+                    for line in src.lines() {
+                        let _ = b.add_line(Some(a.join(name)), line);
+                    }
+                    any = true;
+                }
+            }
+            if any && let Ok(g) = b.build() {
+                rules.levels.push(g);
+            }
+            if fs.exists(&a.join(".git")) {
+                top = Some(a.to_path_buf());
+                break;
+            }
+        }
+        let base = top
+            .clone()
+            .or_else(|| dir.ancestors().last().map(Path::to_path_buf))
+            .unwrap_or_else(|| dir.to_path_buf());
+        let from_file = |path: &Path| -> Option<Gitignore> {
+            let src = read(fs, path)?;
+            let mut b = GitignoreBuilder::new(&base);
+            let _ = b.case_insensitive(cfg!(windows));
+            for line in src.lines() {
+                let _ = b.add_line(Some(path.to_path_buf()), line);
+            }
+            b.build().ok()
+        };
+        if let Some(t) = &top {
+            rules.exclude = from_file(&t.join(".git").join("info").join("exclude"));
+        }
+        if global && let Some(p) = ignore::gitignore::gitconfig_excludes_path() {
+            rules.global = from_file(&p);
+        }
+        rules
+    }
+
+    /// 除外するか。`path` は規則を読んだフォルダの下のパス。
+    pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
+        for g in self
+            .levels
+            .iter()
+            .chain(self.exclude.as_ref())
+            .chain(self.global.as_ref())
+        {
+            if !path.starts_with(g.path()) {
+                continue;
+            }
+            match g.matched_path_or_any_parents(path, is_dir) {
+                Match::Ignore(_) => return true,
+                Match::Whitelist(_) => return false,
+                Match::None => {}
+            }
+        }
+        false
+    }
+}
+
+/// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
+fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+    let mut h = fs.open_read(path).ok()?;
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = h.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+        if out.len() > 4 * 1024 * 1024 {
+            return None;
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// フォルダの中身を読み、隠す名前を除いて並べる。`ignore` があれば .gitignore などに当たる
+/// ものに印を付ける (`show_ignored` が偽なら除く)。
 pub fn list_dir(
     fs: &dyn FileSystem,
     dir: &Path,
     root: &Path,
     exclude: &[String],
+    ignore: Option<&IgnoreRules>,
+    show_ignored: bool,
 ) -> Result<DirListing, String> {
     let raw = fs.list_dir(dir).map_err(|e| e.message)?;
     let root_real = fs.final_path(root).unwrap_or_else(|_| root.to_path_buf());
@@ -24,6 +131,7 @@ pub fn list_dir(
         .into_iter()
         .filter(|e| !exclude.iter().any(|x| x == &e.name))
         .map(|e| {
+            let ignored = ignore.is_some_and(|r| r.is_ignored(&dir.join(&e.name), e.is_dir));
             let link = e.is_link.then(|| {
                 // 先が根の外なら印を付ける (先が読めなければ外とみなす)
                 fs.final_path(&dir.join(&e.name))
@@ -34,8 +142,10 @@ pub fn list_dir(
                 is_dir: e.is_dir,
                 link,
                 offline: e.offline,
+                ignored,
             }
         })
+        .filter(|e| show_ignored || !e.ignored)
         .collect();
     entries.sort_by(|a, b| {
         b.is_dir
@@ -158,7 +268,7 @@ mod tests {
         fs.put(r.join("b.txt"), b"");
         fs.put(r.join("A.txt"), b"");
         fs.put(r.join("src").join("x.rs"), b"");
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()]).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], None, true).unwrap();
         let names: Vec<_> = l
             .entries
             .iter()
@@ -166,7 +276,49 @@ mod tests {
             .collect();
         assert_eq!(names, [("src", true), ("A.txt", false), ("b.txt", false)]);
         assert_eq!(l.more, 0);
-        assert!(list_dir(&fs, &r.join("nope"), &r, &[]).is_err());
+        assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true).is_err());
+    }
+
+    #[test]
+    fn gitignore_marks_and_hides() {
+        let fs = FakeFs::new();
+        let r = root();
+        fs.mkdir(r.join(".git").join("info"));
+        fs.put(r.join(".gitignore"), b"target/\n*.log\n!keep.log\n");
+        fs.put(r.join(".git").join("info").join("exclude"), b"secret.txt\n");
+        fs.put(r.join("target").join("x.o"), b"");
+        fs.put(r.join("src").join(".gitignore"), b"gen.rs\n");
+        fs.put(r.join("src").join("gen.rs"), b"");
+        fs.put(r.join("src").join("a.log"), b"");
+        fs.put(r.join("src").join("keep.log"), b"");
+        fs.put(r.join("src").join("main.rs"), b"");
+        fs.put(r.join("secret.txt"), b"");
+        let rules = IgnoreRules::for_dir(&fs, &r.join("src"), false);
+        assert!(rules.is_ignored(&r.join("src").join("gen.rs"), false));
+        assert!(rules.is_ignored(&r.join("src").join("a.log"), false));
+        assert!(!rules.is_ignored(&r.join("src").join("keep.log"), false));
+        assert!(!rules.is_ignored(&r.join("src").join("main.rs"), false));
+        let top = IgnoreRules::for_dir(&fs, &r, false);
+        assert!(top.is_ignored(&r.join("target"), true));
+        assert!(top.is_ignored(&r.join("target").join("x.o"), false));
+        assert!(top.is_ignored(&r.join("secret.txt"), false));
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), true).unwrap();
+        let marks: Vec<_> = l
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.ignored))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("src", false),
+                ("target", true),
+                (".gitignore", false),
+                ("secret.txt", true)
+            ]
+        );
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), false).unwrap();
+        assert_eq!(l.entries.len(), 2);
     }
 
     #[test]

@@ -176,6 +176,8 @@ pub struct TreeRow {
 pub enum TreeRowKind {
     /// フォルダ
     Folder {
+        /// .gitignore などに当たる (v0.4。薄く出す)
+        ignored: bool,
         /// 展開しているか
         expanded: bool,
         /// リンク。`Some(true)` は根の外を指す
@@ -183,6 +185,8 @@ pub enum TreeRowKind {
     },
     /// ファイル
     File {
+        /// .gitignore などに当たる (v0.4。薄く出す)
+        ignored: bool,
         /// リンク。`Some(true)` は根の外を指す
         link: Option<bool>,
         /// クラウドだけにある
