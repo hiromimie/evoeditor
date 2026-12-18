@@ -178,13 +178,27 @@ impl Engine {
                     ControlFlow::Continue(())
                 }
             };
-            let mut input = |byte: usize, _: Point| -> &[u8] {
+            // Bash の文法の外部スキャナーは、ASCII でない文字で C の isdigit を呼び、表の外を
+            // 読んで落ちることがある (「{」の直後など)。Bash だけ、ASCII でない文字の各バイトを
+            // 同じ長さの `x` にして渡す (バイトの位置は変わらず、色付けにも影響しない)
+            let mask = d.language == "bash";
+            let mut input = |byte: usize, _: Point| -> std::borrow::Cow<'_, [u8]> {
                 if byte >= text.len_bytes() {
-                    return &[];
+                    return std::borrow::Cow::Borrowed(&[]);
                 }
-                text.chunks(byte..text.len_bytes())
+                let chunk = text
+                    .chunks(byte..text.len_bytes())
                     .next()
-                    .map_or(&[][..], str::as_bytes)
+                    .map_or(&[][..], str::as_bytes);
+                if mask && !chunk.is_ascii() {
+                    let masked: Vec<u8> = chunk
+                        .iter()
+                        .map(|&b| if b.is_ascii() { b } else { b'x' })
+                        .collect();
+                    std::borrow::Cow::Owned(masked)
+                } else {
+                    std::borrow::Cow::Borrowed(chunk)
+                }
             };
             let tree = self.parser.parse_with_options(
                 &mut input,

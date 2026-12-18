@@ -314,7 +314,7 @@ proptest! {
         }
     }
 
-    /// 任意の本文で panic しない。
+    /// 任意の本文で panic しない (落ちない)。
     #[test]
     fn any_text_does_not_panic(s in "\\PC{0,200}") {
         let t = Text::from_str(&s);
@@ -420,4 +420,18 @@ fn measure_1mb() {
         range: 0..8000,
     });
     println!("2つ目の木: {} KB", rss().saturating_sub(before2) / 1024);
+}
+
+/// Bash の外部スキャナーが ASCII でない文字で表の外を読んで落ちた入力 (「{」の直後の CJK 拡張 H の文字)。
+#[test]
+fn bash_survives_non_ascii_after_brace() {
+    for s in [
+        "{\u{30BFA}",
+        "echo {\u{30BFA}..2}",
+        "x={1..\u{30BFA}}",
+        "{あ",
+    ] {
+        let t = Text::from_str(s);
+        Engine::new().handle(update(1, 0, "bash", &t, None));
+    }
 }
