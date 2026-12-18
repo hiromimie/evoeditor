@@ -435,6 +435,7 @@ impl Core {
             "tree.refresh" => self.tree_refresh(),
             "tree.reveal_active" => self.tree_reveal(),
             "tree.leave" => self.tree_unfocus(),
+            "tree.parent" => self.tree_parent(),
             "tree.new_file" => self.tree_ask_new(false),
             "tree.new_folder" => self.tree_ask_new(true),
             "tree.rename" => self.tree_ask_rename(),
@@ -555,6 +556,26 @@ impl Core {
         t.fix_scroll();
         for d in need {
             self.tree_list(d);
+        }
+    }
+
+    /// 1つ上のフォルダを根にし、それまでの根の行を選ぶ (`tree.parent`、05 §2.7)。
+    fn tree_parent(&mut self) {
+        let Some(t) = self.tree.as_ref() else {
+            return;
+        };
+        let old = t.root.clone();
+        let (shown, focused) = (t.shown, t.focused);
+        let Some(parent) = old.parent().map(Path::to_path_buf) else {
+            self.info("notice-tree-top");
+            return;
+        };
+        self.open_folder(parent);
+        if let Some(t) = self.tree.as_mut() {
+            t.shown = shown;
+            t.focused = focused;
+            t.selected = Some(old);
+            t.fix_scroll();
         }
     }
 
