@@ -204,6 +204,24 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         _ => None,
     });
     inline.hash(&mut hasher);
+    // 構文の色 (04 §9)。差分のビューでは付けない
+    let spans: &[crate::jobs::SyntaxSpan] = if c.doc.diff_lines.is_none() {
+        let all = &c.doc.syntax.spans;
+        let lo = all.partition_point(|x| x.range.end <= from);
+        let hi = all.partition_point(|x| x.range.start < end.max(from + 1));
+        &all[lo..hi.max(lo)]
+    } else {
+        &[]
+    };
+    for s in spans {
+        (
+            s.range.start.saturating_sub(from),
+            s.range.end - s.range.start,
+        )
+            .hash(&mut hasher);
+        s.name.hash(&mut hasher);
+    }
+    let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
     layout_range(text, from..end, r.from_col, &opts, m, |g| {
@@ -219,6 +237,14 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         }
         let range = g.start..g.start + g.len;
         let mut decos = Vec::new();
+        while span_i < spans.len() && spans[span_i].range.end <= range.start {
+            span_i += 1;
+        }
+        if let Some(s) = spans.get(span_i)
+            && s.range.start <= range.start
+        {
+            decos.push(Decoration::Syntax(s.name.to_string()));
+        }
         if sel
             .ranges()
             .iter()
@@ -553,6 +579,14 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         if main.is_modified() {
             items.push(StatusItem::Modified);
         }
+    }
+    if doc.diff_title.is_none()
+        && let Some((name, stopped)) = core.syntax_status(main)
+    {
+        items.push(StatusItem::Language {
+            name: name.to_string(),
+            stopped,
+        });
     }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),

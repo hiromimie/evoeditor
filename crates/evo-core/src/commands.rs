@@ -206,6 +206,8 @@ const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
 const APPLY_ARGS: &str = r#"{"type":"object","properties":{"version":{"type":"integer"},"edits":{"type":"array","items":{"type":"object","properties":{"start":{"type":"integer"},"end":{"type":"integer"},"text":{"type":"string"}},"required":["start","end","text"]}}},"required":["version","edits"]}"#;
+const LANGUAGE_ARGS: &str =
+    r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
 use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
@@ -281,6 +283,7 @@ const BUILTINS: &[Builtin] = &[
     ("view.close_pane", Some(MV), None, true),
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
+    ("view.set_language", None, Some(LANGUAGE_ARGS), false),
     ("palette.open", Some(MV), None, true),
     ("palette.accept", None, None, false),
     ("palette.cancel", None, None, false),

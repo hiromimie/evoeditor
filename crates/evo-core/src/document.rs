@@ -163,6 +163,8 @@ pub struct Document {
     pub(crate) matches: Option<(u64, crate::search::Matches)>,
     /// 一致を数えているジョブ
     pub(crate) count_job: Option<JobId>,
+    /// 構文の色付け (04 §9)
+    pub(crate) syntax: crate::syntax::SyntaxState,
 }
 
 impl Document {
@@ -203,6 +205,7 @@ impl Document {
             save_queued: None,
             matches: None,
             count_job: None,
+            syntax: Default::default(),
         }
     }
 
@@ -233,6 +236,7 @@ impl Document {
     /// 本文に変更セットを当て、版番号を上げる (履歴には入れない)。
     pub fn apply(&mut self, cs: &ChangeSet) {
         cs.apply(&mut self.text);
+        self.syntax.map(cs);
         self.version += 1;
         self.recent.push_back((self.version, cs.clone()));
         while self.recent.len() > RECENT_CHANGES {
@@ -262,6 +266,7 @@ impl Document {
     pub(crate) fn set_text(&mut self, text: Text) {
         self.text = text;
         self.text_epoch += 1;
+        self.syntax.clear();
     }
 
     /// 長い行の表示桁の目印。本文と表示の設定に合わせてから返す。
@@ -292,6 +297,7 @@ impl Document {
     /// 本文を置き換える (開き直し。履歴は捨てる。04 §4.5)。
     pub fn reset_text(&mut self, text: Text, max_entries: usize, max_bytes: u64) {
         self.set_text(text);
+        self.syntax.timed_out = false;
         self.version += 1;
         self.recent.clear();
         self.history = History::new(max_entries, max_bytes);

@@ -162,6 +162,7 @@ impl Core {
         d.record = Some(l.record);
         d.low_confidence = l.low_confidence;
         d.state = DocState::Ready;
+        d.syntax.too_large = large;
         d.ignored_external = None;
         d.read_only = if let Some((line, column)) = roundtrip {
             Some(ReadOnly::RoundTrip { line, column })
@@ -923,6 +924,7 @@ impl Core {
                 self.with_doc(id, |c| c.confirm_external(stamp));
             }
         }
+        self.sync_syntax();
     }
 
     fn external_checked(&mut self, s: ExternalState) {
@@ -1189,6 +1191,11 @@ impl Core {
         }
         if let Some(j) = d.count_job {
             self.cancel_job(j);
+        }
+        if d.syntax.is_sent() {
+            self.emit(ServiceEffect::Syntax(crate::jobs::SyntaxRequest::Close(
+                doc,
+            )));
         }
         // 目印づくりは本文の写しを持つので、すぐ止めてメモリを返す (NFR-206)
         let marks: Vec<JobId> = self

@@ -1123,6 +1123,7 @@ impl Core {
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
+            ServiceEvent::Syntax(r) => self.syntax_done(r),
         }
     }
 

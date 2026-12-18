@@ -191,6 +191,13 @@ pub enum StatusItem {
     },
     /// スワップを書けない (NFR-108)
     SwapUnavailable,
+    /// 構文の色付けの言語 (04 §9.1)
+    Language {
+        /// 言語の表示名
+        name: String,
+        /// 解析を打ち切って色を付けていない (04 §9.2)
+        stopped: bool,
+    },
 }
 
 /// 入力欄。

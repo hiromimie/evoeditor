@@ -352,3 +352,36 @@ fn diff_is_drawn_side_by_side() {
     );
     assert!(h.row(1).matches("one").count() == 2, "{all}");
 }
+
+#[test]
+fn syntax_colors_are_drawn() {
+    use evo_tui::screen::Color;
+    let mut h = Harness::new(Lang::En, 60, 10);
+    h.send(vec![TermEvent::Paste(
+        "fn main() {\n    let s = \"hi\";\n}\n".into(),
+    )]);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\a.rs");
+    h.key(Key::Enter, KeyMods::default());
+    // 色付けの結果を受ける
+    for _ in 0..10 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+    }
+    let scr = h.fe.screen().unwrap();
+    let row0 = scr.row_text(0);
+    let x = row0.find("fn").unwrap() as u16;
+    let kw = &scr.cell(x, 0).unwrap().style;
+    assert_eq!(kw.fg, Color::Blue, "{row0:?}");
+    assert!(kw.bold);
+    let row1 = scr.row_text(1);
+    let q = row1.find('"').unwrap() as u16;
+    assert_eq!(scr.cell(q, 1).unwrap().style.fg, Color::Green, "{row1:?}");
+    let status = h.row(9);
+    assert!(status.contains("Rust"), "{status:?}");
+    // 入力の直後も、前の色をずらして使う (色のない状態を挟まない)
+    h.key(Key::Home, KeyMods::CTRL);
+    h.typ("  ");
+    let scr = h.fe.screen().unwrap();
+    assert_eq!(scr.cell(x + 2, 0).unwrap().style.fg, Color::Blue);
+}

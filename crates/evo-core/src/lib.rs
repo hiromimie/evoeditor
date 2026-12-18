@@ -25,6 +25,7 @@ pub mod sanitize;
 mod scroll;
 pub mod search;
 pub mod settings;
+pub(crate) mod syntax;
 mod tabs;
 mod ui;
 mod workspace;

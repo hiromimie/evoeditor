@@ -68,6 +68,55 @@ pub enum ServiceEffect {
     /// これらのフォルダを再帰なしで監視する (前の指定を置き換える。04 §5.6)。
     /// 監視できない場所はシェルが外す
     Watch(Vec<PathBuf>),
+    /// 構文の色付けのスレッドへの依頼 (届いた順に処理する。04 §9.2)
+    Syntax(SyntaxRequest),
+}
+
+/// 構文の色付けのスレッドへの依頼 (04 §9.2)。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum SyntaxRequest {
+    /// 本文を解析し、範囲の色を求める
+    Update {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 言語の名前 (04 §9.1)
+        language: &'static str,
+        /// 本文の写し
+        text: Text,
+        /// 前に送った版からの変更。`None` なら全体を解析し直す
+        changes: Option<ChangeSet>,
+        /// 色を求めるバイトの範囲
+        range: std::ops::Range<usize>,
+    },
+    /// 文書の木を捨てる (閉じた、色を付けなくなった)
+    Close(DocId),
+}
+
+/// 色の付いた範囲。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyntaxSpan {
+    /// 本文のバイト範囲
+    pub range: std::ops::Range<usize>,
+    /// スタイルの名前から `syntax.` を除いたもの (`keyword`、`string.special` など)
+    pub name: std::sync::Arc<str>,
+}
+
+/// 構文の色付けの結果。
+#[derive(Debug, Clone)]
+pub struct SyntaxResult {
+    /// 文書
+    pub doc: DocId,
+    /// 元にした版番号
+    pub version: u64,
+    /// 色を求めた範囲
+    pub range: std::ops::Range<usize>,
+    /// 色の付いた範囲 (重ならず、前から順)
+    pub spans: Vec<SyntaxSpan>,
+    /// 解析を時間の上限で打ち切った (04 §9.2)
+    pub timed_out: bool,
 }
 
 /// ジョブの要求。
@@ -361,6 +410,8 @@ pub enum ServiceEvent {
         /// 種類
         kind: FileChange,
     },
+    /// 構文の色付けの結果
+    Syntax(SyntaxResult),
 }
 
 /// 監視の通知の種類 (04 §5.6)。

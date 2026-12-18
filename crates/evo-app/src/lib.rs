@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use evo_core::commands::{Keymap, Registry, UserBinding};
-use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, TimerId};
+use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, SyntaxRequest, TimerId};
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
 use evo_platform::{Dirs, FileSystem, ProcessIdentity};
 use evo_ui::{
@@ -93,6 +93,10 @@ pub struct App {
     /// ファイルの監視 (04 §5.6)。最初の依頼で作る
     watcher: Option<Box<dyn evo_platform::Watcher>>,
     watcher_tried: bool,
+    /// 構文の色付けのスレッド (04 §9)。最初の依頼で起こす
+    syntax: Option<evo_syntax::SyntaxHandle>,
+    /// 試験 (`disable_job_threads`) では、色付けをその場で行う
+    syntax_inline: Option<Box<evo_syntax::Engine>>,
 }
 
 impl std::fmt::Debug for App {
@@ -145,6 +149,8 @@ impl App {
             jobs_enabled: true,
             watcher: None,
             watcher_tried: false,
+            syntax: None,
+            syntax_inline: None,
         }
     }
 
@@ -309,6 +315,27 @@ impl App {
         }
     }
 
+    /// 構文の色付けの依頼を渡す。
+    fn syntax(&mut self, req: SyntaxRequest) {
+        if !self.jobs_enabled {
+            let e = self.syntax_inline.get_or_insert_with(Default::default);
+            if let Some(r) = e.handle(req) {
+                let _ = self.tx.send(ServiceEvent::Syntax(r));
+            }
+            return;
+        }
+        let h = self.syntax.get_or_insert_with(|| {
+            let tx = self.tx.clone();
+            let w = self.waker.clone();
+            evo_syntax::spawn(Box::new(move |r| {
+                if tx.send(ServiceEvent::Syntax(r)).is_ok() {
+                    w.wake();
+                }
+            }))
+        });
+        h.send(req);
+    }
+
     fn service(&mut self, s: ServiceEffect) {
         match s {
             ServiceEffect::Job(req) => {
@@ -340,6 +367,7 @@ impl App {
                 }
             }
             ServiceEffect::Watch(dirs) => self.watch(&dirs),
+            ServiceEffect::Syntax(req) => self.syntax(req),
             _ => {}
         }
     }

@@ -90,7 +90,8 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 9.0.0 | CC0-1.0。依存の inotify は ISC、walkdir は Unlicense/MIT。v0.2 は MSRV が 1.88 だったので 8.2.2 を使い、v0.3 で MSRV を 1.91 にして 9.0 に上げた (ADR-0054)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 構文解析 (v0.3。evo-syntax の中だけ) | tree-sitter | 0.27.3 | MIT。Rust 1.90 以上 (2026-12-18 に crates.io で確認) |
-| 文法 (v0.3) | tree-sitter-rust、-c、-cpp、-c-sharp、-python、-javascript、-typescript、-json、-toml-ng、-yaml、-md、-html、-css、-xml、-bash、-powershell | 実装のときに最新を固定 | どれも MIT (2026-12-18 に crates.io で確認)。台帳 (§3.3) にも記録する |
+| 文法 (v0.3) | tree-sitter-rust 0.24.2、-c 0.24.2、-cpp 0.23.4、-c-sharp 0.25.0、-python 0.25.0、-javascript 0.25.0、-typescript 0.23.2、-json 0.24.8、-toml-ng 0.7.0、-yaml 0.7.2、-md 0.5.4、-html 0.23.2、-css 0.25.0、-xml 0.7.0、-bash 0.25.1、-powershell 0.26.6 | 左の版 | どれも MIT (2026-12-18 に crates.io で確認)。色付けの規則 (highlights.scm) はクレートに入っているものをそのまま使うので、クレートのライセンスとして cargo-about の一覧に載る。クレートの外から写したファイルはないので、台帳 (§3.3) に足すものはない |
+| 構文解析の補助 (v0.3。evo-syntax の中だけ) | streaming-iterator | 0.1.9 | MIT OR Apache-2.0。tree-sitter の検索の結果を回すのに使う |
 | クリップボード (v0.3、Linux。evo-platform の中だけ) | arboard | 3.7.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |

@@ -87,6 +87,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
     ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.set_language", |c, r, _| c.cmd_set_language(&r.args)),
     ("view.split_down", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Vertical, e)
     }),

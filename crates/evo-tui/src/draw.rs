@@ -658,6 +658,15 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
             }
+            StatusItem::Language { name, stopped } => {
+                if *stopped {
+                    right.push(tr.tr(
+                        &Message::new("tui-status-language-stopped").arg("name", name.as_str()),
+                    ));
+                } else {
+                    right.push(name.clone());
+                }
+            }
             StatusItem::Search {
                 current,
                 total,

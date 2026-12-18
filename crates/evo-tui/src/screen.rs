@@ -442,11 +442,17 @@ mod tests {
         let c = Color::Rgb(255, 128, 0);
         assert_eq!(c.sgr(false, ColorDepth::TrueColor), "38;2;255;128;0");
         assert_eq!(c.sgr(true, ColorDepth::Ansi256), "48;5;208");
-        assert_eq!(Color::Rgb(250, 250, 250).sgr(false, ColorDepth::Ansi16), "97");
+        assert_eq!(
+            Color::Rgb(250, 250, 250).sgr(false, ColorDepth::Ansi16),
+            "97"
+        );
         assert_eq!(Color::Ansi(9).sgr(false, ColorDepth::Ansi16), "91");
         assert_eq!(Color::Gray.sgr(true, ColorDepth::Ansi16), "100");
         assert_eq!(Color::Default.sgr(false, ColorDepth::Ansi16), "39");
-        assert_eq!(Color::Rgb(128, 128, 128).sgr(false, ColorDepth::Ansi256), "38;5;244");
+        assert_eq!(
+            Color::Rgb(128, 128, 128).sgr(false, ColorDepth::Ansi256),
+            "38;5;244"
+        );
     }
 
     #[test]
