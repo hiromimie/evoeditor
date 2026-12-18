@@ -77,6 +77,8 @@ pub enum ChangeKind {
     Deleted,
     /// 追跡していない
     Untracked,
+    /// 競合している
+    Conflicted,
 }
 
 /// 1つの変更。
@@ -234,7 +236,8 @@ fn to_worktree(repo: &gix::Repository, rel: &BStr, data: &[u8]) -> Result<Vec<u8
 pub fn status(workdir: &Path) -> Result<Status> {
     let repo = open(workdir)?;
     let wd = std::path::absolute(workdir).unwrap_or_else(|_| workdir.to_path_buf());
-    let abs = |p: &BStr| wd.join(p.to_str_lossy().as_ref());
+    // 区切りを OS のものにする (ツリーや開いている文書のパスと比べる)
+    let abs = |p: &BStr| wd.join(p.to_str_lossy().replace('/', std::path::MAIN_SEPARATOR_STR));
     let mut out = Status::default();
     let iter = repo
         .status(gix::progress::Discard)
@@ -256,6 +259,7 @@ pub fn status(workdir: &Path) -> Result<Status> {
                         };
                         let kind = match status {
                             S::Change(C::Removed) => ChangeKind::Deleted,
+                            S::Conflict { .. } => ChangeKind::Conflicted,
                             S::Change(_) | S::IntentToAdd => ChangeKind::Modified,
                             _ => continue,
                         };

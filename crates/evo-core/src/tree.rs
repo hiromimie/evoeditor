@@ -1085,6 +1085,7 @@ impl Core {
         let sel = t.selected_index(&rows);
         let h = (t.rows as usize).max(1);
         let first = t.first.min(rows.len().saturating_sub(1));
+        let marks = self.git_tree_marks();
         let view = rows
             .iter()
             .enumerate()
@@ -1095,6 +1096,11 @@ impl Core {
                 name: r.name.clone(),
                 kind: r.kind.clone(),
                 selected: Some(i) == sel,
+                git: match (&marks, &r.path, &r.kind) {
+                    (Some(m), Some(p), TreeRowKind::Folder { .. }) => m.get(p, true),
+                    (Some(m), Some(p), TreeRowKind::File { .. }) => m.get(p, false),
+                    _ => None,
+                },
             })
             .collect();
         let drives = t.drives.is_some();

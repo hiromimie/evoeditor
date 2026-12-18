@@ -26,6 +26,7 @@ fn changes(v: Vec<evo_vcs::Change>) -> Vec<GitChange> {
                 evo_vcs::ChangeKind::Modified => GitChangeKind::Modified,
                 evo_vcs::ChangeKind::Deleted => GitChangeKind::Deleted,
                 evo_vcs::ChangeKind::Untracked => GitChangeKind::Untracked,
+                evo_vcs::ChangeKind::Conflicted => GitChangeKind::Conflicted,
             },
         })
         .collect()

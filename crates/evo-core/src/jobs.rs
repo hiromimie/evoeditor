@@ -302,6 +302,8 @@ pub enum GitChangeKind {
     Deleted,
     /// 追跡していない
     Untracked,
+    /// 競合している
+    Conflicted,
 }
 
 /// 1つの変更。

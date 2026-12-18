@@ -440,6 +440,7 @@ category-git = Git
 git-changes-staged = Staged Changes
 git-changes-unstaged = Changes
 git-changes-title = Git Changes ({ $branch })
+git-commit-guide = Press Ctrl+Enter to commit. Lines starting with # are left out. Hooks do not run.
 git-commit-title = Commit Message ({ $branch })
 diff-title-git-unstaged = { $path } (Index ↔ Working)
 diff-title-git-staged = { $path } (HEAD ↔ Index)

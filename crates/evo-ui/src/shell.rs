@@ -169,6 +169,25 @@ pub struct TreeRow {
     pub kind: TreeRowKind,
     /// 選んでいるか
     pub selected: bool,
+    /// Git の状態の印 (v0.4。05 §2.8)
+    pub git: Option<GitMark>,
+}
+
+/// ツリーの行の Git の状態の印 (05 §2.8)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum GitMark {
+    /// 変えた (ステージしたかを問わない)
+    Modified,
+    /// 足した (ステージした新しいファイル)
+    Added,
+    /// 追跡していない
+    Untracked,
+    /// 競合している
+    Conflicted,
+    /// フォルダの中に変更がある
+    Contains,
 }
 
 /// ドライブの種類 (06 §6.7)。

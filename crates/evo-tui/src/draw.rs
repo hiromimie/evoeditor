@@ -2,9 +2,9 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, DriveKind,
-    HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel, Segment,
-    Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind,
-    ViewId, ViewModel, WhitespaceKind,
+    GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel,
+    Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel,
+    TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -746,7 +746,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
             ),
             _ => (indent, true),
         };
-        let st = if r.selected && t.focused {
+        let mut st = if r.selected && t.focused {
             Style::reversed()
         } else if r.selected {
             Style {
@@ -761,10 +761,36 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16) {
         } else {
             Style::default()
         };
+        // Git の印: 名前の色と右端の1文字 (05 §2.8。スタイル `tree.git.*`)
+        let git = r.git.map(|g| match g {
+            GitMark::Modified => ("M", Color::Yellow, "tree.git.modified"),
+            GitMark::Added => ("A", Color::Green, "tree.git.added"),
+            GitMark::Untracked => ("?", Color::Green, "tree.git.untracked"),
+            GitMark::Conflicted => ("U", Color::Red, "tree.git.conflicted"),
+            _ => ("*", Color::Yellow, "tree.git.contains"),
+        });
+        if let Some((_, fg, name)) = git
+            && !(r.selected && t.focused)
+        {
+            st.fg = fg;
+            if let Some(ts) = scr.theme().lookup(name) {
+                ts.apply(&mut st);
+            }
+        }
         if r.selected {
             scr.fill(y, 0, width, st);
         }
-        scr.put_str(0, y, &text, st, width);
+        let end = if git.is_some() && width > 4 {
+            width - 2
+        } else {
+            width
+        };
+        scr.put_str(0, y, &text, st, end);
+        if let Some((letter, _, _)) = git
+            && width > 4
+        {
+            scr.put_str(width - 2, y, letter, st, width);
+        }
     }
 }
 

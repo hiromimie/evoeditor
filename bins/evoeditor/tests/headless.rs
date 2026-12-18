@@ -886,6 +886,13 @@ fn git_marks_changes_stage_and_commit() {
     // ブランチ名と、変えた行の印
     assert!(all.contains("git:main"), "{all}");
     assert!(all.contains("2~ TWO"), "{all}");
+    // ツリーの印
+    let row = all
+        .lines()
+        .find(|l| l.contains("a.txt"))
+        .unwrap()
+        .to_string();
+    assert!(row.contains("M │"), "{row}");
 
     // 変更の一覧から Space でステージする
     h.command("git.changes", Value::Null);
@@ -905,6 +912,11 @@ fn git_marks_changes_stage_and_commit() {
 
     // コミットのメッセージを書いて Ctrl+Enter
     h.command("git.commit", Value::Null);
+    assert!(
+        h.all().contains("# Ctrl+Enter でコミットします"),
+        "{}",
+        h.all()
+    );
     h.typ("second");
     h.key(
         Key::Enter,

@@ -440,6 +440,7 @@ category-git = Git
 git-changes-staged = ステージした変更
 git-changes-unstaged = ステージしていない変更
 git-changes-title = Git の変更 ({ $branch })
+git-commit-guide = Ctrl+Enter でコミットします。# で始まる行は入りません。フックは動きません。
 git-commit-title = コミットのメッセージ ({ $branch })
 diff-title-git-unstaged = { $path } (index と作業中の内容)
 diff-title-git-staged = { $path } (HEAD と index)

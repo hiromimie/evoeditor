@@ -446,6 +446,44 @@ impl Core {
         }
     }
 
+    /// ツリーの行の Git の印の表。リポジトリでなければ `None`。
+    pub(crate) fn git_tree_marks(&self) -> Option<TreeMarks> {
+        use evo_ui::GitMark;
+        let repo = self.git.repo.as_ref()?;
+        let info = self.git.info.as_ref()?;
+        let mut files = std::collections::HashMap::new();
+        let mut dirs = std::collections::HashSet::new();
+        let rank = |m: GitMark| match m {
+            GitMark::Conflicted => 3,
+            GitMark::Modified => 2,
+            GitMark::Added => 1,
+            _ => 0,
+        };
+        let changes = info.staged.iter().map(|c| (c, true));
+        for (c, staged) in changes.chain(info.unstaged.iter().map(|c| (c, false))) {
+            let mark = match (c.kind, staged) {
+                (GitChangeKind::Deleted, _) => None,
+                (GitChangeKind::Conflicted, _) => Some(GitMark::Conflicted),
+                (GitChangeKind::Untracked, _) => Some(GitMark::Untracked),
+                (GitChangeKind::Added, true) => Some(GitMark::Added),
+                _ => Some(GitMark::Modified),
+            };
+            if let Some(m) = mark {
+                let e = files.entry(c.path.clone()).or_insert(m);
+                if rank(m) > rank(*e) {
+                    *e = m;
+                }
+            }
+            // 消したファイルも、フォルダには変更として示す
+            for a in c.path.ancestors().skip(1) {
+                if !a.starts_with(&repo.workdir) || !dirs.insert(a.to_path_buf()) {
+                    break;
+                }
+            }
+        }
+        Some(TreeMarks { files, dirs })
+    }
+
     /// 状態表示のブランチ名。
     pub(crate) fn git_branch(&self) -> Option<String> {
         use crate::jobs::GitHead;
@@ -464,6 +502,26 @@ fn kind_letter(k: GitChangeKind) -> char {
         GitChangeKind::Modified => 'M',
         GitChangeKind::Deleted => 'D',
         GitChangeKind::Untracked => '?',
+        GitChangeKind::Conflicted => 'U',
+    }
+}
+
+/// ツリーの行の Git の印を引く表 (05 §2.8)。
+pub(crate) struct TreeMarks {
+    files: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
+    dirs: std::collections::HashSet<PathBuf>,
+}
+
+impl TreeMarks {
+    /// その行の印。
+    pub(crate) fn get(&self, path: &Path, is_dir: bool) -> Option<evo_ui::GitMark> {
+        if is_dir {
+            self.dirs
+                .contains(path)
+                .then_some(evo_ui::GitMark::Contains)
+        } else {
+            self.files.get(path).copied()
+        }
     }
 }
 
@@ -797,15 +855,30 @@ impl Core {
             .values()
             .find(|d| matches!(d.git_doc, Some(GitDoc::Commit)))
             .map(|d| d.id);
+        let fresh = existing.is_none();
         let doc = self.git_tab(existing);
         let title = Message::new("git-commit-title").arg(
             "branch",
             self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
         );
+        // 先頭の案内 (`#` で始まる行はコミットに入れない)
+        let guide = self
+            .labels
+            .get("git-commit-guide")
+            .cloned()
+            .unwrap_or_else(|| "Ctrl+Enter: commit. Hooks do not run.".into());
         if let Some(d) = self.docs.get_mut(&doc) {
             d.git_doc = Some(GitDoc::Commit);
             d.diff_title = Some(title);
             d.eol = evo_text::Eol::Lf;
+            if fresh {
+                d.set_text(evo_text::Text::from_str(&format!("\n# {guide}\n")));
+            }
+        }
+        if fresh {
+            for v in self.views.values_mut().filter(|v| v.doc == doc) {
+                v.selection = Selection::point(0);
+            }
         }
         self.notice_info(Message::new("notice-git-commit-hint"));
         self.git_refresh_status();
@@ -822,7 +895,9 @@ impl Core {
             return;
         }
         let message = d.text.to_string_lossless().replace("\r\n", "\n");
-        let message = message.trim_end();
+        let message: Vec<&str> = message.lines().filter(|l| !l.starts_with('#')).collect();
+        let message = message.join("\n");
+        let message = message.trim();
         if message.trim().is_empty() {
             self.info("notice-git-empty-message");
             return;
