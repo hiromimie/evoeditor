@@ -244,10 +244,14 @@ impl Engine {
                 if byte >= text.len_bytes() {
                     return std::borrow::Cow::Borrowed(&[]);
                 }
+                // Bash では ASCII でない文字を `x` に見せるので、文字の途中を求められることがある。
+                // そのときは文字の頭から塊を取り、求められた位置から返す
+                let start = floor_boundary(text, byte);
                 let chunk = text
-                    .chunks(byte..text.len_bytes())
+                    .chunks(start..text.len_bytes())
                     .next()
                     .map_or(&[][..], str::as_bytes);
+                let chunk = chunk.get(byte - start..).unwrap_or(&[]);
                 if mask && !chunk.is_ascii() {
                     let masked: Vec<u8> = chunk
                         .iter()
@@ -316,6 +320,24 @@ fn input_edits(old: &Text, cs: &ChangeSet) -> Vec<InputEdit> {
         .collect()
 }
 
+/// `at` 以下で一番近い文字の境目。
+fn floor_boundary(text: &Text, mut at: usize) -> usize {
+    at = at.min(text.len_bytes());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// `at` 以上で一番近い文字の境目。
+fn ceil_boundary(text: &Text, mut at: usize) -> usize {
+    at = at.min(text.len_bytes());
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    at
+}
+
 /// 範囲の色を求める。入れ子の内側と、同じ範囲なら先に書いた規則を優先する。
 fn highlight(
     cursor: &mut QueryCursor,
@@ -330,7 +352,13 @@ fn highlight(
     // (始まり, 終わり, 規則の番号, 名前の番号)
     let mut caps: Vec<(usize, usize, usize, u16)> = Vec::new();
     cursor.set_byte_range(range.clone());
-    let provider = |node: tree_sitter::Node<'_>| text.chunks(node.byte_range()).map(str::as_bytes);
+    // Bash では ASCII でない文字を `x` に見せて解析するので (`compute`)、節の範囲が文字の
+    // 途中で切れることがある。範囲は文字の境目まで広げて使う
+    let provider = |node: tree_sitter::Node<'_>| {
+        let r = node.byte_range();
+        text.chunks(floor_boundary(text, r.start)..ceil_boundary(text, r.end))
+            .map(str::as_bytes)
+    };
     let mut matches = cursor.matches(&cfg.query, tree.root_node(), provider);
     while let Some(m) = matches.next() {
         for c in m.captures() {
@@ -338,6 +366,7 @@ fn highlight(
                 continue;
             };
             let r = c.node.byte_range();
+            let r = floor_boundary(text, r.start)..ceil_boundary(text, r.end);
             let (s, e) = (r.start.max(range.start), r.end.min(range.end));
             if s < e {
                 caps.push((s, e, m.pattern_index, name));

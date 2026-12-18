@@ -473,3 +473,37 @@ fn lite_requests_use_line_lexer() {
     e.handle(SyntaxRequest::Close(DocId(1)));
     assert!(e.is_empty());
 }
+
+/// fuzz で見つかった例: Bash で、文法が ASCII でない文字の途中の位置を読みに来る。
+#[test]
+fn bash_reads_inside_multibyte_char() {
+    let src = "\0\0sc\n\r\\\r\u{FFFD}>";
+    let _ = colors("bash", src);
+    let _ = colors("bash", "a\r\\\r日本語 {\n");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 5_000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
+
+    /// Bash は ASCII でない文字を隠して解析するので、隠した文字と記号を並べても止まらず、
+    /// 色の範囲は文字の境目にある。
+    #[test]
+    fn bash_masked_text_never_panics(
+        parts in prop::collection::vec(
+            prop::sample::select(&[
+                "\0", "s", "c", "\n", "\r", "\\", "\u{FFFD}", ">", "<", "{", "}", "$", "'", "\"",
+                "#", "日本", "é", " ", "(", ")", "=", ";", "`",
+            ][..]),
+            0..30,
+        ),
+    ) {
+        let src: String = parts.concat();
+        for s in colors("bash", &src) {
+            prop_assert!(src.is_char_boundary(s.range.start) && src.is_char_boundary(s.range.end));
+        }
+    }
+}
