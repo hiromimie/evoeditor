@@ -69,3 +69,18 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 - [x] 自動: ISO-2022-JP のファイルを開いて、編集して元に戻して保存するとバイト列が同じ (`iso_2022_jp_roundtrips`)。
 - [x] 自動: `--encoding shift_jis` で、判定をせずに開き、同じ文字コードで保存する (`encoding_option_skips_detection`)。
 - [x] 自動: 判定が確かでないとき (非 ASCII の文字が少ない) に、状態表示と知らせで伝える (`low_confidence_is_reported`)。
+
+## 7. Linux (v0.3、06 §9、ADR-0054)
+
+配布の tar.gz を展開して確かめる。端末は GNOME Terminal、Konsole、WezTerm、kitty、Alacritty、tmux の中、Windows Terminal の中の WSL。
+
+- [x] 自動: 設定が `$XDG_CONFIG_HOME/evoeditor/`、スワップと印が `$XDG_STATE_HOME/evoeditor/` にでき、フォルダは 0700、スワップのファイルは 0600 (evo-platform と evo-app の試験)。
+- [x] 自動: プロセスの識別が `/proc/<pid>/stat` の起動時刻を使い、番号が同じでも起動時刻が違えば動いていないと判断する (`identity_uses_start_time`)。
+- [ ] 手: 実行ファイルの隣に `evoeditor-config/` を作ると、そこを設定に使う (ポータブル)。理由: 実行ファイルの場所は配布物を展開してしか確かめにくい。
+- [ ] 手: 端末のウィンドウを閉じる (SIGHUP) と `kill` (SIGTERM) で、渡し済みのスワップが書き終わり、次の起動で復元できる。端末の表示も元に戻る。理由: 端末ごとに閉じ方が違う。
+- [ ] 手: 画面のある環境 (X11、Wayland) で、ほかのアプリとコピーと貼り付けをやり取りできる。理由: デスクトップが要る。
+- [ ] 手: SSH の中 (画面なし) で、コピーした内容が OSC 52 で手元の端末のクリップボードに入る (WezTerm、kitty、Windows Terminal など)。tmux の中では `set -g set-clipboard on` が要る。理由: 端末ごとに OSC 52 の扱いが違う。
+- [ ] 手: kitty と WezTerm で Ctrl+Shift+P がコマンドパレットを開く (キーを区別して送る拡張)。終わった後のシェルでキーが普通に動く。理由: 端末の拡張の対応が要る。
+- [ ] 手: パーミッション 0600 や他人の所有のファイル (sudo で開く場合) を保存して、パーミッションと所有者が変わらない。シンボリックリンクを開いて保存すると、リンクの先が書き換わり、リンクはそのまま残る。理由: 所有者を変えるには root が要る。
+- [ ] 手: NFS や sshfs の上のファイルは監視せず、画面に戻ったときと保存の直前に確かめる。理由: ネットワークの共有が要る。
+- [ ] 手: tmux の中で Ctrl+B が tmux に取られることを README のとおりに案内できている。

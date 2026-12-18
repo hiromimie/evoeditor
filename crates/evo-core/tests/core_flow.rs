@@ -245,14 +245,14 @@ fn save_flow_records_history_position() {
     // 名前がないので、名前を付けて保存の欄が出る
     assert!(H::jobs(&out).is_empty());
     assert!(h.core.shell().input.is_some());
-    h.typ("C:\\x\\a.txt");
+    h.typ(&wp("C:\\x\\a.txt"));
     let out = h.key(KeyCode::Enter, Modifiers::NONE);
     let jobs = H::jobs(&out);
     assert_eq!(jobs.len(), 1);
     let JobKind::Save(req) = &jobs[0].kind else {
         panic!("保存のジョブ");
     };
-    assert_eq!(req.path, PathBuf::from("C:\\x\\a.txt"));
+    assert_eq!(req.path, PathBuf::from(wp("C:\\x\\a.txt")));
     assert_eq!(req.text.to_string_lossless(), "hello");
     // 保存中に編集を続ける
     h.now += Duration::from_secs(2);
@@ -277,7 +277,7 @@ fn second_save_waits_for_first() {
     let mut h = H::new();
     h.cmd_args(
         "file.save_as",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let first = H::jobs(&h.effects.clone()).pop().unwrap();
     h.effects.clear();
@@ -303,7 +303,7 @@ fn quit_asks_and_failed_save_keeps_running() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("abc"));
@@ -335,18 +335,18 @@ fn open_missing_file_is_new_and_binary_asks() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\new.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\new.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, JobOutcome::LoadFailed(LoadError::NotFound));
     let d = h.core.document(h.core.main_document()).unwrap();
-    assert_eq!(d.path, Some(PathBuf::from("C:\\new.txt")));
+    assert_eq!(d.path, Some(PathBuf::from(wp("C:\\new.txt"))));
     assert!(!d.is_loading());
 
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\b.bin"))]),
+        Value::object([("path", Value::from(&*wp("C:\\b.bin")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, JobOutcome::LoadFailed(LoadError::Binary));
@@ -364,7 +364,7 @@ fn loading_is_read_only_and_save_is_refused() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.send(CoreEvent::Service(ServiceEvent::Progress {
@@ -389,7 +389,7 @@ fn set_eol_align_is_one_undo() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("a\r\nb\nc\rd"));
@@ -406,7 +406,7 @@ fn reload_applies_minimal_changes_and_is_undoable() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("a\nb\nc\n"));
@@ -534,7 +534,7 @@ fn swap_timer_writes_after_idle_and_save_deletes() {
     let mut h = H::new();
     h.cmd_args(
         "file.save_as",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let save = H::jobs(&h.effects).pop().unwrap();
     h.done(
@@ -582,7 +582,7 @@ fn excluded_files_get_no_swap() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\p\\.env"))]),
+        Value::object([("path", Value::from(&*wp("C:\\p\\.env")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("KEY=1"));
@@ -650,7 +650,7 @@ fn diff_view_is_read_only_and_closes() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("a\nb\n"));
@@ -693,11 +693,11 @@ fn tab_count(h: &H) -> usize {
 #[test]
 fn tabs_open_switch_and_close() {
     let mut h = H::new();
-    let a = open(&mut h, "C:\\a.txt", false);
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
     h.done(&a, loaded("aaa"));
     // 手つかずの空の文書は使い回す
     assert_eq!(tab_count(&h), 1);
-    let b = open(&mut h, "C:\\b.txt", false);
+    let b = open(&mut h, &wp("C:\\b.txt"), false);
     h.done(&b, loaded("bbb"));
     assert_eq!(tab_count(&h), 2);
     assert_eq!(h.text(), "bbb");
@@ -705,7 +705,7 @@ fn tabs_open_switch_and_close() {
     let jobs = H::jobs(&h.effects).len();
     h.cmd_args(
         "file.open",
-        Value::object([("path", Value::from("C:\\a.txt"))]),
+        Value::object([("path", Value::from(&*wp("C:\\a.txt")))]),
     );
     assert_eq!(H::jobs(&h.effects).len(), jobs);
     assert_eq!(h.text(), "aaa");
@@ -727,8 +727,8 @@ fn tabs_open_switch_and_close() {
 #[test]
 fn background_load_goes_to_its_document() {
     let mut h = H::new();
-    let a = open(&mut h, "C:\\a.txt", false);
-    let b = open(&mut h, "C:\\b.txt", true);
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
+    let b = open(&mut h, &wp("C:\\b.txt"), true);
     assert_ne!(a.doc, b.doc);
     // 後ろのタブの結果が先に届いても、前のタブには入らない
     h.done(&b, loaded("bbb"));
@@ -743,7 +743,7 @@ fn background_load_goes_to_its_document() {
 #[test]
 fn split_shares_document_and_close_pane() {
     let mut h = H::new();
-    let a = open(&mut h, "C:\\a.txt", false);
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
     h.done(&a, loaded("aaa"));
     let first = h.core.focused_pane();
     h.cmd("view.split_right");
@@ -767,7 +767,7 @@ fn split_shares_document_and_close_pane() {
 #[test]
 fn quit_asks_for_each_modified_document() {
     let mut h = H::new();
-    let a = open(&mut h, "C:\\a.txt", false);
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
     h.done(&a, loaded("aaa"));
     h.typ("x");
     h.cmd("file.new");
@@ -894,7 +894,7 @@ fn diff_of(h: &mut H, before: &str) {
 #[test]
 fn diff_side_by_side_hunks_and_revert() {
     let mut h = H::new();
-    let a = open(&mut h, "C:\\a.txt", false);
+    let a = open(&mut h, &wp("C:\\a.txt"), false);
     let saved = "one\ntwo\nthree\nfour\n";
     h.done(&a, loaded(saved));
     // 2行目を変え、4行目の後ろに足す
@@ -1258,4 +1258,74 @@ fn ctrl_pageup_after_new_tab() {
         },
     );
     assert_eq!(h.text(), "two");
+}
+
+/// 試験のパスを OS の書き方にする (`C:\x\a.txt` は Linux では `/x/a.txt`)。
+fn wp(s: &str) -> String {
+    if cfg!(windows) {
+        s.to_string()
+    } else {
+        s.replacen("C:\\", "/", 1).replace('\\', "/")
+    }
+}
+
+#[test]
+fn language_settings_apply_to_the_document() {
+    // 06 §6.5: 言語ごとの設定がユーザーの設定に勝つ
+    let mut s = Settings::default();
+    s.languages.insert(
+        "rust".into(),
+        evo_core::settings::LanguageSettings {
+            insert_spaces: Some(true),
+            wrap: Some(true),
+            eol_default: Some(evo_text::Eol::Lf),
+            ..Default::default()
+        },
+    );
+    let mut h = H::with(s);
+    let load = open(&mut h, &wp("C:\\src\\main.rs"), false);
+    h.done(&load, loaded("fn main() {}"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language.map(|l| l.id), Some("rust"));
+    h.cmd("cursor.doc_end");
+    h.key(KeyCode::Tab, Modifiers::NONE);
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert!(
+        d.text.to_string_lossless().ends_with("}    "),
+        "空白を入れる"
+    );
+    // 改行のない文書の改行は言語ごとの既定
+    assert_eq!(d.eol, evo_text::Eol::Lf);
+
+    // 言語の決まらない文書はユーザーの設定 (タブ)
+    let load = open(&mut h, &wp("C:\\src\\notes.txt"), false);
+    h.done(&load, loaded("x"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language, None);
+    h.cmd("cursor.doc_end");
+    h.key(KeyCode::Tab, Modifiers::NONE);
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.text.to_string_lossless(), "x\t");
+
+    // 1行目の #! で決まる
+    let load = open(&mut h, &wp("C:\\src\\run"), false);
+    h.done(&load, loaded("#!/usr/bin/env python3\nprint(1)\n"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language.map(|l| l.id), Some("python"));
+}
+
+#[test]
+fn settings_open_loads_config_file() {
+    let mut h = H::new();
+    h.core
+        .set_config_dir(PathBuf::from(wp("C:\\app\\evoeditor-config")));
+    let out = h.cmd("settings.open");
+    let jobs = H::jobs(&out);
+    let JobKind::Load(req) = &jobs[0].kind else {
+        panic!("読み込みのジョブ");
+    };
+    assert_eq!(
+        req.path,
+        PathBuf::from(wp("C:\\app\\evoeditor-config\\config.toml"))
+    );
 }

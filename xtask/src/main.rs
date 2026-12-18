@@ -157,6 +157,30 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "evo-encoding",
             ][..],
         ),
+        (
+            "evo-workspace",
+            &[
+                "evo-text",
+                "evo-ui",
+                "evo-platform",
+                "evo-layout",
+                "evo-diff",
+                "evo-encoding",
+                "evo-core",
+            ][..],
+        ),
+        (
+            "evo-syntax",
+            &[
+                "evo-text",
+                "evo-ui",
+                "evo-platform",
+                "evo-layout",
+                "evo-diff",
+                "evo-encoding",
+                "evo-core",
+            ][..],
+        ),
         ("evo-app", LAYER0_3),
         // evo-layout を切り出すまでは evo-text の layout モジュールを使う (02 §1.2)。
         (

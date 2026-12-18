@@ -1,4 +1,4 @@
-//! Windows 以外の端末 (crossterm)。v0.1 は型を検査するためだけに置く (06 §9)。
+//! Windows 以外の端末 (crossterm。06 §9.2)。
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -13,7 +13,14 @@ use crate::terminal::{
 pub(crate) struct CtTerminal {
     active: bool,
     taken: bool,
+    /// キーを区別して送る拡張 (kitty の方式) を有効にした
+    enhanced: bool,
 }
+
+/// キーを区別して送る拡張を有効にする列 (DISAMBIGUATE_ESCAPE_CODES を積む)。
+const PUSH_KEYS: &str = "\u{1b}[>1u";
+/// 積んだ拡張を戻す列。
+const POP_KEYS: &str = "\u{1b}[<1u";
 
 impl CtTerminal {
     pub(crate) fn open() -> io::Result<Self> {
@@ -21,8 +28,15 @@ impl CtTerminal {
         let mut t = Self {
             active: true,
             taken: false,
+            enhanced: false,
         };
         t.write_all(ENTER_SEQ.as_bytes())?;
+        // 代替画面に入ってから積む。代替画面と通常の画面は積み方を別に持つので、
+        // 異常終了で戻せなくても、代替画面を出れば元に戻る (05 §3.3、06 §9.2)
+        if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
+            t.write_all(PUSH_KEYS.as_bytes())?;
+            t.enhanced = true;
+        }
         Ok(t)
     }
 }
@@ -49,6 +63,9 @@ impl Terminal for CtTerminal {
     fn restore(&mut self) {
         if self.active {
             self.active = false;
+            if self.enhanced {
+                let _ = self.write_all(POP_KEYS.as_bytes());
+            }
             let _ = self.write_all(LEAVE_SEQ.as_bytes());
             let _ = crossterm::terminal::disable_raw_mode();
         }

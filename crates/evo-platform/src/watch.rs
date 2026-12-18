@@ -117,7 +117,7 @@ impl Watcher for OsWatcher {
 }
 
 /// 監視できる場所か。ネットワークドライブ、WSL の DrvFs (UNC で見える)、取り外せるドライブは
-/// 監視しない (04 §5.6)。そこは画面に戻ったときと保存の直前だけ確かめる。
+/// 監視しない (04 §5.6)。Linux では NFS、SMB、FUSE (sshfs など)、9P などを監視しない (06 §9.2)。そこは画面に戻ったときと保存の直前だけ確かめる。
 pub fn watchable(path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -125,8 +125,7 @@ pub fn watchable(path: &Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
-        true
+        !crate::unix_sys::is_network_fs(path)
     }
 }
 

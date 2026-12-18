@@ -48,6 +48,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
     ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
+    ("file.open_folder", |c, r, _| c.cmd_open_folder(&r.args)),
     ("file.reload", |c, _, _| c.cmd_reload()),
     ("file.reopen_with_encoding", |c, r, e| {
         c.cmd_reopen_with_encoding(&r.args, e)
@@ -78,6 +79,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
     }),
+    ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),
@@ -86,6 +88,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
     ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.set_language", |c, r, _| c.cmd_set_language(&r.args)),
     ("view.split_down", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Vertical, e)
     }),
@@ -104,6 +107,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
+    ("tree.", |c, r, e| c.tree_command(&r.id, e)),
 ];
 
 /// 組み込みのコマンドの実行の関数を引く。
@@ -162,6 +166,12 @@ impl Core {
         }
         if !self.search.query.pattern.is_empty() {
             c = c.and(Conditions::SEARCHING);
+        }
+        if self.tree.is_some() {
+            c = c.and(Conditions::HAS_TREE);
+        }
+        if self.panes.len() > 1 || self.tree_shown() {
+            c = c.and(Conditions::CAN_FOCUS_STEP);
         }
         c
     }

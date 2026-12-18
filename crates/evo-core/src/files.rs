@@ -23,6 +23,14 @@ pub const LONG_LINE_BYTES: usize = 100_000;
 impl Core {
     // ---- 開く (04 §8.3) ----
 
+    /// 設定ファイルをタブで開く (`settings.open`。06 §6.5)。
+    pub(crate) fn cmd_open_settings(&mut self, env: &Env<'_>) {
+        let Some(dir) = self.config_dir.clone() else {
+            return;
+        };
+        self.request_open(dir.join("config.toml"), None, false, env);
+    }
+
     pub(crate) fn cmd_open(&mut self, args: &Value, env: &Env<'_>) {
         let enc = args
             .get("encoding")
@@ -137,7 +145,9 @@ impl Core {
     fn apply_loaded(&mut self, l: Loaded) {
         let max_entries = self.settings.undo_max_entries;
         let max_bytes = self.settings.undo_max_bytes;
-        let default_eol = self.settings.eol_default;
+        let main = self.main_id();
+        let lang = self.language_for(&self.docs[&main], &l.text);
+        let default_eol = self.settings.for_language(lang.map(|x| x.id)).eol_default;
         let large =
             l.text.len_bytes() > crate::LARGE_FILE_BYTES || l.max_line_len > LONG_LINE_BYTES;
         let roundtrip = l
@@ -152,6 +162,7 @@ impl Core {
         d.record = Some(l.record);
         d.low_confidence = l.low_confidence;
         d.state = DocState::Ready;
+        d.syntax.too_large = large;
         d.ignored_external = None;
         d.read_only = if let Some((line, column)) = roundtrip {
             Some(ReadOnly::RoundTrip { line, column })
@@ -160,7 +171,7 @@ impl Core {
         } else {
             None
         };
-        let main = self.main_id();
+        self.set_language(main, lang);
         for v in self.views.values_mut().filter(|v| v.doc == main) {
             v.selection = Selection::point(0);
             v.scroll_line = 0;
@@ -197,6 +208,10 @@ impl Core {
                 d.state = DocState::Ready;
                 d.set_text(Text::new());
                 d.record = None;
+                let id = d.id;
+                self.detect_language(id);
+                let eol = self.doc_settings(&self.docs[&id]).eol_default;
+                self.docs.get_mut(&id).expect("ある").eol = eol;
                 self.notice_info(Message::new("notice-new-file").arg("path", name));
             }
             LoadError::Binary => {
@@ -234,6 +249,25 @@ impl Core {
                 d.read_only = Some(ReadOnly::LoadAborted);
                 self.warn(Message::new("notice-load-changed").arg("path", name));
             }
+            LoadError::IsDirectory if path.is_some() => {
+                // フォルダはツリーの根にする (04 §8.3、ADR-0054)。空になったタブは、
+                // 区画にほかのタブがあれば閉じる
+                self.reset_failed_load();
+                let id = self.main_id();
+                let extra: Vec<evo_ui::ViewId> = self
+                    .panes
+                    .values()
+                    .filter(|p| p.tabs.len() > 1)
+                    .flat_map(|p| p.tabs.iter().copied())
+                    .filter(|v| self.views.get(v).is_some_and(|v| v.doc == id))
+                    .collect();
+                for v in extra {
+                    self.close_view(v);
+                }
+                if let Some(p) = path {
+                    self.open_folder(p);
+                }
+            }
             other => {
                 self.reset_failed_load();
                 let m = match other {
@@ -260,6 +294,8 @@ impl Core {
         d.path = None;
         d.set_text(Text::new());
         d.record = None;
+        let id = d.id;
+        self.detect_language(id);
     }
 
     // ---- 保存 (04 §5) ----
@@ -406,6 +442,7 @@ impl Core {
         }
         let id = d.id;
         if renamed {
+            self.detect_language(id);
             // 名前を付けて保存したら、古いスワップを消す
             self.delete_swap(id, u64::MAX);
         } else {
@@ -414,7 +451,20 @@ impl Core {
         for n in s.notes {
             self.notify(n);
         }
-        self.notice_info(Message::new("notice-saved"));
+        let in_config = match (&self.config_dir, &self.docs[&id].path) {
+            (Some(dir), Some(p)) => p.parent().is_some_and(|parent| {
+                same_path(parent, dir)
+                    || (parent.file_name().is_some_and(|n| n == "themes")
+                        && parent.parent().is_some_and(|pp| same_path(pp, dir)))
+            }),
+            _ => false,
+        };
+        if in_config {
+            // 設定は動作中に読み直さない (06 §6.5)
+            self.notice_info(Message::new("notice-settings-restart"));
+        } else {
+            self.notice_info(Message::new("notice-saved"));
+        }
         match then {
             Some(AfterSave::Quit) => {
                 self.quit(env);
@@ -796,7 +846,7 @@ impl Core {
         let Some(measure) = env.layout.cells() else {
             return;
         };
-        let opts = self.display_options();
+        let opts = self.display_options_of(&self.docs[&doc]);
         let text = self.docs[&doc].text.clone();
         self.start_job(
             doc,
@@ -851,6 +901,7 @@ impl Core {
     /// 監視の通知 (04 §5.6)。同じ文書への通知は、最後の通知から少し待って1回だけ確かめる。
     pub(crate) fn file_changed(&mut self, path: Option<PathBuf>, kind: FileChange, env: &Env<'_>) {
         let all = kind == FileChange::Overflow || path.is_none();
+        self.tree_file_changed(if all { None } else { path.as_deref() });
         let ids: Vec<DocId> = self
             .docs
             .values()
@@ -876,6 +927,9 @@ impl Core {
             .filter_map(|d| d.path.as_deref()?.parent().map(Path::to_path_buf))
             .filter(|p| !p.as_os_str().is_empty())
             .collect();
+        if let Some(t) = &self.tree {
+            dirs.extend(t.watched_dirs());
+        }
         dirs.sort();
         dirs.dedup();
         if dirs != self.watched {
@@ -893,6 +947,7 @@ impl Core {
                 self.with_doc(id, |c| c.confirm_external(stamp));
             }
         }
+        self.sync_syntax();
     }
 
     fn external_checked(&mut self, s: ExternalState) {
@@ -1160,6 +1215,11 @@ impl Core {
         if let Some(j) = d.count_job {
             self.cancel_job(j);
         }
+        if d.syntax.is_sent() {
+            self.emit(ServiceEffect::Syntax(crate::jobs::SyntaxRequest::Close(
+                doc,
+            )));
+        }
         // 目印づくりは本文の写しを持つので、すぐ止めてメモリを返す (NFR-206)
         let marks: Vec<JobId> = self
             .jobs
@@ -1256,7 +1316,7 @@ impl Core {
             (JobPurpose::Marks(_, opts), JobOutcome::Marks(marks)) => {
                 let d = &self.docs[&doc];
                 // 作っている間に編集されたか、表示の設定が変わったら捨てる
-                if d.version == version && opts == self.display_options() {
+                if d.version == version && opts == self.display_options_of(d) {
                     let mut c = d.cols(&opts);
                     for m in marks {
                         c.insert(m);
@@ -1451,12 +1511,15 @@ impl Core {
         };
         self.close_diff(env);
         self.replace_main_document();
-        let default_eol = self.settings.eol_default;
         let counts = text.count_eols();
         let d = self.main_mut();
         d.set_text(text);
         d.version += 1;
         d.path = original;
+        let id = d.id;
+        self.detect_language(id);
+        let default_eol = self.doc_settings(&self.docs[&id]).eol_default;
+        let d = self.main_mut();
         d.record = original_record;
         d.encoding = meta.encoding;
         d.bom = meta.bom;

@@ -204,6 +204,24 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         _ => None,
     });
     inline.hash(&mut hasher);
+    // 構文の色 (04 §9)。差分のビューでは付けない
+    let spans: &[crate::jobs::SyntaxSpan] = if c.doc.diff_lines.is_none() {
+        let all = &c.doc.syntax.spans;
+        let lo = all.partition_point(|x| x.range.end <= from);
+        let hi = all.partition_point(|x| x.range.start < end.max(from + 1));
+        &all[lo..hi.max(lo)]
+    } else {
+        &[]
+    };
+    for s in spans {
+        (
+            s.range.start.saturating_sub(from),
+            s.range.end - s.range.start,
+        )
+            .hash(&mut hasher);
+        s.name.hash(&mut hasher);
+    }
+    let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
     layout_range(text, from..end, r.from_col, &opts, m, |g| {
@@ -219,6 +237,14 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         }
         let range = g.start..g.start + g.len;
         let mut decos = Vec::new();
+        while span_i < spans.len() && spans[span_i].range.end <= range.start {
+            span_i += 1;
+        }
+        if let Some(s) = spans.get(span_i)
+            && s.range.start <= range.start
+        {
+            decos.push(Decoration::Syntax(s.name.to_string()));
+        }
         if sel
             .ranges()
             .iter()
@@ -373,7 +399,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         return ViewModel::default();
     };
     let text = &doc.text;
-    let opts = core.display_options();
+    let opts = core.display_options_of(doc);
     let m = env.layout.measure();
     let total = text.len_lines();
     let first = view.scroll_line.min(total.saturating_sub(1));
@@ -554,6 +580,14 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
             items.push(StatusItem::Modified);
         }
     }
+    if doc.diff_title.is_none()
+        && let Some((name, stopped)) = core.syntax_status(main)
+    {
+        items.push(StatusItem::Language {
+            name: name.to_string(),
+            stopped,
+        });
+    }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),
         bom: main.bom,
@@ -585,7 +619,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     let head = view.selection.primary().head.min(doc.text.len_bytes());
     let line = doc.text.line_of(head) as u64 + 1;
     let column = doc
-        .cols(&core.display_options())
+        .cols(&core.display_options_of(doc))
         .graphemes_mut(&doc.text, head)
         + 1;
     items.push(StatusItem::Position { line, column });
@@ -600,6 +634,12 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::OpenPath => "input-title-open",
         InputKind::SavePath => "input-title-save-as",
         InputKind::DiffPath => "input-title-diff",
+        InputKind::FolderPath => "input-title-open-folder",
+        InputKind::Name => match &i.purpose {
+            crate::ui::InputPurpose::TreeNew { folder: true, .. } => "input-title-new-folder",
+            crate::ui::InputPurpose::TreeRename(_) => "input-title-rename",
+            _ => "input-title-new-file",
+        },
         InputKind::Encoding => match i.purpose {
             crate::ui::InputPurpose::Reopen => "input-title-reopen",
             _ => "input-title-save-encoding",
@@ -855,5 +895,6 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         notice: core.notice.clone(),
         menu: menu_model(core),
         help: help_model(core),
+        tree: core.tree_model(),
     }
 }

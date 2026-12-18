@@ -10,6 +10,8 @@ pub mod watch;
 
 #[cfg(not(windows))]
 mod unix;
+#[cfg(not(windows))]
+mod unix_sys;
 #[cfg(windows)]
 mod win;
 
@@ -20,7 +22,8 @@ pub use win::pty::Pty;
 use std::path::{Path, PathBuf};
 
 pub use fs::{
-    FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle, now_file_time,
+    DirEntry, FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle,
+    now_file_time,
 };
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
@@ -39,7 +42,7 @@ pub trait Clipboard: Send {
 #[derive(Debug, Default)]
 pub struct OsClipboard {
     #[cfg(not(windows))]
-    mem: String,
+    inner: unix_sys::Clip,
 }
 
 impl OsClipboard {
@@ -57,21 +60,19 @@ impl Clipboard for OsClipboard {
         }
         #[cfg(not(windows))]
         {
-            Some(self.mem.clone())
+            self.inner.get()
         }
     }
 
     fn set(&mut self, text: &str) -> bool {
-        // クリップボードの改行は CRLF が慣例 (06 §5)
-        let crlf = to_crlf(text);
+        // クリップボードの改行は、Windows は CRLF、ほかは LF が慣例 (06 §5、§9.2)
         #[cfg(windows)]
         {
-            win::clipboard::set(&crlf)
+            win::clipboard::set(&to_crlf(text))
         }
         #[cfg(not(windows))]
         {
-            self.mem = crlf;
-            true
+            self.inner.set(&to_lf(text))
         }
     }
 }
@@ -95,6 +96,11 @@ pub fn to_crlf(text: &str) -> String {
     out
 }
 
+/// 改行を LF にそろえる。
+pub fn to_lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// 置き場所 (06 §6.1、ADR-0038、ADR-0041)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dirs {
@@ -106,17 +112,41 @@ pub struct Dirs {
 
 impl Dirs {
     /// 製品の名前から決める (`evoeditor` か `evoeditor-pro`)。
+    ///
+    /// Windows は実行ファイルの隣の `<product>-config\` と `%LOCALAPPDATA%\<product>\` (ADR-0041)。
+    /// Linux は、実行ファイルの隣に `<product>-config/` があればそこ (ポータブル)、なければ
+    /// `$XDG_CONFIG_HOME/<product>/`。PC ごとの場所は `$XDG_STATE_HOME/<product>/` (06 §9.1)。
     pub fn detect(product: &str) -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
         let dir = exe.parent()?.to_path_buf();
-        let config = dir.join(format!("{product}-config"));
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("XDG_STATE_HOME").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+        let portable = dir.join(format!("{product}-config"));
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let home = || var("HOME");
+        if cfg!(windows) {
+            let base = var("LOCALAPPDATA")?;
+            return Some(Self {
+                config: portable,
+                local: base.join(product),
+            });
+        }
+        let config = if portable.is_dir() {
+            portable
+        } else {
+            var("XDG_CONFIG_HOME")
+                .filter(|p| p.is_absolute())
+                .or_else(|| home().map(|h| h.join(".config")))?
+                .join(product)
+        };
+        let state = var("XDG_STATE_HOME")
+            .filter(|p| p.is_absolute())
+            .or_else(|| home().map(|h| h.join(".local/state")))?;
         Some(Self {
             config,
-            local: base.join(product),
+            local: state.join(product),
         })
     }
 
@@ -184,10 +214,8 @@ impl ProcessIdentity {
         }
         #[cfg(not(windows))]
         {
-            Self {
-                pid: std::process::id(),
-                created: 0,
-            }
+            let (pid, created) = unix_sys::current();
+            Self { pid, created }
         }
     }
 
@@ -199,7 +227,7 @@ impl ProcessIdentity {
         }
         #[cfg(not(windows))]
         {
-            self.pid == std::process::id()
+            unix_sys::is_alive(self.pid, self.created)
         }
     }
 }
@@ -212,11 +240,12 @@ pub fn memory_usage() -> Option<(u64, u64)> {
     }
     #[cfg(not(windows))]
     {
-        None
+        unix_sys::memory()
     }
 }
 
-/// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。
+/// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。Linux では SIGHUP と
+/// SIGTERM で、関数が戻ったら端末を戻して終わる (06 §9.2)。
 /// 渡した関数は別のスレッドで呼ばれ、数秒のうちに戻らなければならない。
 pub fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
     #[cfg(windows)]
@@ -225,8 +254,7 @@ pub fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = f;
-        false
+        unix_sys::set_close_handler(f)
     }
 }
 
@@ -278,6 +306,11 @@ mod tests {
     }
 
     #[test]
+    fn lf() {
+        assert_eq!(to_lf("a\nb\r\nc\rd"), "a\nb\nc\nd");
+    }
+
+    #[test]
     fn hasher_streams() {
         let mut h = ContentHasher::new();
         h.update(b"ab");
@@ -293,7 +326,7 @@ mod tests {
             pid: me.pid,
             created: me.created.wrapping_add(1),
         };
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "linux")) {
             assert!(!other.is_alive());
         }
     }

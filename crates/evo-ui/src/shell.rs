@@ -133,6 +133,67 @@ pub struct ShellModel {
     pub menu: Option<MenuModel>,
     /// ヘルプ
     pub help: Option<HelpModel>,
+    /// ファイルツリー (v0.3。出していなければ `None`。05 §2.7)
+    pub tree: Option<TreeModel>,
+}
+
+/// ファイルツリー (05 §2.7、§7.1)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TreeModel {
+    /// 根のフォルダの名前 (制御文字を除いた後のもの)
+    pub root: String,
+    /// 見えている行 (`first` 番目から)
+    pub rows: Vec<TreeRow>,
+    /// 最初の行の番号
+    pub first: usize,
+    /// 行の数 (すべて)
+    pub total: usize,
+    /// フォーカスがあるか
+    pub focused: bool,
+    /// 幅 (計測の単位)
+    pub width: u32,
+}
+
+/// ツリーの1行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TreeRow {
+    /// 深さ (根の直下が 0)
+    pub depth: u32,
+    /// 名前 (制御文字を除いた後のもの)。`Loading`、`More`、`Error` では空
+    pub name: String,
+    /// 種類
+    pub kind: TreeRowKind,
+    /// 選んでいるか
+    pub selected: bool,
+}
+
+/// ツリーの行の種類。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum TreeRowKind {
+    /// フォルダ
+    Folder {
+        /// 展開しているか
+        expanded: bool,
+        /// リンク。`Some(true)` は根の外を指す
+        link: Option<bool>,
+    },
+    /// ファイル
+    File {
+        /// リンク。`Some(true)` は根の外を指す
+        link: Option<bool>,
+        /// クラウドだけにある
+        offline: bool,
+    },
+    /// 読み込み中
+    Loading,
+    /// 上限で省いた残り
+    More(u64),
+    /// 読めなかった (理由)
+    Error(String),
 }
 
 /// ステータスの項目 (05 §7.3)。
@@ -191,6 +252,13 @@ pub enum StatusItem {
     },
     /// スワップを書けない (NFR-108)
     SwapUnavailable,
+    /// 構文の色付けの言語 (04 §9.1)
+    Language {
+        /// 言語の表示名
+        name: String,
+        /// 解析を打ち切って色を付けていない (04 §9.2)
+        stopped: bool,
+    },
 }
 
 /// 入力欄。
@@ -230,6 +298,10 @@ pub enum InputKind {
     DiffPath,
     /// 文字コードの名前
     Encoding,
+    /// 開くフォルダのパス (v0.3)
+    FolderPath,
+    /// ファイルツリーの新しい名前 (新規、名前の変更。v0.3)
+    Name,
 }
 
 /// 1つの欄。

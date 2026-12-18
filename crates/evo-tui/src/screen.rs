@@ -3,9 +3,15 @@
 use std::fmt::Write as _;
 
 use evo_text::layout::CellMeasure;
+use std::sync::Arc;
+
+use evo_ui::ColorDepth;
+
+use crate::theme::Theme;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// 16色 (端末の配色に従う。05 §5.1)。
+/// 色。既定の見た目は端末の16色だけで作る (05 §5.1)。テーマ (05 §5.3) は 16色の残りと
+/// 24ビット色も使える。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     /// 端末の既定
@@ -28,37 +34,103 @@ pub enum Color {
     White,
     /// 黒
     Black,
+    /// 16色の番号 (0〜15)
+    Ansi(u8),
+    /// 24ビット色。使えない端末では近い色に置き換える
+    Rgb(u8, u8, u8),
 }
 
 impl Color {
-    fn fg(self) -> &'static str {
-        match self {
-            Color::Default => "39",
-            Color::Black => "30",
-            Color::Red => "31",
-            Color::Green => "32",
-            Color::Yellow => "33",
-            Color::Blue => "34",
-            Color::Magenta => "35",
-            Color::Cyan => "36",
-            Color::Gray => "90",
-            Color::White => "97",
-        }
+    /// 16色の番号 (24ビット色は `None`)。
+    fn index(self) -> Option<u8> {
+        Some(match self {
+            Color::Default | Color::Rgb(..) => return None,
+            Color::Black => 0,
+            Color::Red => 1,
+            Color::Green => 2,
+            Color::Yellow => 3,
+            Color::Blue => 4,
+            Color::Magenta => 5,
+            Color::Cyan => 6,
+            Color::Gray => 8,
+            Color::White => 15,
+            Color::Ansi(n) => n & 15,
+        })
     }
 
-    fn bg(self) -> &'static str {
-        match self {
-            Color::Default => "49",
-            Color::Black => "40",
-            Color::Red => "41",
-            Color::Green => "42",
-            Color::Yellow => "43",
-            Color::Blue => "44",
-            Color::Magenta => "45",
-            Color::Cyan => "46",
-            Color::Gray => "100",
-            Color::White => "107",
+    /// SGR の引数。`bg` なら背景。
+    fn sgr(self, bg: bool, depth: ColorDepth) -> String {
+        let (base, bright) = if bg { (40, 100) } else { (30, 90) };
+        if self == Color::Default {
+            return (base + 9).to_string();
         }
+        if let Some(n) = self.index() {
+            return if n < 8 {
+                (base + n as u32).to_string()
+            } else {
+                (bright + (n - 8) as u32).to_string()
+            };
+        }
+        let Color::Rgb(r, g, b) = self else {
+            unreachable!("16色は上で返した")
+        };
+        let lead = if bg { 48 } else { 38 };
+        match depth {
+            ColorDepth::Ansi16 => Color::Ansi(nearest16(r, g, b)).sgr(bg, depth),
+            ColorDepth::Ansi256 => format!("{lead};5;{}", nearest256(r, g, b)),
+            _ => format!("{lead};2;{r};{g};{b}"),
+        }
+    }
+}
+
+/// 16色の代表の値 (xterm の既定)。
+const ANSI16: [(u8, u8, u8); 16] = [
+    (0, 0, 0),
+    (205, 0, 0),
+    (0, 205, 0),
+    (205, 205, 0),
+    (0, 0, 238),
+    (205, 0, 205),
+    (0, 205, 205),
+    (229, 229, 229),
+    (127, 127, 127),
+    (255, 0, 0),
+    (0, 255, 0),
+    (255, 255, 0),
+    (92, 92, 255),
+    (255, 0, 255),
+    (0, 255, 255),
+    (255, 255, 255),
+];
+
+fn dist(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
+    let d = |x: u8, y: u8| (x as i32 - y as i32).unsigned_abs();
+    d(a.0, b.0).pow(2) + d(a.1, b.1).pow(2) + d(a.2, b.2).pow(2)
+}
+
+fn nearest16(r: u8, g: u8, b: u8) -> u8 {
+    (0..16u8)
+        .min_by_key(|&i| dist(ANSI16[i as usize], (r, g, b)))
+        .unwrap_or(7)
+}
+
+/// 256色の 6x6x6 の立方体と灰色の帯から一番近いもの。
+fn nearest256(r: u8, g: u8, b: u8) -> u8 {
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let near = |v: u8| -> u8 {
+        (0..6u8)
+            .min_by_key(|&i| (STEPS[i as usize] as i32 - v as i32).unsigned_abs())
+            .unwrap_or(0)
+    };
+    let (ri, gi, bi) = (near(r), near(g), near(b));
+    let cube = (STEPS[ri as usize], STEPS[gi as usize], STEPS[bi as usize]);
+    let avg = ((r as u32 + g as u32 + b as u32) / 3) as u8;
+    let gi_ = (avg.saturating_sub(8) / 10).min(23);
+    let gray = 8 + gi_ * 10;
+    if dist((gray, gray, gray), (r, g, b)) < dist(cube, (r, g, b)) {
+        232 + gi_
+    } else {
+        16 + 36 * ri + 6 * gi + bi
     }
 }
 
@@ -73,6 +145,8 @@ pub struct Style {
     pub bold: bool,
     /// 下線
     pub underline: bool,
+    /// 斜体
+    pub italic: bool,
     /// 反転
     pub reverse: bool,
     /// 薄く
@@ -86,6 +160,7 @@ impl Default for Style {
             bg: Color::Default,
             bold: false,
             underline: false,
+            italic: false,
             reverse: false,
             dim: false,
         }
@@ -142,6 +217,8 @@ pub struct Screen {
     /// カーソル
     pub cursor: CursorState,
     measure: CellMeasure,
+    depth: ColorDepth,
+    theme: Arc<Theme>,
 }
 
 /// 端末に出してよい文字か。制御文字は出さない (NFR-306、多層の防御)。
@@ -161,6 +238,8 @@ impl Screen {
             cells: vec![Cell::default(); width as usize * height as usize],
             cursor: CursorState::Hidden,
             measure,
+            depth: ColorDepth::Ansi16,
+            theme: Arc::new(Theme::builtin()),
         }
     }
 
@@ -182,6 +261,21 @@ impl Screen {
             }
         }
         s.trim_end().to_owned()
+    }
+
+    /// 使える色の数 (能力の宣言。05 §8)。24ビット色はこれに合わせて置き換える。
+    pub fn set_color_depth(&mut self, depth: ColorDepth) {
+        self.depth = depth;
+    }
+
+    /// テーマ (05 §5.3)。
+    pub fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.theme = theme;
+    }
+
+    /// テーマ。
+    pub fn theme(&self) -> &Theme {
+        &self.theme
     }
 
     /// 幅の測り方。
@@ -289,7 +383,7 @@ impl Screen {
                     let _ = write!(out, "\u{1b}[{};{}H", y + 1, x + 1);
                 }
                 if cur_style != Some(c.style) {
-                    sgr(&mut out, c.style);
+                    sgr(&mut out, c.style, self.depth);
                     cur_style = Some(c.style);
                 }
                 for ch in c.text.chars() {
@@ -314,11 +408,12 @@ impl Screen {
     }
 }
 
-fn sgr(out: &mut String, s: Style) {
+fn sgr(out: &mut String, s: Style, depth: ColorDepth) {
     out.push_str("\u{1b}[0");
     for (on, code) in [
         (s.bold, "1"),
         (s.dim, "2"),
+        (s.italic, "3"),
         (s.underline, "4"),
         (s.reverse, "7"),
     ] {
@@ -329,11 +424,11 @@ fn sgr(out: &mut String, s: Style) {
     }
     if s.fg != Color::Default {
         out.push(';');
-        out.push_str(s.fg.fg());
+        out.push_str(&s.fg.sgr(false, depth));
     }
     if s.bg != Color::Default {
         out.push(';');
-        out.push_str(s.bg.bg());
+        out.push_str(&s.bg.sgr(true, depth));
     }
     out.push('m');
 }
@@ -341,6 +436,24 @@ fn sgr(out: &mut String, s: Style) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_follow_depth() {
+        let c = Color::Rgb(255, 128, 0);
+        assert_eq!(c.sgr(false, ColorDepth::TrueColor), "38;2;255;128;0");
+        assert_eq!(c.sgr(true, ColorDepth::Ansi256), "48;5;208");
+        assert_eq!(
+            Color::Rgb(250, 250, 250).sgr(false, ColorDepth::Ansi16),
+            "97"
+        );
+        assert_eq!(Color::Ansi(9).sgr(false, ColorDepth::Ansi16), "91");
+        assert_eq!(Color::Gray.sgr(true, ColorDepth::Ansi16), "100");
+        assert_eq!(Color::Default.sgr(false, ColorDepth::Ansi16), "39");
+        assert_eq!(
+            Color::Rgb(128, 128, 128).sgr(false, ColorDepth::Ansi256),
+            "38;5;244"
+        );
+    }
 
     #[test]
     fn wide_chars_and_diff() {

@@ -101,6 +101,8 @@ pub(crate) enum JobPurpose {
     Diff(crate::jobs::DiffSource, Option<usize>),
     /// 長い行の目印を前もって作る (ADR-0033)
     Marks(DocId, DisplayOptions),
+    /// ファイルツリー (05 §2.7)
+    Tree(crate::tree::TreeJob),
 }
 
 /// 保存に成功したときの続き。
@@ -163,6 +165,8 @@ pub struct Core {
     pub(crate) palette: Option<crate::palette::PaletteState>,
     /// パレットで使ったコマンド (新しい順。保存しない)
     pub(crate) palette_recent: Vec<String>,
+    /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
+    pub(crate) config_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
     pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
@@ -183,6 +187,8 @@ pub struct Core {
     pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
     /// 監視を頼んでいるフォルダ (04 §5.6)
     pub(crate) watched: Vec<PathBuf>,
+    /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
+    pub(crate) tree: Option<crate::tree::TreeState>,
 }
 
 impl Core {
@@ -205,10 +211,12 @@ impl Core {
             help: None,
             palette: None,
             palette_recent: Vec::new(),
+            config_dir: None,
             labels: Default::default(),
             notice: None,
             search: SearchState::default(),
             watched: Vec::new(),
+            tree: None,
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -297,6 +305,11 @@ impl Core {
         self.views.get(&id)
     }
 
+    /// 設定の場所を知らせる (`settings.open` で使う。06 §6.5)。
+    pub fn set_config_dir(&mut self, dir: PathBuf) {
+        self.config_dir = Some(dir);
+    }
+
     /// 未保存の文書があるか (コンソールを閉じるときなど)。
     pub fn has_unsaved(&self) -> bool {
         self.docs.values().any(Document::is_modified)
@@ -320,8 +333,69 @@ impl Core {
         id
     }
 
+    /// 今の文書の表示の設定 (言語ごとの設定を重ねたもの。06 §6.5)。
     pub(crate) fn display_options(&self) -> DisplayOptions {
-        self.settings.display_options()
+        self.display_options_of(self.cur_doc())
+    }
+
+    /// 文書の表示の設定。
+    pub(crate) fn display_options_of(&self, doc: &Document) -> DisplayOptions {
+        self.settings.display_options_for(&self.doc_settings(doc))
+    }
+
+    /// 文書に効く設定 (既定、ユーザー、言語ごとを重ねたもの。06 §6.5)。
+    pub(crate) fn doc_settings(&self, doc: &Document) -> crate::settings::DocSettings {
+        self.settings.for_language(doc.language.map(|l| l.id))
+    }
+
+    /// パスと1行目から文書の言語を決め直す (04 §9.1)。利用者が選んだ言語は変えない。
+    pub(crate) fn detect_language(&mut self, doc: DocId) {
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let lang = self.language_for(d, &d.text);
+        self.set_language(doc, lang);
+    }
+
+    /// 文書 `d` に本文 `text` を入れたときの言語。利用者が選んでいればそのまま。
+    pub(crate) fn language_for(
+        &self,
+        d: &Document,
+        text: &Text,
+    ) -> Option<&'static crate::language::Language> {
+        if d.language_fixed {
+            return d.language;
+        }
+        let first = (text.len_bytes() > 0).then(|| {
+            let mut end = text.line_end(0).min(256);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.slice_to_string(0..end)
+        });
+        crate::language::detect(d.path.as_deref(), first.as_deref())
+    }
+
+    /// 文書の言語を変える。変わったら、その文書のビューの既定 (折り返し、空白の可視化) を
+    /// 言語ごとの設定に合わせる (06 §6.5)。
+    pub(crate) fn set_language(
+        &mut self,
+        doc: DocId,
+        lang: Option<&'static crate::language::Language>,
+    ) {
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        if d.language == lang {
+            return;
+        }
+        d.language = lang;
+        let ds = self.doc_settings(&self.docs[&doc]);
+        for v in self.views.values_mut().filter(|v| v.doc == doc) {
+            v.wrap = ds.wrap;
+            v.show_whitespace = ds.show_whitespace;
+        }
+        self.redraw = true;
     }
 
     /// 1つの入力を処理して、効果を返す。
@@ -408,6 +482,8 @@ impl Core {
             Context::Palette
         } else if self.input.is_some() {
             Context::Input
+        } else if self.tree_focused() {
+            Context::Tree
         } else {
             Context::Editor
         }
@@ -507,13 +583,22 @@ impl Core {
                 let ctx = self.context();
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
+                let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
                 let bound = in_diff
                     .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
                     .flatten()
-                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned());
+                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
+                    .or_else(|| {
+                        (ctx == Context::Tree && global)
+                            .then(|| self.keymap.resolve(Context::Editor, &chord).cloned())
+                            .flatten()
+                    });
                 if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
+                } else if ctx == Context::Tree {
+                    // ツリーでは文字を入れない
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
                     if !k.mods.ctrl && !k.mods.alt {
                         self.type_char(c, env);
@@ -525,9 +610,14 @@ impl Core {
                     }
                 }
             }
+            Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
-            Event::Pointer(p) => self.pointer(p, env),
+            Event::Pointer(p) => {
+                self.tree_unfocus();
+                self.pointer(p, env);
+            }
+            Event::TreeResize { rows } => self.tree_resize(rows),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
             Event::Resize { pane, rows, width } => {
                 let id = pane.unwrap_or(self.focus);
@@ -563,6 +653,7 @@ impl Core {
             Context::Palette => self.palette_insert(&c.to_string()),
             Context::Confirm => self.confirm_hotkey(c, env),
             Context::Menu => self.menu_hotkey(c, env),
+            Context::Tree => {}
         }
     }
 
@@ -1015,6 +1106,10 @@ impl Core {
                 let Some(purpose) = self.jobs.remove(&id) else {
                     return; // 取り消したジョブ
                 };
+                if let JobPurpose::Tree(job) = purpose {
+                    self.tree_job_done(job, outcome, env);
+                    return;
+                }
                 if !self.docs.contains_key(&doc) {
                     return; // 閉じた文書
                 }
@@ -1054,6 +1149,7 @@ impl Core {
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
+            ServiceEvent::Syntax(r) => self.syntax_done(r),
         }
     }
 

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use evo_core::commands::UserBinding;
-use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage, parse_size};
+use evo_core::settings::{AmbiguousWidth, LanguageSettings, Settings, UiLanguage, parse_size};
 use evo_platform::FileSystem;
 use evo_text::Eol;
 use evo_ui::{Message, Value};
@@ -36,6 +36,14 @@ version = 1
 # wrap = false              # 折り返すか (Alt+Z でビューごとに切り替え) / wrap long lines (toggle per view with Alt+Z)
 # kinsoku = true
 # show_whitespace = false
+# theme = "default"         # evoeditor-config の themes にあるテーマの名前 / theme name in the themes folder
+
+[syntax]
+# enabled = true            # 構文の色付け / syntax highlighting
+
+[tree]
+# width = 30                # ファイルツリーの幅 / file tree width
+# exclude = [".git"]
 
 [files]
 # auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
@@ -56,6 +64,14 @@ version = 1
 
 [ui]
 # language = "auto"          # "auto" | "ja" | "en"
+
+# 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
+# display.wrap、display.kinsoku、display.show_whitespace だけ。
+# Per-language settings (only the keys above).
+# [language.rust]
+# editor.insert_spaces = true
+# [language.markdown]
+# display.wrap = true
 "#;
 
 fn warn_unknown(key: &str) -> Message {
@@ -100,6 +116,21 @@ pub fn parse_config(src: &str) -> (Settings, Vec<Message>) {
                 None => warnings.push(warn_bad("version")),
             },
             ("pro", _) => {}
+            ("language", Toml::Table(langs)) => {
+                for (name, v) in langs {
+                    let key = format!("language.{name}");
+                    if evo_core::language::by_id(name).is_none() {
+                        warnings.push(warn_unknown(&key));
+                        continue;
+                    }
+                    let Some(t) = v.as_table() else {
+                        warnings.push(warn_bad(&key));
+                        continue;
+                    };
+                    let l = parse_language(&key, t, &mut warnings);
+                    s.languages.insert(name.clone(), l);
+                }
+            }
             (section, Toml::Table(t)) => {
                 for (k2, v2) in t {
                     let full = format!("{section}.{k2}");
@@ -198,6 +229,27 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
             Some(n) if n >= 1024 => s.cache_regex_bytes = n,
             _ => bad = true,
         },
+        "display.theme" => match v.as_str() {
+            Some(name) if is_theme_name(name) => s.theme = name.to_owned(),
+            _ => bad = true,
+        },
+        "syntax.enabled" => match v.as_bool() {
+            Some(b) => s.syntax_enabled = b,
+            None => bad = true,
+        },
+        "tree.width" => match int(v) {
+            Some(n @ 10..=200) => s.tree_width = n as u32,
+            _ => bad = true,
+        },
+        "tree.exclude" => match v.as_array() {
+            Some(a) if a.iter().all(|x| x.is_str()) => {
+                s.tree_exclude = a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect();
+            }
+            _ => bad = true,
+        },
         "ui.language" => match v.as_str() {
             Some("auto") => s.ui_language = UiLanguage::Auto,
             Some("ja") => s.ui_language = UiLanguage::Ja,
@@ -210,6 +262,60 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         w.push(warn_bad(key));
     }
     true
+}
+
+/// テーマの名前として使えるか (ファイル名になるので、英数字と `-`、`_`、`.` だけ。05 §5.3)。
+pub fn is_theme_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// `[language.<名前>]` の表を読む (06 §6.5)。書けるキーは6つだけ。
+fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSettings {
+    let mut l = LanguageSettings::default();
+    for (section, v) in t {
+        let Some(inner) = v.as_table() else {
+            w.push(warn_unknown(&format!("{prefix}.{section}")));
+            continue;
+        };
+        for (k, v) in inner {
+            let key = format!("{section}.{k}");
+            let full = format!("{prefix}.{key}");
+            // 同じ検査をするため、既定の設定に一度当ててから取り出す
+            let mut tmp = Settings::default();
+            let mut tw = Vec::new();
+            let known = matches!(
+                key.as_str(),
+                "editor.eol_default"
+                    | "editor.tab_width"
+                    | "editor.insert_spaces"
+                    | "display.wrap"
+                    | "display.kinsoku"
+                    | "display.show_whitespace"
+            ) && apply(&mut tmp, &key, v, &mut tw);
+            if !known {
+                w.push(warn_unknown(&full));
+                continue;
+            }
+            if !tw.is_empty() {
+                w.push(warn_bad(&full));
+                continue;
+            }
+            match key.as_str() {
+                "editor.eol_default" => l.eol_default = Some(tmp.eol_default),
+                "editor.tab_width" => l.tab_width = Some(tmp.tab_width),
+                "editor.insert_spaces" => l.insert_spaces = Some(tmp.insert_spaces),
+                "display.wrap" => l.wrap = Some(tmp.wrap),
+                "display.kinsoku" => l.kinsoku = Some(tmp.kinsoku),
+                _ => l.show_whitespace = Some(tmp.show_whitespace),
+            }
+        }
+    }
+    l
 }
 
 /// TOML の値を境界の値へ写す。
@@ -272,27 +378,101 @@ pub fn parse_keymap(src: &str) -> (Vec<UserBinding>, Vec<Message>) {
     (out, warnings)
 }
 
+/// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
+fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+    let mut h = fs.open_read(path).ok()?;
+    let mut bytes = Vec::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = h.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if bytes.len() > 1 << 20 {
+            // 設定とテーマは小さい。大きすぎるものは読まない
+            return None;
+        }
+    }
+    let s = String::from_utf8_lossy(&bytes).into_owned();
+    Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
+}
+
+/// テーマのフォルダの名前 (設定の場所の下。05 §5.3)。
+pub const THEMES_DIR: &str = "themes";
+
+/// 組み込みのテーマの名前。
+const BUILTIN_THEME: &str = "default";
+
+/// テーマのファイルを `inherits` をたどって読む (05 §5.3)。戻り値は元にするものから順の
+/// (名前, 中身) の列。組み込みの `default` は列に入れない (フロントエンドが一番下に置く)。
+/// 読めないときは警告して空の列を返す (`default` を使う)。
+pub fn theme_chain(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    name: &str,
+) -> (Vec<(String, Value)>, Vec<Message>) {
+    let mut chain: Vec<(String, Value)> = Vec::new();
+    let mut warnings = Vec::new();
+    let mut cur = name.to_owned();
+    loop {
+        if chain.iter().any(|(n, _)| *n == cur) {
+            if cur != BUILTIN_THEME {
+                warnings.push(Message::new("theme-cycle").arg("theme", cur));
+                return (Vec::new(), warnings);
+            }
+            // default.toml が組み込みの default を元にする
+            break;
+        }
+        if chain.len() >= 8 || !is_theme_name(&cur) {
+            warnings.push(Message::new("theme-cycle").arg("theme", cur));
+            return (Vec::new(), warnings);
+        }
+        let path = dir.join(THEMES_DIR).join(format!("{cur}.toml"));
+        let Some(src) = read_text(fs, &path) else {
+            if cur != BUILTIN_THEME {
+                warnings.push(Message::new("theme-not-found").arg("theme", cur));
+                return (Vec::new(), warnings);
+            }
+            break;
+        };
+        let table: Table = match src.parse() {
+            Ok(t) => t,
+            Err(e) => {
+                warnings.push(
+                    Message::new("config-parse-error")
+                        .arg("file", format!("{THEMES_DIR}/{cur}.toml"))
+                        .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+                );
+                return (Vec::new(), warnings);
+            }
+        };
+        let next = table.get("inherits").map(|v| v.as_str().map(str::to_owned));
+        chain.push((cur.clone(), to_value(&Toml::Table(table))));
+        match next {
+            Some(Some(n)) => cur = n,
+            Some(None) => {
+                warnings.push(
+                    Message::new("theme-bad-value")
+                        .arg("theme", cur)
+                        .arg("key", "inherits"),
+                );
+                break;
+            }
+            None => break,
+        }
+    }
+    chain.reverse();
+    (chain, warnings)
+}
+
 /// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
 pub fn load_from(
     fs: &dyn FileSystem,
     dir: &Path,
     writable: bool,
 ) -> (Settings, Vec<UserBinding>, Vec<Message>) {
-    let read = |name: &str| -> Option<String> {
-        let path = dir.join(name);
-        let mut h = fs.open_read(&path).ok()?;
-        let mut bytes = Vec::new();
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            let n = h.read(&mut buf).ok()?;
-            if n == 0 {
-                break;
-            }
-            bytes.extend_from_slice(&buf[..n]);
-        }
-        let s = String::from_utf8_lossy(&bytes).into_owned();
-        Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
-    };
+    let read = |name: &str| read_text(fs, &dir.join(name));
     let mut warnings = Vec::new();
     if !writable {
         // 書き込めない場所では、読める設定だけで動き、保存しない。ほかの場所へは切り替えない (06 §6.1)
@@ -310,6 +490,7 @@ pub fn load_from(
                     fs,
                     &dir.join(CONFIG_FILE),
                     CONFIG_TEMPLATE.as_bytes(),
+                    false,
                     false,
                 );
             }
@@ -369,6 +550,92 @@ nope = 1
             })
             .collect();
         assert_eq!(ids, ["editor.insert_spaces", "ui.nope", "unknown"]);
+    }
+
+    #[test]
+    fn language_tables() {
+        let src = r#"
+[editor]
+tab_width = 8
+[language.rust]
+editor.insert_spaces = true
+editor.tab_width = 4
+[language.markdown.display]
+wrap = true
+[language.python]
+editor.tab_width = 99
+undo.max_entries = 5
+[language.cobol]
+editor.tab_width = 2
+[display]
+theme = "../x"
+"#;
+        let (s, w) = parse_config(src);
+        assert_eq!(s.tab_width, 8);
+        let rust = &s.languages["rust"];
+        assert_eq!(rust.insert_spaces, Some(true));
+        assert_eq!(rust.tab_width, Some(4));
+        assert_eq!(s.languages["markdown"].wrap, Some(true));
+        assert_eq!(s.languages["python"], LanguageSettings::default());
+        assert!(!s.languages.contains_key("cobol"));
+        assert_eq!(s.theme, "default");
+        let keys: Vec<_> = w
+            .iter()
+            .map(|m| match &m.args[0].1 {
+                evo_ui::MessageArg::Str(s) => format!("{}:{s}", m.id),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "config-bad-value:display.theme",
+                "config-unknown-key:language.cobol",
+                "config-bad-value:language.python.editor.tab_width",
+                "config-unknown-key:language.python.undo.max_entries",
+            ]
+        );
+    }
+
+    #[test]
+    fn theme_files() {
+        use evo_testkit::FakeFs;
+        let fs = FakeFs::new();
+        let dir = if cfg!(windows) {
+            Path::new(r"C:\cfg")
+        } else {
+            Path::new("/cfg")
+        };
+        let themes = dir.join(THEMES_DIR);
+        fs.mkdir(dir);
+        fs.mkdir(&themes);
+        fs.put(
+            themes.join("base.toml"),
+            b"version = 1\n[styles]\n\"syntax.string\" = { fg = \"red\" }\n",
+        );
+        fs.put(
+            themes.join("mine.toml"),
+            b"version = 1\ninherits = \"base\"\n",
+        );
+        fs.put(themes.join("a.toml"), b"inherits = \"b\"\n");
+        fs.put(themes.join("b.toml"), b"inherits = \"a\"\n");
+        fs.put(themes.join("default.toml"), b"inherits = \"default\"\n");
+        let (c, w) = theme_chain(&fs, dir, "mine");
+        assert!(w.is_empty());
+        let names: Vec<_> = c.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["base", "mine"]);
+        let (c, w) = theme_chain(&fs, dir, "a");
+        assert!(c.is_empty());
+        assert_eq!(w[0].id, "theme-cycle");
+        let (c, w) = theme_chain(&fs, dir, "none");
+        assert!(c.is_empty());
+        assert_eq!(w[0].id, "theme-not-found");
+        // 組み込みの default はファイルがなくても警告しない
+        let (c, w) = theme_chain(&FakeFs::new(), dir, "default");
+        assert!(c.is_empty() && w.is_empty());
+        let (c, w) = theme_chain(&fs, dir, "default");
+        assert_eq!(c.len(), 1);
+        assert!(w.is_empty());
     }
 
     #[test]

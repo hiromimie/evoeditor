@@ -8,6 +8,7 @@
 pub mod draw;
 pub mod i18n;
 pub mod screen;
+pub mod theme;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -92,10 +93,14 @@ pub struct Frontend {
     prev: Option<Screen>,
     layout: Layout,
     sent_size: BTreeMap<PaneId, (u32, u32)>,
+    /// 送ったツリーの行数
+    sent_tree_rows: Option<u32>,
     views: Vec<ViewModel>,
     last_shell: Option<ShellModel>,
     /// 左のボタンで引いている区画 (`layout.panes` の番号)
     dragging: Option<usize>,
+    theme: Arc<theme::Theme>,
+    depth: evo_ui::ColorDepth,
 }
 
 impl Frontend {
@@ -109,10 +114,20 @@ impl Frontend {
             prev: None,
             layout: Layout::default(),
             sent_size: BTreeMap::new(),
+            sent_tree_rows: None,
             views: Vec::new(),
             last_shell: None,
             dragging: None,
+            theme: Arc::new(theme::Theme::builtin()),
+            depth: evo_ui::ColorDepth::Ansi16,
         }
+    }
+
+    /// テーマと使える色の数を決める (05 §5.3、§8)。次は全体を書く。
+    pub fn set_theme(&mut self, theme: Arc<theme::Theme>, depth: evo_ui::ColorDepth) {
+        self.theme = theme;
+        self.depth = depth;
+        self.prev = None;
     }
 
     /// 翻訳する人。
@@ -339,6 +354,14 @@ impl Frontend {
             }
             self.sent_size
                 .retain(|id, _| lay.panes.iter().any(|p| p.pane == *id));
+            if let Some((_, rows)) = lay.tree
+                && self.sent_tree_rows != Some(u32::from(rows))
+            {
+                self.sent_tree_rows = Some(u32::from(rows));
+                resize.push(Event::TreeResize {
+                    rows: u32::from(rows),
+                });
+            }
             if !resize.is_empty() {
                 let _ = host.handle(resize);
                 shell = host.shell();
@@ -366,6 +389,8 @@ impl Frontend {
             }
         }
         let mut scr = Screen::new(self.width, self.height, self.measure);
+        scr.set_theme(self.theme.clone());
+        scr.set_color_depth(self.depth);
         draw::draw(&mut scr, &lay, &self.tr, &shell, &views);
         let out = scr.diff(self.prev.as_ref());
         self.prev = Some(scr);
@@ -386,6 +411,10 @@ pub struct TuiOptions {
     pub lang: Lang,
     /// 幅の測り方
     pub measure: CellMeasure,
+    /// テーマ (05 §5.3)
+    pub theme: Arc<theme::Theme>,
+    /// 使える色の数 (05 §8)
+    pub colors: evo_ui::ColorDepth,
 }
 
 /// 端末のフロントエンドの実行。
@@ -423,6 +452,7 @@ impl Tui {
     ) -> io::Result<()> {
         let (w, h) = term.size().unwrap_or((80, 24));
         let mut fe = Frontend::new(self.opts.lang, self.opts.measure, w, h);
+        fe.set_theme(self.opts.theme.clone(), self.opts.colors);
         if let Some(mut input) = term.take_input() {
             let tx = self.tx.clone();
             std::thread::Builder::new()

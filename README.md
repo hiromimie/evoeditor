@@ -15,11 +15,15 @@
 - 差分の左右並びの表示、行内の差分、ハンクごとの移動と取り消し (v0.2)。
 - 全角と半角、ひらがなとカタカナを区別しない検索 (v0.2)。
 - 開いているファイルがほかのプログラムで変更されたら知らせます。未保存の変更がなければ自動で読み直します (v0.2)。
+- 構文の色付け (Rust、C、C++、C#、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。
+- ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
+- Linux (x86_64) の端末で動きます (v0.3)。
 
 ## 動く環境
 
 - Windows 11 (x86_64) と Windows Terminal。Windows 10 でも動くはずですが、確かめる範囲を絞っています。
 - 従来のコンソール (conhost) では、表示や入力の一部が正しく動かないため、起動時に警告を出します。
+- Linux (x86_64)。静的にリンクした1つの実行ファイルなので、ディストリビューションを選びません。GNOME Terminal、Konsole、WezTerm、kitty、Alacritty などの端末で使えます。
 
 ## 入手と起動
 
@@ -32,7 +36,7 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 | 引数 | 動き |
 |---|---|
 | (なし) | 新しい空の文書で起動します |
-| `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます) |
+| `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます)。フォルダを渡すと、ファイルツリーで開きます |
 | `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
 | `--log` | ログを書きます (本文は書きません) |
 | `--version`、`--help` | 版、使い方、設定の場所を出します |
@@ -41,6 +45,14 @@ zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめら
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\evoeditor-v0.2.1-x86_64-pc-windows-msvc.zip
+```
+
+Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
+
+```sh
+tar -xzf evoeditor-v0.3.0-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.3.0-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 ### Windows の SmartScreen の警告について
@@ -62,15 +74,20 @@ Get-FileHash -Algorithm SHA256 .\evoeditor-v0.2.1-x86_64-pc-windows-msvc.zip
 | Ctrl+F6 / Ctrl+Shift+F6 | 次のタブ / 前のタブ (Ctrl+PageDown / Ctrl+PageUp、Ctrl+Tab / Ctrl+Shift+Tab でも切り替えますが、Windows Terminal やキーボードによっては届きません) |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
 | Alt+Z | 折り返しの切り替え |
-| Ctrl+Shift+P | コマンドパレット |
+| Ctrl+Shift+P / Alt+P | コマンドパレット (Windows Terminal は Ctrl+Shift+P を自分で使うため、Alt+P も使えます) |
+| Ctrl+B | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
 | F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
 | Ctrl+Q | 終了 |
+
+tmux の中では、Ctrl+B は tmux が使うため evoeditor に届きません。メニューの「表示」からファイルツリーを開くか、`keymap.toml` で別のキーを割り当ててください。Linux の多くの端末は Ctrl+Shift+文字 を Ctrl+文字 と区別できません。キーを区別して送る拡張 (kitty の方式) に対応した端末 (kitty、WezTerm など) では区別できます。
 
 ## 設定
 
 設定は、実行ファイルの隣の `evoeditor-config\` に置きます (`config.toml` と `keymap.toml`)。初めて起動したときに、説明付きの既定の設定を書き出します。書き込めない場所に置いたときは、警告を出して設定を保存せずに動きます。
 
 スワップ (復元用のファイル)、保存中の印、ログは `%LOCALAPPDATA%\evoeditor\` に置きます。
+
+Linux では、設定を `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`) に置きます。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、そこを使います (ポータブル)。スワップ、保存中の印、ログは `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`) に、本人だけが読める権限で置きます。
 
 ## ライセンス
 

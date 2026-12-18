@@ -1,0 +1,39 @@
+[package]
+name = "evo-syntax"
+description = "evoeditor の構文の色付け (tree-sitter)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+evo-text.workspace = true
+evo-core.workspace = true
+log = "0.4.35"
+streaming-iterator = "0.1.9"
+tree-sitter = { version = "0.27.3", default-features = false, features = ["std"] }
+tree-sitter-bash = "0.25.1"
+tree-sitter-c = "0.24.2"
+tree-sitter-c-sharp = "0.25.0"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-css = "0.25.0"
+tree-sitter-html = "0.23.2"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-json = "0.24.8"
+tree-sitter-md = "0.5.4"
+tree-sitter-powershell = "0.26.6"
+tree-sitter-python = "0.25.0"
+tree-sitter-rust = "0.24.2"
+tree-sitter-toml-ng = "0.7.0"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-xml = "0.7.0"
+tree-sitter-yaml = "0.7.2"
+
+[dev-dependencies]
+proptest = "1.12.0"
+
+[lints]
+workspace = true

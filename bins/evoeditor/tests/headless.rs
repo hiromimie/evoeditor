@@ -352,3 +352,165 @@ fn diff_is_drawn_side_by_side() {
     );
     assert!(h.row(1).matches("one").count() == 2, "{all}");
 }
+
+#[test]
+fn syntax_colors_are_drawn() {
+    use evo_tui::screen::Color;
+    let mut h = Harness::new(Lang::En, 60, 10);
+    h.send(vec![TermEvent::Paste(
+        "fn main() {\n    let s = \"hi\";\n}\n".into(),
+    )]);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\a.rs");
+    h.key(Key::Enter, KeyMods::default());
+    // 色付けの結果を受ける
+    for _ in 0..10 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+    }
+    let scr = h.fe.screen().unwrap();
+    let row0 = scr.row_text(0);
+    let x = row0.find("fn").unwrap() as u16;
+    let kw = &scr.cell(x, 0).unwrap().style;
+    assert_eq!(kw.fg, Color::Blue, "{row0:?}");
+    assert!(kw.bold);
+    let row1 = scr.row_text(1);
+    let q = row1.find('"').unwrap() as u16;
+    assert_eq!(scr.cell(q, 1).unwrap().style.fg, Color::Green, "{row1:?}");
+    let status = h.row(9);
+    assert!(status.contains("Rust"), "{status:?}");
+    // 入力の直後も、前の色をずらして使う (色のない状態を挟まない)
+    h.key(Key::Home, KeyMods::CTRL);
+    h.typ("  ");
+    let scr = h.fe.screen().unwrap();
+    assert_eq!(scr.cell(x + 2, 0).unwrap().style.fg, Color::Blue);
+}
+
+#[test]
+fn syntax_skips_documents_over_2mb() {
+    use evo_tui::screen::Color;
+    let mut h = Harness::new(Lang::En, 60, 10);
+    // 2MB を超える Rust の本文 (ADR-0055)
+    let line = "fn f() {}\n";
+    let text = line.repeat(2 * 1024 * 1024 / line.len() + 1);
+    h.send(vec![TermEvent::Paste(text)]);
+    h.key(Key::Home, KeyMods::CTRL);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\big.rs");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let scr = h.fe.screen().unwrap();
+    let row0 = scr.row_text(0);
+    let x = row0.find("fn").unwrap() as u16;
+    assert_ne!(scr.cell(x, 0).unwrap().style.fg, Color::Blue, "{row0:?}");
+    assert!(!h.row(9).contains("Rust"), "{:?}", h.row(9));
+}
+
+impl Harness {
+    /// ジョブの結果を受けて描き直す (同期で走るジョブの結果は次の入力で届く)。
+    fn pump(&mut self) {
+        for _ in 0..5 {
+            let _ = self.app.handle(Vec::new());
+            self.render();
+        }
+    }
+
+    fn command(&mut self, id: &str, args: evo_app::ui::Value) {
+        use evo_app::ui::{CommandRequest, Event, Invoker};
+        let _ = self.app.handle(vec![Event::Command(
+            CommandRequest::user(id, Invoker::Palette).with_args(args),
+        )]);
+        self.pump();
+    }
+}
+
+/// 試験のパスを OS の書き方にする (Linux では `C:\\` を `/` に)。
+fn wp(p: &str) -> String {
+    if cfg!(windows) {
+        p.to_owned()
+    } else {
+        p.replacen("C:", "", 1).replace('\\', "/")
+    }
+}
+
+#[test]
+fn file_tree_opens_folder_and_files() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 70, 12);
+    h.fs.mkdir(wp("C:\\work\\proj\\src"));
+    h.fs.mkdir(wp("C:\\work\\proj\\.git"));
+    h.fs.put(wp("C:\\work\\proj\\src\\main.rs"), b"fn main() {}\n");
+    h.fs.put(wp("C:\\work\\proj\\b10.txt"), b"ten\n");
+    h.fs.put(wp("C:\\work\\proj\\b2.txt"), b"two\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\proj").as_str()))]),
+    );
+    let all = h.all();
+    assert!(h.row(0).contains("proj"), "{all}");
+    // フォルダが先、数字は数の大きさで並ぶ。.git は隠す
+    assert!(h.row(1).contains("▸ src"), "{all}");
+    assert!(h.row(2).contains("b2.txt"), "{all}");
+    assert!(h.row(3).contains("b10.txt"), "{all}");
+    assert!(!all.contains(".git"), "{all}");
+    // 展開して、中のファイルを開く
+    h.key(Key::Right, KeyMods::default());
+    h.pump();
+    assert!(h.row(1).contains("▾ src"), "{}", h.all());
+    assert!(h.row(2).contains("main.rs"), "{}", h.all());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("fn main()"), "{all}");
+    assert!(h.row(11).contains("main.rs"), "{all}");
+    // フォーカスは編集の区画に戻っている。文字は本文に入る
+    h.typ("x");
+    assert!(h.all().contains("xfn main()"), "{}", h.all());
+    // Ctrl+B でツリーへ。もう一度で隠す
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    assert!(!h.row(0).contains("proj"), "{}", h.all());
+}
+
+#[test]
+fn file_tree_creates_and_renames() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 70, 12);
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"a\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // 開いてから名前を変えると、文書のパスも変わる
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.pump();
+    h.key(Key::F(2), KeyMods::default());
+    for _ in 0..5 {
+        h.key(Key::Backspace, KeyMods::default());
+    }
+    h.typ("c.txt");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.fs.get_string(wp("C:\\work\\p\\c.txt")).is_some());
+    assert!(h.fs.get_string(wp("C:\\work\\p\\a.txt")).is_none());
+    assert!(h.row(1).contains("c.txt"), "{}", h.all());
+    assert!(h.row(11).contains("c.txt"), "{}", h.all());
+    // 新しいファイル。同じ名前は作らない
+    h.command("tree.new_file", Value::Null);
+    h.typ("n.txt");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(
+        h.fs.get_string(wp("C:\\work\\p\\n.txt")).as_deref(),
+        Some("")
+    );
+    assert!(h.row(11).contains("n.txt"), "{}", h.all());
+    h.command("tree.new_file", Value::Null);
+    h.typ("n.txt");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("already exists"), "{}", h.all());
+}

@@ -7,6 +7,19 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// フォルダの中の1つの項目 (ファイルツリー。05 §2.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    /// 名前
+    pub name: String,
+    /// フォルダか (リンクはたどった先で決める)
+    pub is_dir: bool,
+    /// シンボリックリンクかジャンクション
+    pub is_link: bool,
+    /// クラウドだけにあるファイル (開くとダウンロードされる。06 §3.2)
+    pub offline: bool,
+}
+
 /// ファイル ID (ボリュームのシリアル番号と ID)。
 pub type FileId = (u64, u128);
 
@@ -180,12 +193,20 @@ pub trait FileSystem: Send + Sync {
     fn create_dir_all(&self, path: &Path, private: bool) -> FsResult<()>;
     /// フォルダの中のファイル (フォルダを除く)。
     fn list_files(&self, dir: &Path) -> FsResult<Vec<PathBuf>>;
+    /// フォルダの中の項目 (フォルダを含む。再帰しない。並びは決まらない)。
+    /// 中身は開かず、属性だけを見る (06 §3.2)。
+    fn list_dir(&self, dir: &Path) -> FsResult<Vec<DirEntry>>;
     /// 読み取り専用の属性を変える。
     fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()>;
     /// 実体のパス (シンボリックリンクとジャンクションをたどる)。
     fn final_path(&self, path: &Path) -> FsResult<PathBuf>;
     /// EFS で暗号化する。対応しなければ何もしない。
     fn encrypt(&self, path: &Path) -> FsResult<()>;
+    /// 本人だけが読み書きできるようにする (Linux のスワップのファイル 0600。06 §9.2)。
+    fn make_private(&self, path: &Path) -> FsResult<()> {
+        let _ = path;
+        Ok(())
+    }
 }
 
 /// 予約名か、末尾が点か空白の名前か (06 §3.1)。
@@ -335,8 +356,14 @@ impl FileSystem for OsFs {
             if !target.exists() {
                 return Err(FsError::new(FsErrorKind::NotFound));
             }
-            std::fs::hard_link(target, backup)?;
+            // 元のパーミッションと所有者を引き継ぐ (06 §9.2)
+            crate::unix_sys::copy_mode_owner(target, replacement)?;
+            // 旧版はハードリンクで残す。リンクを作れないファイルシステムでは写す
+            if std::fs::hard_link(target, backup).is_err() {
+                std::fs::copy(target, backup)?;
+            }
             std::fs::rename(replacement, target)?;
+            crate::unix_sys::sync_dir(target);
             Ok(())
         }
     }
@@ -352,7 +379,9 @@ impl FileSystem for OsFs {
             if !overwrite && to.exists() {
                 return Err(FsError::new(FsErrorKind::Exists));
             }
-            Ok(std::fs::rename(from, to)?)
+            std::fs::rename(from, to)?;
+            crate::unix_sys::sync_dir(to);
+            Ok(())
         }
     }
 
@@ -380,8 +409,10 @@ impl FileSystem for OsFs {
         }
         #[cfg(not(windows))]
         {
-            let _ = private;
-            match std::fs::create_dir(path) {
+            use std::os::unix::fs::DirBuilderExt;
+            // 本人だけのフォルダは 0700 (06 §9.2)
+            let mode = if private { 0o700 } else { 0o777 };
+            match std::fs::DirBuilder::new().mode(mode).create(path) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
                 r => Ok(r?),
             }
@@ -397,6 +428,37 @@ impl FileSystem for OsFs {
             }
         }
         out.sort();
+        Ok(out)
+    }
+
+    fn list_dir(&self, dir: &Path) -> FsResult<Vec<DirEntry>> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let ft = e.file_type()?;
+            let is_link = ft.is_symlink();
+            // リンクは先をたどって決める (先がなければファイルとして出す)
+            let is_dir = if is_link {
+                std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir())
+            } else {
+                ft.is_dir()
+            };
+            #[cfg(windows)]
+            let offline = {
+                use std::os::windows::fs::MetadataExt;
+                // FILE_ATTRIBUTE_OFFLINE、RECALL_ON_OPEN、RECALL_ON_DATA_ACCESS
+                e.metadata()
+                    .is_ok_and(|m| m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0)
+            };
+            #[cfg(not(windows))]
+            let offline = false;
+            out.push(DirEntry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                is_dir,
+                is_link,
+                offline,
+            });
+        }
         Ok(out)
     }
 
@@ -419,6 +481,19 @@ impl FileSystem for OsFs {
         }
         #[cfg(not(windows))]
         {
+            let _ = path;
+            Ok(())
+        }
+    }
+
+    fn make_private(&self, path: &Path) -> FsResult<()> {
+        #[cfg(not(windows))]
+        {
+            Ok(crate::unix_sys::make_private(path)?)
+        }
+        #[cfg(windows)]
+        {
+            // 置き場所のフォルダの DACL で守る (04 §6)
             let _ = path;
             Ok(())
         }

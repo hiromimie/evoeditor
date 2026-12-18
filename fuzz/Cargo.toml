@@ -15,6 +15,9 @@ evo-app = { path = "../crates/evo-app" }
 evo-tui = { path = "../crates/evo-tui" }
 evo-platform = { path = "../crates/evo-platform" }
 evo-testkit = { path = "../crates/evo-testkit" }
+evo-core = { path = "../crates/evo-core" }
+evo-text = { path = "../crates/evo-text" }
+evo-syntax = { path = "../crates/evo-syntax" }
 
 # 本体のワークスペースに入れない
 [workspace]
@@ -30,6 +33,13 @@ bench = false
 [[bin]]
 name = "edit_ops"
 path = "fuzz_targets/edit_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "syntax"
+path = "fuzz_targets/syntax.rs"
 test = false
 doc = false
 bench = false

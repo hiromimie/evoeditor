@@ -19,7 +19,7 @@ trait とその Windows の実装は evo-platform に置き、evo-app と evo-tu
 
 | trait | 役割 | Windows の実装 |
 |---|---|---|
-| `FileSystem` | 基本の操作だけを持つ: 開く、塊ごとの読み込み、一時ファイルの作成、書き込み、flush、置き換え、コピー、名前の変更、削除、長さの調整、メタデータ (更新時刻、大きさ、ファイル ID、リンクの数、属性)、同一ファイルの判定 | windows-sys で Win32 API を直接呼ぶ (§3) |
+| `FileSystem` | 基本の操作だけを持つ: 開く、塊ごとの読み込み、一時ファイルの作成、書き込み、flush、置き換え、コピー、名前の変更、削除、長さの調整、メタデータ (更新時刻、大きさ、ファイル ID、リンクの数、属性)、同一ファイルの判定、フォルダの中の項目の一覧 (v0.3。名前、フォルダか、リンクか、クラウドだけにあるか。中身は開かず属性だけを見る。05 §2.7) | windows-sys で Win32 API を直接呼ぶ (§3) |
 | `Clipboard` | テキストの読み書き | Win32 のクリップボード API (§5) |
 | `Terminal` | 端末のモード、入力イベント、出力 | crossterm＋足りない部分の自前実装 (§4)。evo-tui はこの trait を通して描画と入力を行う |
 | `Clock` | 現在時刻、単調時計 | 標準ライブラリ |
@@ -269,6 +269,17 @@ display.wrap = true
 | 端末 | 入力は crossterm。端末が対応していれば、キーを区別して送る拡張 (kitty の方式) を有効にし、Ctrl+Shift+文字 などを区別する (05 §3.3)。終わるときに必ず戻す |
 | 確かめる端末 | GNOME Terminal、Konsole、WezTerm、kitty、Alacritty、tmux の中、Windows Terminal の中の WSL (manual-checks.md) |
 | 文字の幅 | Windows と同じ規則 (05 §4.4、§4.5)。曖昧幅の既定も同じ |
+
+実装の細部 (v0.3 の実装で決めたこと。**確定**、2026-12-18 にユーザーが確認):
+
+- 保存: 一時ファイルは `File::sync_all` で fsync する (Windows と同じ `flush`)。置き換えの前に元のファイルの所有者 (`fchown`、失敗しても続ける) とパーミッションを一時ファイルへ写す。旧版はハードリンクで残し、リンクを作れないファイルシステムでは写す。`rename` の後にフォルダを fsync する。シンボリックリンクは `canonicalize` で先をたどる (04 §5.2 と同じ)。
+- スワップと保存中の印: フォルダを 0700 で作り、ファイルは書き込む前に 0600 にする (`FileSystem::make_private`。Windows では何もしない)。
+- 終了の通知: signal-hook のスレッドで SIGHUP と SIGTERM を待ち、渡し済みの複製を書き終えたら、端末を戻して `128 + シグナルの番号` で終わる。
+- プロセスの識別 (04 §6): `/proc/<pid>/stat` の起動時刻 (起動からのクロック数) を作成時刻に使う。メモリの量 (09 §5) は `/proc/self/status` の VmHWM (常駐の最大値) と RssAnon (匿名の常駐。Windows のコミットに当たる)。
+- クリップボード: 環境変数 `DISPLAY` か `WAYLAND_DISPLAY` があるときだけ arboard を作る。書き込みに失敗したら OSC 52 で送る。OSC 52 は base64 にして 1MB までで、超えたらエディタの中の写しだけにする。改行は LF にそろえる (Windows は CRLF)。
+- 監視しないファイルシステム: `statfs` の種類が NFS、SMB、SMB2、CIFS、FUSE (sshfs など)、9P (WSL2 の `/mnt/c` など)、AFS、Ceph、Coda、NCP のもの。
+- キーの拡張: 代替画面に入った後、crossterm で端末が対応しているかを問い合わせ、対応していれば `CSI > 1 u` (DISAMBIGUATE_ESCAPE_CODES) を積み、終わるときに `CSI < 1 u` で戻す。代替画面は積み方を別に持つので、異常終了しても代替画面を出れば元に戻る。
+- 配布物: release の release-linux のジョブで musl 向けにビルドし、`strip` してから tar.gz にする。SHA256SUMS は Windows の zip と1つにまとめる。
 
 ### 9.3 macOS
 

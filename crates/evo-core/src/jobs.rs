@@ -68,6 +68,55 @@ pub enum ServiceEffect {
     /// これらのフォルダを再帰なしで監視する (前の指定を置き換える。04 §5.6)。
     /// 監視できない場所はシェルが外す
     Watch(Vec<PathBuf>),
+    /// 構文の色付けのスレッドへの依頼 (届いた順に処理する。04 §9.2)
+    Syntax(SyntaxRequest),
+}
+
+/// 構文の色付けのスレッドへの依頼 (04 §9.2)。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum SyntaxRequest {
+    /// 本文を解析し、範囲の色を求める
+    Update {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 言語の名前 (04 §9.1)
+        language: &'static str,
+        /// 本文の写し
+        text: Text,
+        /// 前に送った版からの変更。`None` なら全体を解析し直す
+        changes: Option<ChangeSet>,
+        /// 色を求めるバイトの範囲
+        range: std::ops::Range<usize>,
+    },
+    /// 文書の木を捨てる (閉じた、色を付けなくなった)
+    Close(DocId),
+}
+
+/// 色の付いた範囲。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyntaxSpan {
+    /// 本文のバイト範囲
+    pub range: std::ops::Range<usize>,
+    /// スタイルの名前から `syntax.` を除いたもの (`keyword`、`string.special` など)
+    pub name: std::sync::Arc<str>,
+}
+
+/// 構文の色付けの結果。
+#[derive(Debug, Clone)]
+pub struct SyntaxResult {
+    /// 文書
+    pub doc: DocId,
+    /// 元にした版番号
+    pub version: u64,
+    /// 色を求めた範囲
+    pub range: std::ops::Range<usize>,
+    /// 色の付いた範囲 (重ならず、前から順)
+    pub spans: Vec<SyntaxSpan>,
+    /// 解析を時間の上限で打ち切った (04 §9.2)
+    pub timed_out: bool,
 }
 
 /// ジョブの要求。
@@ -136,6 +185,65 @@ pub enum JobKind {
         /// 比べる相手
         other: DiffSource,
     },
+    /// フォルダの中身を読む (ファイルツリー。再帰しない。05 §2.7)
+    ListDir {
+        /// フォルダ
+        path: PathBuf,
+        /// ツリーの根 (リンクが根の外を指すかを見る)
+        root: PathBuf,
+        /// 隠す名前 (`tree.exclude`)
+        exclude: Vec<String>,
+    },
+    /// ファイルの操作 (ファイルツリー。05 §2.7)
+    FileOp(FileOp),
+}
+
+/// ファイルツリーからのファイルの操作。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileOp {
+    /// 空のファイルを作る (あれば失敗する)
+    CreateFile(PathBuf),
+    /// フォルダを作る (あれば失敗する)
+    CreateDir(PathBuf),
+    /// 名前を変える (先があれば失敗する)
+    Rename {
+        /// 元
+        from: PathBuf,
+        /// 先
+        to: PathBuf,
+    },
+}
+
+/// ファイルの操作の失敗。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileOpError {
+    /// 同じ名前がある
+    Exists,
+    /// その他 (OS の文)
+    Other(String),
+}
+
+/// フォルダの中身 (並べ、隠すものを除いた後)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DirListing {
+    /// 項目 (フォルダが先、名前の順)
+    pub entries: Vec<TreeEntry>,
+    /// 上限を超えて省いた数
+    pub more: usize,
+}
+
+/// フォルダの中の1つの項目。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// 名前
+    pub name: String,
+    /// フォルダか
+    pub is_dir: bool,
+    /// リンク。`Some(true)` は根の外を指す
+    pub link: Option<bool>,
+    /// クラウドだけにあるファイル
+    pub offline: bool,
 }
 
 /// 読み込みの要求。
@@ -361,6 +469,8 @@ pub enum ServiceEvent {
         /// 種類
         kind: FileChange,
     },
+    /// 構文の色付けの結果
+    Syntax(SyntaxResult),
 }
 
 /// 監視の通知の種類 (04 §5.6)。
@@ -401,6 +511,10 @@ pub enum JobOutcome {
     Diff(Box<DiffResult>),
     /// 差分を作れなかった (文言)
     DiffFailed(Message),
+    /// フォルダの中身。`Err` は読めなかった理由 (OS の文)
+    Listed(Result<DirListing, String>),
+    /// ファイルの操作の結果
+    FileOpDone(Result<(), FileOpError>),
     /// 取り消された
     Cancelled,
 }
