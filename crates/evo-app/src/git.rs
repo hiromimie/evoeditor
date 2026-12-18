@@ -108,6 +108,30 @@ pub fn commit(workdir: &Path, message: &str) -> Result<String, GitError> {
     evo_vcs::commit(workdir, message).map_err(error)
 }
 
+/// index の内容の改行を、本文の改行にそろえる。
+///
+/// index の内容は作業ツリーの形 (`core.autocrlf` などで変換した後) で読むので、
+/// 設定と違う改行のまま置いたファイルでは、全部の行が変わって見える。変更行の印と
+/// 同じく改行の違いは変更にしない (04 §10.4)。本文の改行が1種類のときだけそろえる。
+fn match_eol(left: Text, text: &Text) -> Text {
+    let c = text.count_eols();
+    let crlf = match (c.crlf, c.lf, c.cr) {
+        (n, 0, 0) if n > 0 => true,
+        (0, n, 0) if n > 0 => false,
+        _ => return left,
+    };
+    let l = left.count_eols();
+    if (crlf && l.lf == 0 && l.cr == 0) || (!crlf && l.crlf == 0) {
+        return left;
+    }
+    let lf = left.to_string_lossless().replace("\r\n", "\n");
+    if crlf {
+        Text::from_str(&lf.replace('\n', "\r\n"))
+    } else {
+        Text::from_str(&lf)
+    }
+}
+
 /// Git の差分 (`staged` が偽なら index と本文、真なら HEAD と index)。
 pub fn diff(
     workdir: &Path,
@@ -136,7 +160,7 @@ pub fn diff(
         };
         (head, Some(index), "diff-title-git-staged")
     } else {
-        (index, None, "diff-title-git-unstaged")
+        (match_eol(index, text), None, "diff-title-git-unstaged")
     };
     let view = evo_core::diff::build_view(&left, right.as_ref().unwrap_or(text));
     JobOutcome::Diff(Box::new(DiffResult {
@@ -145,4 +169,23 @@ pub fn diff(
         left,
         right,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn match_eol_follows_the_text() {
+        let crlf = Text::from_str("a\r\nb\r\n");
+        let lf = Text::from_str("a\nb\n");
+        let s = |t: Text| t.to_string_lossless();
+        assert_eq!(s(match_eol(crlf.clone(), &lf)), "a\nb\n");
+        assert_eq!(s(match_eol(lf.clone(), &crlf)), "a\r\nb\r\n");
+        assert_eq!(s(match_eol(crlf.clone(), &crlf)), "a\r\nb\r\n");
+        // 本文の改行が混ざっているとき、改行がないときはそのまま
+        let mixed = Text::from_str("a\r\nb\n");
+        assert_eq!(s(match_eol(crlf.clone(), &mixed)), "a\r\nb\r\n");
+        assert_eq!(s(match_eol(crlf, &Text::from_str("a"))), "a\r\nb\r\n");
+    }
 }

@@ -937,6 +937,57 @@ fn git_marks_changes_stage_and_commit() {
 }
 
 #[test]
+fn git_diff_ignores_eol_conversion_by_autocrlf() {
+    // core.autocrlf=true で、改行が LF のまま置いたファイルの差分は、変えた行だけになる
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-autocrlf-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "true"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    let lines: String = (1..=6).map(|i| format!("l{i}\n")).collect();
+    std::fs::write(repo.join("a.txt"), &lines).unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), lines.replace("l3\n", "L3\n")).unwrap();
+
+    let mut h = Harness::os(&base, 90, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.command("git.changes", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("index"), "{all}");
+    assert!(all.contains("追加 1 行、削除 1 行"), "{all}");
+    // ハンクのステージも、変えた行だけになる
+    h.command("diff.next_hunk", Value::Null);
+    h.command("git.stage_hunk", Value::Null);
+    let cached = git(&repo, &["diff", "--cached", "--numstat"]).unwrap();
+    assert_eq!(cached, "1\t1\ta.txt\n");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn git_stages_and_unstages_one_hunk() {
     use evo_app::ui::Value;
     let base = std::env::var_os("EVO_TMP")

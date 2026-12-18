@@ -326,7 +326,18 @@ impl FileSystem for OsFs {
             use std::os::windows::fs::OpenOptionsExt;
             o.share_mode(7);
         }
-        let file = o.open(path)?;
+        let file = match o.open(path) {
+            Ok(f) => f,
+            // Windows はフォルダをファイルとして開くと「アクセスが拒否されました」を返す
+            // (FILE_FLAG_BACKUP_SEMANTICS がないため)。相手がフォルダなら、権限の
+            // 問題ではなく「フォルダだった」として返す (04 §8.3)
+            Err(e) => {
+                if std::fs::metadata(path).is_ok_and(|m| m.is_dir()) {
+                    return Err(FsError::new(FsErrorKind::IsDirectory));
+                }
+                return Err(e.into());
+            }
+        };
         if file.metadata()?.is_dir() {
             return Err(FsError::new(FsErrorKind::IsDirectory));
         }
@@ -624,6 +635,21 @@ mod tests {
             strip_verbatim(Path::new(r"\\?\UNC\srv\s\a")),
             PathBuf::from(r"\\srv\s\a")
         );
+    }
+
+    #[test]
+    fn open_read_on_folder_is_directory() {
+        // Windows はフォルダを開くと「アクセスが拒否されました」を返すが、
+        // 権限の問題ではなくフォルダとして返す
+        let base = std::env::var_os("EVO_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("evo-platform-dir-{}", std::process::id()));
+        let fs = OsFs::new();
+        fs.create_dir_all(&base, false).unwrap();
+        let e = fs.open_read(&base).err().expect("フォルダは開けない");
+        assert_eq!(e.kind, FsErrorKind::IsDirectory);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
