@@ -18,6 +18,11 @@
 - 構文の色付け (Rust、C、C++、C#、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。
 - ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
 - Linux (x86_64) の端末で動きます (v0.3)。
+- ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
+- プロジェクト全体の検索 (Ctrl+Shift+F、Alt+Shift+F) (v0.4)。
+- 差分のビューの中で直接編集でき、自動で比べ直します。開いている文書同士も比べられます (v0.4)。
+- Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット。外部の git もフックも動かしません (v0.4)。
+- フォルダごとの設定 (`.evoeditor\config.toml`) と、フォルダの信頼 (v0.4)。
 
 ## 動く環境
 
@@ -44,14 +49,14 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.3.0-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.4.0-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.3.0-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.3.0-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.4.0-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.4.0-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
