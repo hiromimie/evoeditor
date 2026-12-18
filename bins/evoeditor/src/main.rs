@@ -131,6 +131,20 @@ fn main() -> ExitCode {
     }
 }
 
+/// 端末で使える色の数 (05 §8)。`COLORTERM` と Windows Terminal で 24ビット色を使う。
+fn color_depth() -> evo_app::ui::ColorDepth {
+    use evo_app::ui::ColorDepth;
+    let var = |k: &str| std::env::var(k).unwrap_or_default().to_ascii_lowercase();
+    let ct = var("COLORTERM");
+    if ct == "truecolor" || ct == "24bit" || std::env::var_os("WT_SESSION").is_some() {
+        ColorDepth::TrueColor
+    } else if var("TERM").contains("256color") {
+        ColorDepth::Ansi256
+    } else {
+        ColorDepth::Ansi16
+    }
+}
+
 fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
 
@@ -156,13 +170,26 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
     };
     let expire = settings.swap_expire_days;
+    // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
+    let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
+    warnings.extend(w);
+    let (theme, w) = evo_tui::theme::Theme::build(&chain);
+    warnings.extend(w);
+    let colors = color_depth();
+    // Capabilities は #[non_exhaustive] なので、外のクレートからは作った後に変える
+    #[allow(clippy::field_reassign_with_default)]
+    let capabilities = {
+        let mut c = Capabilities::default();
+        c.colors = colors;
+        c
+    };
     let mut app = App::new(AppOptions {
         fs: fs.clone(),
         dirs: dirs.clone(),
         settings,
         binds,
         warnings,
-        capabilities: Capabilities::default(),
+        capabilities,
         clock: Box::new(Instant::now),
     });
     app.set_help_footer(vec![
@@ -218,7 +245,12 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let _ = app.handle(first_events);
 
     // 8. 画面
-    let tui = Tui::new(TuiOptions { lang, measure });
+    let tui = Tui::new(TuiOptions {
+        lang,
+        measure,
+        theme: Arc::new(theme),
+        colors,
+    });
     app.set_waker(tui.waker());
     let mut clipboard = OsClipboard::new();
     let result = tui.run(&mut app, term.as_mut(), &mut clipboard, App::next_deadline);

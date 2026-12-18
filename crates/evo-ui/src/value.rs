@@ -41,7 +41,15 @@ impl Value {
         }
     }
 
-    /// 真偽として。
+    /// 表として。
+    pub fn as_object(&self) -> Option<&BTreeMap<String, Value>> {
+        match self {
+            Value::Object(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// 真偽値。
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Value::Bool(b) => Some(*b),

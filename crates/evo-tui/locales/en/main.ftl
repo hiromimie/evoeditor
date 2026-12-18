@@ -276,6 +276,9 @@ config-unknown-key = Unknown key in the settings (ignored): { $key }
 config-bad-value = Invalid value in the settings (using the default): { $key }
 config-parse-error = Could not read { $file } (using the defaults): { $reason }
 config-bad-binding = Could not read a key binding (ignored): { $what }
+theme-not-found = Theme "{ $theme }" was not found. Using the default theme.
+theme-cycle = Theme "{ $theme }" has an inherits loop or is nested too deeply. Using the default theme.
+theme-bad-value = Invalid value in theme "{ $theme }" (ignored): { $key }
 
 ## TUI
 tui-status-untitled = New

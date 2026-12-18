@@ -553,6 +553,7 @@ inherits = "default"
 "syntax.comment" = { fg = "bright_black", italic = true }
 ```
 
+- 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `default` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。テーマに名前があれば、その項目だけを上書きする。構文の色の上に、選択と検索の一致を重ねる。
 - テーマの色の対比 (NFR-403) は、組み込みの `default` で確かめる。利用者のテーマは確かめない。
 - テーマは起動時に読む。動作中の読み直しはしない (06 §6.5)。
 

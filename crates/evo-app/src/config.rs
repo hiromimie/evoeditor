@@ -378,27 +378,101 @@ pub fn parse_keymap(src: &str) -> (Vec<UserBinding>, Vec<Message>) {
     (out, warnings)
 }
 
+/// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
+fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+    let mut h = fs.open_read(path).ok()?;
+    let mut bytes = Vec::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = h.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if bytes.len() > 1 << 20 {
+            // 設定とテーマは小さい。大きすぎるものは読まない
+            return None;
+        }
+    }
+    let s = String::from_utf8_lossy(&bytes).into_owned();
+    Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
+}
+
+/// テーマのフォルダの名前 (設定の場所の下。05 §5.3)。
+pub const THEMES_DIR: &str = "themes";
+
+/// 組み込みのテーマの名前。
+const BUILTIN_THEME: &str = "default";
+
+/// テーマのファイルを `inherits` をたどって読む (05 §5.3)。戻り値は元にするものから順の
+/// (名前, 中身) の列。組み込みの `default` は列に入れない (フロントエンドが一番下に置く)。
+/// 読めないときは警告して空の列を返す (`default` を使う)。
+pub fn theme_chain(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    name: &str,
+) -> (Vec<(String, Value)>, Vec<Message>) {
+    let mut chain: Vec<(String, Value)> = Vec::new();
+    let mut warnings = Vec::new();
+    let mut cur = name.to_owned();
+    loop {
+        if chain.iter().any(|(n, _)| *n == cur) {
+            if cur != BUILTIN_THEME {
+                warnings.push(Message::new("theme-cycle").arg("theme", cur));
+                return (Vec::new(), warnings);
+            }
+            // default.toml が組み込みの default を元にする
+            break;
+        }
+        if chain.len() >= 8 || !is_theme_name(&cur) {
+            warnings.push(Message::new("theme-cycle").arg("theme", cur));
+            return (Vec::new(), warnings);
+        }
+        let path = dir.join(THEMES_DIR).join(format!("{cur}.toml"));
+        let Some(src) = read_text(fs, &path) else {
+            if cur != BUILTIN_THEME {
+                warnings.push(Message::new("theme-not-found").arg("theme", cur));
+                return (Vec::new(), warnings);
+            }
+            break;
+        };
+        let table: Table = match src.parse() {
+            Ok(t) => t,
+            Err(e) => {
+                warnings.push(
+                    Message::new("config-parse-error")
+                        .arg("file", format!("{THEMES_DIR}/{cur}.toml"))
+                        .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+                );
+                return (Vec::new(), warnings);
+            }
+        };
+        let next = table.get("inherits").map(|v| v.as_str().map(str::to_owned));
+        chain.push((cur.clone(), to_value(&Toml::Table(table))));
+        match next {
+            Some(Some(n)) => cur = n,
+            Some(None) => {
+                warnings.push(
+                    Message::new("theme-bad-value")
+                        .arg("theme", cur)
+                        .arg("key", "inherits"),
+                );
+                break;
+            }
+            None => break,
+        }
+    }
+    chain.reverse();
+    (chain, warnings)
+}
+
 /// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
 pub fn load_from(
     fs: &dyn FileSystem,
     dir: &Path,
     writable: bool,
 ) -> (Settings, Vec<UserBinding>, Vec<Message>) {
-    let read = |name: &str| -> Option<String> {
-        let path = dir.join(name);
-        let mut h = fs.open_read(&path).ok()?;
-        let mut bytes = Vec::new();
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            let n = h.read(&mut buf).ok()?;
-            if n == 0 {
-                break;
-            }
-            bytes.extend_from_slice(&buf[..n]);
-        }
-        let s = String::from_utf8_lossy(&bytes).into_owned();
-        Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
-    };
+    let read = |name: &str| read_text(fs, &dir.join(name));
     let mut warnings = Vec::new();
     if !writable {
         // 書き込めない場所では、読める設定だけで動き、保存しない。ほかの場所へは切り替えない (06 §6.1)
@@ -520,6 +594,47 @@ theme = "../x"
                 "config-unknown-key:language.python.undo.max_entries",
             ]
         );
+    }
+
+    #[test]
+    fn theme_files() {
+        use evo_testkit::FakeFs;
+        let fs = FakeFs::new();
+        let dir = if cfg!(windows) {
+            Path::new(r"C:\cfg")
+        } else {
+            Path::new("/cfg")
+        };
+        let themes = dir.join(THEMES_DIR);
+        fs.mkdir(dir);
+        fs.mkdir(&themes);
+        fs.put(
+            themes.join("base.toml"),
+            b"version = 1\n[styles]\n\"syntax.string\" = { fg = \"red\" }\n",
+        );
+        fs.put(
+            themes.join("mine.toml"),
+            b"version = 1\ninherits = \"base\"\n",
+        );
+        fs.put(themes.join("a.toml"), b"inherits = \"b\"\n");
+        fs.put(themes.join("b.toml"), b"inherits = \"a\"\n");
+        fs.put(themes.join("default.toml"), b"inherits = \"default\"\n");
+        let (c, w) = theme_chain(&fs, dir, "mine");
+        assert!(w.is_empty());
+        let names: Vec<_> = c.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["base", "mine"]);
+        let (c, w) = theme_chain(&fs, dir, "a");
+        assert!(c.is_empty());
+        assert_eq!(w[0].id, "theme-cycle");
+        let (c, w) = theme_chain(&fs, dir, "none");
+        assert!(c.is_empty());
+        assert_eq!(w[0].id, "theme-not-found");
+        // 組み込みの default はファイルがなくても警告しない
+        let (c, w) = theme_chain(&FakeFs::new(), dir, "default");
+        assert!(c.is_empty() && w.is_empty());
+        let (c, w) = theme_chain(&fs, dir, "default");
+        assert_eq!(c.len(), 1);
+        assert!(w.is_empty());
     }
 
     #[test]

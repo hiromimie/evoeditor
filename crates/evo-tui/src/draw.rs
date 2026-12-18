@@ -11,6 +11,7 @@ use crate::i18n::Translator;
 use evo_text::layout::CellMeasure;
 
 use crate::screen::{Color, CursorState, Screen, Style};
+use crate::theme::Theme;
 
 /// 画面の矩形 (左の列、上の行、幅、行数)。
 type Rect = (u16, u16, u16, u16);
@@ -242,7 +243,33 @@ fn split_rects(
     }
 }
 
-fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
+/// 装飾のスタイルの名前 (05 §5、§5.3)。テーマはこの名前で色を変える。
+fn style_name(d: &Decoration) -> Option<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow::{Borrowed, Owned};
+    let diff = |k: &DiffKind| match k {
+        DiffKind::Added => "added",
+        DiffKind::Removed => "removed",
+        _ => "changed",
+    };
+    Some(match d {
+        Decoration::Selection => Borrowed("selection"),
+        Decoration::SearchMatch => Borrowed("search.match"),
+        Decoration::SearchCurrent => Borrowed("search.current"),
+        Decoration::Preedit => Borrowed("preedit"),
+        Decoration::Whitespace(_) => Borrowed("whitespace"),
+        Decoration::ControlChar(ControlCharKind::Bidi) => Borrowed("control.bidi"),
+        Decoration::ControlChar(_) => Borrowed("control"),
+        Decoration::Syntax(n) => Owned(format!("syntax.{n}")),
+        Decoration::Diagnostic(n) => Owned(format!("diagnostic.{n}")),
+        Decoration::DiffLine(k) => Owned(format!("diff.{}", diff(k))),
+        Decoration::DiffInline(k) => Owned(format!("diff.inline.{}", diff(k))),
+        Decoration::Suggestion => Borrowed("suggestion"),
+        Decoration::Named(n) => Borrowed(n.as_str()),
+        _ => return None,
+    })
+}
+
+fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style {
     let mut s = Style::default();
     for d in line {
         if let Decoration::DiffLine(k) = d {
@@ -251,6 +278,13 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
                 DiffKind::Removed => Color::Red,
                 _ => Color::Yellow,
             };
+            themed(theme, d, &mut s);
+        }
+    }
+    // 構文の色を先に当て、選択や検索の一致を上に重ねる
+    for d in decos {
+        if matches!(d, Decoration::Syntax(_)) {
+            themed(theme, d, &mut s);
         }
     }
     for d in decos {
@@ -284,8 +318,18 @@ fn deco_style(decos: &[Decoration], line: &[Decoration]) -> Style {
             Decoration::Whitespace(_) => s.dim = true,
             _ => {}
         }
+        if !matches!(d, Decoration::Syntax(_)) {
+            themed(theme, d, &mut s);
+        }
     }
     s
+}
+
+/// テーマに名前があれば重ねる。
+fn themed(theme: &Theme, d: &Decoration, s: &mut Style) {
+    if let Some(st) = style_name(d).and_then(|n| theme.lookup(&n).copied()) {
+        st.apply(s);
+    }
 }
 
 /// 空白の可視化 (FR-107) の記号。空白の区間でなければ `None`。
@@ -339,7 +383,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
     let max = gend + lay.text_width;
     let mut x = gend;
     for seg in &line.segments {
-        let st = deco_style(&seg.decorations, &line.line_decorations);
+        let st = deco_style(scr.theme(), &seg.decorations, &line.line_decorations);
         x = match whitespace_text(scr, seg) {
             Some(t) => scr.put_str(x, y, &t, st, max),
             None => scr.put_str(x, y, &seg.text, st, max),
@@ -351,7 +395,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
     let rest = if line.line_decorations.is_empty() {
         Style::default()
     } else {
-        deco_style(&[], &line.line_decorations)
+        deco_style(scr.theme(), &[], &line.line_decorations)
     };
     scr.fill(y, x, max, rest);
 }
@@ -1094,6 +1138,30 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_colors_syntax_under_selection() {
+        let t = Theme::builtin();
+        let kw = Decoration::Syntax("keyword".into());
+        let s = deco_style(&t, std::slice::from_ref(&kw), &[]);
+        assert_eq!(s.fg, Color::Blue);
+        assert!(s.bold);
+        // 選択は構文の色の上に重なる
+        let s = deco_style(&t, &[kw, Decoration::Selection], &[]);
+        assert!(s.reverse);
+        // テーマで選択の見た目も変えられる
+        let v = evo_ui::Value::object([(
+            "styles",
+            evo_ui::Value::object([(
+                "selection",
+                evo_ui::Value::object([("bg", evo_ui::Value::from("#203040"))]),
+            )]),
+        )]);
+        let (t, w) = Theme::build(&[("mine".into(), v)]);
+        assert!(w.is_empty());
+        let s = deco_style(&t, &[Decoration::Selection], &[]);
+        assert_eq!(s.bg, Color::Rgb(0x20, 0x30, 0x40));
+    }
 
     #[test]
     fn wrap_long_messages() {
