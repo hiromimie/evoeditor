@@ -7,6 +7,7 @@ pub mod config;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod project;
 pub mod recovery;
 pub mod save;
 pub mod swap;

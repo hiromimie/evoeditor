@@ -76,6 +76,30 @@ impl IgnoreRules {
         rules
     }
 
+    /// 下のフォルダへ降りるときの規則 (そのフォルダの `.gitignore` と `.ignore` を足す)。
+    pub fn descend(&self, fs: &dyn FileSystem, dir: &Path) -> Self {
+        let mut b = GitignoreBuilder::new(dir);
+        let _ = b.case_insensitive(cfg!(windows));
+        let mut any = false;
+        for name in [".gitignore", ".ignore"] {
+            if let Some(src) = read(fs, &dir.join(name)) {
+                for line in src.lines() {
+                    let _ = b.add_line(Some(dir.join(name)), line);
+                }
+                any = true;
+            }
+        }
+        let mut out = Self {
+            levels: self.levels.clone(),
+            exclude: self.exclude.clone(),
+            global: self.global.clone(),
+        };
+        if any && let Ok(g) = b.build() {
+            out.levels.insert(0, g);
+        }
+        out
+    }
+
     /// 除外するか。`path` は規則を読んだフォルダの下のパス。
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
         for g in self
@@ -95,6 +119,76 @@ impl IgnoreRules {
         }
         false
     }
+}
+
+/// ファイル名の絞り込み (プロジェクト全体の検索。04 §7.2)。glob を `,` で区切り、先頭の `!` で除く。
+#[derive(Debug, Default)]
+pub struct FileFilter(Option<ignore::overrides::Override>);
+
+impl FileFilter {
+    /// 組み立てる。空なら絞り込まない。誤りは glob の文。
+    pub fn new(root: &Path, spec: &str) -> Result<Self, String> {
+        let globs: Vec<&str> = spec
+            .split(',')
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .collect();
+        if globs.is_empty() {
+            return Ok(Self(None));
+        }
+        let mut b = ignore::overrides::OverrideBuilder::new(root);
+        let _ = b.case_insensitive(cfg!(windows));
+        for g in globs {
+            b.add(g).map_err(|e| e.to_string())?;
+        }
+        b.build().map(|o| Self(Some(o))).map_err(|e| e.to_string())
+    }
+
+    /// そのファイルを探すか。
+    pub fn accepts(&self, path: &Path) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|o| !o.matched(path, false).is_ignore())
+    }
+}
+
+/// 根の下のファイルを順にたどる (フォルダは名前の順、ファイルが先)。`exclude` の名前と、
+/// `rules` があればそれに当たるものは外す。リンクのフォルダには入らない (輪を防ぐ)。
+/// `visit` が偽を返したらやめる。
+pub fn walk_files(
+    fs: &dyn FileSystem,
+    root: &Path,
+    exclude: &[String],
+    rules: Option<IgnoreRules>,
+    visit: &mut dyn FnMut(&Path) -> bool,
+) -> bool {
+    let Ok(mut entries) = fs.list_dir(root) else {
+        return true;
+    };
+    entries.retain(|e| !exclude.iter().any(|x| x == &e.name));
+    entries.sort_by(|a, b| {
+        a.is_dir
+            .cmp(&b.is_dir)
+            .then_with(|| natural_cmp(&a.name, &b.name))
+    });
+    for e in entries {
+        let p = root.join(&e.name);
+        if rules.as_ref().is_some_and(|r| r.is_ignored(&p, e.is_dir)) {
+            continue;
+        }
+        if e.is_dir {
+            if e.is_link {
+                continue;
+            }
+            let sub = rules.as_ref().map(|r| r.descend(fs, &p));
+            if !walk_files(fs, &p, exclude, sub, visit) {
+                return false;
+            }
+        } else if !visit(&p) {
+            return false;
+        }
+    }
+    true
 }
 
 /// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
@@ -522,5 +616,50 @@ mod tests {
         assert!(!fs.is_dir(other.join("c")));
         assert_eq!(file_op(&fs, &FileOp::Trash(r.join("a"))), Ok(()));
         assert!(fs.get(r.join("a/b/y.txt")).is_none());
+    }
+
+    #[test]
+    fn walks_files_with_rules_and_filter() {
+        let fs = FakeFs::new();
+        let r = root();
+        fs.mkdir(r.join(".git"));
+        fs.put(r.join(".gitignore"), b"target/\n*.log\n");
+        fs.put(r.join("a.rs"), b"");
+        fs.put(r.join("b.log"), b"");
+        fs.put(r.join("src/.gitignore"), b"gen.rs\n");
+        fs.put(r.join("src/gen.rs"), b"");
+        fs.put(r.join("src/main.rs"), b"");
+        fs.put(r.join("src/note.txt"), b"");
+        fs.put(r.join("target/x.rs"), b"");
+        let names = |rules: Option<IgnoreRules>, filter: &FileFilter| {
+            let mut out = Vec::new();
+            walk_files(&fs, &r, &[".git".into()], rules, &mut |p| {
+                if filter.accepts(p) {
+                    out.push(
+                        p.strip_prefix(&r)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+                true
+            });
+            out
+        };
+        let all = FileFilter::default();
+        assert_eq!(
+            names(Some(IgnoreRules::for_dir(&fs, &r, false)), &all),
+            [
+                ".gitignore",
+                "a.rs",
+                "src/.gitignore",
+                "src/main.rs",
+                "src/note.txt"
+            ]
+        );
+        assert_eq!(names(None, &all).len(), 8);
+        let rs = FileFilter::new(&r, "*.rs, !gen.rs").unwrap();
+        assert_eq!(names(None, &rs), ["a.rs", "src/main.rs", "target/x.rs"]);
+        assert!(FileFilter::new(&r, "a[").is_err());
     }
 }

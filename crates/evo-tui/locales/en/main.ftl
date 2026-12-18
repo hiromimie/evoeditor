@@ -68,6 +68,10 @@ cmd-search-toggle-case = Match Case
 cmd-search-toggle-word = Whole Word
 cmd-search-toggle-width-insensitive = Ignore Width and Kana
 cmd-search-toggle-regex = Regular Expression
+cmd-search-in-project = Find in Project
+cmd-search-cancel-project = Stop Find in Project
+cmd-search-open-result = Open Search Result
+cmd-search-toggle-include-ignored = Include Ignored Files
 cmd-diff-with-saved = Compare with Saved
 cmd-diff-with-file = Compare with File
 cmd-view-close-diff = Close Comparison
@@ -226,6 +230,14 @@ notice-tree-no-trash = "{ $path }" is in a place without a trash.
 notice-tree-into-itself = "{ $path }" is inside the item being moved.
 notice-tree-linked-folder = "{ $path }" is a linked folder and is not copied with its contents. Nothing was changed.
 notice-tree-mismatch = The copy of "{ $path }" did not match the original. The copy was removed and the original was kept.
+notice-project-no-folder = Open a folder first to search the project (Ctrl+O).
+project-results-title = Search "{ $pattern }": { $count } results in { $files } files{ $state ->
+    [running] {" "}(searching…)
+    [stopped] {" "}(stopped)
+    [capped] {" "}(stopped at the limit)
+    [error] {" "}(invalid query)
+   *[done] {""}
+}
 notice-open-denied = You do not have permission to open it. { $reason }
 notice-open-locked = It cannot be opened because another program is using it. { $reason }
 notice-open-reserved = A file with this name cannot be opened. { $reason }
@@ -285,9 +297,11 @@ status-readonly-roundtrip = Read-only (unconvertible character at line { $line }
 status-readonly-other-process = Read-only (being edited elsewhere)
 status-readonly-load-aborted = Read-only (loading stopped)
 status-readonly-diff = Comparison (read-only)
+status-readonly-results = Search Results (read-only)
 
 ## Input
 input-find = Find
+input-files = Files (e.g. *.rs, !target)
 input-replace-with = Replace with
 input-path = Path
 input-name = Name
@@ -299,6 +313,7 @@ input-title-save-as = Save As
 input-title-diff = File to Compare
 input-title-open-folder = Open Folder
 input-title-move = Move (Destination Path)
+input-title-project-find = Find in Project
 input-title-new-file = New File
 input-title-new-folder = New Folder
 input-title-rename = Rename
@@ -311,6 +326,7 @@ toggle-case = Case
 toggle-word = Word
 toggle-regex = Regex
 toggle-width = Width
+toggle-include-ignored = Ignored
 
 ## Comparison
 diff-title-saved = Compared with saved: { $path }

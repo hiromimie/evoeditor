@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod keys;
 pub mod language;
 mod palette;
+mod project;
 mod query;
 mod render;
 pub mod sanitize;

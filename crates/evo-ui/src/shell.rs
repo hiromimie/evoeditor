@@ -340,6 +340,8 @@ pub enum InputKind {
     Name,
     /// ファイルツリーで動かす先のパス (v0.4)
     MovePath,
+    /// プロジェクト全体の検索 (v0.4)
+    ProjectFind,
 }
 
 /// 1つの欄。

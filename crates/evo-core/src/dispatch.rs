@@ -61,14 +61,22 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),
+    ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
+    ("search.in_project", |c, r, _| {
+        c.cmd_search_in_project(&r.args)
+    }),
     ("search.next", |c, _, e| c.find_step(true, e)),
+    ("search.open_result", |c, _, e| c.open_result(e)),
     ("search.previous", |c, _, e| c.find_step(false, e)),
     ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
     ("search.replace_all", |c, _, _| c.replace_all()),
     ("search.replace_one", |c, _, e| c.replace_one(e)),
     ("search.toggle_case", |c, _, e| {
         c.toggle_search(|q| q.case_sensitive ^= true, e)
+    }),
+    ("search.toggle_include_ignored", |c, _, _| {
+        c.toggle_include_ignored()
     }),
     ("search.toggle_regex", |c, _, e| {
         c.toggle_search(|q| q.regex ^= true, e)

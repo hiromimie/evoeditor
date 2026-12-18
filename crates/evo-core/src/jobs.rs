@@ -204,6 +204,66 @@ pub enum JobKind {
     Volumes,
     /// ドライブのラベルを読む
     VolumeLabel(PathBuf),
+    /// プロジェクト全体の検索 (04 §7.2)。途中の結果は `ServiceEvent::Partial` で返す
+    SearchProject(Box<ProjectSearch>),
+}
+
+/// プロジェクト全体の検索の要求。
+#[derive(Debug, Clone)]
+pub struct ProjectSearch {
+    /// 探すフォルダ (ツリーの根)
+    pub root: PathBuf,
+    /// 条件
+    pub query: SearchQuery,
+    /// ファイル名の絞り込み (glob を `,` で区切る。`!` で除く)
+    pub files: String,
+    /// .gitignore などに当たるものも探す
+    pub include_ignored: bool,
+    /// 隠す名前 (`tree.exclude`)
+    pub exclude: Vec<String>,
+    /// 開いている文書 (保存前の本文で探す)
+    pub open: Vec<(PathBuf, Text)>,
+    /// 正規表現のキャッシュの上限
+    pub cache_bytes: usize,
+    /// 一致の数の上限
+    pub cap: usize,
+    /// これより大きいファイルは飛ばす (バイト)
+    pub max_file: u64,
+}
+
+/// 1つのファイルの一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileHits {
+    /// パス
+    pub path: PathBuf,
+    /// 一致 (行の順)
+    pub hits: Vec<Hit>,
+}
+
+/// 1つの一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 行の中身 (前後を切り詰め、制御文字を除く前のもの)
+    pub preview: String,
+}
+
+/// プロジェクト全体の検索の終わり。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProjectSummary {
+    /// 探したファイルの数
+    pub files: usize,
+    /// 大きすぎるかテキストでないので飛ばしたファイルの数
+    pub skipped: usize,
+    /// 上限に達してやめた
+    pub capped: bool,
+    /// 止められた
+    pub stopped: bool,
+    /// 条件の誤り (正規表現か glob)
+    pub error: Option<String>,
 }
 
 /// ドライブの一覧の1件。
@@ -494,6 +554,13 @@ pub enum ServiceEvent {
         /// 読み込みの最初の塊の本文 (最初の画面を出すため。ADR-0046)
         preview: Option<Text>,
     },
+    /// ジョブの途中の結果 (プロジェクト全体の検索)。ジョブはまだ終わっていない
+    Partial {
+        /// 番号
+        id: JobId,
+        /// 結果
+        outcome: JobOutcome,
+    },
     /// タイマー
     Timer(TimerId),
     /// スワップを書けたか (NFR-108)
@@ -566,6 +633,10 @@ pub enum JobOutcome {
     Volumes(Vec<DriveInfo>),
     /// ドライブのラベル。`None` は中身がないか読めない
     VolumeLabel(Option<String>),
+    /// プロジェクト全体の検索の途中の結果
+    ProjectHits(Vec<FileHits>),
+    /// プロジェクト全体の検索の終わり
+    ProjectDone(ProjectSummary),
     /// 取り消された
     Cancelled,
 }

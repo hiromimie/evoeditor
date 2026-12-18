@@ -62,6 +62,8 @@ pub enum ReadOnly {
     LoadAborted,
     /// 差分の一時ビュー
     Diff,
+    /// プロジェクト全体の検索の結果のタブ (v0.4)
+    Results,
 }
 
 impl ReadOnly {
@@ -74,6 +76,7 @@ impl ReadOnly {
             ReadOnly::OtherProcess => Message::new("status-readonly-other-process"),
             ReadOnly::LoadAborted => Message::new("status-readonly-load-aborted"),
             ReadOnly::Diff => Message::new("status-readonly-diff"),
+            ReadOnly::Results => Message::new("status-readonly-results"),
         }
     }
 
@@ -165,6 +168,10 @@ pub struct Document {
     pub(crate) count_job: Option<JobId>,
     /// 構文の色付け (04 §9)
     pub(crate) syntax: crate::syntax::SyntaxState,
+    /// プロジェクト全体の検索の結果のタブ (v0.4)
+    pub(crate) results: Option<Box<crate::project::Results>>,
+    /// 読み終えたら動かす行と列 (行の中のバイト)
+    pub(crate) pending_goto: Option<(usize, usize)>,
 }
 
 impl Document {
@@ -206,6 +213,8 @@ impl Document {
             matches: None,
             count_job: None,
             syntax: Default::default(),
+            results: None,
+            pending_goto: None,
         }
     }
 

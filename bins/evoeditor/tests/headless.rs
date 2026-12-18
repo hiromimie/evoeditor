@@ -654,6 +654,100 @@ fn file_tree_moves_and_deletes() {
 }
 
 #[test]
+fn project_search_lists_and_opens_results() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 14);
+    h.fs.mkdir(wp("C:\\work\\p\\.git"));
+    h.fs.put(wp("C:\\work\\p\\.gitignore"), b"out/\n");
+    h.fs.put(
+        wp("C:\\work\\p\\a.txt"),
+        b"one\nneedle here\nthree needle\n",
+    );
+    h.fs.put(wp("C:\\work\\p\\src\\b.rs"), b"fn needle() {}\n");
+    h.fs.put(wp("C:\\work\\p\\out\\c.txt"), b"needle\n");
+    h.fs.put(wp("C:\\work\\p\\bin.dat"), b"needle\0\0\0");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // 開いている文書は保存前の本文で探す
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.typ("needle ");
+    h.key(
+        Key::Char('F'),
+        KeyMods {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        },
+    );
+    assert!(h.all().contains("Find in Project"), "{}", h.all());
+    for _ in 0..10 {
+        h.key(Key::Backspace, KeyMods::default());
+    }
+    h.typ("needle");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("a.txt (3)"), "{all}");
+    assert!(all.contains("     1: needle one"), "{all}");
+    assert!(all.contains("     3: three needle"), "{all}");
+    assert!(all.contains(&format!("{} (1)", wp("src\\b.rs"))), "{all}");
+    // .gitignore に当たるものとバイナリは探さない
+    assert!(
+        !all.contains("c.txt (") && !all.contains("bin.dat ("),
+        "{all}"
+    );
+    assert!(all.contains("4 results in 2 files"), "{all}");
+    // 結果の行で Enter を押すと、その位置を開く
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(h.row(13).contains("a.txt [Modified]"), "{all}");
+    assert!(all.contains("Ln 3, Col 7"), "{all}");
+    // 除外するものも探す。ファイル名で絞る
+    h.command("search.toggle_include_ignored", Value::Null);
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from("needle")),
+            ("files", Value::from("*.txt")),
+        ]),
+    );
+    let all = h.all();
+    assert!(all.contains("c.txt (1)") && !all.contains("b.rs"), "{all}");
+    // 開いていないファイルは、読み終えてから位置へ動かす
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from("needle(")),
+            ("files", Value::from("*.rs")),
+        ]),
+    );
+    assert!(h.all().contains("1 results in 1 files"), "{}", h.all());
+    h.command("search.toggle_regex", Value::Null);
+    h.command(
+        "search.in_project",
+        Value::object([
+            ("query", Value::from(r"needle\(")),
+            ("files", Value::from("*.rs")),
+        ]),
+    );
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.row(13).contains("b.rs"), "{}", h.all());
+    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
+}
+
+#[test]
 fn workspace_trust_is_saved_and_shown() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 10);

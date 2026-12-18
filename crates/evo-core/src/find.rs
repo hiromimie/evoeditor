@@ -300,7 +300,11 @@ impl Core {
     ) {
         f(&mut self.search.query);
         self.search.searcher = None;
-        if self.input.is_some() {
+        if self
+            .input
+            .as_ref()
+            .is_some_and(|i| matches!(i.purpose, InputPurpose::Find | InputPurpose::Replace))
+        {
             self.incremental_search(env);
         }
         self.redraw = true;

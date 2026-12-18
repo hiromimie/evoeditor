@@ -26,6 +26,8 @@ pub enum Context {
     Diff,
     /// ファイルツリー (v0.3。ADR-0054)
     Tree,
+    /// 検索の結果のタブ (`editor` の中の文脈。v0.4)
+    Results,
 }
 
 impl Context {
@@ -38,6 +40,7 @@ impl Context {
             "menu" => Some(Context::Menu),
             "palette" => Some(Context::Palette),
             "diff" => Some(Context::Diff),
+            "results" => Some(Context::Results),
             "tree" => Some(Context::Tree),
             _ => None,
         }
@@ -52,6 +55,7 @@ impl Context {
             Context::Menu => "menu",
             Context::Palette => "palette",
             Context::Diff => "diff",
+            Context::Results => "results",
             Context::Tree => "tree",
         }
     }
@@ -212,6 +216,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.paste", Conditions::HAS_TREE),
     ("tree.move", Conditions::HAS_TREE),
     ("tree.drives", Conditions::HAS_TREE),
+    ("search.in_project", Conditions::HAS_TREE),
     ("workspace.trust", Conditions::HAS_TREE),
     ("workspace.untrust", Conditions::HAS_TREE),
 ];
@@ -227,6 +232,8 @@ const ENCODING_ARGS: &str =
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
 const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
+const PROJECT_ARGS: &str =
+    r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -293,6 +300,10 @@ const BUILTINS: &[Builtin] = &[
     ("search.toggle_word", None, None, true),
     ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
+    ("search.in_project", Some(MS), Some(PROJECT_ARGS), true),
+    ("search.cancel_project", Some(MS), None, true),
+    ("search.open_result", None, None, false),
+    ("search.toggle_include_ignored", None, None, true),
     // 表示
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
@@ -410,6 +421,10 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+h", "search.replace"),
     (Context::Editor, "f3", "search.next"),
     (Context::Editor, "shift+f3", "search.previous"),
+    (Context::Editor, "ctrl+shift+f", "search.in_project"),
+    (Context::Editor, "alt+shift+f", "search.in_project"),
+    (Context::Results, "enter", "search.open_result"),
+    (Context::Results, "esc", "search.cancel_project"),
     (Context::Editor, "ctrl+a", "edit.select_all"),
     (Context::Editor, "ctrl+c", "edit.copy"),
     (Context::Editor, "ctrl+x", "edit.cut"),
@@ -520,6 +535,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "alt+w", "search.toggle_word"),
     (Context::Input, "alt+k", "search.toggle_width_insensitive"),
     (Context::Input, "alt+r", "search.toggle_regex"),
+    (Context::Input, "alt+i", "search.toggle_include_ignored"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),
     (Context::Input, "ctrl+alt+enter", "search.replace_all"),

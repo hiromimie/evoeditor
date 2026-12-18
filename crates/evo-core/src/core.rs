@@ -105,6 +105,8 @@ pub(crate) enum JobPurpose {
     Tree(crate::tree::TreeJob),
     /// 信頼の一覧を書く (06 §6.6)
     WriteTrust,
+    /// プロジェクト全体の検索 (04 §7.2)
+    Project,
 }
 
 /// 保存に成功したときの続き。
@@ -193,6 +195,8 @@ pub struct Core {
     pub(crate) tree: Option<crate::tree::TreeState>,
     /// 信頼しているフォルダの一覧 (v0.4。06 §6.6)
     pub(crate) trust: Vec<PathBuf>,
+    /// プロジェクト全体の検索 (v0.4。04 §7.2)
+    pub(crate) project: crate::project::ProjectState,
 }
 
 impl Core {
@@ -222,6 +226,7 @@ impl Core {
             watched: Vec::new(),
             tree: None,
             trust: Vec::new(),
+            project: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -588,11 +593,18 @@ impl Core {
                 let ctx = self.context();
                 // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
                 let in_diff = ctx == Context::Editor && self.cur_doc().diff_lines.is_some();
+                // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
+                let in_results = ctx == Context::Editor && self.cur_doc().results.is_some();
                 // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
                 let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
                 let bound = in_diff
                     .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
                     .flatten()
+                    .or_else(|| {
+                        in_results
+                            .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
+                            .flatten()
+                    })
                     .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
                     .or_else(|| {
                         (ctx == Context::Tree && global)
@@ -647,7 +659,7 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor | Context::Diff => {
+            Context::Editor | Context::Diff | Context::Results => {
                 if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                 } else {
@@ -1016,7 +1028,7 @@ impl Core {
     }
 
     pub(crate) fn swap_allowed(&self, doc: &Document) -> bool {
-        if doc.is_loading() || doc.diff_lines.is_some() {
+        if doc.is_loading() || doc.diff_lines.is_some() || doc.results.is_some() {
             return false;
         }
         if matches!(
@@ -1115,6 +1127,10 @@ impl Core {
                     self.tree_job_done(job, outcome, env);
                     return;
                 }
+                if let JobPurpose::Project = purpose {
+                    self.project_outcome(id, outcome);
+                    return;
+                }
                 if let JobPurpose::WriteTrust = purpose {
                     if let crate::jobs::JobOutcome::Written(Err(e)) = outcome {
                         self.notify(Notice::error(
@@ -1129,6 +1145,11 @@ impl Core {
                 }
                 self.with_doc(doc, |c| c.job_done(id, doc, version, purpose, outcome, env));
                 self.redraw = true;
+            }
+            ServiceEvent::Partial { id, outcome } => {
+                if matches!(self.jobs.get(&id), Some(JobPurpose::Project)) {
+                    self.project_outcome(id, outcome);
+                }
             }
             ServiceEvent::Progress {
                 id,

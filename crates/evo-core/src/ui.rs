@@ -50,6 +50,8 @@ pub(crate) enum InputPurpose {
     TreeRename(PathBuf),
     /// ツリーで動かす (v0.4)
     TreeMove(PathBuf),
+    /// プロジェクト全体の検索 (v0.4)
+    ProjectFind,
 }
 
 /// 入力欄の状態。
@@ -406,6 +408,20 @@ impl Core {
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
             InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
+            InputPurpose::ProjectFind => {
+                let files = self
+                    .input
+                    .as_ref()
+                    .and_then(|i| i.fields.get(1))
+                    .map(|f| f.text.clone())
+                    .unwrap_or_default();
+                let pattern = self
+                    .input
+                    .as_ref()
+                    .map(|i| i.fields[0].text.clone())
+                    .unwrap_or_default();
+                self.project_accept(pattern, files);
+            }
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let Some((enc, bom)) = TextEncoding::parse_with_bom(&text) else {
                     if let Some(i) = self.input.as_mut() {

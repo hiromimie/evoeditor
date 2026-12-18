@@ -68,6 +68,10 @@ cmd-search-toggle-case = 大文字と小文字を区別
 cmd-search-toggle-word = 単語単位
 cmd-search-toggle-width-insensitive = 全角半角とかなを区別しない
 cmd-search-toggle-regex = 正規表現
+cmd-search-in-project = プロジェクト全体の検索
+cmd-search-cancel-project = プロジェクト全体の検索を止める
+cmd-search-open-result = 検索の結果を開く
+cmd-search-toggle-include-ignored = 除外するものも探す
 cmd-diff-with-saved = 保存済みとの差分
 cmd-diff-with-file = ほかのファイルとの差分
 cmd-view-close-diff = 差分を閉じる
@@ -226,6 +230,14 @@ notice-tree-no-trash = 「{ $path }」はごみ箱へ送れない場所にあり
 notice-tree-into-itself = 「{ $path }」は、動かすものの中になるので使えません。
 notice-tree-linked-folder = 「{ $path }」はリンクのフォルダなので、中身ごとのコピーはしません。何も変えていません。
 notice-tree-mismatch = 「{ $path }」のコピーが元と合いませんでした。コピーを消し、元はそのまま残しています。
+notice-project-no-folder = プロジェクト全体の検索は、フォルダを開いてから使えます (Ctrl+O)。
+project-results-title = 検索「{ $pattern }」: { $count } 件、{ $files } ファイル{ $state ->
+    [running] (探しています…)
+    [stopped] (止めました)
+    [capped] (上限に達したのでやめました)
+    [error] (条件の誤り)
+   *[done] {""}
+}
 notice-open-denied = 開く権限がありません。{ $reason }
 notice-open-locked = ほかのプログラムが使っているので開けません。{ $reason }
 notice-open-reserved = この名前のファイルは開けません。{ $reason }
@@ -285,9 +297,11 @@ status-readonly-roundtrip = 読み取り専用 ({ $line } 行 { $column } 列に
 status-readonly-other-process = 読み取り専用 (ほかで編集中)
 status-readonly-load-aborted = 読み取り専用 (読み込みを中止)
 status-readonly-diff = 差分 (読み取り専用)
+status-readonly-results = 検索の結果 (読み取り専用)
 
 ## 入力欄
 input-find = 検索
+input-files = ファイル (例 *.rs, !target)
 input-replace-with = 置換後
 input-path = パス
 input-name = 名前
@@ -299,6 +313,7 @@ input-title-save-as = 名前を付けて保存
 input-title-diff = 比べるファイル
 input-title-open-folder = フォルダを開く
 input-title-move = 移動 (先のパス)
+input-title-project-find = プロジェクト全体の検索
 input-title-new-file = 新しいファイル
 input-title-new-folder = 新しいフォルダ
 input-title-rename = 名前の変更
@@ -311,6 +326,7 @@ toggle-case = 大小
 toggle-word = 単語
 toggle-regex = 正規表現
 toggle-width = 全半かな
+toggle-include-ignored = 除外も
 
 ## 差分
 diff-title-saved = 保存済みとの差分: { $path }

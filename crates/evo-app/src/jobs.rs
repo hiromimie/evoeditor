@@ -189,6 +189,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 .collect(),
         ),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
+        JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {

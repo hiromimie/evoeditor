@@ -1257,6 +1257,17 @@ impl Core {
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
+                if let Some((line, column)) = self.main_mut().pending_goto.take() {
+                    // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
+                    let text = &self.main().text;
+                    let l = line.min(text.len_lines().saturating_sub(1));
+                    let pos = (text.line_start(l) + column).min(text.line_end(l));
+                    let pos = crate::core::snap(text, pos);
+                    for v in self.views.values_mut().filter(|v| v.doc == doc) {
+                        v.selection = evo_text::Selection::point(pos);
+                    }
+                    self.ensure_visible(env);
+                }
                 if long {
                     self.start_marks(doc, env);
                 }
