@@ -1,5 +1,7 @@
 //! 設定の型と既定値 (06 §6.4、ADR-0046)。TOML の読み込みは evo-app が行う (ADR-0048)。
 
+use std::collections::BTreeMap;
+
 use evo_text::Eol;
 use evo_text::layout::DisplayOptions;
 
@@ -69,6 +71,50 @@ pub struct Settings {
     pub cache_regex_bytes: u64,
     /// `ui.language`
     pub ui_language: UiLanguage,
+    /// `display.theme` (v0.3。05 §5.3)
+    pub theme: String,
+    /// `syntax.enabled` (v0.3。04 §9)
+    pub syntax_enabled: bool,
+    /// `tree.width` (v0.3。05 §2.7)
+    pub tree_width: u32,
+    /// `tree.exclude` (v0.3。05 §2.7)
+    pub tree_exclude: Vec<String>,
+    /// `[language.<名前>]` (v0.3。06 §6.5)。名前の順
+    pub languages: BTreeMap<String, LanguageSettings>,
+}
+
+/// 言語ごとに変えられる設定 (06 §6.5)。書いていないキーは `None`。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LanguageSettings {
+    /// `editor.eol_default`
+    pub eol_default: Option<Eol>,
+    /// `editor.tab_width`
+    pub tab_width: Option<u32>,
+    /// `editor.insert_spaces`
+    pub insert_spaces: Option<bool>,
+    /// `display.wrap`
+    pub wrap: Option<bool>,
+    /// `display.kinsoku`
+    pub kinsoku: Option<bool>,
+    /// `display.show_whitespace`
+    pub show_whitespace: Option<bool>,
+}
+
+/// 1つの文書に効く設定 (既定、ユーザー、言語ごとを重ねた結果。06 §6.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocSettings {
+    /// 新しい文書の改行
+    pub eol_default: Eol,
+    /// タブの幅
+    pub tab_width: u32,
+    /// Tab キーで空白を入れる
+    pub insert_spaces: bool,
+    /// 新しいビューで折り返すか
+    pub wrap: bool,
+    /// 禁則
+    pub kinsoku: bool,
+    /// 新しいビューで空白を見せるか
+    pub show_whitespace: bool,
 }
 
 impl Default for Settings {
@@ -94,6 +140,11 @@ impl Default for Settings {
             cache_layout_screens: 4,
             cache_regex_bytes: 8 * 1024 * 1024,
             ui_language: UiLanguage::Auto,
+            theme: "default".into(),
+            syntax_enabled: true,
+            tree_width: 30,
+            tree_exclude: vec![".git".into()],
+            languages: BTreeMap::new(),
         }
     }
 }
@@ -118,10 +169,38 @@ pub fn default_swap_exclude() -> Vec<String> {
 }
 
 impl Settings {
-    /// 表示の設定。
+    /// 言語 (`None` は決まっていない) の文書に効く設定。言語ごとの値が勝つ (06 §6.5)。
+    pub fn for_language(&self, language: Option<&str>) -> DocSettings {
+        let base = DocSettings {
+            eol_default: self.eol_default,
+            tab_width: self.tab_width,
+            insert_spaces: self.insert_spaces,
+            wrap: self.wrap,
+            kinsoku: self.kinsoku,
+            show_whitespace: self.show_whitespace,
+        };
+        let Some(l) = language.and_then(|id| self.languages.get(id)) else {
+            return base;
+        };
+        DocSettings {
+            eol_default: l.eol_default.unwrap_or(base.eol_default),
+            tab_width: l.tab_width.unwrap_or(base.tab_width),
+            insert_spaces: l.insert_spaces.unwrap_or(base.insert_spaces),
+            wrap: l.wrap.unwrap_or(base.wrap),
+            kinsoku: l.kinsoku.unwrap_or(base.kinsoku),
+            show_whitespace: l.show_whitespace.unwrap_or(base.show_whitespace),
+        }
+    }
+
+    /// 表示の設定 (言語の決まっていない文書のもの)。
     pub fn display_options(&self) -> DisplayOptions {
+        self.display_options_for(&self.for_language(None))
+    }
+
+    /// 文書に効く設定から作る表示の設定。
+    pub fn display_options_for(&self, doc: &DocSettings) -> DisplayOptions {
         DisplayOptions {
-            tab_width: self.tab_width.clamp(1, 16),
+            tab_width: doc.tab_width.clamp(1, 16),
             ambiguous_wide: self.ambiguous_width == AmbiguousWidth::Wide,
             show_bidi_controls: self.show_bidi_controls,
             show_zero_width: self.show_zero_width,
@@ -193,6 +272,30 @@ mod tests {
         assert!(glob_match(".env.*", ".env.local"));
         assert!(!glob_match("*.key", "keyboard.txt"));
         assert!(Settings::default().is_swap_excluded("Secret.KEY"));
+    }
+
+    #[test]
+    fn language_overrides() {
+        let mut s = Settings {
+            tab_width: 8,
+            ..Default::default()
+        };
+        s.languages.insert(
+            "rust".into(),
+            LanguageSettings {
+                insert_spaces: Some(true),
+                tab_width: Some(4),
+                ..Default::default()
+            },
+        );
+        let r = s.for_language(Some("rust"));
+        assert!(r.insert_spaces);
+        assert_eq!(r.tab_width, 4);
+        assert_eq!(s.display_options_for(&r).tab_width, 4);
+        // ほかの言語と、言語のない文書はユーザーの値
+        assert_eq!(s.for_language(Some("python")).tab_width, 8);
+        assert_eq!(s.for_language(None).tab_width, 8);
+        assert!(!s.for_language(None).insert_spaces);
     }
 
     #[test]

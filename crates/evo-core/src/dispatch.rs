@@ -78,6 +78,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
     }),
+    ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),

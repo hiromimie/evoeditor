@@ -137,8 +137,9 @@ impl Core {
         }
         let sel = self.cur_view().selection.clone();
         let text = self.main().text.clone();
-        let tab = self.settings.tab_width.max(1) as usize;
-        let unit: String = if self.settings.insert_spaces {
+        let ds = self.doc_settings(self.cur_doc());
+        let tab = ds.tab_width.max(1) as usize;
+        let unit: String = if ds.insert_spaces {
             " ".repeat(tab)
         } else {
             "\t".into()
@@ -147,7 +148,7 @@ impl Core {
         let multi_line = !p.is_empty() && text.line_of(p.start()) != text.line_of(p.end());
         if !outdent && !multi_line {
             // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる
-            let s = if self.settings.insert_spaces {
+            let s = if ds.insert_spaces {
                 let opts = self.display_options();
                 let col = self
                     .main()

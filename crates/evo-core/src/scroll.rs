@@ -23,17 +23,22 @@ impl Core {
             return None;
         }
         let width = self.pane_of(view.id).map_or(80, |p| p.width).max(1);
-        Some(WrapOptions {
-            width,
-            kinsoku: self.settings.kinsoku,
-        })
+        let kinsoku = self
+            .docs
+            .get(&view.doc)
+            .map_or(self.settings.kinsoku, |d| self.doc_settings(d).kinsoku);
+        Some(WrapOptions { width, kinsoku })
     }
 
     /// 新しいビュー。折り返しなどの既定は設定から取る。
     pub(crate) fn new_view(&self, id: ViewId, doc: crate::jobs::DocId) -> View {
         let mut v = View::new(id, doc);
-        v.wrap = self.settings.wrap;
-        v.show_whitespace = self.settings.show_whitespace;
+        let ds = self.docs.get(&doc).map_or_else(
+            || self.settings.for_language(None),
+            |d| self.doc_settings(d),
+        );
+        v.wrap = ds.wrap;
+        v.show_whitespace = ds.show_whitespace;
         v
     }
 
@@ -58,7 +63,7 @@ impl Core {
         row_of(
             text,
             pos,
-            &self.display_options(),
+            &self.display_options_of(doc),
             env.layout.measure(),
             &wo,
         )
@@ -113,7 +118,7 @@ impl Core {
             return;
         };
         let text = doc.text.clone();
-        let opts = self.display_options();
+        let opts = self.display_options_of(doc);
         let m = env.layout.measure();
         let (r, _) = step(&text, &self.anchor_row(&v, env), n, &opts, m, &wo);
         if let Some(v) = self.views.get_mut(&view) {

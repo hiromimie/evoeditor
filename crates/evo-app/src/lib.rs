@@ -113,7 +113,8 @@ impl App {
         let layout = CellLayout(evo_text::layout::CellMeasure {
             ambiguous_wide: opts.settings.ambiguous_width == AmbiguousWidth::Wide,
         });
-        let core = Core::new(opts.settings, keymap, opts.capabilities);
+        let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        core.set_config_dir(opts.dirs.config.clone());
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = Arc::new(WakerSlot::default());
         let me = ProcessIdentity::current();

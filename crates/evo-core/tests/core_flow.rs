@@ -1268,3 +1268,64 @@ fn wp(s: &str) -> String {
         s.replacen("C:\\", "/", 1).replace('\\', "/")
     }
 }
+
+#[test]
+fn language_settings_apply_to_the_document() {
+    // 06 §6.5: 言語ごとの設定がユーザーの設定に勝つ
+    let mut s = Settings::default();
+    s.languages.insert(
+        "rust".into(),
+        evo_core::settings::LanguageSettings {
+            insert_spaces: Some(true),
+            wrap: Some(true),
+            eol_default: Some(evo_text::Eol::Lf),
+            ..Default::default()
+        },
+    );
+    let mut h = H::with(s);
+    let load = open(&mut h, &wp("C:\\src\\main.rs"), false);
+    h.done(&load, loaded("fn main() {}"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language.map(|l| l.id), Some("rust"));
+    h.cmd("cursor.doc_end");
+    h.key(KeyCode::Tab, Modifiers::NONE);
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert!(
+        d.text.to_string_lossless().ends_with("}    "),
+        "空白を入れる"
+    );
+    // 改行のない文書の改行は言語ごとの既定
+    assert_eq!(d.eol, evo_text::Eol::Lf);
+
+    // 言語の決まらない文書はユーザーの設定 (タブ)
+    let load = open(&mut h, &wp("C:\\src\\notes.txt"), false);
+    h.done(&load, loaded("x"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language, None);
+    h.cmd("cursor.doc_end");
+    h.key(KeyCode::Tab, Modifiers::NONE);
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.text.to_string_lossless(), "x\t");
+
+    // 1行目の #! で決まる
+    let load = open(&mut h, &wp("C:\\src\\run"), false);
+    h.done(&load, loaded("#!/usr/bin/env python3\nprint(1)\n"));
+    let d = h.core.document(h.core.main_document()).unwrap();
+    assert_eq!(d.language.map(|l| l.id), Some("python"));
+}
+
+#[test]
+fn settings_open_loads_config_file() {
+    let mut h = H::new();
+    h.core
+        .set_config_dir(PathBuf::from(wp("C:\\app\\evoeditor-config")));
+    let out = h.cmd("settings.open");
+    let jobs = H::jobs(&out);
+    let JobKind::Load(req) = &jobs[0].kind else {
+        panic!("読み込みのジョブ");
+    };
+    assert_eq!(
+        req.path,
+        PathBuf::from(wp("C:\\app\\evoeditor-config\\config.toml"))
+    );
+}

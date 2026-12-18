@@ -163,6 +163,8 @@ pub struct Core {
     pub(crate) palette: Option<crate::palette::PaletteState>,
     /// パレットで使ったコマンド (新しい順。保存しない)
     pub(crate) palette_recent: Vec<String>,
+    /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
+    pub(crate) config_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
     pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
@@ -205,6 +207,7 @@ impl Core {
             help: None,
             palette: None,
             palette_recent: Vec::new(),
+            config_dir: None,
             labels: Default::default(),
             notice: None,
             search: SearchState::default(),
@@ -297,6 +300,11 @@ impl Core {
         self.views.get(&id)
     }
 
+    /// 設定の場所を知らせる (`settings.open` で使う。06 §6.5)。
+    pub fn set_config_dir(&mut self, dir: PathBuf) {
+        self.config_dir = Some(dir);
+    }
+
     /// 未保存の文書があるか (コンソールを閉じるときなど)。
     pub fn has_unsaved(&self) -> bool {
         self.docs.values().any(Document::is_modified)
@@ -320,8 +328,69 @@ impl Core {
         id
     }
 
+    /// 今の文書の表示の設定 (言語ごとの設定を重ねたもの。06 §6.5)。
     pub(crate) fn display_options(&self) -> DisplayOptions {
-        self.settings.display_options()
+        self.display_options_of(self.cur_doc())
+    }
+
+    /// 文書の表示の設定。
+    pub(crate) fn display_options_of(&self, doc: &Document) -> DisplayOptions {
+        self.settings.display_options_for(&self.doc_settings(doc))
+    }
+
+    /// 文書に効く設定 (既定、ユーザー、言語ごとを重ねたもの。06 §6.5)。
+    pub(crate) fn doc_settings(&self, doc: &Document) -> crate::settings::DocSettings {
+        self.settings.for_language(doc.language.map(|l| l.id))
+    }
+
+    /// パスと1行目から文書の言語を決め直す (04 §9.1)。利用者が選んだ言語は変えない。
+    pub(crate) fn detect_language(&mut self, doc: DocId) {
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let lang = self.language_for(d, &d.text);
+        self.set_language(doc, lang);
+    }
+
+    /// 文書 `d` に本文 `text` を入れたときの言語。利用者が選んでいればそのまま。
+    pub(crate) fn language_for(
+        &self,
+        d: &Document,
+        text: &Text,
+    ) -> Option<&'static crate::language::Language> {
+        if d.language_fixed {
+            return d.language;
+        }
+        let first = (text.len_bytes() > 0).then(|| {
+            let mut end = text.line_end(0).min(256);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.slice_to_string(0..end)
+        });
+        crate::language::detect(d.path.as_deref(), first.as_deref())
+    }
+
+    /// 文書の言語を変える。変わったら、その文書のビューの既定 (折り返し、空白の可視化) を
+    /// 言語ごとの設定に合わせる (06 §6.5)。
+    pub(crate) fn set_language(
+        &mut self,
+        doc: DocId,
+        lang: Option<&'static crate::language::Language>,
+    ) {
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        if d.language == lang {
+            return;
+        }
+        d.language = lang;
+        let ds = self.doc_settings(&self.docs[&doc]);
+        for v in self.views.values_mut().filter(|v| v.doc == doc) {
+            v.wrap = ds.wrap;
+            v.show_whitespace = ds.show_whitespace;
+        }
+        self.redraw = true;
     }
 
     /// 1つの入力を処理して、効果を返す。

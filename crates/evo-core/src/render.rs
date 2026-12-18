@@ -373,7 +373,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         return ViewModel::default();
     };
     let text = &doc.text;
-    let opts = core.display_options();
+    let opts = core.display_options_of(doc);
     let m = env.layout.measure();
     let total = text.len_lines();
     let first = view.scroll_line.min(total.saturating_sub(1));
@@ -585,7 +585,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     let head = view.selection.primary().head.min(doc.text.len_bytes());
     let line = doc.text.line_of(head) as u64 + 1;
     let column = doc
-        .cols(&core.display_options())
+        .cols(&core.display_options_of(doc))
         .graphemes_mut(&doc.text, head)
         + 1;
     items.push(StatusItem::Position { line, column });

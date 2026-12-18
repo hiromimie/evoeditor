@@ -233,6 +233,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.set_eol", Some(MF), Some(EOL_ARGS), true),
     ("file.cancel_load", Some(MF), None, true),
     ("file.enable_editing", Some(MF), None, true),
+    ("settings.open", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
     // 編集
@@ -377,9 +378,13 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "alt+z", "view.toggle_wrap"),
     (Context::Editor, "ctrl+shift+p", "palette.open"),
     (Context::Input, "ctrl+shift+p", "palette.open"),
+    // Windows Terminal と多くの Linux の端末で Ctrl+Shift+P が届かないため (ADR-0054)
+    (Context::Editor, "alt+p", "palette.open"),
+    (Context::Input, "alt+p", "palette.open"),
     (Context::Diff, "f7", "diff.next_hunk"),
     (Context::Diff, "shift+f7", "diff.previous_hunk"),
     (Context::Palette, "ctrl+shift+p", "palette.cancel"),
+    (Context::Palette, "alt+p", "palette.cancel"),
     (Context::Palette, "esc", "palette.cancel"),
     (Context::Palette, "enter", "palette.accept"),
     (Context::Palette, "down", "palette.next"),

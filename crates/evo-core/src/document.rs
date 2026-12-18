@@ -109,6 +109,10 @@ pub struct Document {
     pub(crate) cols: std::cell::RefCell<ColState>,
     /// パス (名前のない新規の文書は `None`)
     pub path: Option<PathBuf>,
+    /// 言語 (04 §9.1)。決まっていなければ `None`
+    pub language: Option<&'static crate::language::Language>,
+    /// 言語を利用者が選んだ (`view.set_language`)。パスが変わっても決め直さない
+    pub language_fixed: bool,
     /// 開いたときの記録 (新規は `None`)
     pub record: Option<FileRecord>,
     /// 文字コード (保存に使う。04 §4.5)
@@ -172,6 +176,8 @@ impl Document {
             text_epoch: 0,
             cols: Default::default(),
             path: None,
+            language: None,
+            language_fixed: false,
             record: None,
             encoding: TextEncoding::Utf8,
             bom: false,

@@ -444,6 +444,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 |---|---|
 | 同梱する言語 | Rust、C、C++、C#、Python、JavaScript、TypeScript と TSX、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell の16。文法は crates.io の各クレート (どれも MIT) を実行ファイルに組み込む。後から取得しない (NFR-304 は v0.3 では使わない) |
 | 色付けの規則 (クエリ) | 文法のクレートに入っているものを使う。足りなければ自作する。出所とライセンスを台帳 (07 §3.3) に記録する |
+| 言語の名前 | `bash`、`c`、`cpp`、`csharp`、`css`、`html`、`javascript`、`json`、`markdown`、`powershell`、`python`、`rust`、`toml`、`tsx`、`typescript`、`xml`、`yaml` (TypeScript と TSX は文法が別なので名前を分ける)。拡張子の表は `evo-core` の `language` モジュールが持つ |
 | 言語の決め方 | 拡張子とファイル名の表で決める。表になければ、1行目の `#!` で決める。modeline は読まない (NFR-307)。決まらなければ色を付けない |
 | 言語の変更 | キーのないコマンド `view.set_language` (引数は言語の名前。`none` で色を付けない)。文書ごとに持ち、保存しない |
 | 状態表示 | 言語の名前を出す (05 §7.3) |
