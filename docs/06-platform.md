@@ -270,7 +270,7 @@ display.wrap = true
 | 確かめる端末 | GNOME Terminal、Konsole、WezTerm、kitty、Alacritty、tmux の中、Windows Terminal の中の WSL (manual-checks.md) |
 | 文字の幅 | Windows と同じ規則 (05 §4.4、§4.5)。曖昧幅の既定も同じ |
 
-実装の細部 (v0.3 の実装で決めたこと。**提案**):
+実装の細部 (v0.3 の実装で決めたこと。**確定**、2026-12-18 にユーザーが確認):
 
 - 保存: 一時ファイルは `File::sync_all` で fsync する (Windows と同じ `flush`)。置き換えの前に元のファイルの所有者 (`fchown`、失敗しても続ける) とパーミッションを一時ファイルへ写す。旧版はハードリンクで残し、リンクを作れないファイルシステムでは写す。`rename` の後にフォルダを fsync する。シンボリックリンクは `canonicalize` で先をたどる (04 §5.2 と同じ)。
 - スワップと保存中の印: フォルダを 0700 で作り、ファイルは書き込む前に 0600 にする (`FileSystem::make_private`。Windows では何もしない)。
