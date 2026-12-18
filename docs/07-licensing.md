@@ -100,7 +100,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
 
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
-- Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。
+- Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。v0.4 から 1.95 以上 (gix 0.91 が 1.95 を求める。ADR-0056)。
 - 版は M0 で `Cargo.lock` に固定し、更新のたびに cargo-deny と cargo-about を通す。
 
 ## 4. 他のプロジェクトのコード

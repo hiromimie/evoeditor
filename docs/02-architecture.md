@@ -70,7 +70,7 @@ hiromimie/evoeditor-pro (非公開)
 | evo-i18n | evo-tui のモジュール | 翻訳はフロントエンドが行う (ADR-0012)。evo-gui の試作で共有が要るときに切り出す |
 | (設定と引数の解析) | 型と既定値、キーの文字列の解析は evo-core。TOML の読み込みと警告、雛形の書き出しは evo-app。コマンドラインは bins (lexopt) | 新しいクレートは作らない (確定、ADR-0048) |
 | (文言の置き場所) | evo-i18n (最初は evo-tui のモジュール) の `locales/ja/*.ftl` と `locales/en/*.ftl` | 実行ファイルに埋め込む。文言 ID は `領域-項目-詳細`。見つからなければ英語に戻る。言語は bins が決めて (設定の `ui.language`、`auto` なら `Locale` の OS の言語) evo-tui に渡す。`--help` は OS の言語で出す。日本語と英語のキーの一致は CI で調べる (09 §4、ADR-0046) |
-| evo-workspace、evo-syntax、evo-lsp、evo-vcs | 始めから別のクレートにする。evo-syntax と evo-workspace は v0.3 (ADR-0054)、evo-lsp と evo-vcs は v0.4 | v0.1 の範囲外 (ADR-0020) |
+| evo-workspace、evo-syntax、evo-lsp、evo-vcs | 始めから別のクレートにする。evo-syntax と evo-workspace は v0.3 (ADR-0054)、evo-vcs は v0.4、evo-lsp は v0.5 (ADR-0056) | v0.1 の範囲外 (ADR-0020) |
 | evo-api、evo-ai、evo-automation | 有償版や AI 連携を始める前に作る。始めから別のクレートにする | v0.1 の範囲外 (ADR-0043、ADR-0045) |
 
 ## 2. 設計の柱
