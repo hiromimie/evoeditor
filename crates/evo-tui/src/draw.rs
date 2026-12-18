@@ -384,15 +384,28 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
         .number
         .map(|n| format!("{n:>w$}", w = digits as usize))
         .unwrap_or_else(|| " ".repeat(digits as usize));
-    let mark = match line.gutter.diff {
-        Some(DiffKind::Added) => "+",
-        Some(DiffKind::Removed) => "-",
-        Some(_) => "~",
-        None => " ",
+    // 差分と Git の変更行の印 (05 §2.8。スタイル `diff.gutter.*`)
+    let (mark, mstyle) = match line.gutter.diff {
+        Some(k) => {
+            let (m, fg, name) = match k {
+                DiffKind::Added => ("+", Color::Green, "diff.gutter.added"),
+                DiffKind::Removed => ("-", Color::Red, "diff.gutter.removed"),
+                _ => ("~", Color::Yellow, "diff.gutter.modified"),
+            };
+            let mut st = Style {
+                fg,
+                ..Style::default()
+            };
+            if let Some(t) = scr.theme().lookup(name) {
+                t.apply(&mut st);
+            }
+            (m, st)
+        }
+        None => (" ", gstyle),
     };
     let gend = lay.x + lay.gutter;
     let x = scr.put_str(lay.x, y, &num, gstyle, gend);
-    let x = scr.put_str(x, y, mark, gstyle, gend);
+    let x = scr.put_str(x, y, mark, mstyle, gend);
     scr.fill(y, x, gend, Style::default());
     let max = gend + lay.text_width;
     let mut x = gend;
@@ -775,6 +788,9 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             }
             StatusItem::Restricted => {
                 right.push(format!("[{}]", tr.id("tui-status-restricted")));
+            }
+            StatusItem::Branch(b) => {
+                right.push(tr.tr(&Message::new("tui-status-branch").arg("name", b.as_str())));
             }
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));

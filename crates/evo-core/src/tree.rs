@@ -281,7 +281,8 @@ impl Core {
             t.rows = old.rows;
         }
         self.tree = Some(t);
-        self.tree_list(path);
+        self.tree_list(path.clone());
+        self.git_discover(path);
         self.redraw = true;
     }
 

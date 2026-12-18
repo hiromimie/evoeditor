@@ -195,6 +195,16 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
+        JobKind::GitDiscover(dir) => JobOutcome::GitRepo(crate::git::discover(dir)),
+        JobKind::GitStatus(workdir) => JobOutcome::GitStatus(crate::git::status(workdir)),
+        JobKind::GitBase {
+            workdir,
+            path,
+            encoding,
+        } => JobOutcome::GitBase(crate::git::base(workdir, path, *encoding)),
+        JobKind::GitMarks { base, text } => {
+            JobOutcome::GitMarks(evo_core::git::line_marks(base.as_ref(), text))
+        }
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {

@@ -417,6 +417,7 @@ cmd-workspace-trust = このフォルダを信頼する
 cmd-workspace-untrust = このフォルダの信頼をやめる
 category-workspace = ワークスペース
 tui-status-restricted = 制限モード
+tui-status-branch = git:{ $name }
 notice-trust-added = 「{ $path }」を信頼しました。
 notice-trust-removed = 「{ $path }」の信頼をやめました。
 notice-trust-already = このフォルダはすでに信頼しています。

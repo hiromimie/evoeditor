@@ -360,7 +360,10 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             Vec::new(),
             Gutter {
                 number: Some(line as u64 + 1),
-                diff: None,
+                // Git の変更行 (04 §10.2)
+                diff: c.doc.git.as_deref().and_then(|g| {
+                    crate::git::mark_at(g, c.doc.text.line_start(line), c.doc.text.line_end(line))
+                }),
             },
         ),
     };
@@ -609,6 +612,9 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     }
     if core.workspace_trusted() == Some(false) {
         items.push(StatusItem::Restricted);
+    }
+    if let Some(b) = core.git_branch() {
+        items.push(StatusItem::Branch(crate::sanitize::sanitize(&b)));
     }
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()

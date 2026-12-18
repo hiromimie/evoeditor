@@ -109,6 +109,8 @@ pub(crate) enum JobPurpose {
     Project,
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
+    /// Git (04 §10。v0.4)
+    Git(crate::git::GitJob),
 }
 
 /// 保存に成功したときの続き。
@@ -133,6 +135,10 @@ pub(crate) enum TimerPurpose {
     Watch(DocId),
     /// 差分のビューを比べ直す (05 §2.6。v0.4)
     DiffRefresh(ViewId),
+    /// Git の変更行を比べ直す (04 §10.2)
+    GitMarks(DocId),
+    /// Git の監視の通知をまとめてから読み直す (04 §10.1)
+    GitChanged,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -201,6 +207,8 @@ pub struct Core {
     pub(crate) trust: Vec<PathBuf>,
     /// プロジェクト全体の検索 (v0.4。04 §7.2)
     pub(crate) project: crate::project::ProjectState,
+    /// Git (v0.4。04 §10)
+    pub(crate) git: crate::git::GitState,
 }
 
 impl Core {
@@ -231,6 +239,7 @@ impl Core {
             tree: None,
             trust: Vec::new(),
             project: Default::default(),
+            git: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -943,6 +952,7 @@ impl Core {
         }
         self.map_matches(cs, env);
         self.schedule_diff_refresh(main, env);
+        self.git_after_change(main, cs, env);
         self.schedule_swap(env);
         self.ensure_visible(env);
         self.redraw = true;
@@ -1128,6 +1138,8 @@ impl Core {
             }
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
+            TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
+            TimerPurpose::GitChanged => self.git_changed(),
         }
     }
 
@@ -1160,6 +1172,10 @@ impl Core {
                 };
                 if let JobPurpose::Tree(job) = purpose {
                     self.tree_job_done(job, outcome, env);
+                    return;
+                }
+                if let JobPurpose::Git(job) = purpose {
+                    self.git_job_done(id, job, version, outcome);
                     return;
                 }
                 if let JobPurpose::Project = purpose {

@@ -15,6 +15,7 @@ pub mod encoding;
 mod files;
 mod find;
 pub mod fold;
+pub mod git;
 pub mod history;
 pub mod jobs;
 pub mod keys;

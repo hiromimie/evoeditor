@@ -417,6 +417,7 @@ cmd-workspace-trust = Trust This Folder
 cmd-workspace-untrust = Stop Trusting This Folder
 category-workspace = Workspace
 tui-status-restricted = Restricted Mode
+tui-status-branch = git:{ $name }
 notice-trust-added = Now trusting "{ $path }".
 notice-trust-removed = Stopped trusting "{ $path }".
 notice-trust-already = This folder is already trusted.

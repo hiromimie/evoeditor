@@ -297,6 +297,22 @@ impl LineToken<'_> {
     pub fn len_bytes(&self) -> usize {
         self.slice.len_bytes()
     }
+    /// 改行を除いた中身。
+    fn content(&self) -> RopeSlice<'_> {
+        self.slice.byte_slice(..content_len(self.slice))
+    }
+    /// 改行を除いた中身が同じか (Git の変更行。改行の違いを比べない)。
+    pub fn content_eq(&self, other: &Self) -> bool {
+        self.content() == other.content()
+    }
+    /// 改行を除いた中身のハッシュ (`content_eq` と合う)。
+    pub fn hash_content<H: Hasher>(&self, state: &mut H) {
+        let c = self.content();
+        state.write_usize(c.len_bytes());
+        for chunk in c.chunks() {
+            state.write(chunk.as_bytes());
+        }
+    }
 }
 
 impl PartialEq for LineToken<'_> {

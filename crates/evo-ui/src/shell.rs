@@ -288,6 +288,8 @@ pub enum StatusItem {
     SwapUnavailable,
     /// 開いているフォルダを信頼していない (v0.4。06 §6.6)
     Restricted,
+    /// Git のブランチ名 (切り離した HEAD なら短いハッシュ。制御文字を除いた後のもの。v0.4)
+    Branch(String),
     /// 構文の色付けの言語 (04 §9.1)
     Language {
         /// 言語の表示名

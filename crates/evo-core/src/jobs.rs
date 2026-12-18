@@ -215,6 +215,88 @@ pub enum JobKind {
     VolumeLabel(PathBuf),
     /// プロジェクト全体の検索 (04 §7.2)。途中の結果は `ServiceEvent::Partial` で返す
     SearchProject(Box<ProjectSearch>),
+    /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
+    GitDiscover(PathBuf),
+    /// Git の状態 (ブランチと変更の一覧) を求める
+    GitStatus(PathBuf),
+    /// index にあるファイルの内容を、文書の文字コードで読む (変更行の比べる相手。04 §10.2)
+    GitBase {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 文書の文字コード
+        encoding: TextEncoding,
+    },
+    /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
+    GitMarks {
+        /// index の内容。`None` は未追跡 (全体が追加)
+        base: Option<Text>,
+        /// 本文の写し
+        text: Text,
+    },
+}
+
+/// Git のリポジトリの場所 (04 §10.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRepo {
+    /// 作業ツリーの一番上
+    pub workdir: PathBuf,
+    /// `.git` のフォルダ
+    pub git_dir: PathBuf,
+}
+
+/// HEAD の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitHead {
+    /// ブランチ (名前)
+    Branch(String),
+    /// 切り離した HEAD (短いハッシュ)
+    Detached(String),
+    /// まだコミットのないブランチ (名前)
+    Unborn(String),
+}
+
+/// 変更の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitChangeKind {
+    /// 足した
+    Added,
+    /// 変えた
+    Modified,
+    /// 消した
+    Deleted,
+    /// 追跡していない
+    Untracked,
+}
+
+/// 1つの変更。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitChange {
+    /// 絶対パス
+    pub path: PathBuf,
+    /// 種類
+    pub kind: GitChangeKind,
+}
+
+/// Git の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitInfo {
+    /// HEAD
+    pub head: GitHead,
+    /// ステージした変更 (パスの順)
+    pub staged: Vec<GitChange>,
+    /// ステージしていない変更 (未追跡を含む。パスの順)
+    pub unstaged: Vec<GitChange>,
+}
+
+/// 変更行の印 (本文の行の範囲。削除は範囲が空で、その行の前で消えたことを表す)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineMark {
+    /// 行 (0 から、終わりを含まない)
+    pub lines: std::ops::Range<usize>,
+    /// 種類
+    pub kind: evo_ui::DiffKind,
 }
 
 /// プロジェクト全体の検索の要求。
@@ -648,6 +730,14 @@ pub enum JobOutcome {
     ProjectHits(Vec<FileHits>),
     /// プロジェクト全体の検索の終わり
     ProjectDone(ProjectSummary),
+    /// リポジトリを探した結果 (`None` はリポジトリでない)
+    GitRepo(Option<GitRepo>),
+    /// Git の状態
+    GitStatus(Result<GitInfo, String>),
+    /// index の内容 (`Ok(None)` は index にない)
+    GitBase(Result<Option<Text>, String>),
+    /// 変更行
+    GitMarks(Vec<LineMark>),
     /// 取り消された
     Cancelled,
 }

@@ -445,9 +445,12 @@ impl Core {
             self.detect_language(id);
             // 名前を付けて保存したら、古いスワップを消す
             self.delete_swap(id, u64::MAX);
+            self.git_refresh_doc(id);
         } else {
             self.delete_swap(id, version);
         }
+        // 作業ツリーが変わったので Git の状態を求め直す (04 §10.1)
+        self.git_refresh_status();
         for n in s.notes {
             self.notify(n);
         }
@@ -901,6 +904,11 @@ impl Core {
     /// 監視の通知 (04 §5.6)。同じ文書への通知は、最後の通知から少し待って1回だけ確かめる。
     pub(crate) fn file_changed(&mut self, path: Option<PathBuf>, kind: FileChange, env: &Env<'_>) {
         let all = kind == FileChange::Overflow || path.is_none();
+        if all || path.as_deref().is_some_and(|p| self.git_watch_hit(p)) {
+            // Git の状態の変化 (04 §10.1)。まとめてから読み直す
+            let at = env.now + std::time::Duration::from_millis(WATCH_DELAY_MS);
+            self.set_timer(crate::core::TimerPurpose::GitChanged, at);
+        }
         self.tree_file_changed(if all { None } else { path.as_deref() });
         let ids: Vec<DocId> = self
             .docs
@@ -930,6 +938,7 @@ impl Core {
         if let Some(t) = &self.tree {
             dirs.extend(t.watched_dirs());
         }
+        dirs.extend(self.git_watched_dirs());
         dirs.sort();
         dirs.dedup();
         if dirs != self.watched {
@@ -1246,6 +1255,7 @@ impl Core {
             (JobPurpose::Open | JobPurpose::Reopen, JobOutcome::Loaded(l)) => {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
+                self.git_refresh_doc(doc);
                 if let Some((line, column)) = self.main_mut().pending_goto.take() {
                     // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
                     let text = &self.main().text;

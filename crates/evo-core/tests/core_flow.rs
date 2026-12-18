@@ -1431,3 +1431,122 @@ fn diff_with_open_document_takes_both_ways() {
     h.cmd("diff.take_right");
     assert_eq!(left_doc(&h), "same\nright\n");
 }
+
+/// 表示行の変更行の印。
+fn gutter_marks(h: &H) -> Vec<Option<evo_ui::DiffKind>> {
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 20,
+        },
+        &env,
+    );
+    vm.lines.iter().map(|l| l.gutter.diff).collect()
+}
+
+/// 出たジョブのうち、条件に合う最後のもの。
+fn job_of(out: &[CoreEffect], f: impl Fn(&JobKind) -> bool) -> Option<JobRequest> {
+    H::jobs(out).into_iter().rev().find(|j| f(&j.kind))
+}
+
+/// 変更行のジョブを、本当に比べて返す。
+fn finish_marks(h: &mut H, out: &[CoreEffect]) {
+    let job = job_of(out, |k| matches!(k, JobKind::GitMarks { .. })).expect("変更行のジョブ");
+    let JobKind::GitMarks { base, text } = &job.kind else {
+        unreachable!()
+    };
+    let marks = evo_core::git::line_marks(base.as_ref(), text);
+    h.done(&job, JobOutcome::GitMarks(marks));
+}
+
+#[test]
+fn git_marks_branch_and_watch() {
+    use evo_core::jobs::{GitHead, GitInfo, GitRepo};
+    use evo_ui::DiffKind;
+    let mut h = H::new();
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("リポジトリを探す");
+    let root = PathBuf::from(wpath(""));
+    let repo = GitRepo {
+        workdir: root.clone(),
+        git_dir: root.join(".git"),
+    };
+    let out = h.done(&disc, JobOutcome::GitRepo(Some(repo.clone())));
+    let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態を求める");
+    h.done(
+        &st,
+        JobOutcome::GitStatus(Ok(GitInfo {
+            head: GitHead::Branch("main".into()),
+            staged: vec![],
+            unstaged: vec![],
+        })),
+    );
+    let status = h.core.shell().status;
+    assert!(
+        status.contains(&StatusItem::Branch("main".into())),
+        "{status:?}"
+    );
+    // .git の中も監視する
+    let a = open(&mut h, &wpath("a.txt"), false);
+    let out = h.done(&a, loaded("one\ntwo\nthree\n"));
+    let w = watched(&h.effects).unwrap();
+    assert!(w.contains(&repo.git_dir), "{w:?}");
+    // 開いたら index の内容を読み、比べる
+    let base = job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).expect("index の内容");
+    let out = h.done(
+        &base,
+        JobOutcome::GitBase(Ok(Some(Text::from_str("one\nTWO\nthree\nfour\n")))),
+    );
+    finish_marks(&mut h, &out);
+    assert_eq!(
+        gutter_marks(&h)[..4],
+        [
+            None,
+            Some(DiffKind::Modified),
+            None,
+            Some(DiffKind::Removed)
+        ]
+    );
+    // 行を足すと、比べ直すまでは印を写す
+    h.cmd("tree.leave");
+    h.effects.clear();
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "\none\ntwo\nthree\n");
+    assert_eq!(gutter_marks(&h)[1..3], [None, Some(DiffKind::Modified)]);
+    let mut out = Vec::new();
+    for t in timers(&h.effects) {
+        out.extend(h.send(CoreEvent::Service(ServiceEvent::Timer(t))));
+    }
+    finish_marks(&mut h, &out);
+    assert_eq!(
+        gutter_marks(&h)[..3],
+        [Some(DiffKind::Added), None, Some(DiffKind::Modified)]
+    );
+    // index が変わった通知で、状態と index の内容を読み直す
+    let out = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+        path: Some(repo.git_dir.join("index")),
+        kind: FileChange::Changed,
+    }));
+    let t = *timers(&out).last().unwrap();
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).is_some());
+    let base = job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).expect("index の内容");
+    // ステージした: 本文と同じ内容なら印は消える
+    let out = h.done(
+        &base,
+        JobOutcome::GitBase(Ok(Some(Text::from_str("\none\ntwo\nthree\n")))),
+    );
+    finish_marks(&mut h, &out);
+    assert!(gutter_marks(&h).iter().all(Option::is_none));
+    // リポジトリの外のファイルには出さない
+    let b = open(&mut h, &wp("C:\\elsewhere\\b.txt"), false);
+    let out = h.done(&b, loaded("x\n"));
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitBase { .. })).is_none());
+}

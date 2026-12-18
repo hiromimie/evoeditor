@@ -174,6 +174,8 @@ pub struct Document {
     pub(crate) results: Option<Box<crate::project::Results>>,
     /// 読み終えたら動かす行と列 (行の中のバイト)
     pub(crate) pending_goto: Option<(usize, usize)>,
+    /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
+    pub(crate) git: Option<Box<crate::git::DocGit>>,
 }
 
 impl Document {
@@ -217,6 +219,7 @@ impl Document {
             syntax: Default::default(),
             results: None,
             pending_goto: None,
+            git: None,
         }
     }
 
