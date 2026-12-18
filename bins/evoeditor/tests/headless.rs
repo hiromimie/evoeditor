@@ -560,3 +560,48 @@ fn file_tree_creates_and_renames() {
     h.pump();
     assert!(h.all().contains("already exists"), "{}", h.all());
 }
+
+#[test]
+fn workspace_trust_is_saved_and_shown() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 10);
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"a\n");
+    // フォルダを開くまでは出さない
+    assert!(!h.all().contains("Restricted"), "{}", h.all());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.pump();
+    assert!(h.row(9).contains("[Restricted Mode]"), "{}", h.all());
+    h.command("workspace.trust", Value::Null);
+    h.pump();
+    assert!(!h.row(9).contains("Restricted"), "{}", h.all());
+    let saved =
+        h.fs.get_string(std::path::Path::new("C:\\app\\evoeditor-config").join("trust.toml"))
+            .unwrap_or_else(|| panic!("{}", h.all()));
+    assert!(saved.contains("trusted"), "{saved}");
+    let (list, _) = evo_app::config::parse_trust(&saved);
+    assert_eq!(list, [std::path::PathBuf::from(wp("C:\\work\\p"))]);
+    // 下のフォルダは親の信頼に含まれる
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p\\sub").as_str()))]),
+    );
+    h.pump();
+    assert!(!h.row(9).contains("Restricted"), "{}", h.all());
+    h.command("workspace.untrust", Value::Null);
+    h.pump();
+    assert!(h.all().contains("parent folder"), "{}", h.all());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.command("workspace.untrust", Value::Null);
+    h.pump();
+    assert!(h.row(9).contains("[Restricted Mode]"), "{}", h.all());
+    let saved =
+        h.fs.get_string(std::path::Path::new("C:\\app\\evoeditor-config").join("trust.toml"))
+            .unwrap();
+    assert!(evo_app::config::parse_trust(&saved).0.is_empty(), "{saved}");
+}

@@ -103,6 +103,8 @@ pub(crate) enum JobPurpose {
     Marks(DocId, DisplayOptions),
     /// ファイルツリー (05 §2.7)
     Tree(crate::tree::TreeJob),
+    /// 信頼の一覧を書く (06 §6.6)
+    WriteTrust,
 }
 
 /// 保存に成功したときの続き。
@@ -189,6 +191,8 @@ pub struct Core {
     pub(crate) watched: Vec<PathBuf>,
     /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
     pub(crate) tree: Option<crate::tree::TreeState>,
+    /// 信頼しているフォルダの一覧 (v0.4。06 §6.6)
+    pub(crate) trust: Vec<PathBuf>,
 }
 
 impl Core {
@@ -217,6 +221,7 @@ impl Core {
             search: SearchState::default(),
             watched: Vec::new(),
             tree: None,
+            trust: Vec::new(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -1108,6 +1113,15 @@ impl Core {
                 };
                 if let JobPurpose::Tree(job) = purpose {
                     self.tree_job_done(job, outcome, env);
+                    return;
+                }
+                if let JobPurpose::WriteTrust = purpose {
+                    if let crate::jobs::JobOutcome::Written(Err(e)) = outcome {
+                        self.notify(Notice::error(
+                            Message::new("notice-trust-write-failed")
+                                .arg("reason", crate::sanitize::sanitize(&e)),
+                        ));
+                    }
                     return;
                 }
                 if !self.docs.contains_key(&doc) {

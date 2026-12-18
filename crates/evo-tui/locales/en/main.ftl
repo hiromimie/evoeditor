@@ -362,3 +362,16 @@ cmd-diff-toggle-layout = Toggle Side-by-Side / Inline
 notice-diff-last-hunk = No more changes below
 notice-diff-first-hunk = No more changes above
 notice-diff-no-hunk = The cursor is not on a change
+# v0.4: workspace trust (06 §6.6)
+cmd-workspace-trust = Trust This Folder
+cmd-workspace-untrust = Stop Trusting This Folder
+category-workspace = Workspace
+tui-status-restricted = Restricted Mode
+notice-trust-added = Now trusting "{ $path }".
+notice-trust-removed = Stopped trusting "{ $path }".
+notice-trust-already = This folder is already trusted.
+notice-trust-not-trusted = This folder is not trusted.
+notice-trust-parent = The parent folder "{ $path }" is trusted, so this folder stays trusted. Open the parent folder and stop trusting it instead.
+notice-trust-write-failed = Could not save the trust list. { $reason }
+config-workspace-key = This key cannot be used in workspace settings (ignored): { $key }
+config-workspace-untrusted = This folder is not trusted, so some workspace settings were ignored: { $key }

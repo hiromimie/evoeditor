@@ -27,6 +27,8 @@ pub struct JobEnv {
     pub markers: PathBuf,
     /// スワップの場所
     pub swaps: PathBuf,
+    /// 設定の場所 (信頼の一覧を書く。06 §6.6)
+    pub config: PathBuf,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -154,6 +156,9 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             exclude,
         } => JobOutcome::Listed(evo_workspace::list_dir(fs, path, root, exclude)),
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
+        JobKind::WriteTrust(list) => {
+            JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))
+        }
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {

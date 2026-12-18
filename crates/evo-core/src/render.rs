@@ -607,6 +607,9 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if main.swap_unavailable {
         items.push(StatusItem::SwapUnavailable);
     }
+    if core.workspace_trusted() == Some(false) {
+        items.push(StatusItem::Restricted);
+    }
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {

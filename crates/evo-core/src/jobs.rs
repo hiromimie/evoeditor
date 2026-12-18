@@ -196,6 +196,8 @@ pub enum JobKind {
     },
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
+    /// 信頼の一覧 (`trust.toml`) を書く (06 §6.6)
+    WriteTrust(Vec<PathBuf>),
 }
 
 /// ファイルツリーからのファイルの操作。
@@ -515,6 +517,8 @@ pub enum JobOutcome {
     Listed(Result<DirListing, String>),
     /// ファイルの操作の結果
     FileOpDone(Result<(), FileOpError>),
+    /// 設定などのファイルを書いた結果。`Err` は OS の文
+    Written(Result<(), String>),
     /// 取り消された
     Cancelled,
 }

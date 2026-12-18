@@ -362,3 +362,16 @@ cmd-diff-toggle-layout = 左右並びとインラインの切り替え
 notice-diff-last-hunk = これより後ろに差分はありません
 notice-diff-first-hunk = これより前に差分はありません
 notice-diff-no-hunk = カーソルの行は差分ではありません
+# v0.4: ワークスペースの信頼 (06 §6.6)
+cmd-workspace-trust = このフォルダを信頼する
+cmd-workspace-untrust = このフォルダの信頼をやめる
+category-workspace = ワークスペース
+tui-status-restricted = 制限モード
+notice-trust-added = 「{ $path }」を信頼しました。
+notice-trust-removed = 「{ $path }」の信頼をやめました。
+notice-trust-already = このフォルダはすでに信頼しています。
+notice-trust-not-trusted = このフォルダは信頼していません。
+notice-trust-parent = 親のフォルダ「{ $path }」を信頼しているので、このフォルダも信頼したままです。やめるには親のフォルダを開いて信頼をやめてください。
+notice-trust-write-failed = 信頼の一覧を保存できませんでした。{ $reason }
+config-workspace-key = ワークスペースの設定では使えないキーです (無視しました): { $key }
+config-workspace-untrusted = このフォルダを信頼していないので、ワークスペースの設定の一部を無視しました: { $key }

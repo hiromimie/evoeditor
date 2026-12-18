@@ -96,23 +96,53 @@ fn size(v: &Toml) -> Option<u64> {
 
 /// `config.toml` の中身を読む。
 pub fn parse_config(src: &str) -> (Settings, Vec<Message>) {
-    let mut s = Settings::default();
+    parse_onto(Settings::default(), src, CONFIG_FILE, Scope::User)
+}
+
+/// 設定のどの段を読むか (06 §6.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// ユーザーの設定 (すべてのキー)
+    User,
+    /// ワークスペースの設定。`true` なら信頼している
+    Workspace(bool),
+}
+
+/// ワークスペースの設定で、信頼しなくても使える節 (06 §6.5)。
+const WORKSPACE_SECTIONS: &[&str] = &["editor", "display"];
+/// ワークスペースの設定で、信頼が要る節 (外部のコマンドを動かす。NFR-302)。
+const TRUST_SECTIONS: &[&str] = &["lsp", "git"];
+
+/// 設定を `base` に重ねる。
+fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings, Vec<Message>) {
     let mut warnings = Vec::new();
     let table: Table = match src.parse() {
         Ok(t) => t,
         Err(e) => {
             warnings.push(
                 Message::new("config-parse-error")
-                    .arg("file", CONFIG_FILE)
+                    .arg("file", file)
                     .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
             );
             return (s, warnings);
         }
     };
     for (k, v) in &table {
+        if let Scope::Workspace(trusted) = scope
+            && !matches!(k.as_str(), "version" | "pro" | "language")
+            && !WORKSPACE_SECTIONS.contains(&k.as_str())
+        {
+            if TRUST_SECTIONS.contains(&k.as_str()) && !trusted {
+                warnings.push(Message::new("config-workspace-untrusted").arg("key", k.as_str()));
+            } else {
+                warnings.push(Message::new("config-workspace-key").arg("key", k.as_str()));
+            }
+            continue;
+        }
         match (k.as_str(), v) {
             ("version", v) => match int(v) {
-                Some(n) => s.version = n,
+                Some(n) if scope == Scope::User => s.version = n,
+                Some(_) => {}
                 None => warnings.push(warn_bad("version")),
             },
             ("pro", _) => {}
@@ -128,7 +158,14 @@ pub fn parse_config(src: &str) -> (Settings, Vec<Message>) {
                         continue;
                     };
                     let l = parse_language(&key, t, &mut warnings);
-                    s.languages.insert(name.clone(), l);
+                    let cur = s.languages.entry(name.clone()).or_default();
+                    // キーごとに重ねる (後の段が勝つ)
+                    cur.eol_default = l.eol_default.or(cur.eol_default);
+                    cur.tab_width = l.tab_width.or(cur.tab_width);
+                    cur.insert_spaces = l.insert_spaces.or(cur.insert_spaces);
+                    cur.wrap = l.wrap.or(cur.wrap);
+                    cur.kinsoku = l.kinsoku.or(cur.kinsoku);
+                    cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
                 }
             }
             (section, Toml::Table(t)) => {
@@ -466,6 +503,111 @@ pub fn theme_chain(
     (chain, warnings)
 }
 
+/// ワークスペースの設定の置き場所 (`<フォルダ>/.evoeditor/config.toml`。06 §6.5)。
+pub fn workspace_config_path(root: &Path) -> std::path::PathBuf {
+    root.join(".evoeditor").join(CONFIG_FILE)
+}
+
+/// ワークスペースの設定を `base` に重ねる (06 §6.5)。ファイルがなければそのまま返す。
+/// 表示と編集のキー (`editor.*`、`display.*`、言語ごとの表) だけを使う。
+pub fn apply_workspace(
+    fs: &dyn FileSystem,
+    root: &Path,
+    base: Settings,
+    trusted: bool,
+) -> (Settings, Vec<Message>) {
+    let path = workspace_config_path(root);
+    match read_text(fs, &path) {
+        Some(src) => parse_onto(
+            base,
+            &src,
+            &path.display().to_string(),
+            Scope::Workspace(trusted),
+        ),
+        None => (base, Vec::new()),
+    }
+}
+
+pub use evo_core::is_trusted;
+
+/// 信頼の一覧のファイルの名前 (06 §6.6)。
+pub const TRUST_FILE: &str = "trust.toml";
+
+/// 信頼の一覧を読む。なければ空。読めない行は警告する。
+pub fn read_trust(fs: &dyn FileSystem, dir: &Path) -> (Vec<std::path::PathBuf>, Vec<Message>) {
+    let Some(src) = read_text(fs, &dir.join(TRUST_FILE)) else {
+        return (Vec::new(), Vec::new());
+    };
+    parse_trust(&src)
+}
+
+/// 信頼の一覧の中身を読む。
+pub fn parse_trust(src: &str) -> (Vec<std::path::PathBuf>, Vec<Message>) {
+    let mut w = Vec::new();
+    let table: Table = match src.parse() {
+        Ok(t) => t,
+        Err(e) => {
+            w.push(
+                Message::new("config-parse-error")
+                    .arg("file", TRUST_FILE)
+                    .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+            );
+            return (Vec::new(), w);
+        }
+    };
+    let mut out = Vec::new();
+    for (k, v) in &table {
+        match (k.as_str(), v) {
+            ("version", _) => {}
+            ("trusted", Toml::Array(a)) => {
+                for x in a {
+                    match x.as_str().map(std::path::PathBuf::from) {
+                        Some(p) if p.is_absolute() => out.push(p),
+                        _ => w.push(warn_bad("trusted")),
+                    }
+                }
+            }
+            (k, _) => w.push(warn_unknown(k)),
+        }
+    }
+    (out, w)
+}
+
+/// 信頼の一覧の中身を作る。
+pub fn trust_toml(list: &[std::path::PathBuf]) -> String {
+    let mut t = Table::new();
+    t.insert("version".into(), Toml::Integer(1));
+    t.insert(
+        "trusted".into(),
+        Toml::Array(
+            list.iter()
+                .map(|p| Toml::String(p.to_string_lossy().into_owned()))
+                .collect(),
+        ),
+    );
+    let mut s = String::from(
+        "# 信頼しているフォルダ (evoeditor が書く。06 §6.6)\n# Trusted folders (written by evoeditor)\n",
+    );
+    s.push_str(&toml::to_string(&t).unwrap_or_default());
+    s
+}
+
+/// 信頼の一覧を書く (原子的に)。
+pub fn write_trust(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    list: &[std::path::PathBuf],
+) -> Result<(), String> {
+    write_atomic(
+        fs,
+        &dir.join(TRUST_FILE),
+        trust_toml(list).as_bytes(),
+        false,
+        false,
+    )
+    .map_err(|e| e.message)
+}
+
 /// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
 pub fn load_from(
     fs: &dyn FileSystem,
@@ -636,6 +778,75 @@ theme = "../x"
         let (c, w) = theme_chain(&fs, dir, "default");
         assert_eq!(c.len(), 1);
         assert!(w.is_empty());
+    }
+
+    #[test]
+    fn workspace_overlay() {
+        use evo_testkit::FakeFs;
+        let fs = FakeFs::new();
+        let root = if cfg!(windows) {
+            std::path::PathBuf::from(r"C:\w")
+        } else {
+            std::path::PathBuf::from("/w")
+        };
+        let (base, _) = parse_config(
+            "[editor]\ntab_width = 2\ninsert_spaces = true\n[language.rust]\neditor.tab_width = 8\ndisplay.wrap = true\n",
+        );
+        // ファイルがなければそのまま
+        let (s, w) = apply_workspace(&fs, &root, base.clone(), false);
+        assert_eq!(s, base);
+        assert!(w.is_empty());
+        fs.put(
+            workspace_config_path(&root),
+            b"version = 9\n[editor]\ntab_width = 3\n[display]\nwrap = true\n[undo]\nmax_entries = 1\n[lsp]\nx = 1\n[language.rust]\neditor.tab_width = 6\n",
+        );
+        let (s, w) = apply_workspace(&fs, &root, base.clone(), false);
+        assert_eq!(s.version, base.version);
+        assert_eq!(s.tab_width, 3);
+        assert!(s.insert_spaces);
+        assert!(s.wrap);
+        assert_eq!(s.undo_max_entries, base.undo_max_entries);
+        assert_eq!(s.languages["rust"].tab_width, Some(6));
+        // キーごとに重ねるので、ユーザーの言語の表の残りは残る
+        assert_eq!(s.languages["rust"].wrap, Some(true));
+        let ids: Vec<String> = w
+            .iter()
+            .map(|m| match &m.args[0].1 {
+                evo_ui::MessageArg::Str(a) => format!("{}:{a}", m.id),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "config-workspace-untrusted:lsp",
+                "config-workspace-key:undo"
+            ]
+        );
+        let (_, w) = apply_workspace(&fs, &root, base, true);
+        assert!(w.iter().all(|m| m.id == "config-workspace-key"));
+    }
+
+    #[test]
+    fn trust_roundtrip() {
+        let a = if cfg!(windows) {
+            std::path::PathBuf::from(r"C:\a b\c")
+        } else {
+            std::path::PathBuf::from("/a b/c")
+        };
+        let src = trust_toml(std::slice::from_ref(&a));
+        let (l, w) = parse_trust(&src);
+        assert_eq!(l, [a]);
+        assert!(w.is_empty());
+        let (l, w) = parse_trust("trusted = [\"rel\", 3]\nfoo = 1\n");
+        assert!(l.is_empty());
+        assert_eq!(w.len(), 3);
+        let fs = evo_testkit::FakeFs::new();
+        let dir = std::path::Path::new(if cfg!(windows) { r"C:\cfg" } else { "/cfg" });
+        fs.mkdir(dir);
+        assert_eq!(read_trust(&fs, dir).0, Vec::<std::path::PathBuf>::new());
+        write_trust(&fs, dir, &[dir.to_path_buf()]).unwrap();
+        assert_eq!(read_trust(&fs, dir).0, [dir.to_path_buf()]);
     }
 
     #[test]

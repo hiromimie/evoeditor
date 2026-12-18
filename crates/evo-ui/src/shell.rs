@@ -252,6 +252,8 @@ pub enum StatusItem {
     },
     /// スワップを書けない (NFR-108)
     SwapUnavailable,
+    /// 開いているフォルダを信頼していない (v0.4。06 §6.6)
+    Restricted,
     /// 構文の色付けの言語 (04 §9.1)
     Language {
         /// 言語の表示名

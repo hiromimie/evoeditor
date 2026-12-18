@@ -25,9 +25,11 @@ pub mod sanitize;
 mod scroll;
 pub mod search;
 pub mod settings;
+pub use trust::is_trusted;
 pub(crate) mod syntax;
 mod tabs;
 mod tree;
+mod trust;
 mod ui;
 mod workspace;
 

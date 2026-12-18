@@ -97,6 +97,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
     ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
+    ("workspace.trust", |c, _, _| c.cmd_trust()),
+    ("workspace.untrust", |c, _, _| c.cmd_untrust()),
 ];
 
 /// 名前空間ごとにまとめて受ける実行の関数 (カーソル、入力欄、確認、メニュー)。

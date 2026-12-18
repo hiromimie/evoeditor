@@ -206,6 +206,8 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.new_folder", Conditions::HAS_TREE),
     ("tree.rename", Conditions::HAS_TREE),
     ("tree.parent", Conditions::HAS_TREE),
+    ("workspace.trust", Conditions::HAS_TREE),
+    ("workspace.untrust", Conditions::HAS_TREE),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -254,6 +256,8 @@ const BUILTINS: &[Builtin] = &[
     ("file.enable_editing", Some(MF), None, true),
     ("file.open_folder", Some(MF), Some(PATH_ARGS), true),
     ("settings.open", Some(MF), None, true),
+    ("workspace.trust", Some(MF), None, true),
+    ("workspace.untrust", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
     ("app.quit", Some(MF), None, true),
     // 編集

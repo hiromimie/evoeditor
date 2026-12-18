@@ -742,6 +742,9 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             StatusItem::LowConfidence => {
                 left.push(format!("[{}]", tr.id("tui-status-low-confidence")));
             }
+            StatusItem::Restricted => {
+                right.push(format!("[{}]", tr.id("tui-status-restricted")));
+            }
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
             }

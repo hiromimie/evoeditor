@@ -194,6 +194,11 @@ impl Core {
         self.tree.as_ref().is_some_and(|t| t.shown && t.focused)
     }
 
+    /// ツリーの根 (開いているフォルダ)。
+    pub(crate) fn tree_root(&self) -> Option<&Path> {
+        self.tree.as_ref().map(|t| t.root.as_path())
+    }
+
     /// ツリーを出しているか。
     pub(crate) fn tree_shown(&self) -> bool {
         self.tree.as_ref().is_some_and(|t| t.shown)

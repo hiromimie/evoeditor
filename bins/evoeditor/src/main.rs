@@ -152,6 +152,22 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let writable = evo_app::prepare_dirs(fs.as_ref(), &dirs);
     let (settings, binds, mut warnings) =
         evo_app::config::load_from(fs.as_ref(), &dirs.config, writable);
+    // ワークスペースの設定 (06 §6.5)。引数の最初のフォルダを根にする。動作中には読み直さない
+    let root = args
+        .files
+        .iter()
+        .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
+        .find(|p| p.is_dir());
+    let settings = match &root {
+        Some(root) => {
+            let (trust, _) = evo_app::config::read_trust(fs.as_ref(), &dirs.config);
+            let trusted = evo_app::config::is_trusted(&trust, root);
+            let (s, w) = evo_app::config::apply_workspace(fs.as_ref(), root, settings, trusted);
+            warnings.extend(w);
+            s
+        }
+        None => settings,
+    };
 
     // 5. ログ (--log のときだけ)
     if args.log
