@@ -1,6 +1,6 @@
 # 06. プラットフォーム (Windows の実装)
 
-OS に依存する処理はすべて evo-platform に閉じ込め、ほかのクレートは trait だけを見る (ADR-0009)。最初は Windows のみを実装し、Linux と macOS は後から同じ trait の実装を足す。
+OS に依存する処理はすべて evo-platform に閉じ込め、ほかのクレートは trait だけを見る (ADR-0009)。最初は Windows のみを実装し、Linux (v0.3) と macOS は後から同じ trait の実装を足す (§9)。
 
 状態の凡例: **確定** / **提案** / **未着手**。この文書の項目は、特に書かない限り **提案**。
 
@@ -8,7 +8,7 @@ OS に依存する処理はすべて evo-platform に閉じ込め、ほかのク
 
 | 項目 | 内容 |
 |---|---|
-| OS | Windows 11 (x86_64)。Windows 10 は 2025年10月にサポートが終わっているので、動けばよい扱いにする (ADR-0024) |
+| OS | Windows 11 (x86_64)。Windows 10 は 2025年10月にサポートが終わっているので、動けばよい扱いにする (ADR-0024)。v0.3 から x86_64 の Linux (§9。ADR-0054 で確定) |
 | アーキテクチャ | x86_64。aarch64 は後から |
 | 端末 (TUI) | Windows Terminal のみ。従来のコンソール (conhost) は非対応で、起動時に警告を出して Windows Terminal を勧める (ADR-0025) |
 | ツールチェーン | `x86_64-pc-windows-msvc`。C ランタイムは静的にリンクし、VCRUNTIME の DLL に依存しない (§7) |
@@ -137,7 +137,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 持ち運ばないもの | スワップとログは編集中の本文や操作の記録を含むので、USB メモリなどで持ち出すと漏えいになり、抜いたときに復元もできない。トークンはフォルダをコピーしたときに漏れないよう、OS の資格情報ストアに置く |
 | 有償版 | `evoeditor-pro-config\` を使う。PC ごとの場所は `%LOCALAPPDATA%\evoeditor-pro\` |
 | インストール版を足すとき | `Dirs` に動作の種類の判定を足し、設定の場所を `%APPDATA%\evoeditor\` に切り替えられるようにする (ADR-0038) |
-| Linux と macOS | OQ-20 |
+| Linux | §9.1 (ADR-0054 で確定) |
+| macOS | OQ-20 の残り (§9.3) |
 
 ### 6.2 終了の扱い
 
@@ -179,11 +180,42 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | 正規表現エンジンのキャッシュの上限 (ADR-0039) |
 | `ui.language` | `"auto"` | 表示言語 (`"auto"` は OS の言語、`"ja"`、`"en"`。ADR-0046) |
+| `display.theme` | `"default"` | テーマの名前 (v0.3。05 §5.3。ADR-0054 で確定) |
+| `syntax.enabled` | true | 構文の色付けをするか (v0.3。04 §9) |
+| `tree.width` | 30 | ファイルツリーの幅 (桁。v0.3。05 §2.7) |
+| `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
 - v0.1 は動作中に読み直さず、再起動で反映する。
 - 知らないキーは警告して無視する (NFR-502)。ただし `pro.*` は有償版のキーなので警告しない。
 - 値の形が不正なキーは警告を出して既定の値を使い、設定ファイルは書き換えない。
+
+### 6.5 設定の重ね方 (v0.3)
+
+**確定** (ADR-0054)。設定は次の順に重ね、後のものが勝つ (ADR-0040)。キーごとに重ねる (表ごと置き換えない)。
+
+| 順 | 段 | 置き場所 | 作る版 |
+|---|---|---|---|
+| 1 | 既定 | 実行ファイルに埋め込み (§6.4 の表) | v0.1 |
+| 2 | ユーザー | 設定の場所の `config.toml` (§6.1) | v0.1 |
+| 3 | ワークスペース | 開いたフォルダ (05 §2.7) の `.evoeditor\config.toml` | v0.4 (信頼と一緒に) |
+| 4 | 言語ごと | ユーザーとワークスペースの設定の `[language.<名前>]` の表 | v0.3 |
+
+- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
+- 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
+- ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る。
+- 動作中の読み直しはしない。`settings.open` (05 §3.3) で `config.toml` をタブで開き、保存したら Notice で再起動を勧める。
+
+```toml
+[editor]
+tab_width = 4
+
+[language.rust]
+editor.insert_spaces = true
+
+[language.markdown]
+display.wrap = true
+```
 
 ## 7. 配布
 
@@ -208,13 +240,43 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 - Windows の CI で、実際の NTFS に対する保存の試験を回す (CI の項目は 09 §4)。
 - 手で確かめる一覧を持つ: FAT32 / exFAT (USB メモリ)、ネットワークドライブ、WSL のパス、OneDrive のフォルダ、ウイルス対策ソフトが動いている環境。
 
-## 9. Linux と macOS への備え
+## 9. Linux (v0.3) と macOS への備え
+
+**確定** (ADR-0054、OQ-20)。Linux は v0.3 で対応する。macOS は OQ-07 で時期を決める。
+
+### 9.1 Linux の対象と置き場所
+
+| 項目 | 内容 |
+|---|---|
+| 対象 | x86_64 の Linux。`x86_64-unknown-linux-musl` で静的にリンクし、ディストリビューションを選ばない1つの実行ファイルにする。aarch64 は後から |
+| 配布物 | tar.gz。実行ファイル、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README。空の `evoeditor-config/` は入れない (下の既定を使う)。SHA256SUMS に含める |
+| 設定の場所 | 実行ファイルの隣に `evoeditor-config/` があればそこ (ポータブル)。なければ `$XDG_CONFIG_HOME/evoeditor/` (未設定なら `~/.config/evoeditor/`)。なければ作る |
+| PC ごとの場所 | スワップ、保存中の印、ログは `$XDG_STATE_HOME/evoeditor/` (未設定なら `~/.local/state/evoeditor/`)。キャッシュは `$XDG_CACHE_HOME/evoeditor/` (未設定なら `~/.cache/evoeditor/`) |
+| 場所を決めるところ | Windows と同じく `Dirs` だけ (§2) |
+| 理由 | Linux では実行ファイルを `~/.local/bin` や `/usr/local/bin` に置くのが普通で、隣に設定を置くと書けないか不自然なため |
+
+### 9.2 Linux の各機能
+
+| 項目 | 内容 |
+|---|---|
+| 保存 | 同じフォルダの一時ファイルに書いて fsync し、`rename` で置き換え、フォルダも fsync する。元のファイルのパーミッションと所有者 (できる場合) を引き継ぐ。拡張属性は引き継がない (案)。リンクの数が2以上のファイルと、置き換えられない場所では直接書く手順 (04 §5.2) |
+| シンボリックリンク | リンクの先のファイルを保存する。リンクそのものは置き換えない |
+| スワップ | フォルダは 0700、ファイルは 0600 で作る (Windows の DACL に当たる。04 §6) |
+| 終了の通知 | SIGHUP と SIGTERM で、渡し済みの複製を書き終えるだけにする (§6.2 と同じ)。SIGINT は raw モードでは来ない (Ctrl+C はキーとして読む) |
+| 子プロセス | 使うのは v0.4 から。プロセスグループで、エディタが終わったら子プロセスも終わらせる |
+| クリップボード | 画面があるとき (X11、Wayland) は arboard で読み書きする。画面がないとき (SSH など) は、OSC 52 で書き込み、読み出しは端末の貼り付け (bracketed paste) とエディタの中の写しで行う |
+| ファイルの監視 | notify (inotify)。NFS、SMB、sshfs などのネットワークのファイルシステムは、`statfs` の種類で判定して監視しない (04 §5.6) |
+| 端末 | 入力は crossterm。端末が対応していれば、キーを区別して送る拡張 (kitty の方式) を有効にし、Ctrl+Shift+文字 などを区別する (05 §3.3)。終わるときに必ず戻す |
+| 確かめる端末 | GNOME Terminal、Konsole、WezTerm、kitty、Alacritty、tmux の中、Windows Terminal の中の WSL (manual-checks.md) |
+| 文字の幅 | Windows と同じ規則 (05 §4.4、§4.5)。曖昧幅の既定も同じ |
+
+### 9.3 macOS
 
 **未着手**。対応するときに次を決める。
 
-- 保存: `rename` と、フォルダの fsync。拡張属性とパーミッションの保持
-- クリップボード: Wayland と X11、SSH 越しの OSC 52
-- 置き場所: XDG の規則、macOS の `~/Library`。ポータブル版の扱い (OQ-20)
+- 保存: `rename` とフォルダの fsync、拡張属性とパーミッションの保持
+- クリップボード: NSPasteboard、SSH 越しの OSC 52
+- 置き場所: `~/Library` の規則と、ポータブル版の扱い (OQ-20 の残り)
 - シグナル: SIGHUP、SIGTERM でのスワップの書き込み
 
 ## 10. 未決事項
@@ -223,4 +285,4 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 |---|---|
 | ~~OQ-15~~ | コード署名 → ADR-0051 で確定 (v0.1 は署名しない)。インストール版を出すときに決め直す (ADR-0038、ADR-0041) |
 | OQ-19 | インストーラーを作る道具 (WiX、Inno Setup、cargo-dist など) (ADR-0038)。インストール版の保留中は保留 (ADR-0041) |
-| OQ-20 | Linux と macOS での設定の置き場所とポータブル版の扱い (ADR-0038) |
+| OQ-20 | Linux と macOS での設定の置き場所とポータブル版の扱い (ADR-0038)。Linux は ADR-0054 で確定 (§9.1)、macOS は残る |

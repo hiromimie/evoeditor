@@ -89,12 +89,15 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
 | ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 8.2.2 | CC0-1.0。依存の inotify は ISC、walkdir は Unlicense/MIT。9.0 は Rust 1.91 を求めるので、MSRV が 1.88 の間は 8.2 を使う (2026-12-17 に crates.io で確認)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
+| 構文解析 (v0.3。evo-syntax の中だけ) | tree-sitter | 0.27.3 | MIT。Rust 1.90 以上 (2026-12-18 に crates.io で確認) |
+| 文法 (v0.3) | tree-sitter-rust、-c、-cpp、-c-sharp、-python、-javascript、-typescript、-json、-toml-ng、-yaml、-md、-html、-css、-xml、-bash、-powershell | 実装のときに最新を固定 | どれも MIT (2026-12-18 に crates.io で確認)。台帳 (§3.3) にも記録する |
+| クリップボード (v0.3、Linux。evo-platform の中だけ) | arboard | 3.7.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
 
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
-- Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.88 以上 (encoding_rs と proptest の要求)。
+- Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。
 - 版は M0 で `Cargo.lock` に固定し、更新のたびに cargo-deny と cargo-about を通す。
 
 ## 4. 他のプロジェクトのコード

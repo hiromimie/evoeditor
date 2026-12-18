@@ -156,7 +156,7 @@
 
 ## 3. fuzz
 
-- 対象: 文字コードの判定と符号化・復号 (往復の確認を含む)、塊ごとの読み込み (任意のバイト列と任意の塊の大きさで panic せず、塊の大きさによらず同じ結果になること、ADR-0032)、制御文字の表示 (任意のバイト列を開いて、表示モデルとシェルの文言と evo-tui の端末への出力に制御文字が出ないこと、ADR-0031)、編集操作の列 (コアが panic しないこと、undo で戻ること)、正規表現の検索 (悪意のあるパターンでも固まらないこと、NFR-303。fancy-regex は v0.1 では入れない。ADR-0013、ADR-0046)。tree-sitter の文法は v0.2 で足す (ADR-0018 の注意)。
+- 対象: 文字コードの判定と符号化・復号 (往復の確認を含む)、塊ごとの読み込み (任意のバイト列と任意の塊の大きさで panic せず、塊の大きさによらず同じ結果になること、ADR-0032)、制御文字の表示 (任意のバイト列を開いて、表示モデルとシェルの文言と evo-tui の端末への出力に制御文字が出ないこと、ADR-0031)、編集操作の列 (コアが panic しないこと、undo で戻ること)、正規表現の検索 (悪意のあるパターンでも固まらないこと、NFR-303。fancy-regex は v0.1 では入れない。ADR-0013、ADR-0046)。tree-sitter の文法は v0.3 で足す (ADR-0018 の注意、ADR-0054)。
 - コアは OS に依存しないので、fuzz は Linux で回す (cargo-fuzz は nightly と libFuzzer を使い、Windows では扱いにくいため)。
 - CI では PR ごとに短く (各対象 1分程度)、週に1回長く回す。
 - コーパスと成果物はリポジトリの外 (手元は `EVO_TMP` の下、ADR-0042) に置く。見つかった入力は、最小にしてから再現用としてリポジトリの試験に入れ、通常の試験としても回す。
@@ -171,7 +171,8 @@
 | fmt | Linux | push と PR ごと | `cargo fmt --check` |
 | clippy | Linux | push と PR ごと | `cargo clippy -D warnings` |
 | test-windows | Windows (x86_64、MSVC) | push と PR ごと | ビルド、全試験、実ファイルの試験 |
-| check-linux | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
+| check-linux (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
+| test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |
@@ -182,6 +183,7 @@
 | fuzz-long | Linux | 週に1回 | §3 の長い fuzz |
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
 | release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
+| release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
 
 - private のリポジトリでは GitHub Actions の無料枠に分数の上限があり、Windows のジョブは Linux の2倍の分数として数える。v0.1 までは test-windows を軽く保ち、重いもの (fuzz-long、bench) は回数を絞る。
 - 有償版のリポジトリでは、公開側の開発ブランチの先端に対する夜間ビルドと、ライセンス境界の検査 (07 §3.2) を足す。
