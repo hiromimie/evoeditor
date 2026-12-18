@@ -706,14 +706,15 @@ fn bash(s: &str, state: &State, out: &mut Out) -> State {
                 while peek(s, i) == Some(' ') {
                     i += 1;
                 }
-                let quoted = matches!(peek(s, i), Some('\'' | '"'));
-                let start = if quoted { i + 1 } else { i };
+                let quote = peek(s, i).filter(|c| matches!(c, '\'' | '"'));
+                let start = if quote.is_some() { i + 1 } else { i };
                 let mut e = start;
                 while let Some(c) = peek(s, e).filter(|c| is_ident(*c) || *c == '-') {
                     e += c.len_utf8();
                 }
                 if e > start {
-                    let end = if quoted && peek(s, e).is_some() {
+                    // 閉じの引用符は、開きと同じものだけ含める
+                    let end = if quote.is_some() && peek(s, e) == quote {
                         e + 1
                     } else {
                         e

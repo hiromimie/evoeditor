@@ -493,3 +493,41 @@ proptest! {
         }
     }
 }
+
+/// fuzz で見つかった例: Bash のヒアドキュメントの引用符の直後が複数バイトの文字。
+#[test]
+fn bash_heredoc_quote_before_multibyte_char() {
+    for src in ["~#<<'C\u{FFFD}\0", "cat <<'E日", "cat <<\"E\u{FFFD}x"] {
+        let mut d = LiteDoc::new("bash", Text::from_str(src)).expect("言語");
+        let _ = d.highlight(0..src.len());
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        // 1件が小さいので多めに回す
+        cases: 20_000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
+
+    /// 字句の始まりになりやすい印と、複数バイトの文字を並べた本文でも止まらない。
+    #[test]
+    fn never_panics_on_tricky_pieces(
+        lang in prop::sample::select(crate::LANGUAGES),
+        parts in prop::collection::vec(
+            prop::sample::select(&[
+                "<<", "<<-", "'", "\"", "`", "#", "@", "$", "${", "$(", "r#", "r\"", "R\"", "@\"",
+                "$\"", "/", "*", "/*", "*/", "//", "\\", "-", "--", "<!--", "-->", "<?", "<![CDATA[",
+                "&", "&#", "```", "~~~", "<#", "#>", "@'", "'@", "\"\"\"", "'''", "|", ">", "[", "]",
+                "{", "}", "(", ")", ":", "=", "!", "\u{FFFD}", "é", "日", "😀", " ", "\t", "\n",
+                "\r\n", "a", "Z", "0", "1e", "x",
+            ][..]),
+            0..40,
+        ),
+    ) {
+        let src: String = parts.concat();
+        let mut d = LiteDoc::new(lang, Text::from_str(&src)).expect("言語");
+        let _ = d.highlight(0..src.len());
+    }
+}
