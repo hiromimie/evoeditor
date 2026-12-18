@@ -232,6 +232,22 @@ fn external_change_is_reloaded_when_unmodified() {
 }
 
 #[test]
+fn folder_argument_opens_tree_without_error() {
+    // フォルダを渡して起動すると、ツリーの根にする。Windows がフォルダを開くときに返す
+    // 「アクセスが拒否されました」を、権限の問題として知らせない (04 §8.3)
+    let sb = Sandbox::new("folder-arg");
+    std::fs::create_dir_all(sb.work("proj")).unwrap();
+    std::fs::write(sb.work("proj").join("hello.txt"), "hi\r\n").unwrap();
+    let mut t = sb.spawn(&["proj"]);
+    t.wait_for("hello.txt");
+    t.settle(Duration::from_millis(300));
+    let screen = t.screen();
+    assert!(!screen.contains("権限がありません"), "{screen}");
+    assert!(!screen.contains("os error 5"), "{screen}");
+    quit(&mut t);
+}
+
+#[test]
 fn focus_detects_external_change() {
     // 未保存の変更があれば確認を出す (画面に戻ったときにも確かめる)
     let sb = Sandbox::new("focus");
