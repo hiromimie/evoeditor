@@ -461,7 +461,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 | 本文の渡し方 | ropey の塊のまま tree-sitter に渡す。本文を1つの文字列に写さない (ADR-0039)。このため、tree-sitter-highlight は使わず、クエリを自前で回す |
 | 埋め込みの言語 | Markdown の中のコード、HTML の中の script と style などは、v0.3 では色を付けない。Markdown は見出しやコードのブロックなどの塊の文法だけを使い、強調やリンクなどの行の中の書き方は v0.3 では色を付けない |
 | 規則の重ね方 | TypeScript は TypeScript の規則の後に JavaScript の規則を、TSX はさらに JSX の規則を、C++ は C++ の規則の後に C の規則をつなぐ。同じ範囲に複数の規則が当たったら前の規則、入れ子なら内側を優先する |
-| スタイルの名前 | 規則が付けた名前 (`keyword`、`string.special` など) の頭に `syntax.` を付けた名前でテーマを引く (05 §5.3)。`_` で始まる名前と、`spell` などの色でない名前は使わない |
+| スタイルの名前 | 規則が付けた名前 (`keyword.function`、`punctuation.bracket`、`text.title` など) を、05 §5.3 の約20個の名前にそろえる。表にない名前は、点で区切った頭がいちばん長く一致するものにし (`keyword.function` は `keyword`)、Markdown の `text.title` のような別の書き方は読み替える。どれにも当たらない名前 (`variable` など) と `_` で始まる名前は色を付けない |
 
 ### 9.3 止める条件
 

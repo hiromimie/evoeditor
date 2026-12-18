@@ -113,7 +113,11 @@ fn names_per_language() {
             "{\"a\": 1, \"b\": true}\n",
             &[("1,", "number"), ("true", "constant")],
         ),
-        ("markdown", "# Title\n\ntext\n", &[("Title", "text.title")]),
+        (
+            "markdown",
+            "# Title\n\ntext\n",
+            &[("Title", "markup.heading")],
+        ),
         (
             "powershell",
             "function Get-X { $a = 'x' } # c\n",
@@ -164,11 +168,32 @@ fn names_per_language() {
                 "{lang}: {needle:?} は {prefix} のはず。{got:?}\n{spans:?}"
             );
         }
+        // 名前は装飾の名前のどれか (05 §5.3)
+        for sp in &spans {
+            assert!(STYLE_NAMES.contains(&&*sp.name), "{lang}: {}", sp.name);
+        }
         // 重ならず、前から順
         for w in spans.windows(2) {
             assert!(w[0].range.end <= w[1].range.start, "{lang}");
         }
     }
+}
+
+#[test]
+fn names_are_canonical() {
+    use grammar::canonical;
+    assert_eq!(
+        canonical("keyword.control.conditional"),
+        Some("keyword.control")
+    );
+    assert_eq!(canonical("keyword.function"), Some("keyword"));
+    assert_eq!(canonical("punctuation.bracket"), Some("punctuation"));
+    assert_eq!(canonical("function.method"), Some("function"));
+    assert_eq!(canonical("text.title"), Some("markup.heading"));
+    assert_eq!(canonical("boolean"), Some("constant.builtin"));
+    assert_eq!(canonical("variable"), None);
+    assert_eq!(canonical("_private"), None);
+    assert_eq!(canonical("spell"), None);
 }
 
 #[test]

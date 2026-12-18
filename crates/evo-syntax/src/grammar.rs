@@ -13,7 +13,7 @@ pub(crate) struct Config {
     pub query: Query,
     /// 捕まえた名前の番号から、スタイルの名前の番号へ (`None` は色を付けない)
     pub names: Vec<Option<u16>>,
-    /// スタイルの名前 (`syntax.` を除いたもの)
+    /// 装飾の名前 ([`STYLE_NAMES`] のどれか)
     pub styles: Vec<Arc<str>>,
 }
 
@@ -131,13 +131,89 @@ fn source(id: &str) -> Option<(Language, String)> {
     Some((lang, parts.join("\n")))
 }
 
-/// 色を付けない名前 (規則の中だけで使う名前と、色でない指示)。
-fn ignored(name: &str) -> bool {
-    name.starts_with('_')
-        || matches!(
-            name.split('.').next(),
-            Some("spell" | "nospell" | "conceal" | "none" | "injection" | "local")
-        )
+/// 装飾の名前 (05 §5.3 の約20個)。規則が付けた名前は、このどれかにそろえる。
+pub const STYLE_NAMES: &[&str] = &[
+    "attribute",
+    "character",
+    "comment",
+    "comment.doc",
+    "constant",
+    "constant.builtin",
+    "function",
+    "function.builtin",
+    "function.macro",
+    "keyword",
+    "keyword.control",
+    "keyword.operator",
+    "label",
+    "markup.heading",
+    "markup.link",
+    "number",
+    "operator",
+    "property",
+    "punctuation",
+    "string",
+    "string.escape",
+    "tag",
+    "type",
+    "type.builtin",
+    "variable.builtin",
+    "variable.parameter",
+];
+
+/// 規則が付けた名前を、装飾の名前にそろえる。色を付けない名前は `None`。
+pub(crate) fn canonical(name: &str) -> Option<&'static str> {
+    if name.starts_with('_') {
+        return None;
+    }
+    // 名前ごとの読み替え (前に書いたものが先)
+    const ALIASES: &[(&str, &str)] = &[
+        ("text.title", "markup.heading"),
+        ("markup.heading", "markup.heading"),
+        ("text.uri", "markup.link"),
+        ("text.reference", "markup.link"),
+        ("markup.link", "markup.link"),
+        ("string.special.url", "markup.link"),
+        ("text.literal", "string"),
+        ("markup.raw", "string"),
+        ("escape", "string.escape"),
+        ("string.escape", "string.escape"),
+        ("comment.documentation", "comment.doc"),
+        ("comment.doc", "comment.doc"),
+        ("constructor", "type"),
+        ("variable.member", "property"),
+        ("variable.other.member", "property"),
+        ("variable.builtin", "variable.builtin"),
+        ("variable.parameter", "variable.parameter"),
+        ("field", "property"),
+        ("method", "function"),
+        ("macro", "function.macro"),
+        ("function.special", "function.macro"),
+        ("tag.attribute", "attribute"),
+        ("tag.delimiter", "punctuation"),
+        ("delimiter", "punctuation"),
+        ("boolean", "constant.builtin"),
+        ("float", "number"),
+        ("constant.numeric", "number"),
+        ("conditional", "keyword.control"),
+        ("repeat", "keyword.control"),
+        ("exception", "keyword.control"),
+        ("include", "keyword"),
+        ("storageclass", "keyword"),
+    ];
+    for (from, to) in ALIASES {
+        if name == *from || name.strip_prefix(from).is_some_and(|r| r.starts_with('.')) {
+            return Some(to);
+        }
+    }
+    // いちばん長く一致する頭
+    let mut n = name;
+    loop {
+        if let Some(s) = STYLE_NAMES.iter().find(|s| **s == n) {
+            return Some(s);
+        }
+        n = &n[..n.rfind('.')?];
+    }
 }
 
 /// 規則を組み立てる。規則の誤りは `Err` で返す (試験で確かめる)。
@@ -152,13 +228,11 @@ pub(crate) fn build(id: &str) -> Option<Result<Config, String>> {
         .capture_names()
         .iter()
         .map(|n| {
-            if ignored(n) {
-                return None;
-            }
-            let i = match styles.iter().position(|s| &**s == *n) {
+            let n = canonical(n)?;
+            let i = match styles.iter().position(|s| &**s == n) {
                 Some(i) => i,
                 None => {
-                    styles.push(Arc::from(*n));
+                    styles.push(Arc::from(n));
                     styles.len() - 1
                 }
             };
