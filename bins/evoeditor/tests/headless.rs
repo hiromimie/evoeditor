@@ -386,6 +386,26 @@ fn syntax_colors_are_drawn() {
     assert_eq!(scr.cell(x + 2, 0).unwrap().style.fg, Color::Blue);
 }
 
+#[test]
+fn syntax_skips_documents_over_2mb() {
+    use evo_tui::screen::Color;
+    let mut h = Harness::new(Lang::En, 60, 10);
+    // 2MB を超える Rust の本文 (ADR-0055)
+    let line = "fn f() {}\n";
+    let text = line.repeat(2 * 1024 * 1024 / line.len() + 1);
+    h.send(vec![TermEvent::Paste(text)]);
+    h.key(Key::Home, KeyMods::CTRL);
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.typ("C:\\work\\big.rs");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let scr = h.fe.screen().unwrap();
+    let row0 = scr.row_text(0);
+    let x = row0.find("fn").unwrap() as u16;
+    assert_ne!(scr.cell(x, 0).unwrap().style.fg, Color::Blue, "{row0:?}");
+    assert!(!h.row(9).contains("Rust"), "{:?}", h.row(9));
+}
+
 impl Harness {
     /// ジョブの結果を受けて描き直す (同期で走るジョブの結果は次の入力で届く)。
     fn pump(&mut self) {

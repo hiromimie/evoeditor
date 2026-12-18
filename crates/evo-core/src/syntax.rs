@@ -17,6 +17,9 @@ const MARGIN_SCREENS: usize = 2;
 
 /// 1回に色を求める範囲の上限 (バイト)。
 const MAX_RANGE_BYTES: usize = 1024 * 1024;
+/// 色を付ける文書の大きさの上限。構文の木は本文の数十倍になるので、大きいファイルの上限
+/// (ADR-0033) より小さくする (ADR-0055)。
+pub(crate) const SYNTAX_MAX_BYTES: usize = 2 * 1024 * 1024;
 
 /// スレッドに送った本文の版。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +139,7 @@ impl Core {
             && !d.syntax.timed_out
             && !d.is_loading()
             && d.diff_lines.is_none()
-            && d.text.len_bytes() <= crate::LARGE_FILE_BYTES;
+            && d.text.len_bytes() <= SYNTAX_MAX_BYTES;
         ok.then_some(lang.id)
     }
 
