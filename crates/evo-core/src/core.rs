@@ -107,6 +107,8 @@ pub(crate) enum JobPurpose {
     WriteTrust,
     /// プロジェクト全体の検索 (04 §7.2)
     Project,
+    /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
+    DiffUpdate(ViewId, Option<u64>),
 }
 
 /// 保存に成功したときの続き。
@@ -129,6 +131,8 @@ pub(crate) enum TimerPurpose {
     Recount(DocId),
     /// 監視の通知をまとめてから外部の変更を確かめる (04 §5.6)
     Watch(DocId),
+    /// 差分のビューを比べ直す (05 §2.6。v0.4)
+    DiffRefresh(ViewId),
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -660,7 +664,11 @@ impl Core {
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
             Context::Editor | Context::Diff | Context::Results => {
-                if self.cur_doc().is_editable() {
+                if self.cur_view().source.is_some() {
+                    // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
+                    let s = c.to_string();
+                    self.diff_edit(env, false, |c| c.insert_typed(&s, env));
+                } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                 } else {
                     self.read_only_notice();
@@ -677,7 +685,9 @@ impl Core {
     fn handle_ime(&mut self, ime: ImeEvent, env: &Env<'_>) {
         match ime {
             ImeEvent::Preedit { text, cursor } => {
-                if self.context() == Context::Editor && self.cur_doc().is_editable() {
+                if self.context() == Context::Editor
+                    && (self.cur_doc().is_editable() || self.cur_view().source.is_some())
+                {
                     self.cur_view_mut().preedit = if text.is_empty() {
                         None
                     } else {
@@ -690,6 +700,12 @@ impl Core {
             ImeEvent::Commit { text } => {
                 self.cur_view_mut().preedit = None;
                 match self.context() {
+                    Context::Editor if self.cur_view().source.is_some() => {
+                        self.diff_edit(env, false, |c| {
+                            let text = c.main().eol.normalize(&text);
+                            c.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                        });
+                    }
                     Context::Editor if self.cur_doc().is_editable() => {
                         // IME の確定は1回分 (04 §3)
                         let text = self.main().eol.normalize(&text);
@@ -711,6 +727,12 @@ impl Core {
 
     fn paste(&mut self, text: String, _source: PasteSource, env: &Env<'_>) {
         match self.context() {
+            Context::Editor if self.cur_view().source.is_some() => {
+                self.diff_edit(env, false, |c| {
+                    let text = c.main().eol.normalize(&text);
+                    c.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                });
+            }
             Context::Editor => {
                 if !self.cur_doc().is_editable() {
                     self.read_only_notice();
@@ -834,6 +856,17 @@ impl Core {
         }
         self.redraw = true;
         match crate::dispatch::handler(id) {
+            Some(h) if self.cur_view().source.is_some() && self.is_edit_command(id) => {
+                // 差分のビューの中の編集: 元の文書へ写して実行する (05 §2.6、v0.4)
+                let rebuild = matches!(id, "edit.undo" | "edit.redo");
+                self.diff_edit(env, rebuild, |c| {
+                    if !c.command_enabled(id) && req.invoker != Invoker::Key {
+                        c.notice_info(Message::new("notice-command-disabled"));
+                        return;
+                    }
+                    h(c, &req, env);
+                });
+            }
             Some(h) => {
                 let enabled = self.command_enabled(id);
                 if !enabled && req.invoker != Invoker::Key {
@@ -909,6 +942,7 @@ impl Core {
             self.cur_view_mut().sticky_col = None;
         }
         self.map_matches(cs, env);
+        self.schedule_diff_refresh(main, env);
         self.schedule_swap(env);
         self.ensure_visible(env);
         self.redraw = true;
@@ -1093,6 +1127,7 @@ impl Core {
                 }
             }
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
+            TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
         }
     }
 
@@ -1129,6 +1164,17 @@ impl Core {
                 }
                 if let JobPurpose::Project = purpose {
                     self.project_outcome(id, outcome);
+                    return;
+                }
+                if let JobPurpose::DiffUpdate(vid, left_version) = purpose {
+                    // 比べている間に変わっていたら捨てる (次のタイマーで比べ直す)
+                    let fresh = self.docs.get(&doc).is_some_and(|d| d.version == version)
+                        && self.diff_left_version(vid) == left_version;
+                    match outcome {
+                        crate::jobs::JobOutcome::Diff(r) if fresh => self.diff_update(vid, *r),
+                        crate::jobs::JobOutcome::DiffFailed(m) => self.notify(Notice::error(m)),
+                        _ => {}
+                    }
                     return;
                 }
                 if let JobPurpose::WriteTrust = purpose {

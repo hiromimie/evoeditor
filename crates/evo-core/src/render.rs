@@ -640,6 +640,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::FolderPath => "input-title-open-folder",
         InputKind::MovePath => "input-title-move",
         InputKind::ProjectFind => "input-title-project-find",
+        InputKind::DiffDocument => "input-title-diff-document",
         InputKind::Name => match &i.purpose {
             crate::ui::InputPurpose::TreeNew { folder: true, .. } => "input-title-new-folder",
             crate::ui::InputPurpose::TreeRename(_) => "input-title-rename",

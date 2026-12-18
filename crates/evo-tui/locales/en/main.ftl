@@ -311,6 +311,7 @@ input-title-replace = Replace
 input-title-open = Open
 input-title-save-as = Save As
 input-title-diff = File to Compare
+input-title-diff-document = Open Document to Compare
 input-title-open-folder = Open Folder
 input-title-move = Move (Destination Path)
 input-title-project-find = Find in Project
@@ -331,6 +332,7 @@ toggle-include-ignored = Ignored
 ## Comparison
 diff-title-saved = Compared with saved: { $path }
 diff-title-file = Comparison: { $path }
+diff-title-document = Comparison: with { $path }
 diff-failed = Could not compare with "{ $path }" ({ $reason }).
 diff-failed-unknown = Could not make the comparison.
 
@@ -401,9 +403,15 @@ cmd-diff-previous-hunk = Previous Change
 cmd-diff-apply-hunk = Take This Change
 cmd-diff-revert-hunk = Revert This Change
 cmd-diff-toggle-layout = Toggle Side-by-Side / Inline
+cmd-diff-take-left = Take Left into Right
+cmd-diff-take-right = Take Right into Left
+cmd-diff-refresh = Compare Again
+cmd-diff-with-document = Compare with Open Document
 notice-diff-last-hunk = No more changes below
 notice-diff-first-hunk = No more changes above
 notice-diff-no-hunk = The cursor is not on a change
+notice-diff-left-readonly = The left side cannot be edited (only when comparing two open documents)
+notice-diff-no-document = There is no other open file to compare with
 # v0.4: workspace trust (06 §6.6)
 cmd-workspace-trust = Trust This Folder
 cmd-workspace-untrust = Stop Trusting This Folder

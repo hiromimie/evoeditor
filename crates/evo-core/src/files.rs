@@ -1061,22 +1061,6 @@ impl Core {
         );
     }
 
-    /// 差分のビューを、同じ相手でもう一度比べる (ハンクの操作の後)。
-    pub(crate) fn rediff(&mut self, source: DocId, other: DiffSource, keep_line: usize) {
-        let Some(doc) = self.docs.get(&source) else {
-            return;
-        };
-        let text = doc.text.clone();
-        self.start_job(
-            source,
-            JobKind::Diff {
-                text,
-                other: other.clone(),
-            },
-            JobPurpose::Diff(other, Some(keep_line)),
-        );
-    }
-
     fn open_diff(
         &mut self,
         source: DocId,
@@ -1098,6 +1082,11 @@ impl Core {
             inline: r.view.inline.clone(),
             rows,
             row_of,
+            left: if matches!(other, DiffSource::Document(_)) {
+                evo_text::Text::new()
+            } else {
+                r.left.clone()
+            },
             other,
         });
         let lines: Vec<_> = r

@@ -24,8 +24,10 @@ pub struct DiffExtra {
     pub rows: Vec<(Option<usize>, Option<usize>)>,
     /// 行から、左右並びの行の番号へ
     pub row_of: Vec<usize>,
-    /// 比べた相手 (ハンクの操作の後に比べ直す)
+    /// 比べた相手 (`diff.refresh` で比べ直す)
     pub other: crate::jobs::DiffSource,
+    /// 左の本文 (開いている文書と比べるときは、その文書の本文を使う)
+    pub left: evo_text::Text,
 }
 
 pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));

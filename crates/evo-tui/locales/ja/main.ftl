@@ -311,6 +311,7 @@ input-title-replace = 置換
 input-title-open = 開く
 input-title-save-as = 名前を付けて保存
 input-title-diff = 比べるファイル
+input-title-diff-document = 比べる開いている文書
 input-title-open-folder = フォルダを開く
 input-title-move = 移動 (先のパス)
 input-title-project-find = プロジェクト全体の検索
@@ -331,6 +332,7 @@ toggle-include-ignored = 除外も
 ## 差分
 diff-title-saved = 保存済みとの差分: { $path }
 diff-title-file = 差分: { $path }
+diff-title-document = 差分: { $path } と比べる
 diff-failed = 「{ $path }」と比べられませんでした ({ $reason })。
 diff-failed-unknown = 差分を作れませんでした。
 
@@ -401,9 +403,15 @@ cmd-diff-previous-hunk = 前の差分
 cmd-diff-apply-hunk = この差分を取り込む
 cmd-diff-revert-hunk = この差分を元に戻す
 cmd-diff-toggle-layout = 左右並びとインラインの切り替え
+cmd-diff-take-left = 左の内容を右へ取り込む
+cmd-diff-take-right = 右の内容を左へ取り込む
+cmd-diff-refresh = 差分を比べ直す
+cmd-diff-with-document = 開いている文書と比べる
 notice-diff-last-hunk = これより後ろに差分はありません
 notice-diff-first-hunk = これより前に差分はありません
 notice-diff-no-hunk = カーソルの行は差分ではありません
+notice-diff-left-readonly = 左は編集できません (開いている文書同士で比べたときだけ取り込めます)
+notice-diff-no-document = 比べられる、ほかの開いているファイルがありません
 # v0.4: ワークスペースの信頼 (06 §6.6)
 cmd-workspace-trust = このフォルダを信頼する
 cmd-workspace-untrust = このフォルダの信頼をやめる

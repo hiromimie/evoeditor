@@ -6,6 +6,7 @@
 pub mod commands;
 mod core;
 pub mod diff;
+mod diffedit;
 mod diffview;
 mod dispatch;
 mod document;

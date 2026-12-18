@@ -188,6 +188,11 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 })
                 .collect(),
         ),
+        JobKind::DiffTexts { left, right, title } => JobOutcome::Diff(Box::new(DiffResult {
+            view: evo_core::diff::build_view(left, right),
+            title: title.clone(),
+            left: left.clone(),
+        })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
         JobKind::Diff { text, other } => {
@@ -204,6 +209,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     JobOutcome::Diff(Box::new(DiffResult {
                         view,
                         title: Message::new(title).arg("path", show(&path)),
+                        left: l.text,
                     }))
                 }
                 Err(None) => JobOutcome::Cancelled,

@@ -185,6 +185,15 @@ pub enum JobKind {
         /// 比べる相手
         other: DiffSource,
     },
+    /// 2つの本文を比べる (差分のビューの比べ直し、開いている文書同士。v0.4)
+    DiffTexts {
+        /// 左 (古い側)
+        left: Text,
+        /// 右 (新しい側)
+        right: Text,
+        /// 見出し
+        title: Message,
+    },
     /// フォルダの中身を読む (ファイルツリー。再帰しない。05 §2.7)
     ListDir {
         /// フォルダ
@@ -402,6 +411,8 @@ pub enum DiffSource {
     },
     /// 別のファイル (文字コードは判定する)
     File(PathBuf),
+    /// 開いている文書 (v0.4。左も編集できる)
+    Document(DocId),
 }
 
 /// スワップ用のスレッドへの依頼。
@@ -756,6 +767,8 @@ pub struct DiffResult {
     pub view: DiffView,
     /// 見出し
     pub title: Message,
+    /// 左 (比べた相手) の本文
+    pub left: Text,
 }
 
 /// 目印を前もって作る行の長さの下限 (これより短い行は、その場で数えても 16ms に収まる)。

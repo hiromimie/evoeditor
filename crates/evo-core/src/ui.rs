@@ -52,6 +52,8 @@ pub(crate) enum InputPurpose {
     TreeMove(PathBuf),
     /// プロジェクト全体の検索 (v0.4)
     ProjectFind,
+    /// 比べる開いている文書 (候補のパス。v0.4)
+    DiffDocument(Vec<String>),
 }
 
 /// 入力欄の状態。
@@ -91,13 +93,20 @@ impl InputState {
     }
 
     pub fn candidates(&self) -> Vec<String> {
-        match self.purpose {
+        match &self.purpose {
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let prefix = self.fields[0].text.to_ascii_lowercase();
                 crate::encoding::ENCODING_CANDIDATES
                     .iter()
                     .filter(|c| self.candidate.is_some() || c.starts_with(prefix.trim()))
                     .map(|c| (*c).to_string())
+                    .collect()
+            }
+            InputPurpose::DiffDocument(list) => {
+                let q = self.fields[0].text.to_lowercase();
+                list.iter()
+                    .filter(|c| self.candidate.is_some() || c.to_lowercase().contains(q.trim()))
+                    .cloned()
                     .collect()
             }
             _ => Vec::new(),
@@ -408,6 +417,7 @@ impl Core {
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
             InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
+            InputPurpose::DiffDocument(_) => self.start_diff_document(text.trim()),
             InputPurpose::ProjectFind => {
                 let files = self
                     .input

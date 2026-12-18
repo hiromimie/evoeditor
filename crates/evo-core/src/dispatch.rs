@@ -16,11 +16,17 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 /// ID ごとの実行の関数 (ID の順。二分探索で引く)。
 const HANDLERS: &[(&str, Handler)] = &[
     ("app.quit", |c, _, e| c.quit(e)),
-    ("diff.apply_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
     ("diff.previous_hunk", |c, _, e| c.diff_step_hunk(false, e)),
-    ("diff.revert_hunk", |c, _, e| c.diff_revert_hunk(e)),
+    ("diff.refresh", |c, _, _| c.cmd_diff_refresh()),
+    ("diff.revert_hunk", |c, _, e| c.diff_take_hunk(false, e)),
+    ("diff.take_left", |c, _, e| c.diff_take_hunk(false, e)),
+    ("diff.take_right", |c, _, e| c.diff_take_hunk(true, e)),
     ("diff.toggle_layout", |c, _, e| c.diff_toggle_layout(e)),
+    ("diff.with_document", |c, r, _| {
+        c.cmd_diff_with_document(&r.args)
+    }),
     ("diff.with_file", |c, r, _| c.cmd_diff_file(&r.args)),
     ("diff.with_saved", |c, _, _| c.cmd_diff_saved()),
     ("edit.apply", |c, r, e| c.cmd_apply(r, e)),

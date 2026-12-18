@@ -342,6 +342,8 @@ pub enum InputKind {
     MovePath,
     /// プロジェクト全体の検索 (v0.4)
     ProjectFind,
+    /// 比べる開いている文書 (v0.4)
+    DiffDocument,
 }
 
 /// 1つの欄。
