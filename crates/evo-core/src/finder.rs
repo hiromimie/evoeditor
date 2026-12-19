@@ -123,6 +123,30 @@ fn match_entry(tokens: &[Vec<char>], e: &FileEntry) -> Option<(u32, Vec<usize>)>
 }
 
 /// 入力を語に分ける (正規化し、区切りを `/` にする)。
+/// 入力の後ろの `:行` か `:行:桁` を分ける (ADR-0062)。行と桁は1から。
+fn split_goto(query: &str) -> (&str, Option<(usize, Option<usize>)>) {
+    fn number(s: &str) -> Option<usize> {
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok().filter(|n| *n > 0)
+    }
+    let q = query.trim_end();
+    let Some(i) = q.rfind(':') else {
+        return (query, None);
+    };
+    let Some(last) = number(&q[i + 1..]) else {
+        return (query, None);
+    };
+    let head = &q[..i];
+    if let Some(j) = head.rfind(':')
+        && let Some(line) = number(&head[j + 1..])
+    {
+        return (&head[..j], Some((line, Some(last))));
+    }
+    (head, Some((last, None)))
+}
+
 fn tokens(query: &str) -> Vec<Vec<char>> {
     fold(query)
         .split_whitespace()
@@ -216,7 +240,7 @@ impl Core {
         let Some(f) = &p.finder else {
             return Vec::new();
         };
-        let toks = tokens(&p.query);
+        let toks = tokens(split_goto(&p.query).0);
         // 開いている文書と、この起動の間に開いたファイル
         let recent = |e: &FileEntry| -> usize {
             let path = f.root.join(&e.rel);
@@ -316,6 +340,14 @@ impl Core {
         self.finder_recent.insert(0, path.clone());
         self.finder_recent.truncate(50);
         self.request_open(path, None, false, env);
+        if let Some((line, col)) = split_goto(&p.query).1 {
+            let at = (line - 1, col.map(|c| c - 1));
+            if self.main().is_loading() {
+                self.main_mut().pending_goto_char = Some(at);
+            } else {
+                self.goto_line_char(at.0, at.1, env);
+            }
+        }
         self.redraw = true;
     }
 }
@@ -335,6 +367,16 @@ mod tests {
         let b = match_entry(&t, &entry("main/lib.rs")).unwrap();
         assert!(a.0 < b.0);
         assert_eq!(a.1, vec![4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn line_suffix_is_split() {
+        assert_eq!(split_goto("main.rs:12"), ("main.rs", Some((12, None))));
+        assert_eq!(split_goto("main:12:5 "), ("main", Some((12, Some(5)))));
+        assert_eq!(split_goto("main.rs"), ("main.rs", None));
+        assert_eq!(split_goto("main:"), ("main:", None));
+        assert_eq!(split_goto("main:0"), ("main:0", None));
+        assert_eq!(split_goto("a:b:3"), ("a:b", Some((3, None))));
     }
 
     #[test]

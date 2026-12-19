@@ -34,6 +34,10 @@ impl Core {
             }
             self.ensure_visible(env);
         }
+        if let Some((line, col)) = self.main_mut().pending_goto_char.take() {
+            // ファイル名で開くの `:行` (ADR-0062)
+            self.goto_line_char(line, col, env);
+        }
         if long {
             self.start_marks(doc, env);
         }

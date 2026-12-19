@@ -804,6 +804,7 @@ fn go_to_file_finds_and_opens() {
     h.fs.put(wp("C:\\work\\p\\readme.md"), b"r\n");
     h.fs.put(wp("C:\\work\\p\\src\\main.rs"), b"fn main() {}\n");
     h.fs.put(wp("C:\\work\\p\\src\\deep\\mod.rs"), b"// mod\n");
+    h.fs.put(wp("C:\\work\\p\\src\\lib.rs"), b"a\nbcd\n");
     h.fs.put(wp("C:\\work\\p\\out\\main.o"), b"x");
     // フォルダも名前のある文書もなければ使えない
     let ctrl = KeyMods {
@@ -842,6 +843,21 @@ fn go_to_file_finds_and_opens() {
     assert!(h.all().contains("mod.rs"), "{}", h.all());
     h.key(Key::Char('p'), ctrl);
     assert!(!h.all().contains("mod.rs"), "{}", h.all());
+    // 後ろに `:行:桁` を付けると、開いてその位置へ移る (ADR-0062)
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    h.typ("lib:2:3");
+    assert!(h.row(1).contains("lib.rs"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.row(13).contains("lib.rs"), "{}", h.all());
+    assert!(h.row(13).contains("Ln 2, Col 3"), "{}", h.all());
+    // 開いているファイルでも移る
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    h.typ("main.rs:1:4");
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
 }
 
 #[test]
