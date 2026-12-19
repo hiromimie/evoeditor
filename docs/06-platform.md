@@ -194,7 +194,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | 正規表現エンジンのキャッシュの上限 (ADR-0039) |
 | `ui.language` | `"auto"` | 表示言語 (`"auto"` は OS の言語、`"ja"`、`"en"`。ADR-0046) |
-| `display.theme` | `"default"` | テーマの名前 (v0.3。05 §5.3。ADR-0054 で確定) |
+| `display.theme` | `"default"` | テーマの名前 (v0.3。05 §5.3。ADR-0054 で確定)。組み込みは `default` (落ち着いた暗い配色) と `terminal` (端末の16色。ADR-0059) |
 | `syntax.enabled` | true | 構文の色付けをするか (v0.3。04 §9) |
 | `tree.width` | 30 | ファイルツリーの幅 (桁。v0.3。05 §2.7) |
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |

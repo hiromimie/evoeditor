@@ -118,7 +118,8 @@ impl Frontend {
             views: Vec::new(),
             last_shell: None,
             dragging: None,
-            theme: Arc::new(theme::Theme::builtin()),
+            // 16色の端末では terminal を使う (ADR-0059)
+            theme: Arc::new(theme::Theme::terminal()),
             depth: evo_ui::ColorDepth::Ansi16,
         }
     }

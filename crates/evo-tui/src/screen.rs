@@ -219,6 +219,8 @@ pub struct Screen {
     measure: CellMeasure,
     depth: ColorDepth,
     theme: Arc<Theme>,
+    /// テーマの地の色 (前景, 背景)
+    base: (Color, Color),
 }
 
 /// 端末に出してよい文字か。制御文字は出さない (NFR-306、多層の防御)。
@@ -239,7 +241,8 @@ impl Screen {
             cursor: CursorState::Hidden,
             measure,
             depth: ColorDepth::Ansi16,
-            theme: Arc::new(Theme::builtin()),
+            theme: Arc::new(Theme::terminal()),
+            base: (Color::Default, Color::Default),
         }
     }
 
@@ -270,6 +273,7 @@ impl Screen {
 
     /// テーマ (05 §5.3)。
     pub fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.base = theme.base();
         self.theme = theme;
     }
 
@@ -354,6 +358,17 @@ impl Screen {
         x
     }
 
+    /// 端末の既定の色を、テーマの地の色 (`ui.text`) に置き換える (ADR-0059)。
+    fn resolve(&self, mut s: Style) -> Style {
+        if s.fg == Color::Default {
+            s.fg = self.base.0;
+        }
+        if s.bg == Color::Default {
+            s.bg = self.base.1;
+        }
+        s
+    }
+
     /// 前のフレームとの差分を、1つのバイト列にまとめる (同期出力で囲む)。
     pub fn diff(&self, prev: Option<&Screen>) -> String {
         let mut out = String::with_capacity(4096);
@@ -383,7 +398,7 @@ impl Screen {
                     let _ = write!(out, "\u{1b}[{};{}H", y + 1, x + 1);
                 }
                 if cur_style != Some(c.style) {
-                    sgr(&mut out, c.style, self.depth);
+                    sgr(&mut out, self.resolve(c.style), self.depth);
                     cur_style = Some(c.style);
                 }
                 for ch in c.text.chars() {

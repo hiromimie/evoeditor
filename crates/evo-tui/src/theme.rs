@@ -10,8 +10,11 @@ use evo_ui::{Message, Value};
 
 use crate::screen::{Color, Style};
 
-/// 組み込みのテーマの名前。
+/// 組み込みのテーマの名前 (落ち着いた暗い配色。05 §5.4、ADR-0059)。
 pub const DEFAULT_THEME: &str = "default";
+
+/// 組み込みの、端末の16色だけで作るテーマの名前 (05 §5.1、ADR-0059)。
+pub const TERMINAL_THEME: &str = "terminal";
 
 /// テーマの形式の版。
 pub const THEME_VERSION: i64 = 1;
@@ -32,13 +35,14 @@ pub struct ThemeStyle {
 }
 
 impl ThemeStyle {
-    /// 見た目に重ねる。
+    /// 見た目に重ねる。背景があれば、反転をやめてその色で描く (ADR-0059)。
     pub fn apply(&self, s: &mut Style) {
         if let Some(c) = self.fg {
             s.fg = c;
         }
         if let Some(c) = self.bg {
             s.bg = c;
+            s.reverse = false;
         }
         if let Some(b) = self.bold {
             s.bold = b;
@@ -59,8 +63,33 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// 組み込みの `default` (端末の16色だけ。05 §5.1)。
+    /// 組み込みの `default` (24ビット色の落ち着いた暗い配色。05 §5.4、ADR-0059)。
     pub fn builtin() -> Self {
+        let mut t = Self::default();
+        for (name, fg, bg, flags) in DEFAULT_STYLES {
+            let st = ThemeStyle {
+                fg: fg.map(hex),
+                bg: bg.map(hex),
+                bold: (flags & BOLD != 0).then_some(true),
+                italic: (flags & ITALIC != 0).then_some(true),
+                underline: (flags & UNDERLINE != 0).then_some(true),
+            };
+            t.styles.insert((*name).to_owned(), st);
+        }
+        t
+    }
+
+    /// 組み込みのテーマを名前で返す。組み込みでなければ `None`。
+    pub fn builtin_named(name: &str) -> Option<Self> {
+        match name {
+            DEFAULT_THEME => Some(Self::builtin()),
+            TERMINAL_THEME => Some(Self::terminal()),
+            _ => None,
+        }
+    }
+
+    /// 組み込みの `terminal` (端末の16色だけ。地の色を塗らない。05 §5.1)。
+    pub fn terminal() -> Self {
         use Color::{Blue, Cyan, Gray, Green, Magenta, Yellow};
         let fg = |c| ThemeStyle {
             fg: Some(c),
@@ -115,6 +144,16 @@ impl Theme {
         t
     }
 
+    /// 画面全体の地の色 (`ui.text`)。端末の既定の色 (`Color::Default`) をこれに置き換える。
+    /// テーマになければ端末の既定のまま。
+    pub fn base(&self) -> (Color, Color) {
+        let st = self.styles.get("ui.text").copied().unwrap_or_default();
+        (
+            st.fg.unwrap_or(Color::Default),
+            st.bg.unwrap_or(Color::Default),
+        )
+    }
+
     /// 名前のスタイル。なければ最後の `.` から後ろを外して探す (05 §5.3)。
     pub fn lookup(&self, name: &str) -> Option<&ThemeStyle> {
         let mut n = name;
@@ -126,11 +165,11 @@ impl Theme {
         }
     }
 
-    /// テーマのファイルの中身を、元にするものから順に重ねて作る。`chain` は
-    /// (名前, 中身) の列で、最初が一番の元。組み込みの `default` は `chain` に入れず、
-    /// 常に一番下に置く。誤りは警告にして、読めた分だけを使う。
-    pub fn build(chain: &[(String, Value)]) -> (Self, Vec<Message>) {
-        let mut t = Self::builtin();
+    /// テーマのファイルの中身を、元にするものから順に重ねて作る。`base` は一番下に置く
+    /// 組み込みのテーマの名前 (知らない名前なら `default`)。`chain` は (名前, 中身) の列で、
+    /// 最初が一番の元。誤りは警告にして、読めた分だけを使う。
+    pub fn build(base: &str, chain: &[(String, Value)]) -> (Self, Vec<Message>) {
+        let mut t = Self::builtin_named(base).unwrap_or_else(Self::builtin);
         let mut warnings = Vec::new();
         for (name, v) in chain {
             t.layer(name, v, &mut warnings);
@@ -180,6 +219,83 @@ impl Theme {
             }
         }
     }
+}
+
+const BOLD: u8 = 1;
+const ITALIC: u8 = 2;
+const UNDERLINE: u8 = 4;
+
+/// 組み込みの `default` の色 (05 §5.4)。(名前, 前景, 背景, 書体)。
+/// 色の対比 (NFR-403) は下の試験で確かめる。
+const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
+    // 画面の部品
+    ("ui.text", Some(0xcdc8d6), Some(0x221f2b), 0),
+    ("ui.gutter", Some(0x756f84), None, 0),
+    ("ui.nontext", Some(0x403a4d), None, 0),
+    ("ui.separator", Some(0x3d3749), None, 0),
+    ("ui.tabbar", Some(0x958fa3), Some(0x2a2633), 0),
+    ("ui.tab.active", Some(0xe2dee9), Some(0x221f2b), 0),
+    ("ui.statusbar", Some(0xd8d2e2), Some(0x3a3150), 0),
+    ("ui.menubar", Some(0xcdc8d6), Some(0x2d2838), 0),
+    ("ui.menubar.open", Some(0xf0edf5), Some(0x4a3d66), BOLD),
+    ("ui.menu", Some(0xcdc8d6), Some(0x2d2838), 0),
+    ("ui.menu.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
+    ("ui.palette", Some(0xcdc8d6), Some(0x2d2838), 0),
+    ("ui.palette.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
+    ("ui.tree", Some(0xbdb7c9), Some(0x1d1a25), 0),
+    ("ui.tree.title", Some(0xb7a6d6), None, BOLD),
+    ("ui.tree.selected", Some(0xebe7f1), Some(0x3a3150), 0),
+    ("ui.tree.dim", Some(0x756f84), None, 0),
+    ("ui.hint", Some(0x8a849a), None, 0),
+    ("ui.key", Some(0xa99bd0), None, 0),
+    ("ui.field", None, Some(0x2a2633), 0),
+    ("ui.choice.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
+    ("ui.scrollbar", None, Some(0x2a2633), 0),
+    ("ui.scrollbar.thumb", None, Some(0x4a3d66), 0),
+    ("ui.notice.error", Some(0xde8686), None, BOLD),
+    ("ui.notice.warning", Some(0xd6b56e), None, BOLD),
+    // 装飾
+    ("selection", None, Some(0x3a3350), 0),
+    ("search.match", Some(0xe6dcc0), Some(0x574a33), 0),
+    ("search.current", Some(0x221f2b), Some(0xc9a46a), BOLD),
+    ("whitespace", Some(0x4d4759), None, 0),
+    ("control", Some(0x8fbcc0), None, 0),
+    ("control.bidi", Some(0xffffff), Some(0xa04848), BOLD),
+    ("diff.added", Some(0xa3bf8a), None, 0),
+    ("diff.removed", Some(0xde8686), None, 0),
+    ("diff.changed", Some(0xd6b56e), None, 0),
+    ("diff.inline.added", Some(0xdbe8cf), Some(0x36472f), BOLD),
+    ("diff.inline.removed", Some(0xf2d6d6), Some(0x55323a), BOLD),
+    ("diff.inline.changed", Some(0xece3c8), Some(0x4d4532), BOLD),
+    ("diff.gutter.added", Some(0xa3bf8a), None, 0),
+    ("diff.gutter.removed", Some(0xde8686), None, 0),
+    ("diff.gutter.modified", Some(0xd6b56e), None, 0),
+    ("tree.git.modified", Some(0xd6b56e), None, 0),
+    ("tree.git.added", Some(0xa3bf8a), None, 0),
+    ("tree.git.untracked", Some(0xa3bf8a), None, 0),
+    ("tree.git.conflicted", Some(0xde8686), None, 0),
+    ("tree.git.contains", Some(0xc9a46a), None, 0),
+    ("suggestion", Some(0x756f84), None, 0),
+    // 構文
+    ("syntax.keyword", Some(0xc39ad6), None, 0),
+    ("syntax.string", Some(0xa3bf8a), None, 0),
+    ("syntax.string.escape", Some(0xc9a46a), None, 0),
+    ("syntax.character", Some(0xa3bf8a), None, 0),
+    ("syntax.number", Some(0xd6a07a), None, 0),
+    ("syntax.constant", Some(0xd6a07a), None, 0),
+    ("syntax.comment", Some(0x908aa0), None, ITALIC),
+    ("syntax.function", Some(0x8fa3d9), None, 0),
+    ("syntax.type", Some(0xd0b880), None, 0),
+    ("syntax.property", Some(0xb8b0dc), None, 0),
+    ("syntax.attribute", Some(0xd29bc0), None, 0),
+    ("syntax.label", Some(0xd29bc0), None, 0),
+    ("syntax.tag", Some(0xd6919a), None, 0),
+    ("syntax.markup.heading", Some(0xa99bd0), None, BOLD),
+    ("syntax.markup.link", Some(0x8fbcc0), None, UNDERLINE),
+];
+
+fn hex(n: u32) -> Color {
+    Color::Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
 }
 
 fn merge(lower: ThemeStyle, upper: ThemeStyle) -> ThemeStyle {
@@ -259,7 +375,7 @@ mod tests {
 
     #[test]
     fn lookup_falls_back_by_dots() {
-        let t = Theme::builtin();
+        let t = Theme::terminal();
         assert_eq!(
             t.lookup("syntax.keyword.control").and_then(|s| s.fg),
             Some(Color::Blue)
@@ -286,7 +402,7 @@ mod tests {
             ),
             ("extra", Value::Int(1)),
         ]);
-        let (t, w) = Theme::build(&[("mine".into(), user)]);
+        let (t, w) = Theme::build(TERMINAL_THEME, &[("mine".into(), user)]);
         let k = t.lookup("syntax.keyword").unwrap();
         assert_eq!(k.fg, Some(Color::Rgb(0xff, 0x80, 0)));
         assert_eq!(k.bold, Some(false));
@@ -300,6 +416,84 @@ mod tests {
             })
             .collect();
         assert_eq!(keys, ["extra", "Bad Name", "syntax.string"]);
+    }
+
+    #[test]
+    fn builtin_names_and_base() {
+        assert_eq!(
+            Theme::builtin().base(),
+            (hex(0xcdc8d6), hex(0x221f2b)),
+            "default は地の色を持つ"
+        );
+        assert_eq!(Theme::terminal().base(), (Color::Default, Color::Default));
+        assert!(Theme::builtin_named("nope").is_none());
+        // 知らない名前を一番下に置こうとしたら default
+        let (t, _) = Theme::build("nope", &[]);
+        assert_eq!(t, Theme::builtin());
+    }
+
+    /// 背景のある項目は反転をやめる (ADR-0059)。
+    #[test]
+    fn bg_cancels_reverse() {
+        let mut s = Style::reversed();
+        ThemeStyle {
+            bg: Some(Color::Blue),
+            ..Default::default()
+        }
+        .apply(&mut s);
+        assert!(!s.reverse);
+        let mut s = Style::reversed();
+        ThemeStyle {
+            fg: Some(Color::Blue),
+            ..Default::default()
+        }
+        .apply(&mut s);
+        assert!(s.reverse);
+    }
+
+    fn luminance(c: Color) -> f64 {
+        let Color::Rgb(r, g, b) = c else {
+            panic!("default は24ビット色で書く: {c:?}")
+        };
+        let f = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+
+    fn contrast(a: Color, b: Color) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// 既定のテーマの色の対比 (NFR-403、05 §5.4)。本文と構文は 4.5 以上、補助は 3 以上。
+    #[test]
+    fn default_has_enough_contrast() {
+        let t = Theme::builtin();
+        let (text, ground) = t.base();
+        for (name, st) in &t.styles {
+            let Some(fg) = st.fg else { continue };
+            let bg = st.bg.unwrap_or(match name.as_str() {
+                n if n.starts_with("ui.tree.") => t.styles["ui.tree"].bg.unwrap(),
+                _ => ground,
+            });
+            let min = match name.as_str() {
+                // 目立たせないもの
+                "ui.nontext" | "ui.separator" | "whitespace" => continue,
+                "ui.gutter" | "ui.tree.dim" | "suggestion" => 3.0,
+                _ => 4.5,
+            };
+            let c = contrast(fg, bg);
+            assert!(c >= min, "{name}: 対比 {c:.2} < {min}");
+        }
+        // 選択の上の本文
+        let sel = t.styles["selection"].bg.unwrap();
+        assert!(contrast(text, sel) >= 4.5);
     }
 
     #[test]
