@@ -261,6 +261,12 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("whitespace", Some(0x4d4759), None, 0),
     ("control", Some(0x8fbcc0), None, 0),
     ("control.bidi", Some(0xffffff), Some(0xa04848), BOLD),
+    (
+        "diagnostic.unencodable",
+        Some(0xf2d6d6),
+        Some(0x6a2f3a),
+        UNDERLINE,
+    ),
     ("diff.added", Some(0xa3bf8a), None, 0),
     ("diff.removed", Some(0xde8686), None, 0),
     ("diff.changed", Some(0xd6b56e), None, 0),

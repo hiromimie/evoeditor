@@ -408,6 +408,12 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | ほかのファイルとの差分 | `diff.with_file` | 引数はパス。なければ入力欄で尋ねる |
 | 差分を閉じる | `view.close_diff` | 差分のビューを閉じて元の文書へ戻る |
 | すべて置換 | `search.replace_all` | 置換の入力欄では Alt+A と Ctrl+Alt+Enter。1回の undo で戻せる (04 §7) |
+| カーソル位置の文字の情報 | `view.char_info` | 選んでいれば選んだ範囲の最初の文字。文字、コードポイント、保存の文字コードでのバイト列 (表せなければそう示す)、画面の幅を知らせの欄に出す (v0.4.7。ADR-0064) |
+| 英数字と記号を半角に / 全角に | `edit.to_halfwidth`、`edit.to_fullwidth` | 選んだ範囲だけ。半角にするときカタカナは変えない。空白も全角と半角を変える (v0.4.7。ADR-0064) |
+| 半角カタカナを全角に | `edit.to_fullwidth_katakana` | 濁点と半濁点は前の字とまとめて1文字にする (v0.4.7) |
+| ひらがなとカタカナの入れ替え | `edit.to_katakana`、`edit.to_hiragana` | 対になる字がないもの (ヷ〜ヺ、長音の記号) は変えない (v0.4.7) |
+| 次の保存できない文字へ | `search.next_unencodable` | カーソルの後ろを探し、終わりまでなければ頭から探す。見つけた文字を選ぶ。文書全体をジョブで探す (v0.4.7。ADR-0064) |
+| クリップボードと比べる | `diff.with_clipboard` | 左にクリップボードの中身 (読み取り専用)、右に今の文書を置いた差分のビュー。改行は文書の改行にそろえる (v0.4.7。ADR-0064) |
 
 M1 の実装で決めた補足 (案):
 
@@ -674,7 +680,7 @@ inherits = "default"
 "syntax.comment" = { fg = "bright_black", italic = true }
 ```
 
-- 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `terminal` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。`default` は §5.4 の名前も持つ。テーマに名前があれば、その項目だけを上書きする。背景 (`bg`) のある項目は、反転をやめてその色で描く (ADR-0059)。構文の色の上に、選択と検索の一致を重ねる。
+- 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`diagnostic.unencodable` (保存の文字コードで表せない文字。v0.4.7。端末の色では赤の下線)、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `terminal` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。`default` は §5.4 の名前も持つ。テーマに名前があれば、その項目だけを上書きする。背景 (`bg`) のある項目は、反転をやめてその色で描く (ADR-0059)。構文の色の上に、選択と検索の一致を重ねる。
 - テーマの色の対比 (NFR-403) は、組み込みの `default` で確かめる。利用者のテーマは確かめない。
 - テーマは起動時に読む。動作中の読み直しはしない (06 §6.5)。
 
@@ -709,6 +715,7 @@ inherits = "default"
 | `selection` | 背景 `#3a3350` (反転しない) |
 | `search.match`、`search.current` | `#e6dcc0` / `#574a33`、`#221f2b` / `#c9a46a` |
 | `whitespace`、`control`、`control.bidi` | `#4d4759`、`#8fbcc0`、`#ffffff` / `#a04848` |
+| `diagnostic.unencodable` | `#f2d6d6` / `#6a2f3a`、下線 (v0.4.7) |
 | `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#a3bf8a`、`#de8686`、`#d6b56e` |
 | `diff.inline.added`、`diff.inline.removed`、`diff.inline.changed` | `#dbe8cf` / `#36472f`、`#f2d6d6` / `#55323a`、`#ece3c8` / `#4d4532` |
 | `syntax.keyword` | `#c39ad6` |

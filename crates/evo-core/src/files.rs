@@ -1288,6 +1288,9 @@ impl Core {
                     self.matches_done(version, m);
                 }
             }
+            (JobPurpose::Unencodable(view, ver), JobOutcome::Unencodable(at)) => {
+                self.unencodable_found(view, ver, at, env);
+            }
             (JobPurpose::ReplaceAll, JobOutcome::ReplaceAll(r)) => {
                 self.replace_all_done(version, r, env);
             }

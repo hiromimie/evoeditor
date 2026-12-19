@@ -55,6 +55,8 @@ pub struct Settings {
     pub auto_reload: bool,
     /// `session.restore` (前回の終了のときのタブと分割を戻す。04 §8.7、ADR-0063)
     pub session_restore: bool,
+    /// `display.show_unencodable` (保存の文字コードで表せない文字に印を付ける。ADR-0064)
+    pub show_unencodable: bool,
     /// `undo.max_entries`
     pub undo_max_entries: usize,
     /// `undo.max_bytes`
@@ -136,6 +138,7 @@ impl Default for Settings {
             show_whitespace: false,
             auto_reload: true,
             session_restore: true,
+            show_unencodable: true,
             undo_max_entries: 10_000,
             undo_max_bytes: 64 * 1024 * 1024,
             swap_delay_ms: 2000,

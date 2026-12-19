@@ -200,6 +200,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `tree.width` | 30 | ファイルツリーの幅 (桁。v0.3。05 §2.7) |
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
 | `session.restore` | true | ファイルを渡さずに起動したとき、前回の終了のときのタブと分割を戻す。false なら保存も復元もしない (v0.4.6。04 §8.7。ADR-0063) |
+| `display.show_unencodable` | true | 保存の文字コード (Shift_JIS など) で表せない文字に印を付ける。見えている行だけを調べる (v0.4.7。ADR-0064) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
 - v0.1 は動作中に読み直さず、再起動で反映する。

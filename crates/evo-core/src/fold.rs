@@ -78,6 +78,73 @@ pub fn fold_with_map(s: &str) -> (Vec<char>, Vec<usize>) {
     (out, map)
 }
 
+/// 文字の変換の種類 (ADR-0064)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Convert {
+    /// 全角の英数字と記号、全角の空白を半角に
+    Halfwidth,
+    /// 半角の英数字と記号、空白を全角に
+    Fullwidth,
+    /// 半角カタカナを全角に
+    FullwidthKatakana,
+    /// ひらがなをカタカナに
+    Katakana,
+    /// カタカナをひらがなに
+    Hiragana,
+}
+
+/// 文字列を変換する。変わらない文字はそのまま残す。
+pub fn convert(s: &str, kind: Convert) -> String {
+    let mut out = String::with_capacity(s.len());
+    let src: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < src.len() {
+        let c = src[i];
+        let u = c as u32;
+        let to = match kind {
+            Convert::Halfwidth => match u {
+                0xFF01..=0xFF5E => char::from_u32(u - 0xFEE0),
+                0x3000 => Some(' '),
+                _ => None,
+            },
+            Convert::Fullwidth => match u {
+                0x21..=0x7E => char::from_u32(u + 0xFEE0),
+                0x20 => Some('\u{3000}'),
+                _ => None,
+            },
+            Convert::FullwidthKatakana => {
+                if (0xFF61..=0xFF9F).contains(&u) {
+                    let base = HALF_KANA[(u - 0xFF61) as usize];
+                    let joined = match src.get(i + 1) {
+                        Some('ﾞ') => voiced(base),
+                        Some('ﾟ') => semi_voiced(base),
+                        _ => None,
+                    };
+                    if let Some(j) = joined {
+                        out.push(j);
+                        i += 2;
+                        continue;
+                    }
+                    Some(base)
+                } else {
+                    None
+                }
+            }
+            Convert::Katakana => match u {
+                0x3041..=0x3096 | 0x309D | 0x309E => char::from_u32(u + 0x60),
+                _ => None,
+            },
+            Convert::Hiragana => match u {
+                0x30A1..=0x30F6 | 0x30FD | 0x30FE => char::from_u32(u - 0x60),
+                _ => None,
+            },
+        };
+        out.push(to.unwrap_or(c));
+        i += 1;
+    }
+    out
+}
+
 /// 同じとみなす文字の組 (正規化した文字から、本文に現れうる書き方の列)。
 fn variants_table() -> &'static std::collections::HashMap<char, Vec<String>> {
     static TABLE: std::sync::OnceLock<std::collections::HashMap<char, Vec<String>>> =
@@ -148,6 +215,26 @@ pub fn fuzzy_match(query: &[char], target: &str) -> Option<(u32, Vec<usize>)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn conversions() {
+        assert_eq!(
+            convert("ＡＢＣ１２３！　x", Convert::Halfwidth),
+            "ABC123! x"
+        );
+        assert_eq!(convert("Ab1 あ", Convert::Fullwidth), "Ａｂ１\u{3000}あ");
+        assert_eq!(convert("ｶﾞｷﾞﾊﾟｱ｡", Convert::FullwidthKatakana), "ガギパア。");
+        assert_eq!(convert("ｳﾞﾞ", Convert::FullwidthKatakana), "ヴ゛");
+        assert_eq!(
+            convert("ひらがなゔゝ漢字", Convert::Katakana),
+            "ヒラガナヴヽ漢字"
+        );
+        assert_eq!(
+            convert("カタカナヴヷー", Convert::Hiragana),
+            "かたかなゔヷー"
+        );
+    }
+
     use super::*;
 
     #[test]

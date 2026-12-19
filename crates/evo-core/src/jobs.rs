@@ -221,6 +221,15 @@ pub enum JobKind {
     SearchProject(Box<ProjectSearch>),
     /// ファイル名で開くための一覧 (05 §3.2.3)。途中の結果は `ServiceEvent::Partial` で返す
     ListFiles(Box<ListFiles>),
+    /// 保存できない文字を探す (ADR-0064)。`from` から後ろ、終わりまで行ったら頭から
+    FindUnencodable {
+        /// 本文の写し
+        text: Text,
+        /// 保存の文字コード
+        encoding: TextEncoding,
+        /// 探し始める位置
+        from: usize,
+    },
     /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
     GitDiscover(PathBuf),
     /// Git の状態 (ブランチと変更の一覧) を求める
@@ -565,6 +574,8 @@ pub enum DiffSource {
     File(PathBuf),
     /// 開いている文書 (v0.4。左も編集できる)
     Document(DocId),
+    /// クリップボードの中身 (v0.4.7。ADR-0064。左は読み取り専用)
+    Clipboard,
     /// Git (v0.4。05 §2.8)。`staged` が偽なら index と文書、真なら HEAD と index を比べる
     Git {
         /// 作業ツリーの一番上
@@ -817,6 +828,8 @@ pub enum JobOutcome {
     FileList(Vec<PathBuf>),
     /// ファイルの一覧の終わり。`true` は上限で打ち切った
     FileListDone(bool),
+    /// 保存できない最初の文字の位置 (ADR-0064)
+    Unencodable(Option<usize>),
     /// リポジトリを探した結果 (`None` はリポジトリでない)
     GitRepo(Option<GitRepo>),
     /// Git の状態

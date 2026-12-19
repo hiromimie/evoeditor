@@ -36,6 +36,7 @@ version = 1
 # wrap = false              # 折り返すか (Alt+Z でビューごとに切り替え) / wrap long lines (toggle per view with Alt+Z)
 # kinsoku = true
 # show_whitespace = false
+# show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
 # theme = "default"         # evoeditor-config の themes にあるテーマの名前 / theme name in the themes folder
 
 [syntax]
@@ -231,6 +232,10 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         },
         "files.auto_reload" => match v.as_bool() {
             Some(b) => s.auto_reload = b,
+            None => bad = true,
+        },
+        "display.show_unencodable" => match v.as_bool() {
+            Some(b) => s.show_unencodable = b,
             None => bad = true,
         },
         "session.restore" => match v.as_bool() {
