@@ -5,6 +5,7 @@
 
 pub mod config;
 pub mod git;
+pub mod history;
 pub mod jobs;
 pub mod load;
 pub mod logger;
@@ -282,6 +283,7 @@ impl App {
             fs: self.fs.clone(),
             markers: self.dirs.markers(),
             swaps: self.dirs.swap(),
+            history: self.dirs.local.join("history"),
             config: self.dirs.config.clone(),
             global_ignores: self.jobs_enabled,
             me: self.me,

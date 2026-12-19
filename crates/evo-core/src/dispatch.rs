@@ -82,6 +82,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
     ("file.find", |c, _, _| c.cmd_file_find()),
+    ("file.history", |c, _, _| c.cmd_file_history()),
     ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
     ("file.open_folder", |c, r, _| c.cmd_open_folder(&r.args)),

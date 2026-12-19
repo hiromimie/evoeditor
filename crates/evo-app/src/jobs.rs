@@ -27,6 +27,8 @@ pub struct JobEnv {
     pub markers: PathBuf,
     /// スワップの場所
     pub swaps: PathBuf,
+    /// ローカルの履歴の場所 (v0.4.8。ADR-0065)
+    pub history: PathBuf,
     /// 設定の場所 (信頼の一覧を書く。06 §6.6)
     pub config: PathBuf,
     /// Git のグローバルの除外を読む (試験では外す)
@@ -120,10 +122,29 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 }
             }
         }
-        JobKind::Save(s) => match crate::save::save(fs, s, &env.markers) {
-            Ok(saved) => JobOutcome::Saved(saved),
-            Err(f) => JobOutcome::SaveFailed(f),
-        },
+        JobKind::Save(s) => {
+            // 置き換える前のファイルを履歴に写す。写せなくても保存は続ける (ADR-0065)
+            let kept = s.history.map(|limits| {
+                crate::history::keep(fs, &env.history, &s.path, limits, crate::history::now_ms())
+            });
+            match crate::save::save(fs, s, &env.markers) {
+                Ok(mut saved) => {
+                    if let Some(Err(e)) = kept {
+                        log::warn!("履歴に写せなかった: {e:?}");
+                        saved
+                            .notes
+                            .push(evo_ui::Notice::warning(evo_ui::Message::new(
+                                "notice-history-failed",
+                            )));
+                    }
+                    JobOutcome::Saved(saved)
+                }
+                Err(f) => JobOutcome::SaveFailed(f),
+            }
+        }
+        JobKind::ListHistory(path) => {
+            JobOutcome::History(crate::history::list(fs, &env.history, path))
+        }
         JobKind::CheckExternal { path, record } => JobOutcome::External(check(fs, path, record)),
         JobKind::Marks {
             text,
@@ -251,6 +272,27 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     (path.clone(), Some(*encoding), "diff-title-saved")
                 }
                 DiffSource::File(p) => (p.clone(), None, "diff-title-file"),
+                DiffSource::History {
+                    file,
+                    encoding,
+                    when,
+                } => {
+                    return match load_simple(fs, file, Some(*encoding)) {
+                        Ok(l) => {
+                            let view = evo_core::diff::build_view(&l.text, text);
+                            JobOutcome::Diff(Box::new(DiffResult {
+                                view,
+                                title: Message::new("diff-title-history").arg("when", when.clone()),
+                                left: l.text,
+                                right: None,
+                            }))
+                        }
+                        Err(None) => JobOutcome::Cancelled,
+                        Err(Some(_)) => {
+                            JobOutcome::DiffFailed(Message::new("notice-history-unreadable"))
+                        }
+                    };
+                }
                 _ => return JobOutcome::DiffFailed(Message::new("diff-failed-unknown")),
             };
             match load_simple(fs, &path, enc) {

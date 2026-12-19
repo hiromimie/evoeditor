@@ -57,6 +57,12 @@ pub struct Settings {
     pub session_restore: bool,
     /// `display.show_unencodable` (保存の文字コードで表せない文字に印を付ける。ADR-0064)
     pub show_unencodable: bool,
+    /// `history.enabled` (保存の前のファイルをローカルの履歴に写す。ADR-0065)
+    pub history_enabled: bool,
+    /// `history.max_versions`
+    pub history_max_versions: u32,
+    /// `history.max_total` (バイト)
+    pub history_max_total: u64,
     /// `undo.max_entries`
     pub undo_max_entries: usize,
     /// `undo.max_bytes`
@@ -139,6 +145,9 @@ impl Default for Settings {
             auto_reload: true,
             session_restore: true,
             show_unencodable: true,
+            history_enabled: true,
+            history_max_versions: 20,
+            history_max_total: 200 * 1024 * 1024,
             undo_max_entries: 10_000,
             undo_max_bytes: 64 * 1024 * 1024,
             swap_delay_ms: 2000,

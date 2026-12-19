@@ -330,7 +330,9 @@ impl Core {
             recreate_missing: false,
             clear_readonly: false,
             replace_existing: false,
+            history: None,
         };
+        let req = self.with_history(req);
         self.start_save(req, then);
     }
 
@@ -398,8 +400,25 @@ impl Core {
             recreate_missing: false,
             clear_readonly: false,
             replace_existing: replace_existing || same,
+            history: None,
         };
+        let req = self.with_history(req);
         self.start_save(req, then);
+    }
+
+    /// 設定に従って、ローカルの履歴に写すかを決める (ADR-0065)。
+    fn with_history(&self, mut req: SaveRequest) -> SaveRequest {
+        let excluded = req
+            .path
+            .file_name()
+            .is_some_and(|n| self.settings.is_swap_excluded(&n.to_string_lossy()));
+        if self.settings.history_enabled && !excluded {
+            req.history = Some(crate::jobs::HistoryLimits {
+                max_versions: self.settings.history_max_versions,
+                max_total: self.settings.history_max_total,
+            });
+        }
+        req
     }
 
     fn start_save(&mut self, req: SaveRequest, then: Option<AfterSave>) {
@@ -1288,6 +1307,7 @@ impl Core {
                     self.matches_done(version, m);
                 }
             }
+            (JobPurpose::History(d), JobOutcome::History(v)) => self.history_listed(d, v),
             (JobPurpose::Unencodable(view, ver), JobOutcome::Unencodable(at)) => {
                 self.unencodable_found(view, ver, at, env);
             }

@@ -929,6 +929,50 @@ fn character_info_conversion_and_unencodable() {
 }
 
 #[test]
+fn local_history_keeps_versions_before_save() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let path = wp("C:\\work\\h.txt");
+    h.fs.put(&path, b"first\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(path.as_str()))]),
+    );
+    // 履歴がまだない
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("no local history yet"), "{}", h.all());
+    h.command("cursor.doc_end", Value::Null);
+    h.command(
+        "edit.insert_text",
+        Value::object([("text", Value::from("second\n"))]),
+    );
+    h.command("file.save", Value::Null);
+    assert_eq!(h.fs.get(&path).unwrap(), b"first\nsecond\n");
+    // 保存の前の版を選んで比べる
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("Version of"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("compare with the version of"), "{all}");
+    assert!(all.contains("second"), "{all}");
+    // 秘密のファイルは残さない
+    let key = wp("C:\\work\\id.pem");
+    h.fs.put(&key, b"k\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(key.as_str()))]),
+    );
+    h.command(
+        "edit.insert_text",
+        Value::object([("text", Value::from("x"))]),
+    );
+    h.command("file.save", Value::Null);
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("no local history yet"), "{}", h.all());
+}
+
+#[test]
 fn line_operations_and_go_to_line() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 12);

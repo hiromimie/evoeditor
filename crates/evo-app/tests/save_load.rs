@@ -51,6 +51,7 @@ fn req(text: &str, record: Option<FileRecord>) -> SaveRequest {
         recreate_missing: false,
         clear_readonly: false,
         replace_existing: false,
+        history: None,
     }
 }
 

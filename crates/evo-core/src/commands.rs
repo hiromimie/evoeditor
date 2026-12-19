@@ -214,6 +214,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.to_hiragana", Conditions::EDITABLE),
     ("edit.to_katakana", Conditions::EDITABLE),
     ("edit.toggle_comment", Conditions::EDITABLE),
+    ("file.history", Conditions::HAS_PATH),
     ("file.reload", Conditions::HAS_PATH),
     ("file.reopen_with_encoding", Conditions::HAS_PATH),
     (
@@ -291,6 +292,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.save", Some(MF), None, true),
     ("file.save_as", Some(MF), Some(PATH_ARGS), true),
     ("file.reload", Some(MF), None, true),
+    ("file.history", Some(MF), None, true),
     (
         "file.reopen_with_encoding",
         Some(MF),

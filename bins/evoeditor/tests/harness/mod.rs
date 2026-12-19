@@ -47,6 +47,7 @@ pub fn roundtrip(data: &[u8]) {
         recreate_missing: false,
         clear_readonly: false,
         replace_existing: false,
+        history: None,
     };
     if evo_app::save::save(&fs, &req, Path::new("C:/m")).is_err() {
         panic!("何も変えていない文書の保存に失敗した");
