@@ -419,16 +419,25 @@ impl Git {
 
     /// `dir` から上へたどってリポジトリを探す。
     pub fn discover(&self, dir: &Path) -> Option<RepoRoot> {
+        // 一番上は `--show-cdup` (上へ戻る数) で、渡したパスの形のまま求める。
+        // `--show-toplevel` は長い形のパスを返すので、Windows の短い名前 (RUNNER~1 など) や
+        // ドライブの文字の大小で渡したときに、文書のパスと比べられなくなる
         let out = self
-            .run(dir, &["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+            .run(dir, &["rev-parse", "--show-cdup", "--absolute-git-dir"])
             .ok()?;
         if !out.ok() {
             return None;
         }
         let s = String::from_utf8_lossy(&out.stdout);
-        let mut lines = s.lines();
-        let workdir = os_path(lines.next()?.trim_end_matches('\r'));
-        let git_dir = os_path(lines.next()?.trim_end_matches('\r'));
+        let mut lines = s.lines().map(|l| l.trim_end_matches('\r'));
+        let cdup = lines.next()?;
+        let git_dir = os_path(lines.next()?);
+        let mut workdir = dir.to_path_buf();
+        for c in cdup.split('/').filter(|c| !c.is_empty()) {
+            if c != ".." || !workdir.pop() {
+                return None;
+            }
+        }
         Some(RepoRoot { workdir, git_dir })
     }
 
