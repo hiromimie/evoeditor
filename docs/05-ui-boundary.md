@@ -638,22 +638,22 @@ inherits = "default"
 
 **仮確定** (ADR-0059。色の値はユーザーが実機で確かめてから確定にする)。
 
-組み込みの `default` は、24ビット色の落ち着いた暗い配色にする。彩度を抑え、地の色は青みのある暗い灰色にする。画面の部品のスタイルの名前と、`default` の色は次のとおり (前景 / 背景)。`terminal` はこれらを持たず、§5.1 の見た目で描く。
+組み込みの `default` は、24ビット色の落ち着いた暗い配色にする。彩度を抑え、全体を紫に寄せる。地の色は紫みのある暗い灰色にする (2026-12-19 ユーザーの指示)。画面の部品のスタイルの名前と、`default` の色は次のとおり (前景 / 背景)。`terminal` はこれらを持たず、§5.1 の見た目で描く。
 
 | スタイルの名前 | 部品 | `default` の色 |
 |---|---|---|
-| `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#c9ccd1` / `#1f2329` |
-| `ui.gutter` | 行番号 | `#6f7682` |
-| `ui.nontext` | 文書の後ろの `~` | `#3e4451` |
-| `ui.separator` | 区画と左右の差分の区切りの線 | `#3a404b` |
-| `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#8f96a3` / `#262b33`、`#dfe2e7` / `#1f2329` |
-| `ui.statusbar` | 状態表示 | `#d0d5dd` / `#2e3d4f` |
-| `ui.menubar`、`ui.menubar.open` | メニューの行と、開いているメニュー | `#c9ccd1` / `#2a3039`、`#eef0f3` / `#3c5470` |
-| `ui.menu`、`ui.menu.selected` | メニューの項目と、選んでいる項目 | `#c9ccd1` / `#2a3039`、`#eef0f3` / `#3c5470` |
+| `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#cdc8d6` / `#221f2b` |
+| `ui.gutter` | 行番号 | `#756f84` |
+| `ui.nontext` | 文書の後ろの `~` | `#403a4d` |
+| `ui.separator` | 区画と左右の差分の区切りの線 | `#3d3749` |
+| `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#958fa3` / `#2a2633`、`#e2dee9` / `#221f2b` |
+| `ui.statusbar` | 状態表示 | `#d8d2e2` / `#3a3150` |
+| `ui.menubar`、`ui.menubar.open` | メニューの行と、開いているメニュー | `#cdc8d6` / `#2d2838`、`#f0edf5` / `#4a3d66` |
+| `ui.menu`、`ui.menu.selected` | メニューの項目と、選んでいる項目 | `#cdc8d6` / `#2d2838`、`#f0edf5` / `#4a3d66` |
 | `ui.palette`、`ui.palette.selected` | コマンドパレットと、選んでいる項目 | `ui.menu` と同じ |
-| `ui.tree`、`ui.tree.title`、`ui.tree.selected`、`ui.tree.dim` | ツリーの地、根の名前、選んでいる行、薄い行 | `#b9bec7` / `#1a1d22`、`#9fb3c8`、`#e6e9ee` / `#33404f`、`#6f7682` |
-| `ui.hint`、`ui.key` | 補助の文字 (候補、案内) と、キーの名前 | `#858c98`、`#86afbb` |
-| `ui.field` | 入力の欄 | `#262b33` (背景) |
+| `ui.tree`、`ui.tree.title`、`ui.tree.selected`、`ui.tree.dim` | ツリーの地、根の名前、選んでいる行、薄い行 | `#bdb7c9` / `#1d1a25`、`#b7a6d6`、`#ebe7f1` / `#3a3150`、`#756f84` |
+| `ui.hint`、`ui.key` | 補助の文字 (候補、案内) と、キーの名前 | `#8a849a`、`#a99bd0` |
+| `ui.field` | 入力の欄 | `#2a2633` (背景) |
 | `ui.choice.selected` | 確認の選んでいる選択肢 | `ui.menu.selected` と同じ |
 | `ui.notice.error`、`ui.notice.warning` | 知らせと確認の見出し | `#de8686`、`#d6b56e` |
 
@@ -661,24 +661,24 @@ inherits = "default"
 
 | スタイルの名前 | `default` の色 |
 |---|---|
-| `selection` | 背景 `#333d4d` (反転しない) |
-| `search.match`、`search.current` | `#e6dcc0` / `#5b4f30`、`#1f2329` / `#c9a46a` |
-| `whitespace`、`control`、`control.bidi` | `#4a515c`、`#7fb8b2`、`#ffffff` / `#a04848` |
-| `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#9fbb83`、`#de8686`、`#d6b56e` |
+| `selection` | 背景 `#3a3350` (反転しない) |
+| `search.match`、`search.current` | `#e6dcc0` / `#574a33`、`#221f2b` / `#c9a46a` |
+| `whitespace`、`control`、`control.bidi` | `#4d4759`、`#8fbcc0`、`#ffffff` / `#a04848` |
+| `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#a3bf8a`、`#de8686`、`#d6b56e` |
 | `diff.inline.added`、`diff.inline.removed`、`diff.inline.changed` | `#dbe8cf` / `#36472f`、`#f2d6d6` / `#55323a`、`#ece3c8` / `#4d4532` |
-| `syntax.keyword` | `#b48fbf` |
-| `syntax.string`、`syntax.character` | `#9fbb83` |
+| `syntax.keyword` | `#c39ad6` |
+| `syntax.string`、`syntax.character` | `#a3bf8a` |
 | `syntax.string.escape` | `#c9a46a` |
-| `syntax.number`、`syntax.constant` | `#d0a06f` |
-| `syntax.comment` | `#848c99`、斜体 |
-| `syntax.function` | `#7fa6cc` |
-| `syntax.type` | `#ccb67f` |
-| `syntax.property` | `#a9bfd3` |
-| `syntax.attribute`、`syntax.label` | `#a89dcc` |
-| `syntax.tag` | `#cf8e7e` |
-| `syntax.markup.heading` | `#7fa6cc`、太字 |
-| `syntax.markup.link` | `#7fb8b2`、下線 |
-| `suggestion` | `#6f7682` |
+| `syntax.number`、`syntax.constant` | `#d6a07a` |
+| `syntax.comment` | `#908aa0`、斜体 |
+| `syntax.function` | `#8fa3d9` |
+| `syntax.type` | `#d0b880` |
+| `syntax.property` | `#b8b0dc` |
+| `syntax.attribute`、`syntax.label` | `#d29bc0` |
+| `syntax.tag` | `#d6919a` |
+| `syntax.markup.heading` | `#a99bd0`、太字 |
+| `syntax.markup.link` | `#8fbcc0`、下線 |
+| `suggestion` | `#756f84` |
 
 - 色の対比 (NFR-403): `ui.text` の地に対して、本文と構文の色は 4.5 以上、行番号と補助の文字は 3 以上にする。空白の記号と `~` は除く。試験で確かめる。
 

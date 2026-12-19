@@ -1339,8 +1339,8 @@ mod tests {
         let t = Theme::builtin();
         let kw = Decoration::Syntax("keyword".into());
         let s = deco_style(&t, &[kw, Decoration::Selection], &[]);
-        assert_eq!(s.fg, Color::Rgb(0xb4, 0x8f, 0xbf));
-        assert_eq!(s.bg, Color::Rgb(0x33, 0x3d, 0x4d));
+        assert_eq!(s.fg, Color::Rgb(0xc3, 0x9a, 0xd6));
+        assert_eq!(s.bg, Color::Rgb(0x3a, 0x33, 0x50));
         assert!(!s.reverse);
     }
 
