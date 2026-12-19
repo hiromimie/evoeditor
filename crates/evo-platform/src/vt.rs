@@ -178,6 +178,9 @@ impl VtParser {
                     char::from_u32(u32::from(w.vk) + 0x20)
                 } else if mods.ctrl && (0x30..=0x39).contains(&w.vk) {
                     char::from_u32(u32::from(w.vk))
+                } else if mods.ctrl && w.vk == 0xBF && !mods.shift {
+                    // VK_OEM_2 (US 配列と JIS 配列の `/` のキー)。文字は制御文字で届く (06 §4.2)
+                    Some('/')
                 } else {
                     char::from_u32(w.ch).filter(|c| !c.is_control())
                 };
@@ -427,6 +430,8 @@ fn plain_char(c: char) -> TermEvent {
         '\u{7f}' => TermEvent::Key(Key::Backspace, none),
         '\u{8}' => TermEvent::Key(Key::Char('h'), ctrl),
         '\u{0}' => TermEvent::Key(Key::Char(' '), ctrl),
+        // Ctrl+/ (Ctrl+_ と同じ 0x1F で届く。06 §4.2)
+        '\u{1f}' => TermEvent::Key(Key::Char('/'), ctrl),
         c if (c as u32) < 0x20 => {
             let base = char::from_u32(c as u32 + 0x60).unwrap_or('?');
             TermEvent::Key(Key::Char(base), ctrl)
@@ -528,6 +533,10 @@ mod tests {
         );
         assert_eq!(parse("\u{1b}"), vec![key(Key::Esc)]);
         assert_eq!(
+            parse("\u{1f}"),
+            vec![TermEvent::Key(Key::Char('/'), KeyMods::CTRL)]
+        );
+        assert_eq!(
             parse("\u{1b}x"),
             vec![TermEvent::Key(Key::Char('x'), KeyMods::ALT)]
         );
@@ -607,6 +616,11 @@ mod tests {
         assert_eq!(
             parse("\u{1b}[8;14;8;1;8;1_"),
             vec![TermEvent::Key(Key::Backspace, KeyMods::CTRL)]
+        );
+        // Ctrl+/ (VK_OEM_2。文字は 0x1F で届く)
+        assert_eq!(
+            parse("\u{1b}[191;53;31;1;8;1_"),
+            vec![TermEvent::Key(Key::Char('/'), KeyMods::CTRL)]
         );
         // Alt だけを押して離す
         assert_eq!(

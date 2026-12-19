@@ -840,6 +840,76 @@ fn go_to_file_finds_and_opens() {
 }
 
 #[test]
+fn line_operations_and_go_to_line() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let path = wp("C:\\work\\a.rs");
+    h.fs.put(&path, b"a\nb\nc\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(path.as_str()))]),
+    );
+    let ctrl = KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    };
+    let alt = KeyMods {
+        alt: true,
+        ..KeyMods::default()
+    };
+    let alt_shift = KeyMods {
+        alt: true,
+        shift: true,
+        ..KeyMods::default()
+    };
+    // Ctrl+G で行番号を入れて移る (入力欄には今の行が入っている)
+    h.key(Key::Char('g'), ctrl);
+    assert!(h.all().contains("Line[:Column]"), "{}", h.all());
+    h.key(Key::Backspace, KeyMods::default());
+    h.typ("3");
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.all().contains("Ln 3, Col 1"), "{}", h.all());
+    // 読めない入力は欄を閉じずに知らせる
+    h.key(Key::Char('g'), ctrl);
+    h.key(Key::Backspace, KeyMods::default());
+    h.typ("x");
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.all().contains("Line[:Column]"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    // 行を上へ移す、下へ複製する、コメントにする
+    h.key(Key::Up, alt);
+    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('/'), ctrl);
+    h.key(Key::Char('s'), ctrl);
+    h.pump();
+    assert_eq!(h.fs.get_string(&path).unwrap(), "a\nc\n// c\nb\n");
+    assert!(h.all().contains("Ln 3, Col 4"), "{}", h.all());
+    // 1回ずつ戻せる
+    h.key(Key::Char('z'), ctrl);
+    h.key(Key::Char('z'), ctrl);
+    h.key(Key::Char('s'), ctrl);
+    h.pump();
+    assert_eq!(h.fs.get_string(&path).unwrap(), "a\nc\nb\n");
+    // 最後の行 (改行なし) を上へ移しても、改行の有無は末尾に残る
+    h.fs.put(&path, b"x\ny");
+    h.command("file.reload", Value::Null);
+    h.command(
+        "cursor.goto_line",
+        Value::object([("line", Value::from(2i64)), ("column", Value::from(2i64))]),
+    );
+    assert!(h.all().contains("Ln 2, Col 2"), "{}", h.all());
+    h.key(Key::Up, alt);
+    h.key(Key::Char('s'), ctrl);
+    h.pump();
+    assert_eq!(h.fs.get_string(&path).unwrap(), "y\nx");
+    h.key(Key::Down, alt);
+    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('s'), ctrl);
+    h.pump();
+    assert_eq!(h.fs.get_string(&path).unwrap(), "x\ny\ny");
+}
+
+#[test]
 fn workspace_trust_is_saved_and_shown() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 10);

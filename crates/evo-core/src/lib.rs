@@ -22,6 +22,7 @@ pub mod history;
 pub mod jobs;
 pub mod keys;
 pub mod language;
+mod lineops;
 mod palette;
 pub mod paths;
 mod project;

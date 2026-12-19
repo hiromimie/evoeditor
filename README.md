@@ -26,6 +26,7 @@
 - 2MB を超え 10MB までのファイルにも、軽い方式で構文の色を付けます。状態表示に「(簡易)」と出ます (v0.4.2)。
 - 既定の配色は落ち着いた紫寄りの暗い配色です。端末の16色に従う見た目は `theme = "terminal"` で選べます。編集の区画の右端に縦のスクロールバーを出します (v0.4.3)。
 - ファイル名の一部を打って、フォルダの下のファイルを開けます (Ctrl+P) (v0.4.4)。
+- 行番号で移動 (Ctrl+G)、コメントの切り替え (Ctrl+/)、行の移動 (Alt+↑ / Alt+↓) と複製 (Alt+Shift+↓ / Alt+Shift+↑) (v0.4.5)。
 
 ## 動く環境
 
@@ -78,6 +79,10 @@ sha256sum -c --ignore-missing SHA256SUMS
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
 | Ctrl+C / Ctrl+X / Ctrl+V | コピー / 切り取り / 貼り付け |
 | Ctrl+F / Ctrl+H | 検索 / 置換 |
+| Ctrl+G | 行番号で移動 (`行` か `行:桁`) |
+| Ctrl+/ | コメントの切り替え |
+| Alt+↑ / Alt+↓ | 行を上へ / 下へ移す |
+| Alt+Shift+↓ / Alt+Shift+↑ | 行を下へ / 上へ複製する |
 | F3 / Shift+F3 | 次を検索 / 前を検索 |
 | Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
 | Ctrl+F6 / Ctrl+Shift+F6 | 次のタブ / 前のタブ (Ctrl+PageDown / Ctrl+PageUp、Ctrl+Tab / Ctrl+Shift+Tab でも切り替えますが、Windows Terminal やキーボードによっては届きません) |
