@@ -217,6 +217,8 @@ pub enum JobKind {
     VolumeLabel(PathBuf),
     /// プロジェクト全体の検索 (04 §7.2)。途中の結果は `ServiceEvent::Partial` で返す
     SearchProject(Box<ProjectSearch>),
+    /// ファイル名で開くための一覧 (05 §3.2.3)。途中の結果は `ServiceEvent::Partial` で返す
+    ListFiles(Box<ListFiles>),
     /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
     GitDiscover(PathBuf),
     /// Git の状態 (ブランチと変更の一覧) を求める
@@ -375,6 +377,17 @@ pub struct ProjectSearch {
     pub cap: usize,
     /// これより大きいファイルは飛ばす (バイト)
     pub max_file: u64,
+}
+
+/// ファイル名で開くための一覧の要求 (05 §3.2.3)。
+#[derive(Debug, Clone)]
+pub struct ListFiles {
+    /// 集めるフォルダ
+    pub root: PathBuf,
+    /// 隠す名前 (`tree.exclude`)
+    pub exclude: Vec<String>,
+    /// 集める数の上限
+    pub cap: usize,
 }
 
 /// 1つのファイルの一致。
@@ -796,6 +809,10 @@ pub enum JobOutcome {
     ProjectHits(Vec<FileHits>),
     /// プロジェクト全体の検索の終わり
     ProjectDone(ProjectSummary),
+    /// ファイルの一覧の途中の結果 (根からの相対のパス)
+    FileList(Vec<PathBuf>),
+    /// ファイルの一覧の終わり。`true` は上限で打ち切った
+    FileListDone(bool),
     /// リポジトリを探した結果 (`None` はリポジトリでない)
     GitRepo(Option<GitRepo>),
     /// Git の状態

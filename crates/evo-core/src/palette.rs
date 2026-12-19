@@ -11,6 +11,8 @@ use crate::fold::{fold, fuzzy_match};
 pub(crate) struct PaletteState {
     pub(crate) query: String,
     pub(crate) selected: usize,
+    /// ファイル名で開く (05 §3.2.3) のとき、その状態
+    pub(crate) finder: Option<Box<crate::finder::FinderState>>,
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
@@ -53,6 +55,9 @@ impl Core {
         let Some(p) = &self.palette else {
             return Vec::new();
         };
+        if p.finder.is_some() {
+            return self.finder_items(p);
+        }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
         let mut found: Vec<(u32, usize, usize, PaletteItem)> = Vec::new();
         for (index, s) in self.registry.all().iter().enumerate() {
@@ -115,10 +120,11 @@ impl Core {
 
     /// `palette.open`。開いていれば閉じる。
     pub(crate) fn palette_open(&mut self) {
-        self.palette = match self.palette {
-            Some(_) => None,
-            None => Some(PaletteState::default()),
-        };
+        let was_commands = self.palette.as_ref().is_some_and(|p| p.finder.is_none());
+        self.close_palette();
+        if !was_commands {
+            self.palette = Some(PaletteState::default());
+        }
         self.menu = None;
         self.help = None;
         self.redraw = true;
@@ -129,7 +135,7 @@ impl Core {
         self.redraw = true;
         match id {
             "palette.open" => self.palette_open(),
-            "palette.cancel" => self.palette = None,
+            "palette.cancel" => self.close_palette(),
             "palette.next" | "palette.previous" => {
                 let n = self.palette_items().len();
                 if let Some(p) = self.palette.as_mut()
@@ -150,6 +156,12 @@ impl Core {
                 }
             }
             "palette.accept" => {
+                if self.palette.as_ref().is_some_and(|p| p.finder.is_some()) {
+                    if let Some(p) = self.palette.take() {
+                        self.finder_accept(p, env);
+                    }
+                    return;
+                }
                 let items = self.palette_items();
                 let Some(p) = self.palette.take() else {
                     return;

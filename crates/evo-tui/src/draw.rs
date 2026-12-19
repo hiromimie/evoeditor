@@ -1234,7 +1234,13 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         let key = item.key.clone().unwrap_or_default();
         let kw = scr.text_width(&key);
         let label_end = x1.saturating_sub(kw + 2);
-        let cat = format!("{}: ", tr.tr(&item.category));
+        // ファイル名で開く (05 §3.2.3) は、名前の後ろにフォルダを薄く出す
+        let file = item.category.id == "finder-folder";
+        let cat = if file {
+            String::new()
+        } else {
+            format!("{}: ", tr.tr(&item.category))
+        };
         let x = scr.put_str(
             x0 + 1,
             y,
@@ -1253,6 +1259,19 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             };
             let mut b = [0u8; 4];
             x = scr.put_str(x, y, g.encode_utf8(&mut b), gs, label_end);
+        }
+        if file {
+            let folder = tr.tr(&item.category);
+            if !folder.is_empty() {
+                let x = scr.put_str(x, y, "  ", st, label_end);
+                scr.put_str(
+                    x,
+                    y,
+                    &folder,
+                    if i == p.selected { st } else { hint },
+                    label_end,
+                );
+            }
         }
         scr.put_str(x1.saturating_sub(kw + 1), y, &key, st, x1);
     }

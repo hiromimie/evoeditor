@@ -791,6 +791,55 @@ fn project_search_lists_and_opens_results() {
 }
 
 #[test]
+fn go_to_file_finds_and_opens() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 14);
+    h.fs.mkdir(wp("C:\\work\\p\\.git"));
+    h.fs.put(wp("C:\\work\\p\\.gitignore"), b"out/\n");
+    h.fs.put(wp("C:\\work\\p\\readme.md"), b"r\n");
+    h.fs.put(wp("C:\\work\\p\\src\\main.rs"), b"fn main() {}\n");
+    h.fs.put(wp("C:\\work\\p\\src\\deep\\mod.rs"), b"// mod\n");
+    h.fs.put(wp("C:\\work\\p\\out\\main.o"), b"x");
+    // フォルダも名前のある文書もなければ使えない
+    let ctrl = KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char('p'), ctrl);
+    assert!(h.all().contains("Go to File"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    let all = h.all();
+    // .gitignore に当たるものと .git は出さない。フォルダは名前の後ろに薄く出す
+    assert!(h.row(1).contains(".gitignore"), "{all}");
+    assert!(all.contains(&format!("main.rs  {}", wp("src\\"))), "{all}");
+    assert!(!all.contains("main.o") && !all.contains("HEAD"), "{all}");
+    // あいまいに絞り込み、Enter で開く
+    h.typ("mai");
+    let all = h.all();
+    assert!(
+        h.row(1).contains("main.rs") && !h.row(2).contains("mod.rs"),
+        "{all}"
+    );
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.row(13).contains("main.rs"), "{}", h.all());
+    assert!(h.all().contains("fn main() {}"), "{}", h.all());
+    // フォルダの名前でも絞れる。もう一度 Ctrl+P で閉じる
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    h.typ("deep");
+    assert!(h.all().contains("mod.rs"), "{}", h.all());
+    h.key(Key::Char('p'), ctrl);
+    assert!(!h.all().contains("mod.rs"), "{}", h.all());
+}
+
+#[test]
 fn workspace_trust_is_saved_and_shown() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 10);

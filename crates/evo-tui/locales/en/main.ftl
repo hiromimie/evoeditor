@@ -10,6 +10,7 @@ menu-help = Help
 ## Commands
 cmd-file-open = Open
 cmd-file-open-folder = Open Folder
+cmd-file-find = Go to File
 cmd-tree-toggle = Toggle File Tree
 cmd-tree-reveal-active = Reveal Active File in Tree
 cmd-tree-refresh = Refresh File Tree
@@ -231,6 +232,10 @@ notice-tree-into-itself = "{ $path }" is inside the item being moved.
 notice-tree-linked-folder = "{ $path }" is a linked folder and is not copied with its contents. Nothing was changed.
 notice-tree-mismatch = The copy of "{ $path }" did not match the original. The copy was removed and the original was kept.
 notice-project-no-folder = Open a folder first to search the project (Ctrl+O).
+notice-finder-no-folder = Open a folder or a named file first to use Go to File (Ctrl+O).
+notice-finder-truncated = Too many files: only the first { $count } are listed.
+finder-item = { $name }
+finder-folder = { $folder }
 project-results-title = Search "{ $pattern }": { $count } results in { $files } files{ $state ->
     [running] {" "}(searching…)
     [stopped] {" "}(stopped)
