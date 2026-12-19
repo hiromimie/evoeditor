@@ -250,6 +250,8 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("ui.key", Some(0xa99bd0), None, 0),
     ("ui.field", None, Some(0x2a2633), 0),
     ("ui.choice.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
+    ("ui.scrollbar", None, Some(0x2a2633), 0),
+    ("ui.scrollbar.thumb", None, Some(0x4a3d66), 0),
     ("ui.notice.error", Some(0xde8686), None, BOLD),
     ("ui.notice.warning", Some(0xd6b56e), None, BOLD),
     // 装飾

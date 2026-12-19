@@ -3,8 +3,8 @@
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, DriveKind,
     GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel,
-    Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel,
-    TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    ScrollInfo, Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel,
+    TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -38,6 +38,8 @@ pub struct PaneRect {
     pub gutter: u16,
     /// 本文の幅
     pub text_width: u16,
+    /// 右の外 (`x + width`) の1桁に縦のスクロールバーを出すか (05 §4.7)
+    pub scrollbar: bool,
 }
 
 impl PaneRect {
@@ -76,7 +78,11 @@ impl Layout {
 
     /// 画面の位置にある区画の本文。
     pub fn pane_at(&self, col: u16, row: u16) -> Option<&PaneRect> {
-        self.panes.iter().find(|p| p.contains_text(col, row))
+        // スクロールバーの上も、その区画として扱う (ホイール。05 §4.7)
+        self.panes.iter().find(|p| {
+            p.contains_text(col, row)
+                || (p.scrollbar && col == p.x + p.width && row >= p.y && row < p.y + p.rows)
+        })
     }
 }
 
@@ -175,6 +181,7 @@ pub fn layout(
             (None, y, h)
         };
         let gutter = (digits(id) as u16 + 2).min(w / 2);
+        let (w, scrollbar) = with_scrollbar(w, gutter);
         if id == shell.focus {
             lay.focus = lay.panes.len();
         }
@@ -188,21 +195,24 @@ pub fn layout(
             tab_row,
             gutter,
             text_width: w.saturating_sub(gutter).max(1),
+            scrollbar,
         });
     };
     if shell.panes.is_empty() {
         // 区画を知らないホスト (v0.1 の形) では、編集の領域を1つとして扱う
         let gutter = (digits(PaneId::default()) as u16 + 2).min(width / 2);
+        let (w, scrollbar) = with_scrollbar(width, gutter);
         lay.panes.push(PaneRect {
             pane: PaneId::default(),
             view: shell.editor,
             x: 0,
             y: 0,
-            width,
+            width: w,
             rows: editor_rows,
             tab_row: None,
             gutter,
-            text_width: width.saturating_sub(gutter).max(1),
+            text_width: w.saturating_sub(gutter).max(1),
+            scrollbar,
         });
     } else {
         split_rects(
@@ -213,6 +223,49 @@ pub fn layout(
         );
     }
     lay
+}
+
+/// 本文が 10 桁以上残るなら、右端の1桁をスクロールバーに使う (05 §4.7)。
+/// 戻り値は (バーを除いた幅, バーを出すか)。
+fn with_scrollbar(w: u16, gutter: u16) -> (u16, bool) {
+    if w.saturating_sub(gutter) > 10 {
+        (w - 1, true)
+    } else {
+        (w, false)
+    }
+}
+
+/// つまみの位置と長さ (溝の中の行。05 §4.7)。
+pub(crate) fn scroll_thumb(rows: u16, s: &ScrollInfo) -> (u16, u16) {
+    let rows64 = u64::from(rows.max(1));
+    let total = s.total_lines.max(1);
+    if total <= rows64 {
+        return (0, rows.max(1));
+    }
+    let len = (rows64 * rows64).div_ceil(total).clamp(1, rows64);
+    let range = total - rows64;
+    let room = rows64 - len;
+    let top = (s.first_line.min(range) * room + range / 2) / range;
+    (top as u16, len as u16)
+}
+
+/// 縦のスクロールバーを区画の右の外の1桁に描く (05 §4.7)。
+fn draw_scrollbar(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel) {
+    if !lay.scrollbar {
+        return;
+    }
+    let x = lay.x + lay.width;
+    let track = ui(scr, "ui.scrollbar", Style::default());
+    let thumb = ui(scr, "ui.scrollbar.thumb", Style::reversed());
+    let (top, len) = scroll_thumb(lay.rows, &vm.scroll);
+    for r in 0..lay.rows {
+        let st = if r >= top && r < top + len {
+            thumb
+        } else {
+            track
+        };
+        scr.put_str(x, lay.y + r, " ", st, x + 1);
+    }
 }
 
 /// 分割の木を等分して区画を置く。
@@ -561,6 +614,7 @@ pub fn draw_view(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel, cursor: bool)
     for (rect, lines) in cols {
         draw_lines(scr, &rect, lines, vm, cursor);
     }
+    draw_scrollbar(scr, lay, vm);
 }
 
 fn draw_lines(
@@ -631,7 +685,7 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
     let Some(y) = lay.tab_row else {
         return;
     };
-    let end = lay.x + lay.width;
+    let end = lay.x + lay.width + u16::from(lay.scrollbar);
     let bar = ui(
         scr,
         "ui.tabbar",
@@ -1342,6 +1396,23 @@ mod tests {
         assert_eq!(s.fg, Color::Rgb(0xc3, 0x9a, 0xd6));
         assert_eq!(s.bg, Color::Rgb(0x3a, 0x33, 0x50));
         assert!(!s.reverse);
+    }
+
+    #[test]
+    fn scrollbar_thumb() {
+        let si = |total, first| ScrollInfo {
+            total_lines: total,
+            first_line: first,
+        };
+        // 画面に入るなら全体
+        assert_eq!(scroll_thumb(10, &si(5, 0)), (0, 10));
+        // 100 行を 10 行で見る: 長さ 1、先頭と末尾
+        assert_eq!(scroll_thumb(10, &si(100, 0)), (0, 1));
+        assert_eq!(scroll_thumb(10, &si(100, 90)), (9, 1));
+        // 末尾より先へスクロールしても下に留まる
+        assert_eq!(scroll_thumb(10, &si(100, 99)), (9, 1));
+        // 20 行を 10 行で見る: 長さ 5、半分で真ん中
+        assert_eq!(scroll_thumb(10, &si(20, 5)), (3, 5));
     }
 
     #[test]
