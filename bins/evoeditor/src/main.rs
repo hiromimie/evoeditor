@@ -192,6 +192,7 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
     };
     let expire = settings.swap_expire_days;
+    let restore = settings.session_restore && args.files.is_empty();
     // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
     let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
     warnings.extend(w);
@@ -262,6 +263,10 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
 
     // 6. 復旧
     app.startup_recovery(expire);
+    // 引数がなければ、前回のセッションを戻す (04 §8.7)
+    if restore {
+        app.restore_session();
+    }
 
     // 7. 引数のファイル
     // すべてをタブで開き、最初のファイルを前に出す (04 §8.1、05 §2.5.3)

@@ -207,6 +207,10 @@ pub struct Document {
     pub(crate) git: Option<Box<crate::git::DocGit>>,
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
+    /// 読み終えたら表示の一番上にする行 (セッションの復元。04 §8.7)
+    pub(crate) pending_top: Option<usize>,
+    /// まだ読んでいない (セッションの復元で、前に出したときに読む。04 §8.7)
+    pub(crate) deferred: Option<Box<crate::session::DeferredOpen>>,
 }
 
 impl Document {
@@ -250,6 +254,8 @@ impl Document {
             pending_goto: None,
             git: None,
             pending_git_diff: false,
+            pending_top: None,
+            deferred: None,
         }
     }
 

@@ -31,6 +31,7 @@ mod render;
 pub mod sanitize;
 mod scroll;
 pub mod search;
+pub mod session;
 pub mod settings;
 pub use trust::is_trusted;
 pub(crate) mod syntax;

@@ -53,6 +53,8 @@ pub struct Settings {
     pub show_whitespace: bool,
     /// `files.auto_reload` (未保存の変更がない文書を尋ねずに読み直す。ADR-0053)
     pub auto_reload: bool,
+    /// `session.restore` (前回の終了のときのタブと分割を戻す。04 §8.7、ADR-0063)
+    pub session_restore: bool,
     /// `undo.max_entries`
     pub undo_max_entries: usize,
     /// `undo.max_bytes`
@@ -133,6 +135,7 @@ impl Default for Settings {
             kinsoku: true,
             show_whitespace: false,
             auto_reload: true,
+            session_restore: true,
             undo_max_entries: 10_000,
             undo_max_bytes: 64 * 1024 * 1024,
             swap_delay_ms: 2000,
