@@ -1027,9 +1027,9 @@ fn replace_in_project_after_review() {
     h.command("search.toggle_replace_line", Value::Null);
     assert!(h.all().contains("[ ]"), "{}", h.all());
     assert!(!h.all().contains("-> bar c"), "{}", h.all());
-    // Ctrl+Enter が届かない端末のため、結果のタブでは Ctrl+S でも置換する (ADR-0066)
+    // Ctrl+Enter が届かない端末のため、結果のタブでは Ctrl+D でも置換する (ADR-0066)
     h.command("tree.leave", Value::Null);
-    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::CTRL);
     h.pump();
     let all = h.all();
     assert!(all.contains("Replaced 3 matches in 2 files"), "{all}");
@@ -1340,7 +1340,7 @@ fn git_marks_changes_stage_and_commit() {
     // コミットのメッセージを書いて Ctrl+Enter
     h.command("git.commit", Value::Null);
     assert!(
-        h.all().contains("# Ctrl+Enter か Ctrl+S でコミットします"),
+        h.all().contains("# Ctrl+Enter か Ctrl+D でコミットします"),
         "{}",
         h.all()
     );

@@ -233,7 +233,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | 状態表示 | 今のブランチ名 (切り離した HEAD なら短いハッシュ)。Git のリポジトリでなければ出さない |
 | 変更の一覧 | `git.changes` で一覧のタブを開く。「ステージした変更」と「ステージしていない変更」に分ける。Enter で差分のビュー (ステージしていない変更は index と作業ツリー、ステージした変更は HEAD と index)、Space でステージとその取り消し |
 | ハンク単位 | 差分のビュー (index と作業ツリー) で `git.stage_hunk`、HEAD と index の差分のビューで `git.unstage_hunk` |
-| コミット | `git.commit` でメッセージ用の一時の文書をタブで開く。Ctrl+Enter か Ctrl+S (`git.commit_confirm`。Ctrl+S は v0.4.9、ADR-0066) で確定し、タブを閉じる。空のメッセージとステージした変更がないときは断る。ステージしていない未保存の文書があれば知らせる |
+| コミット | `git.commit` でメッセージ用の一時の文書をタブで開く。Ctrl+Enter か Ctrl+D (`git.commit_confirm`。Ctrl+D は v0.4.9、ADR-0066) で確定し、タブを閉じる。空のメッセージとステージした変更がないときは断る。ステージしていない未保存の文書があれば知らせる |
 | フック | 動かさない。コミットの文書の先頭の案内に「フックは動きません」と出す |
 | 名前とメール | Git の設定の `user.name` と `user.email`。なければ断り、設定の仕方を案内する |
 | 入れないもの | push、pull、fetch、ブランチの切り替え、マージ、stash (push と fetch は v0.5) |
@@ -248,7 +248,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - 変更の一覧のタブは、見出しの行 (「ステージした変更 (件数)」「ステージしていない変更 (件数)」) と、`  M  パス` の形の行 (種類の1文字は `M`、`A`、`D`、`?`、`U`。パスは作業ツリーの一番上から) を並べる。キーの文脈は `changes` (§3.5)。Enter (`git.open_change`) で差分、Space (`git.stage`) でステージ (ステージした変更の行では取り消し)。消したファイルの行の Enter は、開けないことを知らせる。 日本語入力がオンのときの全角の空白も Space と同じに扱う。見出しや空の行で Enter や Space を押したときは「ファイルの行を選んでください」と知らせる。
   - `git.stage` と `git.unstage` は、変更の一覧では今の行のファイル、ほかのタブでは前の文書のファイルに効く。
   - HEAD と index の差分のビューの右は、index の内容を持つ読み取り専用の一時の文書で、差分のビューを閉じたら捨てる。
-  - コミットの文書の文脈は `commit` (§3.5)。先頭に `# ` で始まる案内の行 (Ctrl+Enter でコミットすること、フックが動かないこと) を入れ、コミットのときは `#` で始まる行を除く。Ctrl+Enter が届かない端末 (Linux の多くの端末、tmux) では Ctrl+S を使う (v0.4.9、ADR-0066)。パレットから `git.commit_confirm` を選んでもよい。
+  - コミットの文書の文脈は `commit` (§3.5)。先頭に `# ` で始まる案内の行 (Ctrl+Enter でコミットすること、フックが動かないこと) を入れ、コミットのときは `#` で始まる行を除く。Ctrl+Enter が届かない端末 (Linux の多くの端末、tmux) では Ctrl+D を使う (v0.4.9、ADR-0066)。パレットから `git.commit_confirm` を選んでもよい。
   - ステージ、取り消し、コミットの後は、状態、変更行、Git の差分のビューを読み直す。
 
 ## 3. 入力 (Event)
@@ -415,7 +415,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | ひらがなとカタカナの入れ替え | `edit.to_katakana`、`edit.to_hiragana` | 対になる字がないもの (ヷ〜ヺ、長音の記号) は変えない (v0.4.7) |
 | 次の保存できない文字へ | `search.next_unencodable` | カーソルの後ろを探し、終わりまでなければ頭から探す。見つけた文字を選ぶ。文書全体をジョブで探す (v0.4.7。ADR-0064) |
 | ローカルの履歴と比べる | `file.history` | 今のファイルの版の一覧 (残した時刻と大きさ、新しい順) をパレットの枠に出し、選んだ版と今の文書の差分のビューを開く。履歴は保存でファイルを置き換える前のファイル (v0.4.8。ADR-0065) |
-| プロジェクト全体の置換 | `search.replace_in_project`、`search.replace_in_project_apply`、`search.toggle_replace_line` | 検索が終わった結果のタブで使う。置き換える文字列を尋ね、各行に `[x]` と置き換えた後の行 (`->`) を並べる。結果のタブでは R で始め、Space で行を外し (`[ ]`)、Ctrl+Enter か Ctrl+S (v0.4.9、ADR-0066) で置換し、Esc でやめる。開いている文書は本文だけを書き換え (文書ごとに1回の undo)、開いていないファイルは保存の手順で保存する。変わっていたもの、表せない文字ができるもの、読み取り専用のものは飛ばして知らせる。1,000 ファイルまで (v0.4.8。ADR-0065) |
+| プロジェクト全体の置換 | `search.replace_in_project`、`search.replace_in_project_apply`、`search.toggle_replace_line` | 検索が終わった結果のタブで使う。置き換える文字列を尋ね、各行に `[x]` と置き換えた後の行 (`->`) を並べる。結果のタブでは R で始め、Space で行を外し (`[ ]`)、Ctrl+Enter か Ctrl+D (v0.4.9、ADR-0066) で置換し、Esc でやめる。開いている文書は本文だけを書き換え (文書ごとに1回の undo)、開いていないファイルは保存の手順で保存する。変わっていたもの、表せない文字ができるもの、読み取り専用のものは飛ばして知らせる。1,000 ファイルまで (v0.4.8。ADR-0065) |
 | クリップボードと比べる | `diff.with_clipboard` | 左にクリップボードの中身 (読み取り専用)、右に今の文書を置いた差分のビュー。改行は文書の改行にそろえる (v0.4.7。ADR-0064) |
 
 M1 の実装で決めた補足 (案):
@@ -479,7 +479,7 @@ v0.4 で足すコマンドとキー (**確定**。ADR-0056):
 | 変更の一覧 | なし | `git.changes` | §2.8 |
 | ステージ、取り消し | 変更の一覧で Space | `git.stage`、`git.unstage` | |
 | ハンクのステージ、取り消し | なし | `git.stage_hunk`、`git.unstage_hunk` | |
-| コミット | なし | `git.commit` | 確定はコミットの文書で Ctrl+Enter か Ctrl+S (`git.commit_confirm`) |
+| コミット | なし | `git.commit` | 確定はコミットの文書で Ctrl+Enter か Ctrl+D (`git.commit_confirm`) |
 
 v0.4.4〜v0.4.6 で足すコマンドとキー (**確定**。ADR-0061、ADR-0062、ADR-0063):
 
@@ -517,7 +517,7 @@ v0.2 は文脈を2つ足す (**確定**。ADR-0053)。`palette` はパレット�
 
 v0.3 は文脈を1つ足す (**確定**。ADR-0054)。`tree` はファイルツリーにフォーカスがあるとき。
 
-v0.4 は文脈を3つ足す (**確定**、2026-12-18 にユーザーが確認。v0.4 の実装で決めた)。`results` はプロジェクト全体の検索の結果のタブ、`changes` は Git の変更の一覧のタブ、`commit` は Git のコミットのメッセージの文書。どれも `editor` の中の文脈で、割り当てがなければ `editor` の割り当てで解決する。v0.4.8 で `results` に R (`search.replace_in_project`)、Space (`search.toggle_replace_line`)、Ctrl+Enter (`search.replace_in_project_apply`) を足す (ADR-0065)。v0.4.9 で `results` と `commit` の Ctrl+S にも確定を割り当てる (Ctrl+Enter が届かない端末のため。ADR-0066)。
+v0.4 は文脈を3つ足す (**確定**、2026-12-18 にユーザーが確認。v0.4 の実装で決めた)。`results` はプロジェクト全体の検索の結果のタブ、`changes` は Git の変更の一覧のタブ、`commit` は Git のコミットのメッセージの文書。どれも `editor` の中の文脈で、割り当てがなければ `editor` の割り当てで解決する。v0.4.8 で `results` に R (`search.replace_in_project`)、Space (`search.toggle_replace_line`)、Ctrl+Enter (`search.replace_in_project_apply`) を足す (ADR-0065)。v0.4.9 で `results` と `commit` の Ctrl+D にも確定を割り当てる (Ctrl+Enter が届かない端末のため。ADR-0066)。
 
 ```toml
 [[bind]]
