@@ -2162,3 +2162,327 @@ fn language_server_gets_documents_and_shows_diagnostics() {
     );
     let _ = root;
 }
+
+/// 言語サーバーにつないだ Rust の文書を開く (動いている状態)。
+fn lsp_doc(h: &mut H, name: &str, text: &str) -> evo_core::jobs::DocId {
+    use evo_core::jobs::{LspEvent, LspRequest, LspServerState};
+    h.core.set_trust_list(vec![PathBuf::from(wpath(""))]);
+    let j = open(h, &wpath(name), false);
+    let out = h.done(&j, loaded(text));
+    let reqs = lsp_reqs(&out);
+    let [LspRequest::Open(o)] = &reqs[..] else {
+        panic!("{reqs:?}")
+    };
+    let doc = o.doc;
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Triggers {
+        docs: vec![doc],
+        chars: vec!['.'],
+    })));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
+        docs: vec![doc],
+        state: LspServerState::Running,
+    })));
+    doc
+}
+
+/// 最後に送った問い合わせ (番号、位置、種類)。
+fn last_query(out: &[CoreEffect]) -> Option<(u64, usize, evo_core::jobs::LspQuery)> {
+    use evo_core::jobs::LspRequest;
+    lsp_reqs(out).into_iter().rev().find_map(|r| match r {
+        LspRequest::Query { id, pos, kind, .. } => Some((id, pos, kind)),
+        _ => None,
+    })
+}
+
+fn lsp_answer(h: &mut H, id: u64, answer: evo_core::jobs::LspAnswer) -> Vec<CoreEffect> {
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(
+        evo_core::jobs::LspEvent::Answer { id, answer },
+    )))
+}
+
+#[test]
+fn completion_popup_filters_and_inserts_with_extra_edits() {
+    use evo_core::jobs::{CompletionItem, LspAnswer, LspQuery, LspRequest};
+    use evo_ui::PopupKind;
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "c.rs", "fn main() {\n    s.\n}\n");
+    // 区切りの文字で求める
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::End, Modifiers::NONE);
+    h.key(KeyCode::Backspace, Modifiers::NONE);
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('.'),
+        Modifiers::NONE,
+    )));
+    let (id, pos, kind) = last_query(&out).expect("補完を求める");
+    assert_eq!(kind, LspQuery::Completion { trigger: Some('.') });
+    assert_eq!(pos, 18);
+    let item = |label: &str, extra: Vec<(std::ops::Range<usize>, String)>| CompletionItem {
+        label: label.into(),
+        detail: Some("fn()".into()),
+        filter: label.into(),
+        range: 18..18,
+        insert: format!("{label}()"),
+        extra,
+    };
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![
+                item("len", Vec::new()),
+                item("lines", vec![(0..0, "use x;\n".into())]),
+                item("push", Vec::new()),
+            ],
+            incomplete: false,
+        },
+    );
+    let Some(PopupKind::List { items, total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("一覧が出る")
+    };
+    assert_eq!(total, 3);
+    assert_eq!(items[0].label, "len");
+    // 入力を続けると手元で絞り込む (尋ね直さない)
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('l'),
+        Modifiers::NONE,
+    )));
+    assert!(last_query(&out).is_none());
+    let Some(PopupKind::List { total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("一覧が出る")
+    };
+    assert_eq!(total, 2);
+    // ↓ で選び、Enter で入れる。ほかの所の編集も同じ1回の undo
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "use x;\nfn main() {\n    s.lines()\n}\n");
+    assert!(h.core.shell().popup.is_none());
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "fn main() {\n    s.l\n}\n");
+    // Ctrl+Space で求め、候補がなければ知らせる
+    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    let (id, _, kind) = last_query(&out).expect("補完を求める");
+    assert_eq!(kind, LspQuery::Completion { trigger: None });
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: Vec::new(),
+            incomplete: false,
+        },
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-no-completion")
+    );
+    // 名前の途中の入力は 150ms 待ってから求める。Esc で閉じる
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('i'),
+        Modifiers::NONE,
+    )));
+    assert!(last_query(&out).is_none());
+    let t = *timers(&out).last().expect("タイマー");
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    let (id, _, _) = last_query(&out).expect("補完を求める");
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![item("lines", Vec::new())],
+            incomplete: false,
+        },
+    );
+    assert!(h.core.shell().popup.is_some());
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(h.core.shell().popup.is_none());
+    // 古い答えは捨てる
+    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    let (id, _, _) = last_query(&out).expect("補完を求める");
+    h.typ("n");
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![item("lines", Vec::new())],
+            incomplete: false,
+        },
+    );
+    let reqs = lsp_reqs(&h.effects);
+    assert!(
+        reqs.iter().any(|r| matches!(r, LspRequest::Cancel(_))) || h.core.shell().popup.is_none()
+    );
+}
+
+#[test]
+fn hover_definition_references_and_back() {
+    use evo_core::jobs::{LspAnswer, LspLocation, LspQuery};
+    use evo_ui::PopupKind;
+    let mut h = H::new();
+    let doc = lsp_doc(&mut h, "h.rs", "fn a() {}\nfn b() { a(); }\n");
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    // ホバー (Ctrl+K)
+    let out = h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let (id, pos, kind) = last_query(&out).expect("ホバー");
+    assert_eq!(kind, LspQuery::Hover);
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Hover(Some("```rust\nfn a()\n```\n\nDoc".into())),
+    );
+    let Some(PopupKind::Text { lines, total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("ホバーが出る")
+    };
+    assert_eq!(total, 3);
+    assert!(lines[0].code);
+    // カーソルを動かすと閉じる
+    h.key(KeyCode::Right, Modifiers::NONE);
+    assert!(h.core.shell().popup.is_none());
+    h.key(KeyCode::Left, Modifiers::NONE);
+    // 定義 (F12)。1つなら開いて移り、Alt+← で戻る
+    let out = h.key(KeyCode::F(12), Modifiers::NONE);
+    let (id, _, kind) = last_query(&out).expect("定義");
+    assert_eq!(kind, LspQuery::Definition);
+    let other = wpath("lib.rs");
+    let out = lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![LspLocation {
+            path: PathBuf::from(&other),
+            line: 1,
+            column: 3,
+            preview: "fn x() {}".into(),
+        }]),
+    );
+    let j = H::jobs(&out).pop().expect("開く");
+    h.done(&j, loaded("a\nfn x() {}\n"));
+    assert_eq!(h.text(), "a\nfn x() {}\n");
+    h.key(KeyCode::Left, Modifiers::ALT);
+    assert_eq!(h.core.main_document(), doc);
+    let head = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .primary()
+        .head;
+    assert_eq!(head, pos);
+    // 定義がなければ知らせる
+    let out = h.key(KeyCode::F(12), Modifiers::NONE);
+    let (id, _, _) = last_query(&out).expect("定義");
+    lsp_answer(&mut h, id, LspAnswer::Locations(Vec::new()));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-no-definition")
+    );
+    // 参照 (Shift+F12) は結果のタブに並べる
+    let out = h.key(KeyCode::F(12), Modifiers::SHIFT);
+    let (id, _, kind) = last_query(&out).expect("参照");
+    assert_eq!(kind, LspQuery::References);
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![
+            LspLocation {
+                path: PathBuf::from(wpath("h.rs")),
+                line: 0,
+                column: 3,
+                preview: "fn a() {}".into(),
+            },
+            LspLocation {
+                path: PathBuf::from(wpath("h.rs")),
+                line: 1,
+                column: 9,
+                preview: "fn b() { a(); }".into(),
+            },
+        ]),
+    );
+    assert!(h.text().contains("h.rs (2)"), "{}", h.text());
+}
+
+#[test]
+fn rename_reviews_then_applies_to_open_and_closed_files() {
+    use evo_core::jobs::{LspAnswer, LspFileEdit, LspQuery, LspTextEdit, ReplaceSummary};
+    let mut h = H::new();
+    let doc = lsp_doc(&mut h, "r.rs", "fn old() {}\nfn b() { old(); }\n");
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::NONE);
+    // F2 で新しい名前を尋ねる (今の名前を入れておく)
+    h.key(KeyCode::F(2), Modifiers::NONE);
+    let input = h.core.shell().input.expect("入力欄");
+    assert_eq!(input.fields[0].text, "old");
+    for _ in 0..3 {
+        h.key(KeyCode::Backspace, Modifiers::NONE);
+    }
+    h.typ("new");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (id, _, kind) = last_query(&out).expect("名前の変更");
+    assert_eq!(kind, LspQuery::Rename("new".into()));
+    let version = h.core.document(doc).unwrap().version;
+    let te =
+        |range: std::ops::Range<usize>, line: usize, column: usize, before: &str, after: &str| {
+            LspTextEdit {
+                range,
+                text: "new".into(),
+                line,
+                column,
+                old: "old".into(),
+                before: before.into(),
+                after: after.into(),
+            }
+        };
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Rename(vec![
+            LspFileEdit {
+                path: PathBuf::from(wpath("r.rs")),
+                doc: Some((doc, version)),
+                edits: vec![
+                    te(3..6, 0, 3, "fn old() {}", "fn new() {}"),
+                    te(21..24, 1, 9, "fn b() { old(); }", "fn b() { new(); }"),
+                ],
+            },
+            LspFileEdit {
+                path: PathBuf::from(wpath("s.rs")),
+                doc: None,
+                edits: vec![te(0..3, 0, 0, "old();", "new();")],
+            },
+        ]),
+    );
+    // 置換の確認と同じ形
+    let t = h.text();
+    assert!(t.contains("[x]     1: fn old() {}"), "{t}");
+    assert!(t.contains("-> fn new() {}"), "{t}");
+    // Space で2行目を外す
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    assert!(h.text().contains("[ ]     2:"), "{}", h.text());
+    let out = h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    // 開いている文書は本文を変える (保存しない)。開いていないファイルは保存の手順のジョブで書く
+    assert_eq!(
+        h.core.document(doc).unwrap().text.to_string_lossless(),
+        "fn new() {}\nfn b() { old(); }\n"
+    );
+    let j = job_of(&out, |k| matches!(k, JobKind::ReplaceInFiles(_))).expect("書くジョブ");
+    let JobKind::ReplaceInFiles(p) = &j.kind else {
+        unreachable!()
+    };
+    assert!(p.files.is_empty());
+    assert_eq!(p.exact.len(), 1);
+    assert_eq!(p.exact[0].edits, vec![(0..3, "old".into(), "new".into())]);
+    h.done(
+        &j,
+        JobOutcome::Replaced(ReplaceSummary {
+            files: 1,
+            replaced: 1,
+            skipped: Vec::new(),
+        }),
+    );
+    let n = h.core.shell().notice.expect("知らせ").message;
+    assert_eq!(n.id, "notice-lsp-renamed");
+}

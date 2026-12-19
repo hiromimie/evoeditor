@@ -27,6 +27,8 @@ pub(crate) struct DocLsp {
     pub state: LspServerState,
     /// 診断 (位置の順。編集の後は変更セットで写す)
     pub diags: Vec<Diag>,
+    /// 補完を求める区切りの文字
+    pub triggers: Vec<char>,
 }
 
 /// 言語サーバーの全体の状態。
@@ -88,6 +90,7 @@ impl Core {
             d.lsp = Some(Box::new(DocLsp {
                 state: LspServerState::Starting,
                 diags: Vec::new(),
+                triggers: Vec::new(),
             }));
         }
         self.emit(ServiceEffect::Lsp(LspRequest::Open(Box::new(req))));
@@ -108,6 +111,7 @@ impl Core {
             && d.lsp.take().is_some()
         {
             self.emit(ServiceEffect::Lsp(LspRequest::Close(doc)));
+            self.lsp_query_forget(doc);
             self.redraw = true;
         }
     }
@@ -127,6 +131,7 @@ impl Core {
 
     /// 本文が変わった。
     pub(crate) fn lsp_after_change(&mut self, doc: DocId, cs: &ChangeSet) {
+        self.lsp_query_after_change(doc, cs);
         let Some(d) = self.docs.get_mut(&doc) else {
             return;
         };
@@ -166,13 +171,14 @@ impl Core {
 
     /// 閉じた。
     pub(crate) fn lsp_closed(&mut self, d: &Document) {
+        self.lsp_query_forget(d.id);
         if d.lsp.is_some() {
             self.emit(ServiceEffect::Lsp(LspRequest::Close(d.id)));
         }
     }
 
     /// 係からの知らせ。
-    pub(crate) fn lsp_event(&mut self, e: LspEvent) {
+    pub(crate) fn lsp_event(&mut self, e: LspEvent, env: &Env<'_>) {
         match e {
             LspEvent::Diagnostics {
                 doc,
@@ -213,7 +219,16 @@ impl Core {
                 if let Some(d) = self.docs.get_mut(&doc) {
                     d.lsp = None;
                 }
+                self.lsp_query_forget(doc);
                 self.redraw = true;
+            }
+            LspEvent::Answer { id, answer } => self.lsp_answer(id, answer, env),
+            LspEvent::Triggers { docs, chars } => {
+                for id in docs {
+                    if let Some(l) = self.docs.get_mut(&id).and_then(|d| d.lsp.as_mut()) {
+                        l.triggers = chars.clone();
+                    }
+                }
             }
             LspEvent::Missing { language, program } => {
                 if self.lsp.missing.insert(language.clone()) {
@@ -290,6 +305,9 @@ impl Core {
 
     /// `lsp.*` のコマンド。
     pub(crate) fn lsp_command(&mut self, id: &str, env: &Env<'_>) {
+        if self.lsp_query_command(id, env) {
+            return;
+        }
         let doc = self.main_id();
         let attached = self.docs.get(&doc).is_some_and(|d| d.lsp.is_some());
         match id {

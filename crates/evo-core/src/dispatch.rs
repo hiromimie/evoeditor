@@ -21,6 +21,7 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.add_cursor_vertical(false, e)
     }),
     ("cursor.add_below", |c, _, e| c.add_cursor_vertical(true, e)),
+    ("cursor.back", |c, _, e| c.cursor_back(e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),

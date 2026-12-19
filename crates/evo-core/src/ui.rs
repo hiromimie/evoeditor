@@ -60,6 +60,8 @@ pub(crate) enum InputPurpose {
     ProjectReplace,
     /// フォルダの一括変換 (対象のフォルダ。v0.4.10)
     ConvertFolder(PathBuf),
+    /// 名前の変更の新しい名前 (v0.5)
+    LspRename,
 }
 
 /// 入力欄の状態。
@@ -455,6 +457,7 @@ impl Core {
                 self.input = None;
                 self.project_replace_plan(text);
             }
+            InputPurpose::LspRename => self.lsp_rename_accept(text),
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {
                     input

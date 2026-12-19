@@ -10,7 +10,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    Diag, DocId, LspEvent, LspOpen, LspRequest, LspServerInfo, LspServerState, ServiceEvent,
+    CompletionItem, Diag, DocId, LspAnswer, LspEvent, LspFileEdit, LspLocation, LspOpen, LspQuery,
+    LspRequest, LspServerInfo, LspServerState, LspTextEdit, ServiceEvent,
 };
 use evo_lsp::protocol::{self, ServerCaps, Severity, SyncKind};
 use evo_lsp::{Connection, Incoming, servers, uri};
@@ -80,6 +81,7 @@ impl LspHandle {
                     servers: HashMap::new(),
                     docs: HashMap::new(),
                     next_server: 1,
+                    pending: Vec::new(),
                 };
                 m.run(&rx);
             })
@@ -129,6 +131,18 @@ struct DocEntry {
     opened: bool,
 }
 
+/// 答えを待っている問い合わせ。
+struct Pending {
+    server: u64,
+    rpc: i64,
+    query: u64,
+    kind: LspQuery,
+    /// 尋ねた位置
+    pos: usize,
+    /// 尋ねたときの本文
+    text: Text,
+}
+
 struct Manager {
     spawner: Arc<dyn ProcessSpawner>,
     resolve: Resolver,
@@ -139,6 +153,7 @@ struct Manager {
     servers: HashMap<u64, Server>,
     docs: HashMap<DocId, DocEntry>,
     next_server: u64,
+    pending: Vec<Pending>,
 }
 
 fn severity(s: Severity) -> DiagSeverity {
@@ -278,7 +293,213 @@ impl Manager {
                 }
             }
             LspRequest::Shutdown => self.shutdown_all(),
+            LspRequest::Query {
+                id,
+                doc,
+                version: _,
+                pos,
+                kind,
+            } => self.query(id, doc, pos, kind),
+            LspRequest::Cancel(id) => {
+                if let Some(i) = self.pending.iter().position(|p| p.query == id) {
+                    let p = self.pending.remove(i);
+                    if let Some(c) = self.servers.get(&p.server).and_then(|s| s.conn.as_ref()) {
+                        c.cancel(p.rpc);
+                    }
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn answer(&self, id: u64, answer: LspAnswer) {
+        self.emit(LspEvent::Answer { id, answer });
+    }
+
+    /// 位置について尋ねる。
+    fn query(&mut self, id: u64, doc: DocId, pos: usize, kind: LspQuery) {
+        let Some(e) = self.docs.get(&doc).filter(|e| e.opened) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let Some(s) = self.servers.get(&e.server) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let (Some(conn), Some(caps)) = (&s.conn, &s.caps) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let supported = match kind {
+            LspQuery::Completion { .. } => caps.completion,
+            LspQuery::Hover => caps.hover,
+            LspQuery::Definition => caps.definition,
+            LspQuery::References => caps.references,
+            LspQuery::Rename(_) => caps.rename,
+        };
+        if !supported {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        }
+        let p = evo_lsp::pos::to_lsp(&e.text, pos, caps.encoding);
+        let mut params = protocol::position_params(&e.uri, p);
+        let method = match &kind {
+            LspQuery::Completion { trigger } => {
+                params["context"] = match trigger {
+                    Some(c) => json!({"triggerKind": 2, "triggerCharacter": c.to_string()}),
+                    None => json!({"triggerKind": 1}),
+                };
+                "textDocument/completion"
+            }
+            LspQuery::Hover => "textDocument/hover",
+            LspQuery::Definition => "textDocument/definition",
+            LspQuery::References => {
+                params["context"] = json!({"includeDeclaration": true});
+                "textDocument/references"
+            }
+            LspQuery::Rename(name) => {
+                params["newName"] = json!(name);
+                "textDocument/rename"
+            }
+        };
+        match conn.request(method, params) {
+            Ok(rpc) => self.pending.push(Pending {
+                server: e.server,
+                rpc,
+                query: id,
+                kind,
+                pos,
+                text: e.text.clone(),
+            }),
+            Err(err) => self.answer(id, LspAnswer::Failed(err.to_string())),
+        }
+    }
+
+    /// ファイルの本文 (開いている文書なら係が持つもの、なければファイルを読む)。
+    fn text_of(&self, path: &Path) -> Option<(Text, Option<(DocId, u64)>)> {
+        let u = uri::path_to_uri(path);
+        if let Some((d, e)) = self.docs.iter().find(|(_, e)| e.uri == u) {
+            return Some((e.text.clone(), Some((*d, e.version))));
+        }
+        crate::load::load_simple(self.fs.as_ref(), path, None)
+            .ok()
+            .filter(|l| l.roundtrip_error.is_none())
+            .map(|l| (l.text, None))
+    }
+
+    /// 答えを Core の形にする。
+    fn convert(&self, p: &Pending, result: &Value) -> LspAnswer {
+        let enc = self
+            .servers
+            .get(&p.server)
+            .and_then(|s| s.caps.as_ref())
+            .map_or(evo_lsp::PosEncoding::Utf16, |c| c.encoding);
+        let byte = |t: &Text, r: &evo_lsp::Range| {
+            let s = evo_lsp::pos::from_lsp(t, r.start, enc);
+            let e = evo_lsp::pos::from_lsp(t, r.end, enc).max(s);
+            s..e
+        };
+        let line_text =
+            |t: &Text, line: usize| t.slice_to_string(t.line_start(line)..t.line_end(line));
+        match &p.kind {
+            LspQuery::Completion { .. } => {
+                let (entries, incomplete) = protocol::parse_completion(result);
+                let head = word_start(&p.text, p.pos);
+                let items = entries
+                    .into_iter()
+                    .map(|c| CompletionItem {
+                        range: match &c.edit.0 {
+                            Some(r) => byte(&p.text, r),
+                            None => head.clone(),
+                        },
+                        insert: c.edit.1,
+                        extra: c
+                            .additional
+                            .iter()
+                            .map(|(r, s)| (byte(&p.text, r), s.clone()))
+                            .collect(),
+                        label: c.label,
+                        detail: c.detail,
+                        filter: c.filter,
+                    })
+                    .collect();
+                LspAnswer::Completion { items, incomplete }
+            }
+            LspQuery::Hover => LspAnswer::Hover(protocol::parse_hover(result)),
+            LspQuery::Definition | LspQuery::References => {
+                let mut out = Vec::new();
+                let mut cache: HashMap<PathBuf, Option<Text>> = HashMap::new();
+                for (u, r) in protocol::parse_locations(result) {
+                    let Some(path) = uri::uri_to_path(&u) else {
+                        continue;
+                    };
+                    let t = cache
+                        .entry(path.clone())
+                        .or_insert_with(|| self.text_of(&path).map(|x| x.0))
+                        .clone();
+                    let (line, column, preview) = match &t {
+                        Some(t) => {
+                            let b = evo_lsp::pos::from_lsp(t, r.start, enc);
+                            let line = t.line_of(b);
+                            (line, b - t.line_start(line), line_text(t, line))
+                        }
+                        None => (r.start.line as usize, 0, String::new()),
+                    };
+                    out.push(LspLocation {
+                        path,
+                        line,
+                        column,
+                        preview,
+                    });
+                }
+                LspAnswer::Locations(out)
+            }
+            LspQuery::Rename(_) => match protocol::parse_workspace_edit(result) {
+                Err(protocol::EditError::FileOperation) => {
+                    LspAnswer::Failed("file operations are not supported".into())
+                }
+                Err(protocol::EditError::Invalid) => {
+                    LspAnswer::Failed("invalid workspace edit".into())
+                }
+                Ok(files) => {
+                    let mut out = Vec::new();
+                    for (u, edits) in files {
+                        let Some(path) = uri::uri_to_path(&u) else {
+                            continue;
+                        };
+                        let Some((t, doc)) = self.text_of(&path) else {
+                            return LspAnswer::Failed(format!("cannot read {}", path.display()));
+                        };
+                        let mut list: Vec<LspTextEdit> = edits
+                            .iter()
+                            .map(|(r, s)| {
+                                let range = byte(&t, r);
+                                let line = t.line_of(range.start);
+                                LspTextEdit {
+                                    column: range.start - t.line_start(line),
+                                    old: t.slice_to_string(range.clone()),
+                                    range,
+                                    text: s.clone(),
+                                    line,
+                                    before: line_text(&t, line),
+                                    after: String::new(),
+                                }
+                            })
+                            .collect();
+                        list.sort_by_key(|e| e.range.start);
+                        if list.windows(2).any(|w| w[0].range.end > w[1].range.start) {
+                            return LspAnswer::Failed("overlapping edits".into());
+                        }
+                        fill_after(&t, &mut list);
+                        out.push(LspFileEdit {
+                            path,
+                            doc,
+                            edits: list,
+                        });
+                    }
+                    LspAnswer::Rename(out)
+                }
+            },
         }
     }
 
@@ -383,10 +604,7 @@ impl Manager {
             Some((false, LspServerState::Starting)) => self.start(id),
             Some((true, LspServerState::Running)) => {
                 self.did_open(o.doc);
-                self.emit(LspEvent::State {
-                    docs: vec![o.doc],
-                    state: LspServerState::Running,
-                });
+                self.emit_state(id);
             }
             Some((_, state)) => self.emit(LspEvent::State {
                 docs: vec![o.doc],
@@ -445,12 +663,30 @@ impl Manager {
             .filter(|(_, e)| e.server == id)
             .map(|(d, _)| *d)
             .collect();
-        if !docs.is_empty() {
-            self.emit(LspEvent::State {
-                docs,
-                state: s.state,
+        if docs.is_empty() {
+            return;
+        }
+        if s.state == LspServerState::Running
+            && let Some(c) = &s.caps
+        {
+            let chars: Vec<char> = c
+                .triggers
+                .iter()
+                .filter_map(|t| {
+                    let mut it = t.chars();
+                    let ch = it.next()?;
+                    it.next().is_none().then_some(ch)
+                })
+                .collect();
+            self.emit(LspEvent::Triggers {
+                docs: docs.clone(),
+                chars,
             });
         }
+        self.emit(LspEvent::State {
+            docs,
+            state: s.state,
+        });
     }
 
     fn did_open(&mut self, doc: DocId) {
@@ -470,6 +706,21 @@ impl Manager {
     fn incoming(&mut self, id: u64, m: Incoming) {
         match m {
             Incoming::Response { id: rid, result } => {
+                if let Some(i) = self
+                    .pending
+                    .iter()
+                    .position(|p| p.server == id && p.rpc == rid)
+                {
+                    let p = self.pending.remove(i);
+                    let answer = match &result {
+                        Ok(v) => self.convert(&p, v),
+                        // 取り消した問い合わせ
+                        Err(e) if e.code == -32800 => return,
+                        Err(e) => LspAnswer::Failed(e.message.clone()),
+                    };
+                    self.answer(p.query, answer);
+                    return;
+                }
                 let Some(s) = self.servers.get_mut(&id) else {
                     return;
                 };
@@ -616,6 +867,51 @@ impl Manager {
         // 残っているものは Connection を捨てるときに止まる
         drop(conns);
         self.servers.clear();
+    }
+}
+
+/// カーソルの前の単語の範囲 (補完の候補に範囲がないとき)。
+fn word_start(t: &Text, pos: usize) -> std::ops::Range<usize> {
+    let pos = pos.min(t.len_bytes());
+    let line_start = t.line_start(t.line_of(pos));
+    let before = t.slice_to_string(line_start..pos);
+    let n: usize = before
+        .chars()
+        .rev()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .map(char::len_utf8)
+        .sum();
+    pos - n..pos
+}
+
+/// 置き換えた後の行の中身を求める (同じ行の編集はまとめて当てる)。
+fn fill_after(t: &Text, list: &mut [LspTextEdit]) {
+    let mut i = 0;
+    while i < list.len() {
+        let line = list[i].line;
+        let start = t.line_start(line);
+        let end = t.line_end(line);
+        let mut j = i;
+        while j < list.len() && list[j].line == line {
+            j += 1;
+        }
+        let mut after = String::new();
+        let mut at = start;
+        for e in &list[i..j] {
+            let s = e.range.start.max(at);
+            after.push_str(&t.slice_to_string(at..s));
+            after.push_str(&e.text);
+            at = e.range.end.max(s);
+        }
+        if at < end {
+            after.push_str(&t.slice_to_string(at..end));
+        }
+        // 改行を含む置き換えは1行目だけ見せる
+        let after = after.lines().next().unwrap_or_default().to_string();
+        for e in &mut list[i..j] {
+            e.after = after.clone();
+        }
+        i = j;
     }
 }
 

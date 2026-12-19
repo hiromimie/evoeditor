@@ -32,6 +32,10 @@ pub enum Context {
     Changes,
     /// コミットのメッセージの文書 (`editor` の中の文脈。v0.4)
     Commit,
+    /// 補完の一覧 (`editor` の中の文脈。v0.5)
+    Completion,
+    /// ホバー (`editor` の中の文脈。v0.5)
+    Hover,
 }
 
 impl Context {
@@ -47,6 +51,8 @@ impl Context {
             "results" => Some(Context::Results),
             "changes" => Some(Context::Changes),
             "commit" => Some(Context::Commit),
+            "completion" => Some(Context::Completion),
+            "hover" => Some(Context::Hover),
             "tree" => Some(Context::Tree),
             _ => None,
         }
@@ -64,6 +70,8 @@ impl Context {
             Context::Results => "results",
             Context::Changes => "changes",
             Context::Commit => "commit",
+            Context::Completion => "completion",
+            Context::Hover => "hover",
             Context::Tree => "tree",
         }
     }
@@ -415,6 +423,19 @@ const BUILTINS: &[Builtin] = &[
     ("lsp.status", None, None, true),
     ("lsp.restart", None, None, true),
     ("lsp.stop", None, None, true),
+    ("lsp.complete", Some(ME), None, true),
+    ("lsp.hover", Some(MV), None, true),
+    ("lsp.goto_definition", Some(MV), None, true),
+    ("lsp.references", Some(MV), None, true),
+    ("lsp.rename", Some(ME), None, true),
+    ("cursor.back", Some(MV), None, true),
+    // 補完の一覧とホバーの中の操作 (一覧には出さない)
+    ("lsp.completion_next", None, None, false),
+    ("lsp.completion_previous", None, None, false),
+    ("lsp.completion_accept", None, None, false),
+    ("lsp.popup_close", None, None, false),
+    ("lsp.hover_page_down", None, None, false),
+    ("lsp.hover_page_up", None, None, false),
     ("github.sign_in", Some(MF), None, true),
     ("github.sign_out", Some(MF), None, true),
     ("github.status", None, None, true),
@@ -550,6 +571,20 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     ),
     (Context::Editor, "f8", "lsp.next_diagnostic"),
     (Context::Editor, "shift+f8", "lsp.previous_diagnostic"),
+    (Context::Editor, "ctrl+space", "lsp.complete"),
+    (Context::Editor, "ctrl+k", "lsp.hover"),
+    (Context::Editor, "f12", "lsp.goto_definition"),
+    (Context::Editor, "shift+f12", "lsp.references"),
+    (Context::Editor, "f2", "lsp.rename"),
+    (Context::Editor, "alt+left", "cursor.back"),
+    (Context::Completion, "down", "lsp.completion_next"),
+    (Context::Completion, "up", "lsp.completion_previous"),
+    (Context::Completion, "enter", "lsp.completion_accept"),
+    (Context::Completion, "tab", "lsp.completion_accept"),
+    (Context::Completion, "esc", "lsp.popup_close"),
+    (Context::Hover, "pagedown", "lsp.hover_page_down"),
+    (Context::Hover, "pageup", "lsp.hover_page_up"),
+    (Context::Hover, "esc", "lsp.popup_close"),
     (Context::Editor, "ctrl+alt+up", "cursor.add_above"),
     (Context::Editor, "ctrl+alt+down", "cursor.add_below"),
     (Context::Editor, "ctrl+c", "edit.copy"),

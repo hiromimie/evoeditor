@@ -127,6 +127,8 @@ pub(crate) enum JobPurpose {
     Update,
     /// GitHub のサインイン (v0.5。06 §6.10)
     Github,
+    /// 名前の変更 (開いている文書の分の結果。v0.5。04 §11.3)
+    LspRename(Box<crate::jobs::ReplaceSummary>),
 }
 
 /// 保存に成功したときの続き。
@@ -157,6 +159,8 @@ pub(crate) enum TimerPurpose {
     GitChanged,
     /// 起動のときに更新を調べる (v0.5。06 §6.9)
     UpdateCheck,
+    /// 名前の途中の入力の後に補完を求める (v0.5。04 §11.3)
+    LspComplete,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -239,6 +243,8 @@ pub struct Core {
     pub(crate) github: crate::github::GithubState,
     /// 言語サーバー (v0.5)
     pub(crate) lsp: crate::lsp::LspCoreState,
+    /// 言語サーバーへの問い合わせ (v0.5)
+    pub(crate) q: crate::lspquery::QueryState,
 }
 
 impl Core {
@@ -276,6 +282,7 @@ impl Core {
             update: Default::default(),
             github: Default::default(),
             lsp: Default::default(),
+            q: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -669,11 +676,19 @@ impl Core {
                 let git_ctx = (ctx == Context::Editor)
                     .then(|| self.git_context())
                     .flatten();
+                // 補完の一覧とホバーの文脈 (v0.5。05 §2.9)
+                let popup_ctx = (ctx == Context::Editor)
+                    .then(|| self.popup_context())
+                    .flatten();
                 // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
                 let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
-                let bound = in_diff
-                    .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
-                    .flatten()
+                let bound = popup_ctx
+                    .and_then(|p| self.keymap.resolve(p, &chord).cloned())
+                    .or_else(|| {
+                        in_diff
+                            .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
+                            .flatten()
+                    })
                     .or_else(|| {
                         in_results
                             .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
@@ -738,13 +753,16 @@ impl Core {
             | Context::Diff
             | Context::Results
             | Context::Changes
-            | Context::Commit => {
+            | Context::Commit
+            | Context::Completion
+            | Context::Hover => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
                     self.diff_edit(env, false, |c| c.insert_typed(&s, env));
                 } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
+                    self.lsp_typed(c, env);
                 } else {
                     self.read_only_notice();
                 }
@@ -1256,6 +1274,7 @@ impl Core {
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
             TimerPurpose::GitChanged => self.git_changed(),
             TimerPurpose::UpdateCheck => self.update_check(true),
+            TimerPurpose::LspComplete => self.lsp_auto_timer(),
         }
     }
 
@@ -1277,7 +1296,7 @@ impl Core {
 
     fn handle_service(&mut self, e: ServiceEvent, env: &Env<'_>) {
         match e {
-            ServiceEvent::Lsp(e) => self.lsp_event(e),
+            ServiceEvent::Lsp(e) => self.lsp_event(e, env),
             ServiceEvent::JobDone {
                 id,
                 doc,

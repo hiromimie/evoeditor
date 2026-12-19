@@ -107,6 +107,122 @@ pub enum LspRequest {
     Stop(Option<DocId>),
     /// 終える (`shutdown` と `exit` を送り、1秒で終わらなければ止める)
     Shutdown,
+    /// 位置について尋ねる (補完、ホバー、定義、参照、名前の変更。04 §11.3)。
+    /// 答えは `LspEvent::Answer` で返す
+    Query {
+        /// 問い合わせの番号 (Core が決める)
+        id: u64,
+        /// 文書
+        doc: DocId,
+        /// 版番号 (この版の本文の位置)
+        version: u64,
+        /// 位置 (本文のバイト)
+        pos: usize,
+        /// 何を尋ねるか
+        kind: LspQuery,
+    },
+    /// 問い合わせを取り消す (`$/cancelRequest`)
+    Cancel(u64),
+}
+
+/// 位置について尋ねること (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LspQuery {
+    /// 補完 (`trigger` は区切りの文字で求めたとき)
+    Completion {
+        /// 区切りの文字
+        trigger: Option<char>,
+    },
+    /// ホバー
+    Hover,
+    /// 定義へ移動
+    Definition,
+    /// 参照
+    References,
+    /// 名前の変更 (新しい名前)
+    Rename(String),
+}
+
+/// 補完の候補 (v0.5。位置は本文のバイト)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// 見出し
+    pub label: String,
+    /// 補足 (型など)
+    pub detail: Option<String>,
+    /// 絞り込みに使う文字列
+    pub filter: String,
+    /// 置き換える範囲 (問い合わせた版の本文)
+    pub range: std::ops::Range<usize>,
+    /// 入れる文字列
+    pub insert: String,
+    /// ほかの所の編集 (use 文の追加など)
+    pub extra: Vec<(std::ops::Range<usize>, String)>,
+}
+
+/// 定義と参照の行き先 (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspLocation {
+    /// パス
+    pub path: PathBuf,
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 行の中身 (読めなければ空)
+    pub preview: String,
+}
+
+/// 名前の変更の、1つのファイルの編集 (v0.5。位置は本文のバイト)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspFileEdit {
+    /// パス
+    pub path: PathBuf,
+    /// 開いている文書 (その版の本文の位置)。`None` ならファイルの中身の位置
+    pub doc: Option<(DocId, u64)>,
+    /// 編集 (位置の順、重ならない)。行の番号と、置き換える前の行の中身も持つ
+    pub edits: Vec<LspTextEdit>,
+}
+
+/// 1つの置き換え (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspTextEdit {
+    /// 範囲
+    pub range: std::ops::Range<usize>,
+    /// 新しい文字列
+    pub text: String,
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 置き換える前の範囲の中身 (当てる前に確かめる)
+    pub old: String,
+    /// 置き換える前の行の中身
+    pub before: String,
+    /// 置き換えた後の行の中身
+    pub after: String,
+}
+
+/// 問い合わせの答え (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LspAnswer {
+    /// 補完の候補 (`incomplete` なら入力を続けたら尋ね直す)
+    Completion {
+        /// 候補
+        items: Vec<CompletionItem>,
+        /// 一覧が途中か
+        incomplete: bool,
+    },
+    /// ホバーの文 (なければ `None`)
+    Hover(Option<String>),
+    /// 行き先
+    Locations(Vec<LspLocation>),
+    /// 名前の変更の編集
+    Rename(Vec<LspFileEdit>),
+    /// 言語サーバーができない、つながっていない
+    Unsupported,
+    /// 失敗した (言語サーバーの文)
+    Failed(String),
 }
 
 /// 文書を言語サーバーに渡す依頼 (v0.5。04 §11.1)。
@@ -212,6 +328,20 @@ pub enum LspEvent {
     Status(Vec<LspServerInfo>),
     /// この文書の言語の言語サーバーがない (組み込みの表にも設定にもない)。渡すのをやめる
     Detached(DocId),
+    /// 問い合わせの答え
+    Answer {
+        /// 問い合わせの番号
+        id: u64,
+        /// 答え
+        answer: LspAnswer,
+    },
+    /// 補完を求める区切りの文字 (言語サーバーが動き始めたとき)
+    Triggers {
+        /// 文書
+        docs: Vec<DocId>,
+        /// 区切りの文字
+        chars: Vec<char>,
+    },
 }
 
 /// 構文の色付けのスレッドへの依頼 (04 §9.2)。
@@ -581,6 +711,17 @@ pub struct ProjectReplace {
     pub default_eol: Eol,
     /// ローカルの履歴に写す上限 (写さないなら `None`)
     pub history: Option<HistoryLimits>,
+    /// 範囲を決めた置き換え (名前の変更。v0.5)。ファイルごとに、範囲、元の中身、新しい文字列
+    pub exact: Vec<ExactEdits>,
+}
+
+/// 1つのファイルの、範囲を決めた置き換え (名前の変更。v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactEdits {
+    /// パス
+    pub path: PathBuf,
+    /// 置き換え (範囲はファイルの中身のバイト、元の中身、新しい文字列。位置の順、重ならない)
+    pub edits: Vec<(std::ops::Range<usize>, String, String)>,
 }
 
 /// プロジェクト全体の置換で飛ばした理由。

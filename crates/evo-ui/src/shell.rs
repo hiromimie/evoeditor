@@ -135,6 +135,64 @@ pub struct ShellModel {
     pub help: Option<HelpModel>,
     /// ファイルツリー (v0.3。出していなければ `None`。05 §2.7)
     pub tree: Option<TreeModel>,
+    /// 浮かぶ要素 (補完の一覧、ホバー。v0.5。05 §2.9)
+    pub popup: Option<PopupModel>,
+}
+
+/// 浮かぶ要素 (v0.5。05 §2.9)。ビューの主カーソルの下 (入らなければ上) に出す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PopupModel {
+    /// 出すビュー
+    pub view: ViewId,
+    /// 中身
+    pub kind: PopupKind,
+}
+
+/// 浮かぶ要素の中身。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PopupKind {
+    /// 補完の一覧 (見えている行だけ)
+    List {
+        /// 見えている候補 (`first` 番目から)
+        items: Vec<PopupItem>,
+        /// 選んでいる候補の番号 (すべての中の)
+        selected: usize,
+        /// 最初の行の番号
+        first: usize,
+        /// 候補の数 (すべて)
+        total: usize,
+    },
+    /// ホバーの文 (見えている行だけ)
+    Text {
+        /// 見えている行 (`first` 番目から)
+        lines: Vec<PopupLine>,
+        /// 最初の行の番号
+        first: usize,
+        /// 行の数 (すべて)
+        total: usize,
+    },
+}
+
+/// 補完の候補の1行 (制御文字を除いた後のもの)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PopupItem {
+    /// 見出し
+    pub label: String,
+    /// 補足 (型など)
+    pub detail: Option<String>,
+}
+
+/// ホバーの1行 (制御文字を除いた後のもの)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PopupLine {
+    /// 中身
+    pub text: String,
+    /// コードの囲みの中か
+    pub code: bool,
 }
 
 /// ファイルツリー (05 §2.7、§7.1)。

@@ -538,6 +538,8 @@ v0.5 で足すコマンドとキー (**確定**。ADR-0068〜ADR-0071。キー�
 | 参照 | Shift+F12 | `lsp.references` | |
 | ホバー | Ctrl+K | `lsp.hover` | |
 | 名前の変更 | F2 | `lsp.rename` | ツリーの中の F2 は今までどおり `tree.rename` |
+| 補完の一覧の中 | ↑、↓、Enter、Tab、Esc | `lsp.completion_previous`、`lsp.completion_next`、`lsp.completion_accept`、`lsp.popup_close` | 文脈 `completion` (一覧を出している間だけ。割り当てがなければ `editor` で解決する) |
+| ホバーの中 | PageUp、PageDown、Esc | `lsp.hover_page_up`、`lsp.hover_page_down`、`lsp.popup_close` | 文脈 `hover` (同上。v0.5 の実装で決めた) |
 | 次の診断、前の診断 | F8、Shift+F8 | `lsp.next_diagnostic`、`lsp.previous_diagnostic` | |
 | 診断の一覧、言語サーバーの状態、起こし直し、止める | なし | `lsp.diagnostics`、`lsp.status`、`lsp.restart`、`lsp.stop` | |
 | fetch、push、止める | なし | `git.fetch`、`git.push`、`git.cancel` | |
@@ -762,6 +764,7 @@ inherits = "default"
 | `ui.choice.selected` | 確認の選んでいる選択肢 | `ui.menu.selected` と同じ |
 | `ui.notice.error`、`ui.notice.warning` | 知らせと確認の見出し | `#de8686`、`#d6b56e` |
 | `ui.scrollbar`、`ui.scrollbar.thumb` | 縦のスクロールバーの溝とつまみ (§4.7) | `#2a2633` (背景)、`#4a3d66` (背景) |
+| `ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code` | 補完の一覧とホバー (§2.9)、選んでいる候補、候補の補足、ホバーのコードの囲みの行 (v0.5) | `ui.menu` と同じ、`#9a93a8` / `#2d2838`、`#b7a6d6` / `#2d2838` |
 | `ui.cursor.secondary` | 主でないカーソルのある文字 (v0.5。04 §2.2)。`terminal` では反転 | `#221f2b` (前景)、`#a99bd0` (背景) |
 
 装飾と構文の色も、`default` では次のようにする。書いていない名前は、上の階層か §5.1 の見た目になる。

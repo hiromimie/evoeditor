@@ -13,6 +13,7 @@ struct Rig {
     h: LspHandle,
     rx: Receiver<ServiceEvent>,
     server: FakeLanguageServer,
+    fs: FakeFs,
 }
 
 fn rig(server: FakeLanguageServer, found: bool) -> Rig {
@@ -26,11 +27,11 @@ fn rig(server: FakeLanguageServer, found: bool) -> Rig {
     let h = LspHandle::spawn(
         Arc::new(server.clone()),
         resolve,
-        Arc::new(fs),
+        Arc::new(fs.clone()),
         tx,
         Arc::new(|| {}),
     );
-    Rig { h, rx, server }
+    Rig { h, rx, server, fs }
 }
 
 fn next(rx: &Receiver<ServiceEvent>, f: impl Fn(&LspEvent) -> bool) -> LspEvent {
@@ -232,4 +233,126 @@ fn crashed_server_is_restarted_up_to_the_limit() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].crashes, 4);
     assert_eq!(list[0].state, LspServerState::Running);
+}
+
+fn answer(rx: &Receiver<ServiceEvent>, id: u64) -> LspAnswer {
+    match next(
+        rx,
+        |e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id),
+    ) {
+        LspEvent::Answer { answer, .. } => answer,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn queries_are_answered_in_byte_positions() {
+    let other = root().join("src").join("lib.rs");
+    let other_uri = evo_lsp::uri::path_to_uri(&other);
+    let server = FakeLanguageServer::standard(move |m| {
+        let id = m["id"].clone();
+        let uri = m["params"]["textDocument"]["uri"].clone();
+        let r = |l: u32, a: u32, b: u32| json!({"start": {"line": l, "character": a}, "end": {"line": l, "character": b}});
+        let result = match m.get("method").and_then(Value::as_str) {
+            Some("textDocument/completion") => json!({"isIncomplete": true, "items": [
+                {"label": "foo_bar", "detail": "fn()", "insertTextFormat": 2,
+                 "textEdit": {"range": r(1, 1, 3), "newText": "foo_bar($1)"},
+                 "additionalTextEdits": [{"range": r(0, 0, 0), "newText": "use x;\n"}]},
+                {"label": "fob"}]}),
+            Some("textDocument/hover") => {
+                json!({"contents": {"kind": "markdown", "value": "```rust\nfn a()\n```"}})
+            }
+            Some("textDocument/definition") => {
+                json!([{"uri": other_uri.clone(), "range": r(1, 3, 4)}])
+            }
+            Some("textDocument/references") => json!([
+                {"uri": uri.clone(), "range": r(1, 1, 3)},
+                {"uri": other_uri.clone(), "range": r(0, 0, 1)}]),
+            Some("textDocument/rename") => json!({"changes": {
+                uri.as_str().unwrap_or_default(): [{"range": r(1, 1, 3), "newText": "zz"}],
+                other_uri.as_str(): [{"range": r(1, 3, 4), "newText": "zz"},
+                                     {"range": r(0, 0, 1), "newText": "zz"}]}}),
+            _ => return Some(Vec::new()),
+        };
+        Some(vec![json!({"jsonrpc": "2.0", "id": id, "result": result})])
+    });
+    let r = rig(server, true);
+    r.fs.put(&other, "a\nfn x() {}\n".as_bytes());
+    // 「あ」は UTF-16 で1文字、UTF-8 で3バイト
+    r.h.send(LspRequest::Open(Box::new(open("fn\nあfo\n"))));
+    let e = next(&r.rx, |e| matches!(e, LspEvent::Triggers { .. }));
+    assert_eq!(
+        e,
+        LspEvent::Triggers {
+            docs: vec![DocId(1)],
+            chars: vec!['.']
+        }
+    );
+    let ask = |id: u64, kind: LspQuery| {
+        r.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos: 8,
+            kind,
+        });
+    };
+    ask(1, LspQuery::Completion { trigger: None });
+    let LspAnswer::Completion { items, incomplete } = answer(&r.rx, 1) else {
+        panic!("補完の答え");
+    };
+    assert!(incomplete);
+    // 並びは sortText (なければ見出し) の順
+    assert_eq!(items[0].label, "fob");
+    let items = [items[1].clone(), items[0].clone()];
+    assert_eq!(items[0].range, 6..8);
+    // スニペットの印は除く
+    assert_eq!(items[0].insert, "foo_bar()");
+    assert_eq!(items[0].extra, vec![(0..0, "use x;\n".to_string())]);
+    // 範囲のない候補は、カーソルの前の名前を置き換える (「あ」も名前の文字)
+    assert_eq!(items[1].range, 3..8);
+    let ctx = &r.server.received_method("textDocument/completion")[0]["params"]["context"];
+    assert_eq!(ctx["triggerKind"], 1);
+    ask(2, LspQuery::Hover);
+    assert_eq!(
+        answer(&r.rx, 2),
+        LspAnswer::Hover(Some("```rust\nfn a()\n```".into()))
+    );
+    ask(3, LspQuery::Definition);
+    assert_eq!(
+        answer(&r.rx, 3),
+        LspAnswer::Locations(vec![LspLocation {
+            path: other.clone(),
+            line: 1,
+            column: 3,
+            preview: "fn x() {}".into(),
+        }])
+    );
+    ask(4, LspQuery::References);
+    let LspAnswer::Locations(list) = answer(&r.rx, 4) else {
+        panic!("参照の答え");
+    };
+    assert_eq!(list.len(), 2);
+    assert_eq!((list[0].line, list[0].column), (1, 3));
+    assert_eq!(list[0].preview, "あfo");
+    ask(5, LspQuery::Rename("zz".into()));
+    let LspAnswer::Rename(mut files) = answer(&r.rx, 5) else {
+        panic!("名前の変更の答え");
+    };
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let lib = &files[0];
+    assert_eq!(lib.path, other);
+    assert_eq!(lib.doc, None);
+    assert_eq!(lib.edits.len(), 2);
+    assert_eq!(lib.edits[0].range, 0..1);
+    assert_eq!(lib.edits[0].old, "a");
+    assert_eq!(lib.edits[1].range, 5..6);
+    assert_eq!(lib.edits[1].before, "fn x() {}");
+    assert_eq!(lib.edits[1].after, "fn zz() {}");
+    let main = &files[1];
+    assert_eq!(main.doc, Some((DocId(1), 1)));
+    assert_eq!(main.edits[0].range, 6..8);
+    assert_eq!(main.edits[0].after, "あzz");
+    // 取り消し
+    r.h.send(LspRequest::Cancel(9));
 }

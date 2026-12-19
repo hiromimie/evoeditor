@@ -20,7 +20,8 @@ pub use message::{Message, MessageArg, Notice, Severity};
 pub use shell::{
     ConfirmModel, DriveKind, GitMark, HelpModel, HelpRow, InputField, InputKind, InputModel,
     InputToggle, MenuGroup, MenuItem, MenuModel, PaletteItem, PaletteModel, PaneId, PaneModel,
-    ShellModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRow, TreeRowKind,
+    PopupItem, PopupKind, PopupLine, PopupModel, ShellModel, SplitDir, SplitModel, StatusItem,
+    TabModel, TreeModel, TreeRow, TreeRowKind,
 };
 pub use value::Value;
 pub use view::{

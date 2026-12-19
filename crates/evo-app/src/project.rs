@@ -197,14 +197,18 @@ fn preview(text: &Text, line: usize, column: usize) -> String {
 /// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8。ADR-0065)。
 /// 文字コード、BOM、改行は開いたときのまま保ち、保存は今の手順 (04 §5.1) で行う。
 pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -> JobOutcome {
-    use evo_core::jobs::{ReplaceSkip, ReplaceSummary, SaveFailKind, SaveRequest};
+    use evo_core::jobs::{ReplaceSkip, ReplaceSummary};
     let fs = env.fs.as_ref();
     let mut sum = ReplaceSummary::default();
-    let searcher = match p.query.compile(p.cache_bytes) {
-        Ok(s) => s,
-        Err(_) => return JobOutcome::Replaced(sum),
+    let searcher = match (p.files.is_empty(), p.query.compile(p.cache_bytes)) {
+        (true, _) => None,
+        (false, Ok(s)) => Some(s),
+        (false, Err(_)) => return JobOutcome::Replaced(sum),
     };
-    for (path, lines) in &p.files {
+    for (path, lines) in p.files.iter().filter(|_| searcher.is_some()) {
+        let Some(searcher) = &searcher else {
+            break;
+        };
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -224,44 +228,85 @@ pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -
         };
         let mut text = l.text.clone();
         cs.apply(&mut text);
-        let req = SaveRequest {
-            path: path.clone(),
-            text,
-            encoding: l.encoding,
-            bom: l.bom,
-            record: Some(l.record),
-            overwrite_external: false,
-            recreate_missing: false,
-            clear_readonly: false,
-            replace_existing: false,
-            history: p.history,
+        save_replaced(env, p.history, path, &l, text, n, &mut sum);
+    }
+    // 範囲を決めた置き換え (名前の変更。v0.5)。範囲の中身が変わっていたら飛ばす
+    for ex in &p.exact {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let l = match load_simple(fs, &ex.path, None) {
+            Ok(l) if l.roundtrip_error.is_none() => l,
+            _ => {
+                sum.skipped.push((ex.path.clone(), ReplaceSkip::Unreadable));
+                continue;
+            }
         };
-        // 表せない文字は、履歴に写す前に確かめる
-        if matches!(req.encoding, evo_core::encoding::TextEncoding::Legacy(_))
-            && evo_core::chars::find_unencodable_from(&req.text, req.encoding, 0, &|| false)
-                .is_some()
-        {
-            sum.skipped.push((path.clone(), ReplaceSkip::Unencodable));
+        let Some(cs) = evo_core::edits::checked_change(
+            &l.text,
+            evo_text::Origin::Lsp,
+            ex.edits
+                .iter()
+                .map(|(r, old, new)| (r.clone(), old.as_str(), new.as_str())),
+        ) else {
+            sum.skipped.push((ex.path.clone(), ReplaceSkip::Changed));
             continue;
-        }
-        if let Some(limits) = p.history {
-            let _ = crate::history::keep(fs, &env.history, path, limits, crate::history::now_ms());
-        }
-        match crate::save::save(fs, &req, &env.markers) {
-            Ok(_) => {
-                sum.files += 1;
-                sum.replaced += n;
-            }
-            Err(f) => {
-                let why = match f.kind {
-                    SaveFailKind::Unencodable(_) => ReplaceSkip::Unencodable,
-                    SaveFailKind::ReadOnlyFile => ReplaceSkip::ReadOnly,
-                    SaveFailKind::ExternalChanged => ReplaceSkip::Changed,
-                    _ => ReplaceSkip::Failed,
-                };
-                sum.skipped.push((path.clone(), why));
-            }
-        }
+        };
+        let mut text = l.text.clone();
+        cs.apply(&mut text);
+        save_replaced(env, p.history, &ex.path, &l, text, ex.edits.len(), &mut sum);
     }
     JobOutcome::Replaced(sum)
+}
+
+/// 置き換えた本文を保存の手順で書き、前の版をローカルの履歴に残す (ADR-0065)。
+fn save_replaced(
+    env: &JobEnv,
+    history: Option<evo_core::jobs::HistoryLimits>,
+    path: &std::path::Path,
+    l: &evo_core::jobs::Loaded,
+    text: evo_text::Text,
+    n: usize,
+    sum: &mut evo_core::jobs::ReplaceSummary,
+) {
+    use evo_core::jobs::{ReplaceSkip, SaveFailKind, SaveRequest};
+    let fs = env.fs.as_ref();
+    let req = SaveRequest {
+        path: path.to_path_buf(),
+        text,
+        encoding: l.encoding,
+        bom: l.bom,
+        record: Some(l.record),
+        overwrite_external: false,
+        recreate_missing: false,
+        clear_readonly: false,
+        replace_existing: false,
+        history,
+    };
+    // 表せない文字は、履歴に写す前に確かめる
+    if matches!(req.encoding, evo_core::encoding::TextEncoding::Legacy(_))
+        && evo_core::chars::find_unencodable_from(&req.text, req.encoding, 0, &|| false).is_some()
+    {
+        sum.skipped
+            .push((path.to_path_buf(), ReplaceSkip::Unencodable));
+        return;
+    }
+    if let Some(limits) = history {
+        let _ = crate::history::keep(fs, &env.history, path, limits, crate::history::now_ms());
+    }
+    match crate::save::save(fs, &req, &env.markers) {
+        Ok(_) => {
+            sum.files += 1;
+            sum.replaced += n;
+        }
+        Err(f) => {
+            let why = match f.kind {
+                SaveFailKind::Unencodable(_) => ReplaceSkip::Unencodable,
+                SaveFailKind::ReadOnlyFile => ReplaceSkip::ReadOnly,
+                SaveFailKind::ExternalChanged => ReplaceSkip::Changed,
+                _ => ReplaceSkip::Failed,
+            };
+            sum.skipped.push((path.to_path_buf(), why));
+        }
+    }
 }

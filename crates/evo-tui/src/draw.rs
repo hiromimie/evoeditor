@@ -3,8 +3,8 @@
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
     DriveKind, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId,
-    PaneModel, ScrollInfo, Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem,
-    TabModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    PaneModel, PopupKind, PopupModel, ScrollInfo, Segment, Severity, ShellModel, SplitDir,
+    SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1435,12 +1435,22 @@ pub fn draw(
 ) {
     // ツリーにフォーカスがあるときは、編集の区画のカーソルを出さない
     let in_tree = shell.tree.as_ref().is_some_and(|t| t.focused);
+    let mut popup_at = None;
     for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
         let focused = i == lay.focus && !in_tree;
         draw_view(scr, rect, vm, focused);
+        if focused && shell.popup.as_ref().is_some_and(|p| p.view == vm.view) {
+            popup_at = match scr.cursor {
+                CursorState::Bar(x, y) | CursorState::Block(x, y) => Some((rect.clone(), x, y)),
+                CursorState::Hidden => None,
+            };
+        }
         if let Some(p) = shell.panes.iter().find(|p| p.id == rect.pane) {
             draw_tabs(scr, tr, rect, p, focused);
         }
+    }
+    if let (Some(p), Some((rect, x, y))) = (&shell.popup, popup_at) {
+        draw_popup(scr, &rect, x, y, p);
     }
     if let (Some(t), Some((w, rows))) = (&shell.tree, lay.tree) {
         draw_tree(scr, tr, t, w, rows);
@@ -1470,6 +1480,110 @@ pub fn draw(
         draw_menu(scr, tr, m, lay.editor_rows);
     } else if let Some(p) = &shell.palette {
         draw_palette(scr, tr, p, lay.editor_rows);
+    }
+}
+
+/// 浮かぶ要素 (補完の一覧、ホバー。05 §2.9)。カーソルの下に、入らなければ上に出す。
+fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupModel) {
+    let base = ui(scr, "ui.popup", Style::reversed());
+    let picked = ui(scr, "ui.popup.selected", Style::default());
+    let detail = ui(scr, "ui.popup.detail", fg(Color::Gray));
+    let code = ui(scr, "ui.popup.code", fg(Color::Cyan));
+    // 中身の幅と行
+    let rows: Vec<(String, Option<String>, bool, bool)> = match &p.kind {
+        PopupKind::List {
+            items,
+            selected,
+            first,
+            ..
+        } => items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                (
+                    it.label.clone(),
+                    it.detail.clone(),
+                    first + i == *selected,
+                    false,
+                )
+            })
+            .collect(),
+        PopupKind::Text { lines, .. } => lines
+            .iter()
+            .map(|l| (l.text.clone(), None, false, l.code))
+            .collect(),
+    };
+    if rows.is_empty() {
+        return;
+    }
+    let max_w = match p.kind {
+        PopupKind::List { .. } => 60,
+        PopupKind::Text { .. } => 80,
+    }
+    .min(scr.width.saturating_sub(2))
+    .max(1);
+    let want = rows
+        .iter()
+        .map(|(l, d, _, _)| {
+            scr.text_width(l) + d.as_deref().map_or(0, |d| 2 + scr.text_width(d)) + 2
+        })
+        .max()
+        .unwrap_or(1);
+    // 下に続きがあることを示す印の分
+    let more = match &p.kind {
+        PopupKind::List { first, total, .. } | PopupKind::Text { first, total, .. } => {
+            first + rows.len() < *total || *first > 0
+        }
+    };
+    let w = (want + u16::from(more)).clamp(8.min(max_w), max_w);
+    let h = rows.len() as u16;
+    let top = rect.y;
+    let bottom = rect.y + rect.rows;
+    let y0 = if cy + 1 + h <= bottom {
+        cy + 1
+    } else if cy >= top + h {
+        cy - h
+    } else {
+        (cy + 1).min(bottom.saturating_sub(1))
+    };
+    let x0 = cx.min(scr.width.saturating_sub(w));
+    let x1 = x0 + w;
+    for (i, (label, det, sel, is_code)) in rows.iter().enumerate() {
+        let y = y0 + i as u16;
+        if y >= bottom || y >= scr.height {
+            break;
+        }
+        let st = if *sel {
+            picked
+        } else if *is_code {
+            code
+        } else {
+            base
+        };
+        scr.fill(y, x0, x1, if *sel { picked } else { base });
+        let end = scr.put_str(x0 + 1, y, label, st, x1.saturating_sub(1));
+        if let Some(d) = det {
+            let dw = scr.text_width(d);
+            let dx = x1.saturating_sub(1 + dw).max(end + 2);
+            if dx < x1.saturating_sub(1) {
+                let ds = if *sel { picked } else { detail };
+                scr.put_str(dx, y, d, ds, x1.saturating_sub(1));
+            }
+        }
+    }
+    if more {
+        let (first, total) = match &p.kind {
+            PopupKind::List { first, total, .. } | PopupKind::Text { first, total, .. } => {
+                (*first, *total)
+            }
+        };
+        if first > 0 {
+            scr.put_str(x1 - 1, y0, "▲", detail, x1);
+        }
+        if first + rows.len() < total {
+            let y = (y0 + h - 1).min(bottom.saturating_sub(1));
+            scr.put_str(x1 - 1, y, "▼", detail, x1);
+        }
     }
 }
 

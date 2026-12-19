@@ -963,5 +963,6 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         menu: menu_model(core),
         help: help_model(core),
         tree: core.tree_model(),
+        popup: core.lsp_popup(),
     }
 }

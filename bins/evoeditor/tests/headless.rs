@@ -1741,3 +1741,80 @@ fn language_server_diagnostics_are_drawn() {
     assert!(h.all().contains("bad name"), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn completion_popup_is_drawn_and_accepted() {
+    use evo_app::ui::Value;
+    use serde_json::json;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-complete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(dir.join("main.rs"), "fn main() {\n    pr\n}\n").unwrap();
+    let mut h = Harness::os(&base, 60, 12);
+    let server = evo_testkit::FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(|v| v.as_str()) == Some("textDocument/completion") {
+            return Some(vec![
+                json!({"jsonrpc": "2.0", "id": m["id"].clone(), "result": [
+                {"label": "println!", "detail": "macro", "insertText": "println!()"},
+                {"label": "print!", "detail": "macro"}]}),
+            ]);
+        }
+        Some(Vec::new())
+    });
+    h.app.set_lsp_spawner(
+        Arc::new(server.clone()),
+        Arc::new(|name: &str| Some(std::path::PathBuf::from("/bin").join(name))),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(dir.join("main.rs").to_string_lossy().as_ref()),
+        )]),
+    );
+    // 言語サーバーが動くまで待つ
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if server
+            .received()
+            .iter()
+            .any(|m| m["method"] == "textDocument/didOpen")
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::End, KeyMods::default());
+    let ctrl = KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char(' '), ctrl);
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.all().contains("println!") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    // カーソルの下の行に一覧を出す。補足は右に寄せる
+    assert!(h.row(2).contains("print!"), "{all}");
+    assert!(h.row(3).contains("println!"), "{all}");
+    assert!(h.row(2).contains("macro"), "{all}");
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.render();
+    assert!(h.row(1).contains("println!()"), "{}", h.all());
+    assert!(!h.row(2).contains("print!"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
