@@ -1,0 +1,363 @@
+//! ファイル名で開く (05 §3.2.3。ADR-0061)。
+//!
+//! コマンドパレットと同じ枠を使う。開いたときに、根の下のファイルの一覧を裏のジョブで集め、
+//! 打った文字であいまいに絞り込む。閉じたら一覧を捨てる (ADR-0039)。
+
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+
+use evo_ui::{Message, PaletteItem};
+
+use crate::core::{Core, Env, JobPurpose};
+use crate::fold::{fold, fold_with_map};
+use crate::jobs::{DocId, JobId, JobKind, JobOutcome, ListFiles};
+use crate::palette::PaletteState;
+use crate::sanitize::sanitize;
+
+/// 集めるファイルの数の上限。
+pub const FINDER_CAP: usize = 100_000;
+/// 候補として渡す数の上限 (画面に出るのは一部だけ)。
+const SHOWN: usize = 200;
+/// ファイル名の部分で一致しなかったときに足す点 (小さいほどよい)。
+const NOT_IN_NAME: u32 = 100;
+
+/// 一覧の1件。
+#[derive(Debug, Clone)]
+struct FileEntry {
+    /// 根からの相対のパス (表示用。OS の区切り)
+    rel: String,
+    /// 絞り込み用 (正規化して、区切りを `/` にしたもの)
+    key: Vec<char>,
+    /// `key` の中でファイル名が始まる位置
+    name_at: usize,
+}
+
+/// ファイル名で開くの状態 (パレットが持つ)。
+#[derive(Debug, Clone)]
+pub(crate) struct FinderState {
+    /// 集めるフォルダ
+    root: PathBuf,
+    /// 集めたファイル
+    files: Vec<FileEntry>,
+    /// 集めているジョブ
+    job: Option<JobId>,
+    /// 上限で打ち切った
+    capped: bool,
+}
+
+impl FileEntry {
+    fn new(rel: &Path) -> Self {
+        let rel = rel.to_string_lossy().into_owned();
+        let key: Vec<char> = fold(&rel)
+            .chars()
+            .map(|c| if c == '\\' { '/' } else { c })
+            .collect();
+        let name_at = key.iter().rposition(|c| *c == '/').map_or(0, |i| i + 1);
+        Self { rel, key, name_at }
+    }
+
+    /// ファイル名とフォルダ (表示用)。
+    fn split(&self) -> (&str, &str) {
+        match self.rel.rfind(['/', '\\']) {
+            Some(i) => (&self.rel[i + 1..], &self.rel[..i]),
+            None => (&self.rel, ""),
+        }
+    }
+}
+
+/// 1つの語を `hay[from..]` にあいまいに合わせる。点 (小さいほどよい) と一致した位置。
+fn match_token(tok: &[char], hay: &[char], from: usize) -> Option<(u32, Vec<usize>)> {
+    let first = *tok.first()?;
+    let mut best: Option<(u32, Vec<usize>)> = None;
+    let mut tried = 0;
+    for s in from..hay.len() {
+        if hay[s] != first {
+            continue;
+        }
+        tried += 1;
+        if tried > 16 {
+            break;
+        }
+        let mut pos = Vec::with_capacity(tok.len());
+        pos.push(s);
+        let mut at = s + 1;
+        let mut ok = true;
+        for &q in &tok[1..] {
+            match (at..hay.len()).find(|&i| hay[i] == q) {
+                Some(i) => {
+                    pos.push(i);
+                    at = i + 1;
+                }
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            break; // これより後ろから始めても合わない
+        }
+        let gaps: u32 = pos.windows(2).map(|w| (w[1] - w[0] - 1) as u32).sum();
+        let word_start = s == from || matches!(hay[s - 1], '/' | ' ' | '.' | '_' | '-');
+        let score = gaps * 4 + if word_start { 0 } else { 8 };
+        if best.as_ref().is_none_or(|(b, _)| score < *b) {
+            best = Some((score, pos));
+        }
+    }
+    best
+}
+
+/// 語の並びを1件に合わせる。点と、ファイル名の中で一致した位置 (`key` の位置)。
+fn match_entry(tokens: &[Vec<char>], e: &FileEntry) -> Option<(u32, Vec<usize>)> {
+    let mut total = 0;
+    let mut in_name = Vec::new();
+    for t in tokens {
+        if let Some((s, pos)) = match_token(t, &e.key, e.name_at) {
+            total += s;
+            in_name.extend(pos);
+        } else {
+            let (s, _) = match_token(t, &e.key, 0)?;
+            total += s + NOT_IN_NAME;
+        }
+    }
+    Some((total, in_name))
+}
+
+/// 入力を語に分ける (正規化し、区切りを `/` にする)。
+fn tokens(query: &str) -> Vec<Vec<char>> {
+    fold(query)
+        .split_whitespace()
+        .map(|w| w.chars().map(|c| if c == '\\' { '/' } else { c }).collect())
+        .collect()
+}
+
+impl Core {
+    /// `file.find`。開いていれば閉じる。
+    pub(crate) fn cmd_file_find(&mut self) {
+        if self.palette.as_ref().is_some_and(|p| p.finder.is_some()) {
+            self.close_palette();
+            return;
+        }
+        let root = self.tree_root().map(Path::to_path_buf).or_else(|| {
+            let d = self.main();
+            d.is_normal()
+                .then(|| d.path.as_ref()?.parent().map(Path::to_path_buf))
+                .flatten()
+        });
+        let Some(root) = root else {
+            self.info("notice-finder-no-folder");
+            return;
+        };
+        self.close_palette();
+        self.menu = None;
+        self.help = None;
+        let job = self.start_job(
+            DocId(0),
+            JobKind::ListFiles(Box::new(ListFiles {
+                root: root.clone(),
+                exclude: self.settings.tree_exclude.clone(),
+                cap: FINDER_CAP,
+            })),
+            JobPurpose::Finder,
+        );
+        self.palette = Some(PaletteState {
+            finder: Some(Box::new(FinderState {
+                root,
+                files: Vec::new(),
+                job: Some(job),
+                capped: false,
+            })),
+            ..PaletteState::default()
+        });
+        self.redraw = true;
+    }
+
+    /// パレットを閉じる (ファイルの一覧を集めていれば止める)。
+    pub(crate) fn close_palette(&mut self) {
+        if let Some(p) = self.palette.take()
+            && let Some(f) = p.finder
+            && let Some(j) = f.job
+        {
+            self.cancel_job(j);
+        }
+        self.redraw = true;
+    }
+
+    /// ファイルの一覧のジョブの途中の結果と終わり。
+    pub(crate) fn finder_outcome(&mut self, id: JobId, outcome: JobOutcome) {
+        let Some(f) = self
+            .palette
+            .as_mut()
+            .and_then(|p| p.finder.as_mut())
+            .filter(|f| f.job == Some(id))
+        else {
+            self.cancel_job(id);
+            return;
+        };
+        match outcome {
+            JobOutcome::FileList(batch) => {
+                f.files.extend(batch.iter().map(|p| FileEntry::new(p)));
+            }
+            JobOutcome::FileListDone(capped) => {
+                f.job = None;
+                f.capped = capped;
+                if capped {
+                    self.notify(evo_ui::Notice::info(
+                        Message::new("notice-finder-truncated").arg("count", FINDER_CAP as u64),
+                    ));
+                }
+            }
+            _ => {}
+        }
+        self.redraw = true;
+    }
+
+    /// 絞り込んだ候補の番号 (よい順) と、ファイル名の中で一致した位置。
+    fn finder_ranked(&self, p: &PaletteState) -> Vec<(usize, Vec<usize>)> {
+        let Some(f) = &p.finder else {
+            return Vec::new();
+        };
+        let toks = tokens(&p.query);
+        // 開いている文書と、この起動の間に開いたファイル
+        let recent = |e: &FileEntry| -> usize {
+            let path = f.root.join(&e.rel);
+            if let Some(i) = self.finder_recent.iter().position(|r| *r == path) {
+                return i;
+            }
+            if self
+                .docs
+                .values()
+                .any(|d| d.is_normal() && d.path.as_ref() == Some(&path))
+            {
+                return self.finder_recent.len();
+            }
+            usize::MAX
+        };
+        let mut found: Vec<(u32, usize, usize, Vec<usize>)> = Vec::new();
+        for (i, e) in f.files.iter().enumerate() {
+            let Some((score, pos)) = match_entry(&toks, e) else {
+                continue;
+            };
+            found.push((score, 0, i, pos));
+        }
+        // 点が同じものの中で、開いたもの、短いもの、名前の順
+        if toks.is_empty() {
+            for x in &mut found {
+                x.1 = recent(&f.files[x.2]);
+            }
+            found.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+        } else {
+            found.sort_by(|a, b| {
+                a.0.cmp(&b.0).then_with(|| {
+                    let (x, y) = (&f.files[a.2], &f.files[b.2]);
+                    x.rel
+                        .len()
+                        .cmp(&y.rel.len())
+                        .then_with(|| x.rel.cmp(&y.rel))
+                })
+            });
+            // 上位だけ、開いた新しさを優先する
+            let top = found.len().min(SHOWN);
+            for x in &mut found[..top] {
+                x.1 = recent(&f.files[x.2]);
+            }
+            found[..top].sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        }
+        found.truncate(SHOWN);
+        found.into_iter().map(|(_, _, i, pos)| (i, pos)).collect()
+    }
+
+    /// パレットの枠に渡す候補。
+    pub(crate) fn finder_items(&self, p: &PaletteState) -> Vec<PaletteItem> {
+        let Some(f) = &p.finder else {
+            return Vec::new();
+        };
+        self.finder_ranked(p)
+            .into_iter()
+            .map(|(i, pos)| {
+                let e = &f.files[i];
+                let (name, folder) = e.split();
+                // ファイル名の中の位置を、元の文字の番号に直す
+                let (_, map) = fold_with_map(name);
+                let matched = pos
+                    .iter()
+                    .filter_map(|k| k.checked_sub(e.name_at))
+                    .filter_map(|k| map.get(k).copied())
+                    .collect();
+                let folder = if folder.is_empty() {
+                    String::new()
+                } else {
+                    format!("{folder}{MAIN_SEPARATOR}")
+                };
+                PaletteItem {
+                    command: "file.open".into(),
+                    label: Message::new("finder-item").arg("name", sanitize(name)),
+                    category: Message::new("finder-folder").arg("folder", sanitize(&folder)),
+                    key: None,
+                    matched,
+                }
+            })
+            .collect()
+    }
+
+    /// 選んでいる候補を開く。
+    pub(crate) fn finder_accept(&mut self, p: PaletteState, env: &Env<'_>) {
+        let ranked = self.finder_ranked(&p);
+        let Some(f) = p.finder else {
+            return;
+        };
+        if let Some(j) = f.job {
+            self.cancel_job(j);
+        }
+        let Some((i, _)) = ranked.get(p.selected.min(ranked.len().saturating_sub(1))) else {
+            return;
+        };
+        let path = f.root.join(&f.files[*i].rel);
+        self.finder_recent.retain(|r| *r != path);
+        self.finder_recent.insert(0, path.clone());
+        self.finder_recent.truncate(50);
+        self.request_open(path, None, false, env);
+        self.redraw = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(s: &str) -> FileEntry {
+        FileEntry::new(Path::new(s))
+    }
+
+    #[test]
+    fn name_matches_come_first() {
+        let t = tokens("main");
+        let a = match_entry(&t, &entry("src/main.rs")).unwrap();
+        let b = match_entry(&t, &entry("main/lib.rs")).unwrap();
+        assert!(a.0 < b.0);
+        assert_eq!(a.1, vec![4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn tokens_and_separators() {
+        let t = tokens("src\\ma  rs");
+        assert_eq!(t.len(), 2);
+        assert!(match_entry(&t, &entry("src/main.rs")).is_some());
+        assert!(match_entry(&t, &entry("lib/main.rs")).is_none());
+    }
+
+    #[test]
+    fn width_and_kana_are_folded() {
+        let t = tokens("ﾒﾓ");
+        assert!(match_entry(&t, &entry("docs/めも.md")).is_some());
+        let t = tokens("ＲＥＡＤ");
+        assert!(match_entry(&t, &entry("README.md")).is_some());
+    }
+
+    #[test]
+    fn contiguous_is_better() {
+        let t = tokens("abc");
+        let a = match_entry(&t, &entry("abc.txt")).unwrap();
+        let b = match_entry(&t, &entry("a_b_c.txt")).unwrap();
+        assert!(a.0 < b.0);
+    }
+}

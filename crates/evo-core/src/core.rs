@@ -107,6 +107,8 @@ pub(crate) enum JobPurpose {
     WriteTrust,
     /// プロジェクト全体の検索 (04 §7.2)
     Project,
+    /// ファイル名で開くための一覧 (05 §3.2.3)
+    Finder,
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
@@ -179,6 +181,8 @@ pub struct Core {
     pub(crate) palette: Option<crate::palette::PaletteState>,
     /// パレットで使ったコマンド (新しい順。保存しない)
     pub(crate) palette_recent: Vec<String>,
+    /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
+    pub(crate) finder_recent: Vec<std::path::PathBuf>,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
     pub(crate) config_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
@@ -231,6 +235,7 @@ impl Core {
             help: None,
             palette: None,
             palette_recent: Vec::new(),
+            finder_recent: Vec::new(),
             config_dir: None,
             labels: Default::default(),
             notice: None,
@@ -1208,6 +1213,10 @@ impl Core {
                     self.project_outcome(id, outcome);
                     return;
                 }
+                if let JobPurpose::Finder = purpose {
+                    self.finder_outcome(id, outcome);
+                    return;
+                }
                 if let JobPurpose::DiffUpdate(vid, left_version) = purpose {
                     // 比べている間に変わっていたら捨てる (次のタイマーで比べ直す)
                     let fresh = self.docs.get(&doc).is_some_and(|d| d.version == version)
@@ -1234,11 +1243,11 @@ impl Core {
                 self.with_doc(doc, |c| c.job_done(id, doc, version, purpose, outcome, env));
                 self.redraw = true;
             }
-            ServiceEvent::Partial { id, outcome } => {
-                if matches!(self.jobs.get(&id), Some(JobPurpose::Project)) {
-                    self.project_outcome(id, outcome);
-                }
-            }
+            ServiceEvent::Partial { id, outcome } => match self.jobs.get(&id) {
+                Some(JobPurpose::Project) => self.project_outcome(id, outcome),
+                Some(JobPurpose::Finder) => self.finder_outcome(id, outcome),
+                _ => {}
+            },
             ServiceEvent::Progress {
                 id,
                 doc,

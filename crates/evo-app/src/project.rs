@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    FileHits, Hit, JobOutcome, JobRequest, ProjectSearch, ProjectSummary, ServiceEvent,
+    FileHits, Hit, JobOutcome, JobRequest, ListFiles, ProjectSearch, ProjectSummary, ServiceEvent,
 };
 use evo_platform::FileSystem;
 use evo_text::Text;
@@ -117,6 +117,52 @@ pub fn search(
     });
     send(&mut batch);
     JobOutcome::ProjectDone(sum)
+}
+
+/// ファイル名で開くための一覧を集める (05 §3.2.3)。途中の結果は `ServiceEvent::Partial` で送る。
+/// .gitignore などと `tree.exclude` に当たるものは外す。
+pub fn list_files(
+    env: &JobEnv,
+    req: &JobRequest,
+    l: &ListFiles,
+    cancel: &AtomicBool,
+) -> JobOutcome {
+    let fs = env.fs.as_ref();
+    let rules = IgnoreRules::for_dir(fs, &l.root, env.global_ignores);
+    let mut batch: Vec<std::path::PathBuf> = Vec::new();
+    let mut last = Instant::now();
+    let mut total = 0usize;
+    let mut capped = false;
+    let send = |batch: &mut Vec<std::path::PathBuf>| {
+        if batch.is_empty() {
+            return;
+        }
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::FileList(std::mem::take(batch)),
+        });
+        (env.wake)();
+    };
+    walk_files(fs, &l.root, &l.exclude, Some(rules), &mut |path| {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        if total >= l.cap {
+            capped = true;
+            return false;
+        }
+        if let Ok(rel) = path.strip_prefix(&l.root) {
+            batch.push(rel.to_path_buf());
+            total += 1;
+        }
+        if last.elapsed() >= BATCH_EVERY {
+            send(&mut batch);
+            last = Instant::now();
+        }
+        true
+    });
+    send(&mut batch);
+    JobOutcome::FileListDone(capped)
 }
 
 /// ファイルを読む。大きすぎるか、テキストでなければ `None`。

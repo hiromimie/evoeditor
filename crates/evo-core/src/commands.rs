@@ -276,6 +276,7 @@ const BUILTINS: &[Builtin] = &[
     // ファイル
     ("file.new", Some(MF), None, true),
     ("file.open", Some(MF), Some(OPEN_ARGS), true),
+    ("file.find", Some(MF), None, true),
     ("file.save", Some(MF), None, true),
     ("file.save_as", Some(MF), Some(PATH_ARGS), true),
     ("file.reload", Some(MF), None, true),
@@ -453,6 +454,8 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+s", "file.save"),
     (Context::Editor, "ctrl+shift+s", "file.save_as"),
     (Context::Editor, "ctrl+o", "file.open"),
+    (Context::Editor, "ctrl+p", "file.find"),
+    (Context::Palette, "ctrl+p", "file.find"),
     (Context::Editor, "ctrl+z", "edit.undo"),
     (Context::Editor, "ctrl+y", "edit.redo"),
     (Context::Editor, "ctrl+shift+z", "edit.redo"),

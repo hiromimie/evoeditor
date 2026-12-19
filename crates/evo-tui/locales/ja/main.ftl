@@ -10,6 +10,7 @@ menu-help = ヘルプ
 ## コマンド
 cmd-file-open = 開く
 cmd-file-open-folder = フォルダを開く
+cmd-file-find = ファイル名で開く
 cmd-tree-toggle = ファイルツリーを出す・隠す
 cmd-tree-reveal-active = 今のファイルをツリーで示す
 cmd-tree-refresh = ファイルツリーを読み直す
@@ -231,6 +232,10 @@ notice-tree-into-itself = 「{ $path }」は、動かすものの中になるの
 notice-tree-linked-folder = 「{ $path }」はリンクのフォルダなので、中身ごとのコピーはしません。何も変えていません。
 notice-tree-mismatch = 「{ $path }」のコピーが元と合いませんでした。コピーを消し、元はそのまま残しています。
 notice-project-no-folder = プロジェクト全体の検索は、フォルダを開いてから使えます (Ctrl+O)。
+notice-finder-no-folder = ファイル名で開くは、フォルダか名前のあるファイルを開いてから使えます (Ctrl+O)。
+notice-finder-truncated = ファイルが多いため、最初の { $count } 件だけを候補にしました。
+finder-item = { $name }
+finder-folder = { $folder }
 project-results-title = 検索「{ $pattern }」: { $count } 件、{ $files } ファイル{ $state ->
     [running] (探しています…)
     [stopped] (止めました)
