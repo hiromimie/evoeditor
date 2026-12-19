@@ -15,6 +15,7 @@ pub mod recovery;
 pub mod save;
 pub mod session;
 pub mod swap;
+pub mod update;
 pub mod util;
 
 use std::cmp::Reverse;
