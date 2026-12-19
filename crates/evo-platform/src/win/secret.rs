@@ -55,13 +55,15 @@ impl crate::secret::SecretStore for CredentialManager {
         let mut target = wide(name.as_ref());
         let mut user = wide("evoeditor".as_ref());
         let mut blob = secret.as_bytes().to_vec();
-        let mut cred = CREDENTIALW::default();
-        cred.Type = CRED_TYPE_GENERIC;
-        cred.TargetName = target.as_mut_ptr();
-        cred.UserName = user.as_mut_ptr();
-        cred.CredentialBlobSize = blob.len() as u32;
-        cred.CredentialBlob = blob.as_mut_ptr();
-        cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        let cred = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: target.as_mut_ptr(),
+            UserName: user.as_mut_ptr(),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
         // SAFETY: cred の指す文字列と本体は、この呼び出しの間生きている。
         let ok = unsafe { CredWriteW(&cred, 0) };
         blob.fill(0);
