@@ -105,6 +105,20 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
 
+v0.5 で足す依存と外す依存 (**提案**。ADR-0068〜ADR-0071。版は実装の時に crates.io で確かめてこの表に書く):
+
+| 用途 | クレート | ライセンス | 備考 |
+|---|---|---|---|
+| HTTP (evo-platform の中だけ) | ureq 3 | MIT OR Apache-2.0 | 機能は `rustls-no-provider`、`platform-verifier`、`win-system-proxy`、`json`。webpki-roots の機能は使わない |
+| TLS の暗号 (evo-platform の中だけ) | ring | Apache-2.0 AND ISC | aws-lc-rs は C のビルドが要るので使わない |
+| ルート証明書 (evo-platform の中だけ) | rustls-platform-verifier | MIT OR Apache-2.0 | OS の証明書ストア (OQ-18) |
+| 資格情報 (evo-platform の中だけ) | keyring | MIT OR Apache-2.0 | Windows の資格情報マネージャーと Linux の Secret Service (C のライブラリを使わない方式) |
+| LSP の型 (evo-lsp の中だけ) | lsp-types | MIT | |
+| JSON (evo-lsp、evo-app) | serde_json | MIT OR Apache-2.0 | |
+| 更新の確かめ (evo-app の中だけ) | sha2、minisign-verify | MIT OR Apache-2.0、MIT | |
+| 更新の展開 (evo-app の中だけ) | zip (Windows)、flate2 と tar (Linux) | MIT、MIT OR Apache-2.0 | 展開の機能だけを使う |
+| 外す | gix、gix-fs | — | Git は PC の git にする (ADR-0069) |
+
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
 - Rust は `rust-toolchain.toml` で 1.97 に固定する。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。v0.4 から 1.95 以上 (gix 0.91 が 1.95 を求める。ADR-0056)。
 - 版は M0 で `Cargo.lock` に固定し、更新のたびに cargo-deny と cargo-about を通す。
@@ -155,4 +169,4 @@ ADR-0017 の「public にする前に」の具体。2026-12-17 にすべて確�
 | 番号 | 件名 |
 |---|---|
 | ~~OQ-17~~ | 脆弱性の報告窓口 → ADR-0051 で確定 (GitHub の private vulnerability reporting) |
-| OQ-18 | rustls のルート証明書: OS の証明書ストア (rustls-platform-verifier) にするか、webpki-roots (CDLA-Permissive-2.0) を許可するか (ADR-0014) |
+| ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) を提案 (webpki-roots は入れない) |

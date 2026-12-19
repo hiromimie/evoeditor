@@ -204,6 +204,11 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `history.enabled` | true | 保存でファイルを置き換える前に、前のファイルを PC ごとの場所の `history\` に残す。10MB を超えるファイルと `swap.exclude` に当たるファイルは残さない (v0.4.8。ADR-0065) |
 | `history.max_versions` | 20 | 1ファイルに残す版の数 |
 | `history.max_total` | `"200MB"` | ローカルの履歴の全体の大きさ。超えたら古い版から消す |
+| `git.path` | `""` | git の場所 (v0.5、提案。空なら PATH から探す。ユーザーの設定だけ。ADR-0069) |
+| `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5、提案。ユーザーの設定だけ。ADR-0068) |
+| `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5、提案。ワークスペースの設定でも書ける) |
+| `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5、提案。04 §11.3) |
+| `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5、提案。1日に1回まで。§6.9。ADR-0070) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
 - v0.1 は動作中に読み直さず、再起動で反映する。
@@ -255,6 +260,14 @@ display.wrap = true
 - 「初めて使うときに尋ねる」画面は、信頼が要る機能が入る v0.5 で作る。v0.4 は `workspace.trust`、`workspace.untrust` と、状態表示の「制限モード」だけ。
 - ワークスペースの設定 (`.evoeditor\config.toml`) は、起動したときに開いたフォルダのものだけを読む。動作中にフォルダを開き直しても読み直さない (§6.5 の「動作中の読み直しはしない」と同じ)。
 
+v0.5 で足すこと (**提案**。ADR-0068):
+
+- **確認画面を出す場面**: 信頼していないフォルダで、git を初めて動かすとき (Git のリポジトリのフォルダを開いたとき)、または言語サーバーを初めて起動するとき (言語サーバーのある言語の文書を開いたとき)。1回の起動で、同じフォルダについては1回だけ出す。画面は 05 §2.10。
+- **選んだ後**: 「このフォルダを信頼する」と「親のフォルダを信頼する」は `trust.toml` に書く。「今回だけ信頼する」は、その起動の間だけ信頼する (書かない)。「信頼しない」は、その起動の間は尋ねない。信頼したら、待っていた git と言語サーバーをすぐ始める。
+- **親のフォルダ**: 1つ上のフォルダ。ユーザーのホームのフォルダとドライブ (Linux は `/`) の一番上は出さない (広すぎるため)。
+- **1か所で確かめる**: 子プロセスを起こす前の信頼の確認は、Core の1つの関数で行う (06 §6.3 の「起動を頼む Core の側で1か所にまとめる」)。
+- **起動時の引数で開いたフォルダ**: 画面を出してから尋ねる。尋ねる前に git や言語サーバーを動かさない。
+
 ### 6.7 ごみ箱とドライブの一覧 (v0.4)
 
 **確定** (ADR-0056)。evo-platform に置く。
@@ -270,6 +283,45 @@ display.wrap = true
 - Linux は、ホームのごみ箱 (`$XDG_DATA_HOME/Trash`) と同じファイルシステムの上だけをごみ箱へ送る。ほかは「ごみ箱がない場所」として扱う。
 - ラベルを読むときは `SetThreadErrorMode` で、空のドライブの「ディスクを入れてください」の画面を出さない。
 - 別のボリュームへの移動で、元がごみ箱へ送れない場所にあるときは、コピーを確かめた後で元を完全に消す (コピーが合うことを確かめているので、利用者には尋ねない)。
+
+### 6.8 HTTP の窓口 (v0.5)
+
+**提案** (ADR-0071)。
+
+| 項目 | 内容 |
+|---|---|
+| 作り | evo-platform の中に、ureq (rustls、ring、rustls-platform-verifier) で作る。ほかのクレートは窓口の trait だけを使い、試験では偽物に差し替える |
+| ルート証明書 | OS の証明書ストア (OQ-18 を閉じる) |
+| プロキシ | 環境変数 (`HTTPS_PROXY`、`NO_PROXY`) と、Windows のシステムの設定 |
+| 送るもの | User-Agent は `evoeditor/<版>`。利用者の情報やテレメトリは送らない (NFR-301) |
+| 時間の上限 | 接続 10 秒、応答 30 秒。落とすときは、進みが 30 秒止まったら切る |
+| 通信する場面 | 利用者が選んだコマンド (`app.check_update`、`github.sign_in`) と、利用者が有効にした設定 (`update.check_on_start`) だけ |
+
+### 6.9 更新の確認と更新 (v0.5)
+
+**提案** (ADR-0070)。画面は 05 §2.10。
+
+- **調べる**: `https://api.github.com/repos/hiromimie/evoeditor/releases/latest` を読む。下書きとプレリリースは返らない。タグの版 (`vX.Y.Z`) を今の版と semver で比べ、新しいときだけ続ける。
+- **落とす物**: その OS 向けの配布物 (Windows は `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`、Linux は `x86_64-unknown-linux-musl` の tar.gz)、`SHA256SUMS`、`SHA256SUMS.minisig`。設定の場所の下の一時のフォルダ (`update\`) に落とし、終わったら消す。
+- **確かめる**: `SHA256SUMS.minisig` を exe に埋めた公開鍵 (minisign の形) で確かめ、次に配布物の SHA256 を `SHA256SUMS` の行と比べる。どちらかが合わなければ、何も変えずに知らせる。署名のないリリースは更新しない。
+- **展開**: 配布物の中の `evoeditor.exe` (Linux は `evoeditor`) と添付のファイル (LICENSE、README、THIRD-PARTY-NOTICES) だけを取り出す。パスに `..` や絶対パスを含む項目は断る。`evoeditor-config` には触れない。
+- **入れ替え (Windows)**: 1. 新しい exe を `evoeditor.exe.new` に書いて閉じる。2. 今の exe を `evoeditor.exe.old` に名前を変える (動いている exe も名前は変えられる)。3. `evoeditor.exe.new` を `evoeditor.exe` に名前を変える。3 で失敗したら `.old` を元の名前に戻す。添付のファイルは原子的に書く (§6.1)。
+- **入れ替え (Linux)**: 新しいファイルを同じフォルダに書き、実行の権限を元と同じにしてから、名前の変更で置き換える。
+- **後始末**: 起動したときに、exe の横の `evoeditor.exe.old` と `.new` を消す (消せなければ次の起動でもう一度)。
+- **書けないとき**: exe のフォルダに書けないときは、落とす前に断り、リリースのページの URL を示す。
+- **設定**: `update.check_on_start` (既定 false)。true のとき、起動から 5 秒後に裏で確かめ、前に確かめてから 24 時間たっていなければ確かめない (時刻は設定の場所の `state` に書く)。新しい版があれば、状態表示に「更新があります (vX.Y.Z)」と出すだけにする。
+- **端末から** (`evoeditor --update`): 画面を開かずに同じ手順を行い、確かめるかを y/N で尋ねる。結果を標準出力に書き、終了コードで成否を返す。
+- **公開の手順に足すこと**: PC で `SHA256SUMS` に minisign で署名し、`SHA256SUMS.minisig` をリリースに足してから公開する (秘密鍵は PC だけに置き、パスワードをかける)。公開鍵は evoeditor のソースと SECURITY.md に載せる。
+- **試験**: 偽の HTTP の窓口と一時のフォルダで、新しい版がないとき、ハッシュや署名が合わないとき、入れ替えの途中で失敗したとき、書けないフォルダのときを試す。
+
+### 6.10 GitHub のトークンの置き場所 (v0.5)
+
+**提案** (ADR-0071)。
+
+- **置き場所**: OS の資格情報ストア (keyring クレート)。Windows は資格情報マネージャー (名前 `evoeditor:github.com`)。Linux は Secret Service。使えなければ保存せず、その起動の間だけ持つ (そのことを知らせる)。ファイルには書かない (ポータブル版の `evoeditor-config\` にも書かない)。
+- **device flow**: `https://github.com/login/device/code` にクライアント ID と権限 `repo` を送り、示された間隔で `https://github.com/login/oauth/access_token` を問い合わせる。期限が切れたらやめて知らせる。
+- **git に渡す**: github.com の HTTPS の remote に fetch か push をするとき、git の引数に `-c credential.helper="!'<evoeditor の絶対パス>' --git-credential"` を足す。引数の `-c` は、git の設定にある資格情報の仕組みの後に試される。evoeditor は `--git-credential get` で呼ばれたら、github.com のときだけ `username=x-access-token` と `password=<トークン>` を返す。`store` と `erase` は何もしない。
+- **サインアウト**: `github.sign_out` で資格情報ストアから消す。GitHub の側の許可の取り消しは、GitHub の設定の画面を案内する。
 
 ## 7. 配布
 
