@@ -223,6 +223,8 @@ pub enum JobKind {
     ListFiles(Box<ListFiles>),
     /// ローカルの履歴の版の一覧 (v0.4.8。ADR-0065)
     ListHistory(PathBuf),
+    /// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8)
+    ReplaceInFiles(Box<ProjectReplace>),
     /// 保存できない文字を探す (ADR-0064)。`from` から後ろ、終わりまで行ったら頭から
     FindUnencodable {
         /// 本文の写し
@@ -367,6 +369,49 @@ pub struct LineMark {
     pub lines: std::ops::Range<usize>,
     /// 種類
     pub kind: evo_ui::DiffKind,
+}
+
+/// プロジェクト全体の置換の要求 (開いていないファイル。v0.4.8。ADR-0065)。
+#[derive(Debug, Clone)]
+pub struct ProjectReplace {
+    /// ファイルと、置換する行 (0 から、並び順)
+    pub files: Vec<(PathBuf, Vec<usize>)>,
+    /// 条件
+    pub query: SearchQuery,
+    /// 置換の文字列
+    pub replacement: String,
+    /// 正規表現のキャッシュの上限
+    pub cache_bytes: usize,
+    /// 改行のないファイルで置換の文字列の改行に使う改行
+    pub default_eol: Eol,
+    /// ローカルの履歴に写す上限 (写さないなら `None`)
+    pub history: Option<HistoryLimits>,
+}
+
+/// プロジェクト全体の置換で飛ばした理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplaceSkip {
+    /// 検索の後にファイルが変わった
+    Changed,
+    /// 保存の文字コードで表せない文字ができる
+    Unencodable,
+    /// 読み取り専用
+    ReadOnly,
+    /// 読めない (文字コードを往復できないものを含む)
+    Unreadable,
+    /// 保存に失敗した
+    Failed,
+}
+
+/// プロジェクト全体の置換の結果。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReplaceSummary {
+    /// 書き換えたファイルの数
+    pub files: usize,
+    /// 置換した一致の数
+    pub replaced: usize,
+    /// 飛ばしたファイル
+    pub skipped: Vec<(PathBuf, ReplaceSkip)>,
 }
 
 /// プロジェクト全体の検索の要求。
@@ -863,6 +908,8 @@ pub enum JobOutcome {
     FileListDone(bool),
     /// ローカルの履歴の版 (新しい順。v0.4.8)
     History(Vec<HistoryVersion>),
+    /// プロジェクト全体の置換の結果 (v0.4.8)
+    Replaced(ReplaceSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
     /// リポジトリを探した結果 (`None` はリポジトリでない)

@@ -401,6 +401,52 @@ impl Searcher {
     }
 }
 
+impl Searcher {
+    /// 選んだ行 (0 から、並び順) の一致だけを置換する変更セット (プロジェクト全体の置換。ADR-0065)。
+    /// 選んだ行のどれかに一致がなければ、検索の後に変わったとみなして `None` を返す。
+    pub fn replace_on_lines(
+        &self,
+        text: &Text,
+        template: &str,
+        eol: Eol,
+        lines: &[usize],
+        cap: usize,
+    ) -> Option<(ChangeSet, usize)> {
+        let matches = self.find_all(text, cap);
+        if matches.capped {
+            return None;
+        }
+        let mut seen = vec![false; lines.len()];
+        let mut b = ChangeSetBuilder::new(Origin::User);
+        let mut pos = 0;
+        let mut count = 0;
+        let mut caps = self.re.create_captures();
+        let mut cache = self.re.create_cache();
+        for m in &matches.ranges {
+            let line = text.line_of(m.start);
+            let Ok(i) = lines.binary_search(&line) else {
+                continue;
+            };
+            seen[i] = true;
+            let mut input = self.input(text, m.start..text.len_bytes());
+            input.set_anchored(regex_cursor::regex_automata::Anchored::Yes);
+            self.re
+                .search_captures_with(&mut cache, &mut input, &mut caps);
+            let rep = expand_template(text, &caps, template, eol);
+            b.retain(m.start - pos);
+            b.delete(text.slice_to_string(m.clone()));
+            b.insert(rep);
+            pos = m.end;
+            count += 1;
+        }
+        if seen.iter().any(|s| !s) {
+            return None;
+        }
+        b.retain(text.len_bytes() - pos);
+        Some((b.finish(), count))
+    }
+}
+
 fn expand_template(text: &Text, caps: &Captures, template: &str, eol: Eol) -> String {
     let group = |i: Option<usize>, name: Option<&str>| -> String {
         let span = match (i, name) {

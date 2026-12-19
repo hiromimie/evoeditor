@@ -1308,6 +1308,9 @@ impl Core {
                 }
             }
             (JobPurpose::History(d), JobOutcome::History(v)) => self.history_listed(d, v),
+            (JobPurpose::ProjectReplace(open), JobOutcome::Replaced(closed)) => {
+                self.project_replaced(*open, closed);
+            }
             (JobPurpose::Unencodable(view, ver), JobOutcome::Unencodable(at)) => {
                 self.unencodable_found(view, ver, at, env);
             }

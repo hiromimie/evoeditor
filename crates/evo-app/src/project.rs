@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    FileHits, Hit, JobOutcome, JobRequest, ListFiles, ProjectSearch, ProjectSummary, ServiceEvent,
+    FileHits, Hit, JobOutcome, JobRequest, ListFiles, ProjectReplace, ProjectSearch,
+    ProjectSummary, ServiceEvent,
 };
 use evo_platform::FileSystem;
 use evo_text::Text;
@@ -191,4 +192,76 @@ fn preview(text: &Text, line: usize, column: usize) -> String {
     let tail: String = s[col..].chars().take(PREVIEW).collect();
     let out = format!("{head}{tail}");
     out.trim_start().to_string()
+}
+
+/// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8。ADR-0065)。
+/// 文字コード、BOM、改行は開いたときのまま保ち、保存は今の手順 (04 §5.1) で行う。
+pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -> JobOutcome {
+    use evo_core::jobs::{ReplaceSkip, ReplaceSummary, SaveFailKind, SaveRequest};
+    let fs = env.fs.as_ref();
+    let mut sum = ReplaceSummary::default();
+    let searcher = match p.query.compile(p.cache_bytes) {
+        Ok(s) => s,
+        Err(_) => return JobOutcome::Replaced(sum),
+    };
+    for (path, lines) in &p.files {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let l = match load_simple(fs, path, None) {
+            Ok(l) if l.roundtrip_error.is_none() => l,
+            _ => {
+                sum.skipped.push((path.clone(), ReplaceSkip::Unreadable));
+                continue;
+            }
+        };
+        let eol = l.eols.dominant(p.default_eol);
+        let Some((cs, n)) =
+            searcher.replace_on_lines(&l.text, &p.replacement, eol, lines, usize::MAX / 2)
+        else {
+            sum.skipped.push((path.clone(), ReplaceSkip::Changed));
+            continue;
+        };
+        let mut text = l.text.clone();
+        cs.apply(&mut text);
+        let req = SaveRequest {
+            path: path.clone(),
+            text,
+            encoding: l.encoding,
+            bom: l.bom,
+            record: Some(l.record),
+            overwrite_external: false,
+            recreate_missing: false,
+            clear_readonly: false,
+            replace_existing: false,
+            history: p.history,
+        };
+        // 表せない文字は、履歴に写す前に確かめる
+        if matches!(req.encoding, evo_core::encoding::TextEncoding::Legacy(_))
+            && evo_core::chars::find_unencodable_from(&req.text, req.encoding, 0, &|| false)
+                .is_some()
+        {
+            sum.skipped.push((path.clone(), ReplaceSkip::Unencodable));
+            continue;
+        }
+        if let Some(limits) = p.history {
+            let _ = crate::history::keep(fs, &env.history, path, limits, crate::history::now_ms());
+        }
+        match crate::save::save(fs, &req, &env.markers) {
+            Ok(_) => {
+                sum.files += 1;
+                sum.replaced += n;
+            }
+            Err(f) => {
+                let why = match f.kind {
+                    SaveFailKind::Unencodable(_) => ReplaceSkip::Unencodable,
+                    SaveFailKind::ReadOnlyFile => ReplaceSkip::ReadOnly,
+                    SaveFailKind::ExternalChanged => ReplaceSkip::Changed,
+                    _ => ReplaceSkip::Failed,
+                };
+                sum.skipped.push((path.clone(), why));
+            }
+        }
+    }
+    JobOutcome::Replaced(sum)
 }

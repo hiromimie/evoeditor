@@ -56,6 +56,8 @@ pub(crate) enum InputPurpose {
     DiffDocument(Vec<String>),
     /// 行番号で移動 (v0.4.5)
     GotoLine,
+    /// プロジェクト全体の置換の文字列 (v0.4.8)
+    ProjectReplace,
 }
 
 /// 入力欄の状態。
@@ -421,6 +423,10 @@ impl Core {
             InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
             InputPurpose::DiffDocument(_) => self.start_diff_document(text.trim()),
             InputPurpose::GotoLine => self.goto_accept(&text, env),
+            InputPurpose::ProjectReplace => {
+                self.input = None;
+                self.project_replace_plan(text);
+            }
             InputPurpose::ProjectFind => {
                 let files = self
                     .input

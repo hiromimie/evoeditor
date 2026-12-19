@@ -217,6 +217,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
+        JobKind::ReplaceInFiles(p) => crate::project::replace_in_files(env, p, cancel),
         JobKind::ListFiles(l) => crate::project::list_files(env, req, l, cancel),
         JobKind::GitDiscover(dir) => JobOutcome::GitRepo(crate::git::discover(dir)),
         JobKind::GitStatus(workdir) => JobOutcome::GitStatus(crate::git::status(workdir)),

@@ -10,13 +10,18 @@ use evo_ui::{InputKind, Message, Value, ViewId};
 
 use crate::core::{Core, Env, JobPurpose};
 use crate::document::{DocRole, ReadOnly};
-use crate::jobs::{DocId, FileHits, JobId, JobKind, JobOutcome, ProjectSearch, ProjectSummary};
-use crate::paths::{relative, within};
+use crate::jobs::{
+    DocId, FileHits, JobId, JobKind, JobOutcome, ProjectReplace, ProjectSearch, ProjectSummary,
+    ReplaceSkip, ReplaceSummary,
+};
+use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{Field, InputPurpose, InputState};
 
 /// 一致の数の上限 (04 §7.2)。
 pub const PROJECT_CAP: usize = 10_000;
+/// プロジェクト全体の置換で書き換えるファイルの数の上限 (ADR-0065)。
+pub const PROJECT_REPLACE_MAX_FILES: usize = 1_000;
 /// 探すファイルの大きさの上限 (ADR-0055 の 2MB と同じ)。
 pub const PROJECT_MAX_FILE: u64 = 2 * 1024 * 1024;
 
@@ -48,6 +53,21 @@ pub struct Results {
     count: usize,
     /// 終わったときの集計 (走っている間は `None`)
     summary: Option<ProjectSummary>,
+    /// 置換の確認中なら、その案 (v0.4.8。ADR-0065)
+    replace: Option<ReplacePlan>,
+    /// 行ごとの一致 (ファイルの番号、一致の番号)。見出しと空の行は `None`
+    items: Vec<Option<(usize, usize)>>,
+}
+
+/// プロジェクト全体の置換の案。
+#[derive(Debug, Clone, Default)]
+struct ReplacePlan {
+    /// 置換の文字列
+    replacement: String,
+    /// 外した一致 (ファイルの番号、一致の番号)
+    excluded: std::collections::HashSet<(usize, usize)>,
+    /// 置き換えた後の行 (ファイルの番号、一致の番号ごと)
+    after: Vec<Vec<String>>,
 }
 
 impl Results {
@@ -55,18 +75,42 @@ impl Results {
     fn build(&mut self) -> String {
         let mut out = String::new();
         self.targets.clear();
-        for f in &self.files {
+        self.items.clear();
+        for (fi, f) in self.files.iter().enumerate() {
             let rel = relative(&f.path, &self.root).unwrap_or_else(|| f.path.clone());
             out.push_str(&sanitize(&rel.to_string_lossy()));
             out.push_str(&format!(" ({})\n", f.hits.len()));
             self.targets.push(Some((f.path.clone(), 0, 0)));
-            for h in &f.hits {
+            self.items.push(None);
+            for (hi, h) in f.hits.iter().enumerate() {
                 let text: String = sanitize(&h.preview.replace('\t', " "));
-                out.push_str(&format!("{:>6}: {text}\n", h.line + 1));
-                self.targets.push(Some((f.path.clone(), h.line, h.column)));
+                let target = Some((f.path.clone(), h.line, h.column));
+                match &self.replace {
+                    None => out.push_str(&format!("{:>6}: {text}\n", h.line + 1)),
+                    Some(plan) => {
+                        // 置換の確認: 外した行は [ ]、置き換える行は [x] と、置き換えた後の行
+                        let on = !plan.excluded.contains(&(fi, hi));
+                        let mark = if on { "[x]" } else { "[ ]" };
+                        out.push_str(&format!("{mark}{:>6}: {text}\n", h.line + 1));
+                        if on {
+                            let after = plan
+                                .after
+                                .get(fi)
+                                .and_then(|v| v.get(hi))
+                                .map(|s| sanitize(&s.replace('\t', " ")))
+                                .unwrap_or_default();
+                            out.push_str(&format!("     -> {after}\n"));
+                            self.targets.push(target.clone());
+                            self.items.push(Some((fi, hi)));
+                        }
+                    }
+                }
+                self.targets.push(target);
+                self.items.push(Some((fi, hi)));
             }
             out.push('\n');
             self.targets.push(None);
+            self.items.push(None);
         }
         out
     }
@@ -274,6 +318,20 @@ impl Core {
 
     /// `search.cancel_project`。止めても、それまでの結果は残す。
     pub(crate) fn cancel_project(&mut self) {
+        if self.project.job.is_none()
+            && let Some(doc) = self.project.doc
+            && let Some(d) = self.docs.get_mut(&doc)
+            && let DocRole::Results(r) = &mut d.role
+            && r.replace.is_some()
+        {
+            // 置換の確認をやめる
+            r.replace = None;
+            let DocRole::Results(r) = std::mem::take(&mut d.role) else {
+                return;
+            };
+            self.set_results(doc, *r);
+            return;
+        }
         if let Some(j) = self.project.job {
             // 結果の集計を受け取るため、目的は残して止める
             self.emit(crate::jobs::ServiceEffect::CancelJob(j));
@@ -313,5 +371,252 @@ impl Core {
         self.cur_view_mut().selection = Selection::point(pos);
         self.ensure_visible(env);
         self.redraw = true;
+    }
+
+    // ---- プロジェクト全体の置換 (v0.4.8。ADR-0065) ----
+
+    /// `search.replace_in_project`。置き換える文字列を尋ねる。
+    pub(crate) fn cmd_replace_in_project(&mut self) {
+        let ready = matches!(&self.cur_doc().role, DocRole::Results(r) if r.summary.is_some());
+        if !ready || self.project.job.is_some() {
+            self.info("notice-project-replace-not-ready");
+            return;
+        }
+        self.open_input(InputState::new(
+            InputKind::Name,
+            InputPurpose::ProjectReplace,
+            vec![Field::new(
+                "input-replace-with",
+                self.search.replacement.clone(),
+            )],
+        ));
+    }
+
+    /// 置き換える文字列が決まった。結果のタブを確認の形にする。
+    pub(crate) fn project_replace_plan(&mut self, replacement: String) {
+        let Some(doc) = self.project.doc.filter(|d| self.docs.contains_key(d)) else {
+            return;
+        };
+        let Ok(searcher) = self
+            .search
+            .query
+            .compile(self.settings.cache_regex_bytes as usize)
+        else {
+            return;
+        };
+        self.search.replacement = replacement.clone();
+        let Some(d) = self.docs.get_mut(&doc).filter(|d| d.is_results()) else {
+            return;
+        };
+        let DocRole::Results(mut r) = std::mem::take(&mut d.role) else {
+            return;
+        };
+        let after = r
+            .files
+            .iter()
+            .map(|f| {
+                f.hits
+                    .iter()
+                    .map(|h| {
+                        let t = evo_text::Text::from_str(&h.preview);
+                        match searcher.replace_all(&t, &replacement, evo_text::Eol::Lf, 10_000) {
+                            Ok((cs, _)) => {
+                                let mut t = t.clone();
+                                cs.apply(&mut t);
+                                t.slice_to_string(0..t.len_bytes())
+                            }
+                            Err(_) => h.preview.clone(),
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        r.replace = Some(ReplacePlan {
+            replacement,
+            excluded: Default::default(),
+            after,
+        });
+        self.set_results(doc, *r);
+        self.info("notice-project-replace-review");
+    }
+
+    /// `search.toggle_replace_line`。今の行の一致を置換に入れるか外すかを切り替える。
+    pub(crate) fn toggle_replace_line(&mut self) {
+        let doc = self.cur_doc().id;
+        let line = self
+            .cur_doc()
+            .text
+            .line_of(self.cur_view().selection.primary().head);
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        let DocRole::Results(r) = &mut d.role else {
+            return;
+        };
+        let (Some(plan), Some(Some(item))) = (r.replace.as_mut(), r.items.get(line).copied())
+        else {
+            return;
+        };
+        if !plan.excluded.remove(&item) {
+            plan.excluded.insert(item);
+        }
+        let DocRole::Results(r) = std::mem::take(&mut d.role) else {
+            return;
+        };
+        self.set_results(doc, *r);
+        // 同じ一致の行にカーソルを置く
+        if let Some(DocRole::Results(r)) = self.docs.get(&doc).map(|d| &d.role)
+            && let Some(l) = r.items.iter().position(|x| *x == Some(item))
+        {
+            let pos = self.docs[&doc].text.line_start(l);
+            self.cur_view_mut().selection = Selection::point(pos);
+        }
+    }
+
+    /// `search.replace_in_project_apply`。確認した置換を行う。
+    pub(crate) fn apply_project_replace(&mut self, env: &Env<'_>) {
+        let Some(doc) = self.project.doc.filter(|d| self.docs.contains_key(d)) else {
+            return;
+        };
+        let DocRole::Results(r) = &self.docs[&doc].role else {
+            return;
+        };
+        let Some(plan) = &r.replace else {
+            self.info("notice-project-replace-not-ready");
+            return;
+        };
+        // ファイルごとに、置き換える行
+        let mut files: Vec<(PathBuf, Vec<usize>)> = Vec::new();
+        for (fi, f) in r.files.iter().enumerate() {
+            let mut lines: Vec<usize> = f
+                .hits
+                .iter()
+                .enumerate()
+                .filter(|(hi, _)| !plan.excluded.contains(&(fi, *hi)))
+                .map(|(_, h)| h.line)
+                .collect();
+            lines.sort_unstable();
+            lines.dedup();
+            if !lines.is_empty() {
+                files.push((f.path.clone(), lines));
+            }
+        }
+        if files.len() > PROJECT_REPLACE_MAX_FILES {
+            self.notice_info(
+                Message::new("notice-project-replace-too-many")
+                    .arg("max", PROJECT_REPLACE_MAX_FILES as u64),
+            );
+            return;
+        }
+        let replacement = plan.replacement.clone();
+        let Ok(searcher) = self
+            .search
+            .query
+            .compile(self.settings.cache_regex_bytes as usize)
+        else {
+            return;
+        };
+        // 開いている文書は本文だけを書き換える (保存しない。文書ごとに1回の undo)
+        let mut summary = ReplaceSummary::default();
+        let mut closed = Vec::new();
+        for (path, lines) in files {
+            let open = self
+                .docs
+                .values()
+                .find(|d| d.is_normal() && d.path.as_deref().is_some_and(|p| same(p, &path)))
+                .map(|d| d.id);
+            let Some(id) = open else {
+                closed.push((path, lines));
+                continue;
+            };
+            if !self.docs[&id].is_editable() {
+                summary.skipped.push((path, ReplaceSkip::ReadOnly));
+                continue;
+            }
+            let (text, eol) = (self.docs[&id].text.clone(), self.docs[&id].eol);
+            let Some((cs, n)) =
+                searcher.replace_on_lines(&text, &replacement, eol, &lines, usize::MAX / 2)
+            else {
+                summary.skipped.push((path, ReplaceSkip::Changed));
+                continue;
+            };
+            let old = self.target.replace(id);
+            let sel = self.main_selection().map(&cs);
+            self.main_mut().history.seal();
+            self.apply_change(cs, sel, crate::history::GroupKind::Other, env);
+            self.main_mut().history.seal();
+            self.target = old;
+            summary.files += 1;
+            summary.replaced += n;
+        }
+        if let Some(d) = self.docs.get_mut(&doc)
+            && let DocRole::Results(r) = &mut d.role
+        {
+            r.replace = None;
+        }
+        if closed.is_empty() {
+            self.project_replaced(summary, ReplaceSummary::default());
+            return;
+        }
+        let req = ProjectReplace {
+            files: closed,
+            query: self.search.query.clone(),
+            replacement,
+            cache_bytes: self.settings.cache_regex_bytes as usize,
+            default_eol: self.settings.eol_default,
+            history: self
+                .settings
+                .history_enabled
+                .then_some(crate::jobs::HistoryLimits {
+                    max_versions: self.settings.history_max_versions,
+                    max_total: self.settings.history_max_total,
+                }),
+        };
+        self.start_job(
+            doc,
+            JobKind::ReplaceInFiles(Box::new(req)),
+            JobPurpose::ProjectReplace(Box::new(summary)),
+        );
+        self.redraw = true;
+    }
+
+    /// 置換が終わった。結果を知らせ、検索をし直す。
+    pub(crate) fn project_replaced(&mut self, open: ReplaceSummary, closed: ReplaceSummary) {
+        let files = open.files + closed.files;
+        let replaced = open.replaced + closed.replaced;
+        let skipped: Vec<(PathBuf, ReplaceSkip)> =
+            open.skipped.into_iter().chain(closed.skipped).collect();
+        self.notify(evo_ui::Notice::info(
+            Message::new("notice-project-replaced")
+                .arg("replaced", replaced as u64)
+                .arg("files", files as u64),
+        ));
+        if !skipped.is_empty() {
+            let root = self.tree_root().map(PathBuf::from);
+            let names: Vec<String> = skipped
+                .iter()
+                .take(3)
+                .map(|(p, why)| {
+                    let rel = root
+                        .as_deref()
+                        .and_then(|r| relative(p, r))
+                        .unwrap_or_else(|| p.clone());
+                    let why = match why {
+                        ReplaceSkip::Changed => "changed",
+                        ReplaceSkip::Unencodable => "unencodable",
+                        ReplaceSkip::ReadOnly => "readonly",
+                        ReplaceSkip::Unreadable => "unreadable",
+                        _ => "failed",
+                    };
+                    format!("{} ({why})", sanitize(&rel.to_string_lossy()))
+                })
+                .collect();
+            self.notify(evo_ui::Notice::warning(
+                Message::new("notice-project-replace-skipped")
+                    .arg("count", skipped.len() as u64)
+                    .arg("names", names.join(", ")),
+            ));
+        }
+        self.start_project_search();
     }
 }

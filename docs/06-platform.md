@@ -127,7 +127,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 項目 | 場所 |
 |---|---|
 | 設定・キー割り当て・テーマ・ワークスペースの信頼の一覧 (設定の場所) | 実行ファイルの隣の `evoeditor-config\`。実行ファイルのパスは `GetModuleFileNameW` で求める |
-| スワップ・保存中の印・ログ・キャッシュ・セッション (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない)。セッションは `session.toml` (v0.4.6。04 §8.7) |
+| スワップ・保存中の印・ログ・キャッシュ・セッション (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない)。セッションは `session.toml` (v0.4.6。04 §8.7)。ローカルの履歴は `history\` (v0.4.8。ADR-0065。フォルダは本人だけが読める) |
 | GitHub のトークン | OS の資格情報ストア |
 | 実行ファイルの置き場所 | zip を好きな場所に展開 |
 
@@ -201,6 +201,9 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
 | `session.restore` | true | ファイルを渡さずに起動したとき、前回の終了のときのタブと分割を戻す。false なら保存も復元もしない (v0.4.6。04 §8.7。ADR-0063) |
 | `display.show_unencodable` | true | 保存の文字コード (Shift_JIS など) で表せない文字に印を付ける。見えている行だけを調べる (v0.4.7。ADR-0064) |
+| `history.enabled` | true | 保存でファイルを置き換える前に、前のファイルを PC ごとの場所の `history\` に残す。10MB を超えるファイルと `swap.exclude` に当たるファイルは残さない (v0.4.8。ADR-0065) |
+| `history.max_versions` | 20 | 1ファイルに残す版の数 |
+| `history.max_total` | `"200MB"` | ローカルの履歴の全体の大きさ。超えたら古い版から消す |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
 - v0.1 は動作中に読み直さず、再起動で反映する。

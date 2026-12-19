@@ -973,6 +973,61 @@ fn local_history_keeps_versions_before_save() {
 }
 
 #[test]
+fn replace_in_project_after_review() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 100, 24);
+    h.fs.mkdir(wp("C:\\work\\p"));
+    let (a, b, c) = (
+        wp("C:\\work\\p\\a.txt"),
+        wp("C:\\work\\p\\b.txt"),
+        wp("C:\\work\\p\\c.txt"),
+    );
+    h.fs.put(&a, b"foo a\n");
+    h.fs.put(&b, b"x\r\nfoo b foo\r\n");
+    h.fs.put(&c, b"foo c\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(a.as_str()))]),
+    );
+    // 検索の前は使えない
+    h.command("search.replace_in_project", Value::Null);
+    assert!(h.all().contains("after the project search"), "{}", h.all());
+    h.command(
+        "search.in_project",
+        Value::object([("query", Value::from("foo"))]),
+    );
+    assert!(h.all().contains("3 files"), "{}", h.all());
+    h.command("search.replace_in_project", Value::Null);
+    h.typ("bar");
+    h.key(Key::Enter, KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("[x]") && all.contains("-> bar c"), "{all}");
+    // c.txt の行を外す (見出し、[x] の行、-> の行、空の行が並ぶ)
+    h.command(
+        "cursor.goto_line",
+        Value::object([("line", Value::from(10))]),
+    );
+    h.command("search.toggle_replace_line", Value::Null);
+    assert!(h.all().contains("[ ]"), "{}", h.all());
+    assert!(!h.all().contains("-> bar c"), "{}", h.all());
+    h.command("search.replace_in_project_apply", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("Replaced 3 matches in 2 files"), "{all}");
+    // 開いていないファイルは改行を保って保存し、外したファイルは変えない
+    assert_eq!(h.fs.get(&b).unwrap(), b"x\r\nbar b bar\r\n");
+    assert_eq!(h.fs.get(&c).unwrap(), b"foo c\n");
+    // 開いているファイルは本文だけ変え、保存しない
+    assert_eq!(h.fs.get(&a).unwrap(), b"foo a\n");
+    h.command("tab.previous", Value::Null);
+    assert!(h.all().contains("bar a"), "{}", h.all());
+}
+
+#[test]
 fn line_operations_and_go_to_line() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 12);
