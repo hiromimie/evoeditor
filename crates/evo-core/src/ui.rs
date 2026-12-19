@@ -168,6 +168,10 @@ pub(crate) enum ConfirmAction {
     TreeTrash(PathBuf),
     /// ツリーの項目を完全に消す (v0.4)
     TreeRemove(PathBuf),
+    /// 信頼の確認の答え (v0.5)
+    Trust(crate::trust::TrustAnswer),
+    /// upstream を設定して push する (v0.5)
+    GitPushUpstream,
 }
 
 /// 確認の状態。
@@ -543,6 +547,8 @@ impl Core {
                         | ConfirmAction::RestoreSwap(_)
                         | ConfirmAction::TreeTrash(_)
                         | ConfirmAction::TreeRemove(_)
+                        | ConfirmAction::Trust(_)
+                        | ConfirmAction::GitPushUpstream
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -557,6 +563,8 @@ impl Core {
             ConfirmAction::Later => self.next_recovery(env),
             ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
             ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
+            ConfirmAction::Trust(a) => self.trust_answered(a),
+            ConfirmAction::GitPushUpstream => self.git_push(true),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

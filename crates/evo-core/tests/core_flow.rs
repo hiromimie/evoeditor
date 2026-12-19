@@ -1488,22 +1488,26 @@ fn git_marks_branch_and_watch() {
     use evo_core::jobs::{GitHead, GitInfo, GitRepo};
     use evo_ui::DiffKind;
     let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root.clone()]);
     let out = h.cmd_args(
         "file.open_folder",
         Value::object([("path", Value::from(&*wpath("")))]),
     );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out = h.done(&probe, JobOutcome::GitProbe(true));
     let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("リポジトリを探す");
-    let root = PathBuf::from(wpath(""));
     let repo = GitRepo {
         workdir: root.clone(),
         git_dir: root.join(".git"),
     };
-    let out = h.done(&disc, JobOutcome::GitRepo(Some(repo.clone())));
+    let out = h.done(&disc, JobOutcome::GitRepo(Ok(Some(repo.clone()))));
     let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態を求める");
     h.done(
         &st,
         JobOutcome::GitStatus(Ok(GitInfo {
             head: GitHead::Branch("main".into()),
+            ahead_behind: Some((2, 0)),
             staged: vec![],
             unstaged: vec![],
         })),
@@ -1511,6 +1515,13 @@ fn git_marks_branch_and_watch() {
     let status = h.core.shell().status;
     assert!(
         status.contains(&StatusItem::Branch("main".into())),
+        "{status:?}"
+    );
+    assert!(
+        status.contains(&StatusItem::GitAheadBehind {
+            ahead: 2,
+            behind: 0
+        }),
         "{status:?}"
     );
     // .git の中も監視する
@@ -1664,4 +1675,74 @@ fn lite_label_follows_ui_language() {
     let load = open(&mut h, &wp("C:\\data\\big.json"), false);
     h.done(&load, loaded(&big));
     assert_eq!(language_status(&h).as_deref(), Some("JSON (basic)"));
+}
+
+/// 信頼していないフォルダでは git を動かさず、確認画面で信頼したら始める (v0.5。ADR-0068、ADR-0069)。
+#[test]
+fn git_waits_for_trust_and_asks_once() {
+    use evo_core::jobs::GitMissing;
+    let mut h = H::new();
+    let root = PathBuf::from(wpath("w"));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    // `.git` がなければ尋ねない
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out2 = h.done(&probe, JobOutcome::GitProbe(false));
+    assert_eq!(h.confirm_message(), None);
+    assert!(job_of(&out2, |k| matches!(k, JobKind::GitDiscover(_))).is_none());
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out = h.done(&probe, JobOutcome::GitProbe(true));
+    assert!(
+        job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).is_none(),
+        "信頼する前に git を動かした"
+    );
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    assert!(
+        h.core.shell().status.contains(&StatusItem::Restricted),
+        "{:?}",
+        h.core.shell().status
+    );
+    let c = h.core.shell().confirm.expect("確認");
+    let ids: Vec<String> = c.choices.iter().map(|(m, _)| m.id.clone()).collect();
+    assert_eq!(
+        ids,
+        [
+            "choice-trust-folder",
+            "choice-trust-parent",
+            "choice-trust-once",
+            "choice-trust-no"
+        ]
+    );
+    // 「信頼しない」: その起動の間は尋ねない
+    let out = h.choose(3);
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).is_none());
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    h.done(&probe, JobOutcome::GitProbe(true));
+    assert_eq!(h.confirm_message(), None);
+    // コマンドを選ぶと尋ね直す。「今回だけ」で始まり、trust.toml には書かない
+    h.cmd("git.changes");
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    let out = h.choose(2);
+    assert!(job_of(&out, |k| matches!(k, JobKind::WriteTrust(_))).is_none());
+    let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("探す");
+    assert_eq!(h.core.workspace_trusted(), Some(true));
+    // git がないときは「未対応」
+    h.done(&disc, JobOutcome::GitRepo(Err(GitMissing::NotFound)));
+    assert!(
+        h.core.shell().status.contains(&StatusItem::GitUnavailable),
+        "{:?}",
+        h.core.shell().status
+    );
+    assert!(h.core.trust_list().is_empty());
+    let _ = root;
 }

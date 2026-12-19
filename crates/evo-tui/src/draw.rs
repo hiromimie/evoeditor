@@ -892,6 +892,22 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             StatusItem::Branch(b) => {
                 right.push(tr.tr(&Message::new("tui-status-branch").arg("name", b.as_str())));
             }
+            StatusItem::GitAheadBehind { ahead, behind } => {
+                let mut s = String::new();
+                if *ahead > 0 {
+                    s.push_str(&format!("↑{ahead}"));
+                }
+                if *behind > 0 {
+                    if !s.is_empty() {
+                        s.push(' ');
+                    }
+                    s.push_str(&format!("↓{behind}"));
+                }
+                right.push(s);
+            }
+            StatusItem::GitUnavailable => right.push(tr.id("tui-status-git-unavailable")),
+            StatusItem::GitRestricted => right.push(tr.id("tui-status-git-restricted")),
+            StatusItem::Job(m) => left.push(tr.tr(m)),
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
             }

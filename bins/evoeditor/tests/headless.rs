@@ -22,6 +22,13 @@ impl Harness {
         let dyn_fs: Arc<dyn FileSystem> = Arc::new(evo_platform::OsFs::new());
         let dirs = Dirs::at(base.join("config"), base.join("local"));
         evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
+        // Git の試験は、信頼したフォルダで行う (v0.5。信頼しなければ git を動かさない)
+        let base_abs = std::path::absolute(base).unwrap();
+        std::fs::write(
+            base.join("config").join(evo_app::config::TRUST_FILE),
+            evo_app::config::trust_toml(&[base_abs]),
+        )
+        .unwrap();
         let mut app = App::new(AppOptions {
             fs: dyn_fs,
             dirs,
@@ -467,6 +474,21 @@ impl Harness {
         }
     }
 
+    /// 信頼の確認が出ていれば「信頼しない」(Esc) を選ぶ (v0.5。`.git` のあるフォルダを開いたとき)。
+    fn decline_trust(&mut self) -> bool {
+        let asked = self
+            .app
+            .core()
+            .shell()
+            .confirm
+            .is_some_and(|c| c.message.id == "confirm-trust");
+        if asked {
+            self.key(Key::Esc, KeyMods::default());
+            self.pump();
+        }
+        asked
+    }
+
     fn command(&mut self, id: &str, args: evo_app::ui::Value) {
         use evo_app::ui::{CommandRequest, Event, Invoker};
         let _ = self.app.handle(vec![Event::Command(
@@ -510,6 +532,7 @@ fn file_tree_opens_folder_and_files() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\proj").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     let all = h.all();
     assert!(h.row(0).contains("proj"), "{all}");
     // フォルダが先、数字は数の大きさで並ぶ。.git は隠す
@@ -730,6 +753,7 @@ fn project_search_lists_and_opens_results() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     // 開いている文書は保存前の本文で探す
     h.key(Key::Down, KeyMods::default());
     h.key(Key::Down, KeyMods::default());
@@ -831,6 +855,7 @@ fn go_to_file_finds_and_opens() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     h.key(Key::Char('p'), ctrl);
     h.pump();
     let all = h.all();

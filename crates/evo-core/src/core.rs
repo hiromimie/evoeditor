@@ -221,6 +221,8 @@ pub struct Core {
     pub(crate) tree: Option<crate::tree::TreeState>,
     /// 信頼しているフォルダの一覧 (v0.4。06 §6.6)
     pub(crate) trust: Vec<PathBuf>,
+    /// 信頼の確認画面の状態 (v0.5。ADR-0068)
+    pub(crate) trust_run: crate::trust::TrustRun,
     /// プロジェクト全体の検索 (v0.4。04 §7.2)
     pub(crate) project: crate::project::ProjectState,
     /// Git (v0.4。04 §10)
@@ -256,6 +258,7 @@ impl Core {
             watched: Vec::new(),
             tree: None,
             trust: Vec::new(),
+            trust_run: Default::default(),
             project: Default::default(),
             git: Default::default(),
             next_id: 1,
@@ -929,7 +932,10 @@ impl Core {
             }
             Some(h) => {
                 let enabled = self.command_enabled(id);
-                if !enabled && req.invoker != Invoker::Key {
+                // Git のリポジトリがないときは、理由 (git がない、信頼していない) を Git の
+                // コマンドの側で知らせる (v0.5。05 §2.8)
+                let git_reason = id.starts_with("git.") && self.git.repo.is_none();
+                if !enabled && req.invoker != Invoker::Key && !git_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
                     self.notice_info(Message::new("notice-command-disabled"));
@@ -1267,6 +1273,11 @@ impl Core {
             ServiceEvent::Partial { id, outcome } => match self.jobs.get(&id) {
                 Some(JobPurpose::Project) => self.project_outcome(id, outcome),
                 Some(JobPurpose::Finder) => self.finder_outcome(id, outcome),
+                Some(JobPurpose::Git(_)) => {
+                    if let crate::jobs::JobOutcome::GitProgress(line) = outcome {
+                        self.git_progress(id, line);
+                    }
+                }
                 _ => {}
             },
             ServiceEvent::Progress {

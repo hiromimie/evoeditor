@@ -622,9 +622,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if core.workspace_trusted() == Some(false) {
         items.push(StatusItem::Restricted);
     }
-    if let Some(b) = core.git_branch() {
-        items.push(StatusItem::Branch(crate::sanitize::sanitize(&b)));
-    }
+    items.extend(core.git_status_items());
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {

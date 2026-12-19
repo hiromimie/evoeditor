@@ -75,6 +75,12 @@ version = 1
 [ui]
 # language = "auto"          # "auto" | "ja" | "en"
 
+[git]
+# path = ""                 # git の場所 (空なら PATH から探す) / path to git (empty: search PATH)
+
+[update]
+# check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
+
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
 # display.wrap、display.kinsoku、display.show_whitespace だけ。
 # Per-language settings (only the keys above).
@@ -122,6 +128,29 @@ enum Scope {
 const WORKSPACE_SECTIONS: &[&str] = &["editor", "display"];
 /// ワークスペースの設定で、信頼が要る節 (外部のコマンドを動かす。NFR-302)。
 const TRUST_SECTIONS: &[&str] = &["lsp", "git"];
+/// ユーザーの設定にだけ書けるキー (外部のコマンドを指す。リポジトリから動かさせない。
+/// v0.5。ADR-0068、ADR-0069)。`*` は言語の名前。
+const USER_ONLY_KEYS: &[&str] = &["git.path", "lsp.*.command", "lsp.*.args", "update.*"];
+
+/// `key` がユーザーの設定にだけ書けるキーか。
+fn user_only(key: &str) -> bool {
+    USER_ONLY_KEYS.iter().any(|pat| {
+        let mut p = pat.split('.');
+        let mut k = key.split('.');
+        loop {
+            match (p.next(), k.next()) {
+                (None, None) => return true,
+                (Some("*"), Some(_)) => {
+                    if p.clone().next().is_none() {
+                        return true;
+                    }
+                }
+                (Some(a), Some(b)) if a == b => {}
+                _ => return false,
+            }
+        }
+    })
+}
 
 /// 設定を `base` に重ねる。
 fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings, Vec<Message>) {
@@ -181,6 +210,10 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
             (section, Toml::Table(t)) => {
                 for (k2, v2) in t {
                     let full = format!("{section}.{k2}");
+                    if matches!(scope, Scope::Workspace(_)) && user_only(&full) {
+                        warnings.push(Message::new("config-workspace-user-only").arg("key", full));
+                        continue;
+                    }
                     if !apply(&mut s, &full, v2, &mut warnings) {
                         warnings.push(warn_unknown(&full));
                     }
@@ -320,6 +353,14 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
                     .collect();
             }
             _ => bad = true,
+        },
+        "git.path" => match v.as_str() {
+            Some(p) => s.git_path = p.to_string(),
+            None => bad = true,
+        },
+        "update.check_on_start" => match v.as_bool() {
+            Some(b) => s.update_check_on_start = b,
+            None => bad = true,
         },
         "ui.language" => match v.as_str() {
             Some("auto") => s.ui_language = UiLanguage::Auto,

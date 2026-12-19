@@ -164,7 +164,7 @@ const HANDLERS: &[(&str, Handler)] = &[
 const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("confirm.", |c, r, e| c.confirm_command(&r.id, &r.args, e)),
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
-    ("git.", |c, r, e| c.git_command(&r.id, e)),
+    ("git.", |c, r, e| c.git_command(&r.id, &r.args, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),

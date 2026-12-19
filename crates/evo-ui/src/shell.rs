@@ -309,6 +309,19 @@ pub enum StatusItem {
     Restricted,
     /// Git のブランチ名 (切り離した HEAD なら短いハッシュ。制御文字を除いた後のもの。v0.4)
     Branch(String),
+    /// upstream より進んでいる数と遅れている数 (どちらかが 0 でないとき。v0.5)
+    GitAheadBehind {
+        /// 進んでいる数
+        ahead: u32,
+        /// 遅れている数
+        behind: u32,
+    },
+    /// git が見つからない、古い (v0.5)
+    GitUnavailable,
+    /// 信頼していないので git を動かしていない (v0.5)
+    GitRestricted,
+    /// 裏の操作の途中経過 (fetch、push など。v0.5)
+    Job(Message),
     /// 構文の色付けの言語 (04 §9.1)
     Language {
         /// 言語の表示名

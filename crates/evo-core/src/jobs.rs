@@ -238,6 +238,8 @@ pub enum JobKind {
         /// 探し始める位置
         from: usize,
     },
+    /// フォルダから上へたどって `.git` があるかだけを見る (git を動かさない。v0.5)
+    GitProbe(PathBuf),
     /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
     GitDiscover(PathBuf),
     /// Git の状態 (ブランチと変更の一覧) を求める
@@ -278,12 +280,26 @@ pub enum JobKind {
         /// BOM を付けるか
         bom: bool,
     },
-    /// index の内容でコミットする (フックは動かさない)
+    /// index の内容でコミットする (v0.5 からフックが動く。ADR-0069)
     GitCommit {
         /// 作業ツリーの一番上
         workdir: PathBuf,
         /// メッセージ
         message: String,
+        /// フックを動かすか (偽なら `--no-verify`)
+        verify: bool,
+    },
+    /// 今のブランチの remote から取ってくる (v0.5。04 §10.6)
+    GitFetch {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+    },
+    /// push する (v0.5。04 §10.6)
+    GitPush {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// `origin` に同じ名前で push して追跡を設定するか
+        set_upstream: bool,
     },
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
@@ -343,6 +359,8 @@ pub struct GitChange {
 pub struct GitInfo {
     /// HEAD
     pub head: GitHead,
+    /// upstream より進んでいる数と遅れている数 (upstream がなければ `None`。v0.5)
+    pub ahead_behind: Option<(u32, u32)>,
     /// ステージした変更 (パスの順)
     pub staged: Vec<GitChange>,
     /// ステージしていない変更 (未追跡を含む。パスの順)
@@ -356,14 +374,29 @@ pub enum GitError {
     Locked,
     /// `user.name` か `user.email` がない
     NoIdentity,
-    /// 署名が有効 (v0.4 は署名できない)
-    Signing,
     /// ステージした変更がない
     NothingStaged,
+    /// 今のブランチに upstream がない (ブランチの名前。v0.5)
+    NoUpstream(String),
+    /// ブランチにいない (切り離した HEAD など。v0.5)
+    NoBranch,
+    /// 止めた (v0.5)
+    Cancelled,
     /// 文字コードで表せない文字がある
     Unencodable,
     /// その他
     Other(String),
+}
+
+/// git が使えない理由 (v0.5。04 §10.6)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitMissing {
+    /// 見つからない
+    NotFound,
+    /// 古い (`git --version` の文)
+    TooOld(String),
+    /// 起動できない、版が読めない (理由)
+    Broken(String),
 }
 
 /// 変更行の印 (本文の行の範囲。削除は範囲が空で、その行の前で消えたことを表す)。
@@ -991,15 +1024,20 @@ pub enum JobOutcome {
     FolderScanned(Vec<ConvertItem>, ScanSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
-    /// リポジトリを探した結果 (`None` はリポジトリでない)
-    GitRepo(Option<GitRepo>),
+    /// 上のフォルダに `.git` があるか (v0.5)
+    GitProbe(bool),
+    /// リポジトリを探した結果 (`Ok(None)` はリポジトリでない。`Err` は git が使えない)
+    GitRepo(Result<Option<GitRepo>, GitMissing>),
+    /// fetch と push の途中経過 (git の出力の最後の行。v0.5)
+    GitProgress(String),
     /// Git の状態
     GitStatus(Result<GitInfo, String>),
     /// index の内容 (`Ok(None)` は index にない)
     GitBase(Result<Option<Text>, String>),
     /// 変更行
     GitMarks(Vec<LineMark>),
-    /// ステージ、取り消し、コミットの結果 (コミットなら短いハッシュ)
+    /// ステージ、取り消し、コミット、fetch、push の結果 (コミットなら短いハッシュ、
+    /// fetch と push なら git の出力の最後の行)
     GitDone(Result<Option<String>, GitError>),
     /// 取り消された
     Cancelled,

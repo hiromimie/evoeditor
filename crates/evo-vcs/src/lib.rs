@@ -1,11 +1,24 @@
-//! evo-vcs: Git の手元の操作 (04 §10、ADR-0056)。
+//! evo-vcs: Git の操作 (04 §10、§10.6、ADR-0069)。
 //!
-//! gix だけを使い、外部の git は呼ばない。フックは動かさない (NFR-307)。evo-app がジョブの
-//! スレッドで呼ぶ。パスは絶対パスで受け渡す。
+//! v0.5 から、PC に入っている git のコマンドを子プロセスで呼ぶ (gix はやめた)。
+//! - git は [`Git::locate`] で絶対パスに解決し、版を確かめる (2.30 以上)。
+//! - 端末から何も尋ねさせない (`GIT_TERMINAL_PROMPT=0`)。パスは字句どおりに扱う
+//!   (`GIT_LITERAL_PATHSPECS=1`)。
+//! - 信頼していないワークスペースで呼ばない判断は、呼ぶ側 (Core) が行う (NFR-302)。
+//!
+//! evo-app がジョブのスレッドで呼ぶ。パスは絶対パスで受け渡す。
 
+use std::ffi::{OsStr, OsString};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use gix::bstr::{BStr, BString, ByteSlice};
+use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
+
+/// 使える git の一番古い版 (04 §10.6)。
+pub const MIN_VERSION: (u32, u32) = (2, 30);
 
 /// Git の操作の失敗。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,11 +29,17 @@ pub enum Error {
     Locked,
     /// `user.name` か `user.email` がない
     NoIdentity,
-    /// 署名 (`commit.gpgsign`) が有効 (v0.4 は署名できない)
-    Signing,
     /// ステージした変更がない
     NothingStaged,
-    /// その他 (gix の文)
+    /// 今のブランチに upstream がない (ブランチの名前)
+    NoUpstream(String),
+    /// 切り離した HEAD など、ブランチがない
+    NoBranch,
+    /// 止めた
+    Cancelled,
+    /// git が失敗した (標準エラー出力の最後の行たち)
+    Failed(String),
+    /// その他
     Other(String),
 }
 
@@ -30,9 +49,11 @@ impl std::fmt::Display for Error {
             Error::NotRepository => f.write_str("not a repository"),
             Error::Locked => f.write_str("index is locked"),
             Error::NoIdentity => f.write_str("user.name or user.email is not set"),
-            Error::Signing => f.write_str("commit.gpgsign is enabled"),
             Error::NothingStaged => f.write_str("nothing staged"),
-            Error::Other(s) => f.write_str(s),
+            Error::NoUpstream(b) => write!(f, "no upstream for {b}"),
+            Error::NoBranch => f.write_str("not on a branch"),
+            Error::Cancelled => f.write_str("cancelled"),
+            Error::Failed(s) | Error::Other(s) => f.write_str(s),
         }
     }
 }
@@ -45,6 +66,17 @@ fn other(e: impl std::fmt::Display) -> Error {
 
 /// 結果。
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// git が使えない理由。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Missing {
+    /// 見つからない
+    NotFound,
+    /// 古い (見つけた版)
+    TooOld(String),
+    /// 起動できない、版が読めない (理由)
+    Broken(String),
+}
 
 /// リポジトリの場所。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,397 +123,694 @@ pub struct Change {
 }
 
 /// 変更の一覧 (パスの順)。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
+    /// HEAD
+    pub head: Head,
+    /// upstream より進んでいる数と遅れている数 (upstream がなければ `None`)
+    pub ahead_behind: Option<(u32, u32)>,
     /// ステージした変更 (HEAD と index)
     pub staged: Vec<Change>,
     /// ステージしていない変更 (index と作業ツリー、未追跡を含む)
     pub unstaged: Vec<Change>,
 }
 
-/// `dir` から上へたどってリポジトリを探す。
-pub fn discover(dir: &Path) -> Option<RepoRoot> {
-    let repo = gix::discover(dir).ok()?;
-    let workdir = repo.workdir()?.to_path_buf();
-    let workdir = std::path::absolute(&workdir).unwrap_or(workdir);
-    Some(RepoRoot {
-        workdir,
-        git_dir: repo.git_dir().to_path_buf(),
-    })
+/// git を動かした結果。
+#[derive(Debug, Clone)]
+struct Output {
+    code: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
-/// リポジトリを開く。外部のプログラムを動かさないよう、設定の `filter.*` (clean、smudge、
-/// process のドライバ) をメモリの上で取り除く (改行の変換などの組み込みの処理だけを使う)。
-fn open(workdir: &Path) -> Result<gix::Repository> {
-    let mut repo = gix::open(workdir).map_err(|_| Error::NotRepository)?;
-    let mut cfg = repo.config_snapshot_mut();
-    let ids: Vec<_> = cfg
-        .sections_and_ids_by_name("filter")
-        .into_iter()
-        .flatten()
-        .map(|(_, id)| id)
-        .collect();
-    for id in ids {
-        cfg.remove_section_by_id(id);
+impl Output {
+    fn ok(&self) -> bool {
+        self.code == Some(0)
     }
-    cfg.commit().map_err(other)?;
-    Ok(repo)
+
+    /// 標準エラー出力の最後の数行 (失敗を知らせるとき)。
+    fn tail(&self) -> String {
+        tail(&String::from_utf8_lossy(&self.stderr), 20)
+    }
+
+    fn fail(&self) -> Error {
+        let t = self.tail();
+        Error::Failed(if t.is_empty() {
+            format!("git exited with {:?}", self.code)
+        } else {
+            t
+        })
+    }
+}
+
+/// 文の最後の `n` 行 (空の行を除く。`\r` で上書きした進み具合は最後のものだけ)。
+pub fn tail(s: &str, n: usize) -> String {
+    let lines: Vec<&str> = s
+        .split('\n')
+        .map(|l| l.rsplit('\r').find(|x| !x.trim().is_empty()).unwrap_or(""))
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(n);
+    lines[start..].join("\n")
+}
+
+/// PC の git。
+#[derive(Clone)]
+pub struct Git {
+    program: PathBuf,
+    version: String,
+    spawner: Arc<dyn ProcessSpawner>,
+    /// 引数の前に足す `-c` の設定 (GitHub のサインインの資格情報など。06 §6.10)
+    config: Vec<String>,
+}
+
+impl std::fmt::Debug for Git {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Git")
+            .field("program", &self.program)
+            .field("version", &self.version)
+            .finish()
+    }
+}
+
+/// `git version 2.45.1.windows.1` などから (major, minor) を読む。
+pub fn parse_version(s: &str) -> Option<(u32, u32)> {
+    let v = s.trim().strip_prefix("git version ")?;
+    let mut it = v.split('.');
+    let major = it.next()?.trim().parse().ok()?;
+    let minor = it
+        .next()?
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()?;
+    Some((major, minor))
+}
+
+/// Windows の git が `/` で返すパスを、OS の区切りにする。
+fn os_path(s: &str) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(s.replace('/', "\\"))
+    } else {
+        PathBuf::from(s)
+    }
+}
+
+/// git の出力のパス (バイト列) を、作業ツリーの下の絶対パスにする。
+fn join(workdir: &Path, rel: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        workdir.join(OsStr::from_bytes(rel))
+    }
+    #[cfg(not(unix))]
+    {
+        let s = String::from_utf8_lossy(rel).replace('/', "\\");
+        workdir.join(s)
+    }
 }
 
 /// 作業ツリーからの相対のパス (区切りは `/`)。
-fn rela(repo: &gix::Repository, path: &Path) -> Result<BString> {
-    let wd = repo.workdir().ok_or(Error::NotRepository)?;
-    let wd = std::path::absolute(wd).unwrap_or_else(|_| wd.to_path_buf());
+fn rela(workdir: &Path, path: &Path) -> Result<String> {
     let rel = path
-        .strip_prefix(&wd)
+        .strip_prefix(workdir)
         .map_err(|_| Error::Other(format!("outside of the repository: {}", path.display())))?;
-    let s = rel.to_string_lossy().replace('\\', "/");
-    Ok(BString::from(s))
+    Ok(rel.to_string_lossy().replace('\\', "/"))
 }
 
-/// HEAD の状態。
-pub fn head(workdir: &Path) -> Result<Head> {
-    let repo = open(workdir)?;
-    let head = repo.head().map_err(other)?;
-    let short = |id: gix::ObjectId| id.to_hex_with_len(7).to_string();
-    if head.is_unborn() {
-        let name = head
-            .referent_name()
-            .map(|n| n.shorten().to_string())
-            .unwrap_or_default();
-        return Ok(Head::Unborn(name));
+impl Git {
+    /// git を探して版を確かめる。`setting` は設定の `git.path` (空なら PATH から探す)。
+    pub fn locate(
+        setting: Option<&Path>,
+        path_var: Option<&OsStr>,
+        spawner: Arc<dyn ProcessSpawner>,
+    ) -> std::result::Result<Git, Missing> {
+        let program = match setting.filter(|p| !p.as_os_str().is_empty()) {
+            Some(p) => find_program(p.as_os_str(), path_var).ok_or(Missing::NotFound)?,
+            None => find_program(OsStr::new("git"), path_var).ok_or(Missing::NotFound)?,
+        };
+        Self::with_program(program, spawner)
     }
-    if head.is_detached() {
-        let id = head.id().map(|id| short(id.detach())).unwrap_or_default();
-        return Ok(Head::Detached(id));
+
+    /// 決めた実行ファイルで作る (版を確かめる)。
+    pub fn with_program(
+        program: PathBuf,
+        spawner: Arc<dyn ProcessSpawner>,
+    ) -> std::result::Result<Git, Missing> {
+        let mut g = Git {
+            program,
+            version: String::new(),
+            spawner,
+            config: Vec::new(),
+        };
+        let out = g
+            .run_raw(None, &[OsString::from("--version")], None, &[], None)
+            .map_err(|e| Missing::Broken(e.to_string()))?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let Some(v) = parse_version(&text) else {
+            return Err(Missing::Broken(text));
+        };
+        if v < MIN_VERSION {
+            return Err(Missing::TooOld(text));
+        }
+        g.version = text;
+        Ok(g)
     }
-    let name = head
-        .referent_name()
-        .map(|n| n.shorten().to_string())
-        .unwrap_or_default();
-    Ok(Head::Branch(name))
-}
 
-/// index にある、そのファイルの内容 (作業ツリーの形に変換したもの)。index になければ `None`。
-pub fn index_blob(workdir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
-    let repo = open(workdir)?;
-    let rel = rela(&repo, path)?;
-    let index = repo.index_or_empty().map_err(other)?;
-    let Some(entry) = index.entry_by_path(rel.as_ref()) else {
-        return Ok(None);
-    };
-    let blob = repo.find_blob(entry.id).map_err(other)?;
-    to_worktree(&repo, rel.as_ref(), &blob.data).map(Some)
-}
+    /// 実行ファイルの場所。
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
 
-/// HEAD のコミットにある、そのファイルの内容 (作業ツリーの形)。なければ `None`。
-pub fn head_blob(workdir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
-    let repo = open(workdir)?;
-    let rel = rela(&repo, path)?;
-    let Some((id, _)) = head_entry(&repo, rel.as_ref())? else {
-        return Ok(None);
-    };
-    let blob = repo.find_blob(id).map_err(other)?;
-    to_worktree(&repo, rel.as_ref(), &blob.data).map(Some)
-}
+    /// `git --version` の文。
+    pub fn version(&self) -> &str {
+        &self.version
+    }
 
-/// HEAD の木にある項目。
-fn head_entry(
-    repo: &gix::Repository,
-    rel: &BStr,
-) -> Result<Option<(gix::ObjectId, gix::objs::tree::EntryMode)>> {
-    let tree = match repo.head_tree() {
-        Ok(t) => t,
-        Err(_) => return Ok(None), // まだコミットがない
-    };
-    let entry = tree.lookup_entry(rel.split_str("/")).map_err(other)?;
-    Ok(entry.map(|e| (e.object_id(), e.mode())))
-}
+    /// すべての呼び出しに `-c <設定>` を足す (06 §6.10)。
+    pub fn with_config(mut self, config: Vec<String>) -> Self {
+        self.config = config;
+        self
+    }
 
-/// Git の中の形から作業ツリーの形へ (改行の変換など)。外部のフィルタは使わない。
-fn to_worktree(repo: &gix::Repository, rel: &BStr, data: &[u8]) -> Result<Vec<u8>> {
-    let Ok((mut pipe, _)) = repo.filter_pipeline(None) else {
-        return Ok(data.to_vec());
-    };
-    use std::io::Read;
-    let out = pipe.convert_to_worktree(
-        data,
-        rel,
-        gix::filter::plumbing::pipeline::convert::to_worktree::Options::default(),
-    );
-    let mut buf = Vec::new();
-    match out {
-        Ok(gix::filter::plumbing::pipeline::convert::ToWorktreeOutcome::Unchanged(b)) => {
-            buf.extend_from_slice(b)
+    /// git を動かす。`cancel` が立ったら止める。
+    fn run_raw(
+        &self,
+        cwd: Option<&Path>,
+        args: &[OsString],
+        input: Option<&[u8]>,
+        env: &[(&str, &str)],
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Output> {
+        self.run_progress(cwd, args, input, env, cancel, None)
+    }
+
+    /// git を動かす。`progress` があれば、標準エラー出力の最後の行が変わるたびに渡す。
+    fn run_progress(
+        &self,
+        cwd: Option<&Path>,
+        args: &[OsString],
+        input: Option<&[u8]>,
+        env: &[(&str, &str)],
+        cancel: Option<&AtomicBool>,
+        mut progress: Option<&mut dyn FnMut(String)>,
+    ) -> Result<Output> {
+        let mut cmd = ProcessCommand::new(&self.program);
+        for c in &self.config {
+            cmd = cmd.arg("-c").arg(c);
         }
-        Ok(gix::filter::plumbing::pipeline::convert::ToWorktreeOutcome::Buffer(b)) => {
-            buf.extend_from_slice(b)
+        for a in args {
+            cmd = cmd.arg(a);
         }
-        Ok(gix::filter::plumbing::pipeline::convert::ToWorktreeOutcome::Process(d)) => match d {
-            gix::filter::plumbing::driver::apply::MaybeDelayed::Immediate(mut r) => {
-                if r.read_to_end(&mut buf).is_err() {
-                    return Ok(data.to_vec());
+        if let Some(d) = cwd {
+            cmd = cmd.cwd(d);
+        }
+        cmd.env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        cmd.env.push(("GIT_LITERAL_PATHSPECS".into(), "1".into()));
+        cmd.env.push(("GIT_PAGER".into(), "cat".into()));
+        for (k, v) in env {
+            cmd.env.push(((*k).into(), (*v).into()));
+        }
+        let mut child = self.spawner.spawn(&cmd).map_err(other)?;
+        let stdin = child.take_stdin();
+        let stdout = child.take_stdout();
+        let stderr = child.take_stderr();
+        let input = input.map(<[u8]>::to_vec);
+        let writer = std::thread::spawn(move || {
+            if let (Some(mut w), Some(data)) = (stdin, input) {
+                let _ = w.write_all(&data);
+            }
+        });
+        let out_reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = stdout {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        });
+        let (etx, erx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let err_reader = std::thread::spawn(move || {
+            if let Some(mut r) = stderr {
+                let mut chunk = [0u8; 4096];
+                while let Ok(n) = r.read(&mut chunk) {
+                    if n == 0 || etx.send(chunk[..n].to_vec()).is_err() {
+                        break;
+                    }
                 }
             }
-            gix::filter::plumbing::driver::apply::MaybeDelayed::Delayed(_) => {
-                return Ok(data.to_vec());
+        });
+        let mut err = Vec::new();
+        let mut last = String::new();
+        let drain = |err: &mut Vec<u8>,
+                     last: &mut String,
+                     progress: &mut Option<&mut dyn FnMut(String)>| {
+            let mut got = false;
+            while let Ok(c) = erx.try_recv() {
+                err.extend_from_slice(&c);
+                got = true;
             }
-        },
-        Err(_) => return Ok(data.to_vec()),
-    }
-    Ok(buf)
-}
-
-/// 変更の一覧。
-pub fn status(workdir: &Path) -> Result<Status> {
-    let repo = open(workdir)?;
-    let wd = std::path::absolute(workdir).unwrap_or_else(|_| workdir.to_path_buf());
-    // 区切りを OS のものにする (ツリーや開いている文書のパスと比べる)
-    let abs = |p: &BStr| wd.join(p.to_str_lossy().replace('/', std::path::MAIN_SEPARATOR_STR));
-    let mut out = Status::default();
-    let iter = repo
-        .status(gix::progress::Discard)
-        .map_err(other)?
-        .untracked_files(gix::status::UntrackedFiles::Files)
-        .into_iter(None)
-        .map_err(other)?;
-    for item in iter {
-        let item = item.map_err(other)?;
-        match item {
-            gix::status::Item::IndexWorktree(i) => {
-                use gix::status::index_worktree::Item as W;
-                match i {
-                    W::Modification {
-                        rela_path, status, ..
-                    } => {
-                        use gix::status::plumbing::index_as_worktree::{
-                            Change as C, EntryStatus as S,
-                        };
-                        let kind = match status {
-                            S::Change(C::Removed) => ChangeKind::Deleted,
-                            S::Conflict { .. } => ChangeKind::Conflicted,
-                            S::Change(_) | S::IntentToAdd => ChangeKind::Modified,
-                            _ => continue,
-                        };
-                        out.unstaged.push(Change {
-                            path: abs(rela_path.as_ref()),
-                            kind,
-                        });
-                    }
-                    W::DirectoryContents { entry, .. } => {
-                        if entry.status == gix::dir::entry::Status::Untracked {
-                            out.unstaged.push(Change {
-                                path: abs(entry.rela_path.as_ref()),
-                                kind: ChangeKind::Untracked,
-                            });
-                        }
-                    }
-                    W::Rewrite { .. } => {}
+            if got && let Some(p) = progress.as_mut() {
+                let line = tail(&String::from_utf8_lossy(err), 1);
+                if line != *last {
+                    *last = line.clone();
+                    p(line);
                 }
             }
-            gix::status::Item::TreeIndex(c) => {
-                use gix::diff::index::ChangeRef as T;
-                let (path, kind) = match c {
-                    T::Addition { location, .. } => (location, ChangeKind::Added),
-                    T::Deletion { location, .. } => (location, ChangeKind::Deleted),
-                    T::Modification { location, .. } => (location, ChangeKind::Modified),
-                    T::Rewrite { location, .. } => (location, ChangeKind::Added),
+        };
+        let code = loop {
+            drain(&mut err, &mut last, &mut progress);
+            if let Some(code) = child.try_wait().map_err(other)? {
+                break code;
+            }
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = writer.join();
+                return Err(Error::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let _ = writer.join();
+        let stdout = out_reader.join().unwrap_or_default();
+        let _ = err_reader.join();
+        drain(&mut err, &mut last, &mut progress);
+        Ok(Output {
+            code,
+            stdout,
+            stderr: err,
+        })
+    }
+
+    /// 作業ツリーで git を動かす。
+    fn run(&self, workdir: &Path, args: &[&str]) -> Result<Output> {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        self.run_raw(Some(workdir), &args, None, &[], None)
+    }
+
+    /// 動かして、成功しなければ失敗にする。
+    fn run_ok(&self, workdir: &Path, args: &[&str]) -> Result<Output> {
+        let out = self.run(workdir, args)?;
+        if !out.ok() {
+            return Err(out.fail());
+        }
+        Ok(out)
+    }
+
+    /// `dir` から上へたどってリポジトリを探す。
+    pub fn discover(&self, dir: &Path) -> Option<RepoRoot> {
+        let out = self
+            .run(dir, &["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+            .ok()?;
+        if !out.ok() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout);
+        let mut lines = s.lines();
+        let workdir = os_path(lines.next()?.trim_end_matches('\r'));
+        let git_dir = os_path(lines.next()?.trim_end_matches('\r'));
+        Some(RepoRoot { workdir, git_dir })
+    }
+
+    /// HEAD があるか (まだコミットのないリポジトリでは偽)。
+    fn has_head(&self, workdir: &Path) -> Result<bool> {
+        Ok(self
+            .run(workdir, &["rev-parse", "-q", "--verify", "HEAD"])?
+            .ok())
+    }
+
+    /// 状態 (ブランチ、upstream との差、変更の一覧)。
+    pub fn status(&self, workdir: &Path) -> Result<Status> {
+        let args: Vec<OsString> = [
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        let out = self.run_raw(
+            Some(workdir),
+            &args,
+            None,
+            &[("GIT_OPTIONAL_LOCKS", "0")],
+            None,
+        )?;
+        if !out.ok() {
+            if out.code == Some(128) {
+                return Err(Error::NotRepository);
+            }
+            return Err(out.fail());
+        }
+        parse_status(workdir, &out.stdout)
+    }
+
+    /// HEAD の状態。
+    pub fn head(&self, workdir: &Path) -> Result<Head> {
+        self.status(workdir).map(|s| s.head)
+    }
+
+    /// index のその項目 (mode と hash)。なければ `None`。
+    fn index_entry(&self, workdir: &Path, rel: &str) -> Result<Option<(String, String)>> {
+        let out = self.run_ok(workdir, &["ls-files", "--stage", "-z", "--", rel])?;
+        // `<mode> <hash> <stage>\t<path>\0`。競合していれば stage 0 はない
+        for rec in out.stdout.split(|b| *b == 0) {
+            let s = String::from_utf8_lossy(rec);
+            let Some((meta, _)) = s.split_once('\t') else {
+                continue;
+            };
+            let mut it = meta.split(' ');
+            let (Some(mode), Some(hash), Some(stage)) = (it.next(), it.next(), it.next()) else {
+                continue;
+            };
+            if stage == "0" {
+                return Ok(Some((mode.to_string(), hash.to_string())));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 内容を作業ツリーの形 (改行の変換とフィルタを当てたもの) で読む。
+    fn worktree_blob(&self, workdir: &Path, rel: &str, hash: &str) -> Result<Vec<u8>> {
+        let path = format!("--path={rel}");
+        let out = self.run_ok(workdir, &["cat-file", "--filters", &path, hash])?;
+        Ok(out.stdout)
+    }
+
+    /// index にある、そのファイルの内容 (作業ツリーの形)。index になければ `None`。
+    pub fn index_blob(&self, workdir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
+        let rel = rela(workdir, path)?;
+        let Some((_, hash)) = self.index_entry(workdir, &rel)? else {
+            return Ok(None);
+        };
+        self.worktree_blob(workdir, &rel, &hash).map(Some)
+    }
+
+    /// HEAD のコミットにある、そのファイルの内容 (作業ツリーの形)。なければ `None`。
+    pub fn head_blob(&self, workdir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
+        let rel = rela(workdir, path)?;
+        if !self.has_head(workdir)? {
+            return Ok(None);
+        }
+        let out = self.run_ok(workdir, &["ls-tree", "-z", "HEAD", "--", &rel])?;
+        // `<mode> <type> <hash>\t<path>\0`
+        let s = String::from_utf8_lossy(&out.stdout);
+        let Some((meta, _)) = s.split_once('\t') else {
+            return Ok(None);
+        };
+        let mut it = meta.split(' ');
+        let (Some(_), Some(kind), Some(hash)) = (it.next(), it.next(), it.next()) else {
+            return Ok(None);
+        };
+        if kind != "blob" {
+            return Ok(None);
+        }
+        self.worktree_blob(workdir, &rel, hash).map(Some)
+    }
+
+    fn check_lock(&self, workdir: &Path) -> Result<()> {
+        let dir = self
+            .discover(workdir)
+            .map(|r| r.git_dir)
+            .unwrap_or_else(|| workdir.join(".git"));
+        if dir.join("index.lock").exists() {
+            return Err(Error::Locked);
+        }
+        Ok(())
+    }
+
+    /// 失敗が index のロックによるものなら `Locked` にする。
+    fn lock_or(out: &Output) -> Error {
+        let s = String::from_utf8_lossy(&out.stderr);
+        if s.contains("index.lock") {
+            Error::Locked
+        } else {
+            out.fail()
+        }
+    }
+
+    /// 作業ツリーのファイルをステージする。ファイルがなければ index から消す (削除のステージ)。
+    pub fn stage_path(&self, workdir: &Path, path: &Path) -> Result<()> {
+        self.check_lock(workdir)?;
+        let rel = rela(workdir, path)?;
+        let out = self.run(workdir, &["add", "-A", "--", &rel])?;
+        if !out.ok() {
+            return Err(Self::lock_or(&out));
+        }
+        Ok(())
+    }
+
+    /// 渡した内容をステージする (ハンク単位のステージ。改行などは作業ツリーの形で渡す)。
+    pub fn stage_content(&self, workdir: &Path, path: &Path, content: &[u8]) -> Result<()> {
+        self.check_lock(workdir)?;
+        let rel = rela(workdir, path)?;
+        let p = format!("--path={rel}");
+        let args: Vec<OsString> = ["hash-object", "-w", "--stdin", &p]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let out = self.run_raw(Some(workdir), &args, Some(content), &[], None)?;
+        if !out.ok() {
+            return Err(out.fail());
+        }
+        let hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let mode = self
+            .index_entry(workdir, &rel)?
+            .map_or_else(|| "100644".to_string(), |(m, _)| m);
+        let info = format!("{mode},{hash},{rel}");
+        let out = self.run(workdir, &["update-index", "--add", "--cacheinfo", &info])?;
+        if !out.ok() {
+            return Err(Self::lock_or(&out));
+        }
+        Ok(())
+    }
+
+    /// ステージを取り消す (index の項目を HEAD の内容に戻す。HEAD になければ index から消す)。
+    pub fn unstage_path(&self, workdir: &Path, path: &Path) -> Result<()> {
+        self.check_lock(workdir)?;
+        let rel = rela(workdir, path)?;
+        let out = if self.has_head(workdir)? {
+            self.run(workdir, &["reset", "-q", "HEAD", "--", &rel])?
+        } else {
+            self.run(
+                workdir,
+                &["rm", "--cached", "-q", "--ignore-unmatch", "--", &rel],
+            )?
+        };
+        if !out.ok() {
+            return Err(Self::lock_or(&out));
+        }
+        Ok(())
+    }
+
+    /// index の内容でコミットする。`verify` が偽ならフックを飛ばす (`--no-verify`)。
+    /// 返すのは新しいコミットの短いハッシュ。
+    pub fn commit(&self, workdir: &Path, message: &str, verify: bool) -> Result<String> {
+        self.check_lock(workdir)?;
+        if !self.run(workdir, &["var", "GIT_COMMITTER_IDENT"])?.ok()
+            || !self.run(workdir, &["var", "GIT_AUTHOR_IDENT"])?.ok()
+        {
+            return Err(Error::NoIdentity);
+        }
+        if self.status(workdir)?.staged.is_empty() {
+            return Err(Error::NothingStaged);
+        }
+        let mut msg = message.to_string();
+        if !msg.ends_with('\n') {
+            msg.push('\n');
+        }
+        let mut args: Vec<OsString> = ["commit", "-q", "--cleanup=whitespace", "-F", "-"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        if !verify {
+            args.push("--no-verify".into());
+        }
+        let out = self.run_raw(Some(workdir), &args, Some(msg.as_bytes()), &[], None)?;
+        if !out.ok() {
+            return Err(Self::lock_or(&out));
+        }
+        let out = self.run_ok(workdir, &["rev-parse", "--short=7", "HEAD"])?;
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// 遠くと通信する操作の環境 (ssh に尋ねさせない。ADR-0069)。
+    fn remote_env(&self, workdir: &Path) -> Vec<(&'static str, &'static str)> {
+        let user_ssh = std::env::var_os("GIT_SSH_COMMAND").is_some()
+            || std::env::var_os("GIT_SSH").is_some()
+            || self
+                .run(workdir, &["config", "--get", "core.sshCommand"])
+                .is_ok_and(|o| o.ok());
+        if user_ssh {
+            Vec::new()
+        } else {
+            vec![("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")]
+        }
+    }
+
+    /// 遠くと通信する操作を、進み具合を渡しながら動かす。
+    fn run_remote(
+        &self,
+        workdir: &Path,
+        args: &[&str],
+        progress: &mut dyn FnMut(String),
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let env = self.remote_env(workdir);
+        let out = self.run_progress(
+            Some(workdir),
+            &args,
+            None,
+            &env,
+            Some(cancel),
+            Some(progress),
+        )?;
+        if !out.ok() {
+            return Err(out.fail());
+        }
+        Ok(out.tail())
+    }
+
+    /// 今のブランチの remote から取ってくる (`git fetch`)。返すのは git の出力の最後の行たち。
+    pub fn fetch(
+        &self,
+        workdir: &Path,
+        progress: &mut dyn FnMut(String),
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        self.run_remote(workdir, &["fetch", "--progress"], progress, cancel)
+    }
+
+    /// push する。`set_upstream` が真なら `origin` に同じ名前で push して追跡を設定する。
+    pub fn push(
+        &self,
+        workdir: &Path,
+        set_upstream: bool,
+        progress: &mut dyn FnMut(String),
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let st = self.status(workdir)?;
+        let branch = match &st.head {
+            Head::Branch(b) => b.clone(),
+            Head::Unborn(_) | Head::Detached(_) => return Err(Error::NoBranch),
+        };
+        if set_upstream {
+            return self.run_remote(
+                workdir,
+                &["push", "--progress", "-u", "origin", &branch],
+                progress,
+                cancel,
+            );
+        }
+        if st.ahead_behind.is_none() {
+            return Err(Error::NoUpstream(branch));
+        }
+        self.run_remote(workdir, &["push", "--progress"], progress, cancel)
+    }
+}
+
+/// `git status --porcelain=v2 -z --branch` の出力を読む。
+fn parse_status(workdir: &Path, out: &[u8]) -> Result<Status> {
+    let mut oid = String::new();
+    let mut branch = String::new();
+    let mut ahead_behind = None;
+    let mut staged = Vec::new();
+    let mut unstaged = Vec::new();
+    let mut recs = out.split(|b| *b == 0).peekable();
+    let kind_of = |c: u8| match c {
+        b'A' => Some(ChangeKind::Added),
+        b'M' | b'T' => Some(ChangeKind::Modified),
+        b'D' => Some(ChangeKind::Deleted),
+        b'R' | b'C' => Some(ChangeKind::Added),
+        _ => None,
+    };
+    while let Some(rec) = recs.next() {
+        if rec.is_empty() {
+            continue;
+        }
+        match rec[0] {
+            b'#' => {
+                let s = String::from_utf8_lossy(rec);
+                if let Some(v) = s.strip_prefix("# branch.oid ") {
+                    oid = v.to_string();
+                } else if let Some(v) = s.strip_prefix("# branch.head ") {
+                    branch = v.to_string();
+                } else if let Some(v) = s.strip_prefix("# branch.ab ") {
+                    let mut it = v.split(' ');
+                    let a = it
+                        .next()
+                        .and_then(|x| x.trim_start_matches('+').parse().ok());
+                    let b = it
+                        .next()
+                        .and_then(|x| x.trim_start_matches('-').parse().ok());
+                    if let (Some(a), Some(b)) = (a, b) {
+                        ahead_behind = Some((a, b));
+                    }
+                }
+            }
+            b'1' | b'2' => {
+                // `1 XY sub mH mI mW hH hI path`、`2 XY sub mH mI mW hH hI Xscore path\0orig`
+                let fields = if rec[0] == b'1' { 8 } else { 9 };
+                let mut parts = rec.splitn(fields + 1, |b| *b == b' ');
+                let _ = parts.next();
+                let xy = parts.next().unwrap_or(b"..");
+                let path = parts.nth(fields - 2).unwrap_or(b"");
+                if rec[0] == b'2' {
+                    let _ = recs.next(); // 元のパス
+                }
+                let p = join(workdir, path);
+                if let Some(k) = xy.first().copied().and_then(kind_of) {
+                    staged.push(Change {
+                        path: p.clone(),
+                        kind: k,
+                    });
+                }
+                let y = xy.get(1).copied().unwrap_or(b'.');
+                let k = match y {
+                    b'D' => Some(ChangeKind::Deleted),
+                    b'M' | b'T' | b'A' => Some(ChangeKind::Modified),
+                    _ => None,
                 };
-                out.staged.push(Change {
-                    path: abs(path.as_ref()),
-                    kind,
+                if let Some(k) = k {
+                    unstaged.push(Change { path: p, kind: k });
+                }
+            }
+            b'u' => {
+                // `u XY sub m1 m2 m3 mW h1 h2 h3 path`
+                let path = rec.splitn(11, |b| *b == b' ').nth(10).unwrap_or(b"");
+                unstaged.push(Change {
+                    path: join(workdir, path),
+                    kind: ChangeKind::Conflicted,
                 });
             }
-        }
-    }
-    out.staged.sort_by(|a, b| a.path.cmp(&b.path));
-    out.unstaged.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(out)
-}
-
-fn check_lock(repo: &gix::Repository) -> Result<()> {
-    if repo.git_dir().join("index.lock").exists() {
-        return Err(Error::Locked);
-    }
-    Ok(())
-}
-
-fn write_index(repo: &gix::Repository, index: &mut gix::index::File) -> Result<()> {
-    index
-        .write(
-            gix::index::write::Options::default(),
-            gix_fs::SharedPermissions::default(),
-        )
-        .map_err(|e| {
-            if repo.git_dir().join("index.lock").exists() {
-                Error::Locked
-            } else {
-                other(e)
+            b'?' => {
+                unstaged.push(Change {
+                    path: join(workdir, rec.get(2..).unwrap_or(b"")),
+                    kind: ChangeKind::Untracked,
+                });
             }
-        })
-}
-
-fn index_mode(kind: gix::objs::tree::EntryKind) -> gix::index::entry::Mode {
-    use gix::objs::tree::EntryKind as K;
-    match kind {
-        K::BlobExecutable => gix::index::entry::Mode::FILE_EXECUTABLE,
-        K::Link => gix::index::entry::Mode::SYMLINK,
-        K::Commit => gix::index::entry::Mode::COMMIT,
-        _ => gix::index::entry::Mode::FILE,
-    }
-}
-
-/// index の項目を置き換えるか足す。
-fn put_entry(
-    index: &mut gix::index::File,
-    rel: &BStr,
-    id: gix::ObjectId,
-    mode: gix::index::entry::Mode,
-    stat: gix::index::entry::Stat,
-) {
-    if let Some(e) = index.entry_mut_by_path_and_stage(rel, gix::index::entry::Stage::Unconflicted)
-    {
-        e.id = id;
-        e.mode = mode;
-        e.stat = stat;
-        return;
-    }
-    index.dangerously_push_entry(stat, id, gix::index::entry::Flags::empty(), mode, rel);
-    index.sort_entries();
-}
-
-/// 作業ツリーのファイルをステージする。ファイルがなければ index から消す (削除のステージ)。
-pub fn stage_path(workdir: &Path, path: &Path) -> Result<()> {
-    let repo = open(workdir)?;
-    check_lock(&repo)?;
-    let rel = rela(&repo, path)?;
-    let mut index = repo.open_index().or_else(|_| empty_index(&repo))?;
-    let (mut pipe, _) = repo.filter_pipeline(None).map_err(other)?;
-    match pipe
-        .worktree_file_to_object(rel.as_ref(), &index)
-        .map_err(other)?
-    {
-        Some((id, kind, _)) => {
-            let stat = gix::index::fs::Metadata::from_path_no_follow(path)
-                .ok()
-                .and_then(|m| gix::index::entry::Stat::from_fs(&m).ok())
-                .unwrap_or_default();
-            put_entry(&mut index, rel.as_ref(), id, index_mode(kind), stat);
-        }
-        None => {
-            let r: &BStr = rel.as_ref();
-            index.remove_entries(|_, p, _| p == r);
+            _ => {}
         }
     }
-    write_index(&repo, &mut index)
-}
-
-/// 渡した内容をステージする (ハンク単位のステージ。改行などは作業ツリーの形で渡す)。
-pub fn stage_content(workdir: &Path, path: &Path, content: &[u8]) -> Result<()> {
-    let repo = open(workdir)?;
-    check_lock(&repo)?;
-    let rel = rela(&repo, path)?;
-    let mut index = repo.open_index().or_else(|_| empty_index(&repo))?;
-    let data = {
-        let (mut pipe, _) = repo.filter_pipeline(None).map_err(other)?;
-        use gix::filter::plumbing::pipeline::convert::ToGitOutcome;
-        use std::io::Read;
-        let mut buf = Vec::new();
-        match pipe
-            .convert_to_git(content, Path::new(rel.to_str_lossy().as_ref()), &index)
-            .map_err(other)?
-        {
-            ToGitOutcome::Unchanged(mut r) => {
-                r.read_to_end(&mut buf).map_err(other)?;
-            }
-            ToGitOutcome::Buffer(b) => buf.extend_from_slice(b),
-            ToGitOutcome::Process(mut r) => {
-                r.read_to_end(&mut buf).map_err(other)?;
-            }
-        }
-        buf
+    let head = if branch == "(detached)" {
+        Head::Detached(oid.chars().take(7).collect())
+    } else if oid == "(initial)" {
+        Head::Unborn(branch)
+    } else {
+        Head::Branch(branch)
     };
-    let id = repo.write_blob(&data).map_err(other)?.detach();
-    let mode = index
-        .entry_by_path(rel.as_ref())
-        .map_or(gix::index::entry::Mode::FILE, |e| e.mode);
-    // 作業ツリーと違う内容なので、時刻などは空にして、次の状態で中身を比べさせる
-    put_entry(
-        &mut index,
-        rel.as_ref(),
-        id,
-        mode,
-        gix::index::entry::Stat::default(),
-    );
-    write_index(&repo, &mut index)
-}
-
-/// ステージを取り消す (index の項目を HEAD の内容に戻す。HEAD になければ index から消す)。
-pub fn unstage_path(workdir: &Path, path: &Path) -> Result<()> {
-    let repo = open(workdir)?;
-    check_lock(&repo)?;
-    let rel = rela(&repo, path)?;
-    let mut index = repo.open_index().or_else(|_| empty_index(&repo))?;
-    match head_entry(&repo, rel.as_ref())? {
-        Some((id, mode)) => put_entry(
-            &mut index,
-            rel.as_ref(),
-            id,
-            index_mode(mode.kind()),
-            gix::index::entry::Stat::default(),
-        ),
-        None => {
-            let r: &BStr = rel.as_ref();
-            index.remove_entries(|_, p, _| p == r);
-        }
-    }
-    write_index(&repo, &mut index)
-}
-
-fn empty_index(repo: &gix::Repository) -> Result<gix::index::File> {
-    Ok(gix::index::File::from_state(
-        gix::index::State::new(repo.object_hash()),
-        repo.index_path(),
-    ))
-}
-
-/// index の内容でコミットする。HEAD を親にし、今のブランチを進める。フックは動かさない。
-/// 返すのは新しいコミットの短いハッシュ。
-pub fn commit(workdir: &Path, message: &str) -> Result<String> {
-    let repo = open(workdir)?;
-    check_lock(&repo)?;
-    let config = repo.config_snapshot();
-    if config.boolean("commit.gpgsign").unwrap_or(false) {
-        return Err(Error::Signing);
-    }
-    if repo.committer().is_none() || repo.author().is_none() {
-        return Err(Error::NoIdentity);
-    }
-    let st = status(workdir)?;
-    if st.staged.is_empty() {
-        return Err(Error::NothingStaged);
-    }
-    let index = repo.index_or_empty().map_err(other)?;
-    let mut editor = repo.edit_tree(repo.empty_tree().id).map_err(other)?;
-    for e in index.entries() {
-        if e.stage() != gix::index::entry::Stage::Unconflicted {
-            return Err(Error::Other("unmerged entries in the index".into()));
-        }
-        let Some(mode) = e.mode.to_tree_entry_mode() else {
-            continue;
-        };
-        let p = e.path(&index);
-        editor.upsert(p, mode.kind(), e.id).map_err(other)?;
-    }
-    let tree = editor.write().map_err(other)?.detach();
-    let parents: Vec<gix::ObjectId> = repo
-        .head_id()
-        .ok()
-        .map(|id| id.detach())
-        .into_iter()
-        .collect();
-    let id = repo.commit("HEAD", message, tree, parents).map_err(other)?;
-    Ok(id.to_hex_with_len(7).to_string())
+    staged.sort_by(|a, b| a.path.cmp(&b.path));
+    unstaged.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Status {
+        head,
+        ahead_behind,
+        staged,
+        unstaged,
+    })
 }
 
 #[cfg(test)]

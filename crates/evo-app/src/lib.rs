@@ -102,6 +102,8 @@ pub struct App {
     syntax: Option<evo_syntax::SyntaxHandle>,
     /// 試験 (`disable_job_threads`) では、色付けをその場で行う
     syntax_inline: Option<Box<evo_syntax::Engine>>,
+    /// PC の git (v0.5。ADR-0069)
+    git: Arc<jobs::GitSlot>,
 }
 
 impl std::fmt::Debug for App {
@@ -122,7 +124,15 @@ impl App {
         let layout = CellLayout(evo_text::layout::CellMeasure {
             ambiguous_wide: opts.settings.ambiguous_width == AmbiguousWidth::Wide,
         });
+        let git = Arc::new(jobs::GitSlot::new(
+            opts.settings.git_path.clone(),
+            Arc::new(evo_platform::OsProcessSpawner::new()),
+        ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        core.set_home_dir(
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(std::path::PathBuf::from),
+        );
         core.set_config_dir(opts.dirs.config.clone());
         // 信頼の一覧 (06 §6.6)
         let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
@@ -160,6 +170,7 @@ impl App {
             watcher_tried: false,
             syntax: None,
             syntax_inline: None,
+            git,
         }
     }
 
@@ -287,6 +298,7 @@ impl App {
             history: self.dirs.local.join("history"),
             config: self.dirs.config.clone(),
             global_ignores: self.jobs_enabled,
+            git: self.git.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

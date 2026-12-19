@@ -258,6 +258,10 @@ const WHEN: &[(&str, Conditions)] = &[
     ("git.commit", Conditions::HAS_REPO),
     ("git.commit_confirm", Conditions::HAS_REPO),
     ("git.open_change", Conditions::HAS_REPO),
+    ("git.commit_no_verify", Conditions::HAS_REPO),
+    ("git.fetch", Conditions::HAS_REPO),
+    ("git.push", Conditions::HAS_REPO),
+    ("git.cancel", Conditions::HAS_REPO),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -396,6 +400,10 @@ const BUILTINS: &[Builtin] = &[
     ("git.commit", Some(MF), None, true),
     ("git.commit_confirm", None, None, true),
     ("git.open_change", None, None, false),
+    ("git.commit_no_verify", None, None, true),
+    ("git.fetch", Some(MF), None, true),
+    ("git.push", Some(MF), None, true),
+    ("git.cancel", None, None, true),
     ("tree.toggle", Some(MV), None, true),
     ("tree.reveal_active", Some(MV), None, true),
     ("tree.refresh", Some(MV), None, true),

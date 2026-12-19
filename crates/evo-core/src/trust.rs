@@ -9,8 +9,42 @@ use evo_ui::{Message, Notice};
 
 use crate::core::{Core, JobPurpose};
 use crate::jobs::JobKind;
-use crate::paths::within;
+use crate::paths::{same, within};
 use crate::sanitize::sanitize;
+use crate::ui::{ConfirmAction, ConfirmState};
+
+/// 信頼の確認で選んだもの (v0.5。06 §6.6、05 §2.10)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrustAnswer {
+    /// このフォルダか親を信頼して `trust.toml` に書く (信頼するフォルダ、尋ねたフォルダ)
+    Save(PathBuf, PathBuf),
+    /// その起動の間だけ信頼する
+    Once(PathBuf),
+    /// 信頼しない (その起動の間は尋ねない)
+    Decline(PathBuf),
+}
+
+/// 信頼を待っている操作 (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrustWait {
+    /// Git のリポジトリを探す (探すフォルダ)
+    Git(PathBuf),
+}
+
+/// 信頼の確認画面の状態 (v0.5。06 §6.6)。
+#[derive(Debug, Default)]
+pub(crate) struct TrustRun {
+    /// その起動の間だけ信頼したフォルダ
+    once: Vec<PathBuf>,
+    /// その起動の間は尋ねないフォルダ
+    declined: Vec<PathBuf>,
+    /// 尋ねているフォルダ
+    asking: Option<PathBuf>,
+    /// 信頼を待っている操作 (フォルダ、操作)
+    waits: Vec<(PathBuf, TrustWait)>,
+    /// ユーザーのホームのフォルダ (親として出さない)
+    pub home: Option<PathBuf>,
+}
 
 /// 一覧のどれかが `dir` を信頼しているか (親を信頼すれば下も信頼する)。
 pub fn is_trusted(list: &[PathBuf], dir: &Path) -> bool {
@@ -28,6 +62,11 @@ impl Core {
         self.trust = list;
     }
 
+    /// ユーザーのホームのフォルダ (信頼の確認で、親として出さない。v0.5)。
+    pub fn set_home_dir(&mut self, home: Option<PathBuf>) {
+        self.trust_run.home = home;
+    }
+
     /// 信頼の一覧。
     pub fn trust_list(&self) -> &[PathBuf] {
         &self.trust
@@ -36,7 +75,124 @@ impl Core {
     /// 開いているフォルダを信頼しているか。フォルダを開いていなければ `None`。
     pub fn workspace_trusted(&self) -> Option<bool> {
         let root = self.tree_root()?;
-        Some(is_trusted(&self.trust, root))
+        Some(self.trusted_now(root))
+    }
+
+    /// `dir` を信頼しているか (今回だけの信頼を含む)。
+    pub(crate) fn trusted_now(&self, dir: &Path) -> bool {
+        is_trusted(&self.trust, dir) || is_trusted(&self.trust_run.once, dir)
+    }
+
+    /// 信頼が要る操作の前に呼ぶ (06 §6.6。子プロセスを起こす前の確認はここに1か所)。
+    /// 信頼していれば真。していなければ、まだ尋ねていないときだけ確認画面を出し、
+    /// 信頼したら `wait` を行う。
+    pub(crate) fn require_trust(&mut self, dir: &Path, wait: TrustWait) -> bool {
+        if self.trusted_now(dir) {
+            return true;
+        }
+        if is_trusted(&self.trust_run.declined, dir) {
+            return false;
+        }
+        if !self.trust_run.waits.iter().any(|(_, w)| *w == wait) {
+            self.trust_run.waits.push((dir.to_path_buf(), wait));
+        }
+        if self.trust_run.asking.is_some() {
+            return false;
+        }
+        self.trust_run.asking = Some(dir.to_path_buf());
+        self.ask_trust(dir.to_path_buf());
+        false
+    }
+
+    /// 信頼するかを尋ねる (05 §2.10)。
+    fn ask_trust(&mut self, dir: PathBuf) {
+        let show = sanitize(&dir.to_string_lossy());
+        let parent = dir.parent().filter(|p| {
+            p.parent().is_some() && !self.trust_run.home.as_ref().is_some_and(|h| same(h, p))
+        });
+        let mut choices = vec![(
+            "choice-trust-folder",
+            ConfirmAction::Trust(TrustAnswer::Save(dir.clone(), dir.clone())),
+        )];
+        let mut parent_choice = None;
+        if let Some(p) = parent {
+            parent_choice = Some(
+                Message::new("choice-trust-parent").arg("path", sanitize(&p.to_string_lossy())),
+            );
+            choices.push((
+                "choice-trust-parent",
+                ConfirmAction::Trust(TrustAnswer::Save(p.to_path_buf(), dir.clone())),
+            ));
+        }
+        choices.push((
+            "choice-trust-once",
+            ConfirmAction::Trust(TrustAnswer::Once(dir.clone())),
+        ));
+        choices.push((
+            "choice-trust-no",
+            ConfirmAction::Trust(TrustAnswer::Decline(dir.clone())),
+        ));
+        let mut c = ConfirmState::new(Message::new("confirm-trust").arg("path", show), choices);
+        if let Some(m) = parent_choice {
+            c.choices[1].0 = m;
+        }
+        c.details = vec![
+            self.labels
+                .get("confirm-trust-detail")
+                .cloned()
+                .unwrap_or_else(|| "git and language servers will run in this folder.".into()),
+        ];
+        self.push_confirm(c);
+    }
+
+    /// 確認で選んだ (05 §2.10)。
+    pub(crate) fn trust_answered(&mut self, a: TrustAnswer) {
+        self.trust_run.asking = None;
+        match a {
+            TrustAnswer::Save(dir, _asked) => {
+                if !is_trusted(&self.trust, &dir) {
+                    self.trust.retain(|t| !within(t, &dir));
+                    self.trust.push(dir.clone());
+                    self.save_trust();
+                    self.notify(Notice::info(
+                        Message::new("notice-trust-added")
+                            .arg("path", sanitize(&dir.to_string_lossy())),
+                    ));
+                }
+            }
+            TrustAnswer::Once(dir) => self.trust_run.once.push(dir),
+            TrustAnswer::Decline(dir) => {
+                self.trust_run.declined.push(dir);
+            }
+        }
+        self.redraw = true;
+        // 待っていた操作のうち、信頼したものを行う。断ったものは捨てる
+        let waits = std::mem::take(&mut self.trust_run.waits);
+        let mut rest = Vec::new();
+        for (dir, w) in waits {
+            if self.trusted_now(&dir) {
+                self.run_trust_wait(w);
+            } else if !is_trusted(&self.trust_run.declined, &dir) {
+                rest.push((dir, w));
+            }
+        }
+        // 別のフォルダが待っていれば、続けて尋ねる
+        if let Some((dir, _)) = rest.first().cloned() {
+            self.trust_run.asking = Some(dir.clone());
+            self.ask_trust(dir);
+        }
+        self.trust_run.waits = rest;
+    }
+
+    /// 「信頼しない」を忘れる (コマンドで選び直したとき)。
+    pub(crate) fn trust_run_forget_decline(&mut self, dir: &Path) {
+        self.trust_run.declined.retain(|t| !within(dir, t));
+    }
+
+    fn run_trust_wait(&mut self, w: TrustWait) {
+        match w {
+            TrustWait::Git(dir) => self.git_discover_trusted(dir),
+        }
     }
 
     /// `workspace.trust`。
@@ -51,10 +207,13 @@ impl Core {
         // 下のフォルダの記録は、親の記録に含まれるので外す
         self.trust.retain(|t| !within(t, &root));
         self.trust.push(root.clone());
+        self.trust_run.declined.retain(|t| !within(t, &root));
         self.save_trust();
         self.notify(Notice::info(
             Message::new("notice-trust-added").arg("path", sanitize(&root.to_string_lossy())),
         ));
+        // 信頼が要る機能を始める (v0.5)
+        self.git_discover(root);
     }
 
     /// `workspace.untrust`。開いているフォルダと、その下の記録を外す。親を信頼していれば外せない。
@@ -81,6 +240,9 @@ impl Core {
         self.notify(Notice::info(
             Message::new("notice-trust-removed").arg("path", sanitize(&root.to_string_lossy())),
         ));
+        self.trust_run.once.retain(|t| !within(t, &root));
+        // 信頼しなくなったので git を止める (v0.5。ADR-0069)
+        self.git_restrict();
     }
 
     /// 一覧を書くジョブを出す。

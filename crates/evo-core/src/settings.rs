@@ -93,6 +93,10 @@ pub struct Settings {
     pub tree_exclude: Vec<String>,
     /// `[language.<名前>]` (v0.3。06 §6.5)。名前の順
     pub languages: BTreeMap<String, LanguageSettings>,
+    /// `git.path` (v0.5。空なら PATH から探す。ユーザーの設定だけ。ADR-0069)
+    pub git_path: String,
+    /// `update.check_on_start` (v0.5。ADR-0070)
+    pub update_check_on_start: bool,
 }
 
 /// 言語ごとに変えられる設定 (06 §6.5)。書いていないキーは `None`。
@@ -162,6 +166,8 @@ impl Default for Settings {
             syntax_enabled: true,
             tree_width: 30,
             tree_exclude: vec![".git".into()],
+            git_path: String::new(),
+            update_check_on_start: false,
             tree_show_ignored: true,
             languages: BTreeMap::new(),
         }
