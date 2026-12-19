@@ -447,10 +447,11 @@ pub enum EditError {
     Invalid,
 }
 
+/// URI ごとの編集。
+pub type FileEdits = Vec<(String, Vec<(Range, String)>)>;
+
 /// 名前の変更の答え (`WorkspaceEdit`) を読む (URI ごとの編集)。
-pub fn parse_workspace_edit(
-    result: &Value,
-) -> Result<Vec<(String, Vec<(Range, String)>)>, EditError> {
+pub fn parse_workspace_edit(result: &Value) -> Result<FileEdits, EditError> {
     let e: WorkspaceEdit = serde_json::from_value::<Option<WorkspaceEdit>>(result.clone())
         .map_err(|_| EditError::Invalid)?
         .ok_or(EditError::Invalid)?;
