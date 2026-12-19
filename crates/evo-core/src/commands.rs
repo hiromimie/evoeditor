@@ -200,10 +200,15 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.delete_forward", Conditions::EDITABLE),
     ("edit.delete_word_backward", Conditions::EDITABLE),
     ("edit.delete_word_forward", Conditions::EDITABLE),
+    ("edit.duplicate_lines_down", Conditions::EDITABLE),
+    ("edit.duplicate_lines_up", Conditions::EDITABLE),
     ("edit.indent", Conditions::EDITABLE),
+    ("edit.move_lines_down", Conditions::EDITABLE),
+    ("edit.move_lines_up", Conditions::EDITABLE),
     ("edit.newline", Conditions::EDITABLE),
     ("edit.outdent", Conditions::EDITABLE),
     ("edit.paste", Conditions::EDITABLE),
+    ("edit.toggle_comment", Conditions::EDITABLE),
     ("file.reload", Conditions::HAS_PATH),
     ("file.reopen_with_encoding", Conditions::HAS_PATH),
     (
@@ -261,6 +266,7 @@ const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","
 const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
 const PROJECT_ARGS: &str =
     r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
+const GOTO_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -310,6 +316,11 @@ const BUILTINS: &[Builtin] = &[
     ("edit.select_all", Some(ME), None, true),
     ("edit.indent", Some(ME), None, true),
     ("edit.outdent", Some(ME), None, true),
+    ("edit.toggle_comment", Some(ME), None, true),
+    ("edit.duplicate_lines_down", Some(ME), None, true),
+    ("edit.duplicate_lines_up", Some(ME), None, true),
+    ("edit.move_lines_up", Some(ME), None, true),
+    ("edit.move_lines_down", Some(ME), None, true),
     ("edit.newline", None, None, true),
     ("edit.delete_backward", None, None, true),
     ("edit.delete_forward", None, None, true),
@@ -329,6 +340,7 @@ const BUILTINS: &[Builtin] = &[
     ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
     ("search.in_project", Some(MS), Some(PROJECT_ARGS), true),
+    ("cursor.goto_line", Some(MS), Some(GOTO_ARGS), true),
     ("search.cancel_project", Some(MS), None, true),
     ("search.open_result", None, None, false),
     ("search.toggle_include_ignored", None, None, true),
@@ -561,6 +573,17 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "enter", "edit.newline"),
     (Context::Editor, "tab", "edit.indent"),
     (Context::Editor, "shift+tab", "edit.outdent"),
+    // 行番号で移動と行の操作 (v0.4.5。ADR-0062)
+    (Context::Editor, "ctrl+g", "cursor.goto_line"),
+    (Context::Editor, "ctrl+/", "edit.toggle_comment"),
+    (Context::Editor, "alt+up", "edit.move_lines_up"),
+    (Context::Editor, "alt+down", "edit.move_lines_down"),
+    (
+        Context::Editor,
+        "alt+shift+down",
+        "edit.duplicate_lines_down",
+    ),
+    (Context::Editor, "alt+shift+up", "edit.duplicate_lines_up"),
     (Context::Editor, "esc", "view.cancel"),
     (Context::Input, "enter", "input.accept"),
     (Context::Input, "shift+enter", "input.accept_previous"),

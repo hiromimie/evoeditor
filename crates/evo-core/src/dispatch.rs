@@ -16,6 +16,7 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 /// ID ごとの実行の関数 (ID の順。二分探索で引く)。
 const HANDLERS: &[(&str, Handler)] = &[
     ("app.quit", |c, _, e| c.quit(e)),
+    ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
     ("diff.previous_hunk", |c, _, e| c.diff_step_hunk(false, e)),
@@ -40,8 +41,16 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.delete_word_forward", |c, _, e| {
         c.delete(true, true, e)
     }),
+    ("edit.duplicate_lines_down", |c, _, e| {
+        c.duplicate_lines(false, e)
+    }),
+    ("edit.duplicate_lines_up", |c, _, e| {
+        c.duplicate_lines(true, e)
+    }),
     ("edit.indent", |c, _, e| c.indent(false, e)),
     ("edit.insert_text", insert_text),
+    ("edit.move_lines_down", |c, _, e| c.move_lines(false, e)),
+    ("edit.move_lines_up", |c, _, e| c.move_lines(true, e)),
     ("edit.newline", |c, _, e| c.newline(e)),
     ("edit.outdent", |c, _, e| c.indent(true, e)),
     ("edit.paste", |c, _, _| {
@@ -49,6 +58,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.redo", |c, _, e| c.redo(e)),
     ("edit.select_all", select_all),
+    ("edit.toggle_comment", |c, _, e| c.toggle_comment(e)),
     ("edit.undo", |c, _, e| c.undo(e)),
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
