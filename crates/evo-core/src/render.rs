@@ -133,6 +133,8 @@ struct LineCtx<'a> {
     m: &'a dyn evo_text::layout::Measure,
     matches: Option<&'a [std::ops::Range<usize>]>,
     opts_h: u64,
+    /// 表せない文字に印を付ける文字コード (ADR-0064)
+    unencodable: Option<crate::encoding::TextEncoding>,
 }
 
 /// 1つの表示行の範囲と、並べ始める位置。
@@ -282,6 +284,11 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 for ch in text.chunks(range.clone()) {
                     buf.push_str(ch);
                 }
+                if let Some(enc) = c.unencodable
+                    && crate::chars::is_unencodable(enc, &buf)
+                {
+                    decos.push(Decoration::Diagnostic("unencodable".to_owned()));
+                }
                 if view.show_whitespace {
                     match buf.as_str() {
                         " " => decos.push(Decoration::Whitespace(WhitespaceKind::Space)),
@@ -420,6 +427,11 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let wrap = core.wrap_options(view);
     wrap.hash(&mut opts_hash);
     view.show_whitespace.hash(&mut opts_hash);
+    let unencodable = (core.settings.show_unencodable
+        && !doc.is_diff()
+        && crate::chars::may_be_unencodable(doc.encoding))
+    .then_some(doc.encoding);
+    unencodable.map(|e| e.name()).hash(&mut opts_hash);
     let ctx = LineCtx {
         text,
         doc,
@@ -428,6 +440,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         m,
         matches,
         opts_h: opts_hash.finish(),
+        unencodable,
     };
 
     let mut lines = Vec::new();

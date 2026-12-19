@@ -225,6 +225,16 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::GitCommit { workdir, message } => {
             JobOutcome::GitDone(crate::git::commit(workdir, message).map(Some))
         }
+        JobKind::FindUnencodable {
+            text,
+            encoding,
+            from,
+        } => JobOutcome::Unencodable(evo_core::chars::find_unencodable_from(
+            text,
+            *encoding,
+            *from,
+            &|| cancel.load(Ordering::Relaxed),
+        )),
         JobKind::Diff {
             text,
             other:

@@ -501,4 +501,20 @@ impl Core {
             JobPurpose::Diff(DiffSource::Document(left), None),
         );
     }
+
+    /// クリップボードの中身と比べる (`diff.with_clipboard`。ADR-0064)。
+    pub(crate) fn start_diff_clipboard(&mut self, clip: String) {
+        let me = self.main_id();
+        let left = evo_text::Text::from_str(&self.main().eol.normalize(&clip));
+        let right = self.main().text.clone();
+        self.start_job(
+            me,
+            JobKind::DiffTexts {
+                left,
+                right,
+                title: Message::new("diff-title-clipboard"),
+            },
+            JobPurpose::Diff(DiffSource::Clipboard, None),
+        );
+    }
 }

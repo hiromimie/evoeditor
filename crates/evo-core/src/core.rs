@@ -109,6 +109,8 @@ pub(crate) enum JobPurpose {
     Project,
     /// ファイル名で開くための一覧 (05 §3.2.3)
     Finder,
+    /// 保存できない文字を探す (ビュー、文書の版番号。ADR-0064)
+    Unencodable(ViewId, u64),
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
@@ -183,6 +185,8 @@ pub struct Core {
     pub(crate) palette_recent: Vec<String>,
     /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
     pub(crate) finder_recent: Vec<std::path::PathBuf>,
+    /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
+    pub(crate) clipboard_diff: bool,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
     pub(crate) config_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
@@ -236,6 +240,7 @@ impl Core {
             palette: None,
             palette_recent: Vec::new(),
             finder_recent: Vec::new(),
+            clipboard_diff: false,
             config_dir: None,
             labels: Default::default(),
             notice: None,
@@ -768,7 +773,11 @@ impl Core {
         }
     }
 
-    fn paste(&mut self, text: String, _source: PasteSource, env: &Env<'_>) {
+    fn paste(&mut self, text: String, source: PasteSource, env: &Env<'_>) {
+        if source == PasteSource::Clipboard && std::mem::take(&mut self.clipboard_diff) {
+            self.start_diff_clipboard(text);
+            return;
+        }
         match self.context() {
             Context::Editor if self.cur_view().source.is_some() => {
                 self.diff_edit(env, false, |c| {

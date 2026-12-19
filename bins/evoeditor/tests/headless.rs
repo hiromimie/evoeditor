@@ -861,6 +861,74 @@ fn go_to_file_finds_and_opens() {
 }
 
 #[test]
+fn character_info_conversion_and_unencodable() {
+    use evo_app::ui::{Event, PasteSource, Value};
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let path = wp("C:\\work\\s.txt");
+    // Shift_JIS の「abc ｶﾞ ＡＢ」
+    h.fs.put(&path, b"abc \xb6\xde \x82\x60\x82\x61\n");
+    h.command(
+        "file.open",
+        Value::object([
+            ("path", Value::from(path.as_str())),
+            ("encoding", Value::from("shift_jis")),
+        ]),
+    );
+    // 選択がなければ変えない
+    h.command("edit.to_halfwidth", Value::Null);
+    assert!(
+        h.all().contains("Select the text to convert."),
+        "{}",
+        h.all()
+    );
+    h.command("select.line_end", Value::Null);
+    h.command("edit.to_fullwidth_katakana", Value::Null);
+    h.command("edit.to_halfwidth", Value::Null);
+    assert!(h.row(0).contains("abc ガ AB"), "{}", h.all());
+    // 1回の undo で1つの変換を戻す
+    h.command("edit.undo", Value::Null);
+    assert!(h.row(0).contains("abc ガ ＡＢ"), "{}", h.all());
+    h.command("select.line_end", Value::Null);
+    h.command("edit.to_hiragana", Value::Null);
+    assert!(h.row(0).contains("abc が ＡＢ"), "{}", h.all());
+    // カーソル位置の文字の情報
+    h.command("cursor.doc_start", Value::Null);
+    h.command("view.char_info", Value::Null);
+    assert!(
+        h.all().contains("U+0061  Shift_JIS: 61  width 1"),
+        "{}",
+        h.all()
+    );
+    // 表せない文字へ移り、情報を見る
+    h.command("cursor.line_end", Value::Null);
+    h.command(
+        "edit.insert_text",
+        Value::object([("text", Value::from("😀"))]),
+    );
+    // 表せない文字には印 (下線) を付ける
+    let screen = h.fe.screen().unwrap();
+    assert!(screen.cell(14, 0).unwrap().style.underline, "{}", h.all());
+    assert!(!screen.cell(3, 0).unwrap().style.underline);
+    h.command("cursor.doc_start", Value::Null);
+    h.command("search.next_unencodable", Value::Null);
+    h.command("view.char_info", Value::Null);
+    assert!(h.all().contains("U+1F600"), "{}", h.all());
+    assert!(
+        h.all().contains("not representable in Shift_JIS"),
+        "{}",
+        h.all()
+    );
+    // クリップボードと比べる
+    h.command("diff.with_clipboard", Value::Null);
+    let _ = h.app.handle(vec![Event::Paste {
+        text: "abc\n".to_owned(),
+        source: PasteSource::Clipboard,
+    }]);
+    h.pump();
+    assert!(h.all().contains("compare with clipboard"), "{}", h.all());
+}
+
+#[test]
 fn line_operations_and_go_to_line() {
     use evo_app::ui::Value;
     let mut h = Harness::new(Lang::En, 90, 12);

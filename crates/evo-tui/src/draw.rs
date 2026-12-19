@@ -383,6 +383,11 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
             }
             Decoration::ControlChar(_) => s.fg = Color::Cyan,
             Decoration::Whitespace(_) => s.dim = true,
+            Decoration::Diagnostic(n) if n == "unencodable" => {
+                // 保存の文字コードで表せない文字 (ADR-0064)
+                s.fg = Color::Red;
+                s.underline = true;
+            }
             _ => {}
         }
         if !matches!(d, Decoration::Syntax(_)) {

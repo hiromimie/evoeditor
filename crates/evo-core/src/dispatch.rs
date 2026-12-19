@@ -25,6 +25,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("diff.take_left", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.take_right", |c, _, e| c.diff_take_hunk(true, e)),
     ("diff.toggle_layout", |c, _, e| c.diff_toggle_layout(e)),
+    ("diff.with_clipboard", |c, _, _| {
+        c.clipboard_diff = true;
+        c.emit_ui(Effect::Clipboard(ClipboardRequest::Read))
+    }),
     ("diff.with_document", |c, r, _| {
         c.cmd_diff_with_document(&r.args)
     }),
@@ -58,6 +62,21 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.redo", |c, _, e| c.redo(e)),
     ("edit.select_all", select_all),
+    ("edit.to_fullwidth", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Fullwidth, e)
+    }),
+    ("edit.to_fullwidth_katakana", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::FullwidthKatakana, e)
+    }),
+    ("edit.to_halfwidth", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Halfwidth, e)
+    }),
+    ("edit.to_hiragana", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Hiragana, e)
+    }),
+    ("edit.to_katakana", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Katakana, e)
+    }),
     ("edit.toggle_comment", |c, _, e| c.toggle_comment(e)),
     ("edit.undo", |c, _, e| c.undo(e)),
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
@@ -84,6 +103,7 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.cmd_search_in_project(&r.args)
     }),
     ("search.next", |c, _, e| c.find_step(true, e)),
+    ("search.next_unencodable", |c, _, _| c.next_unencodable()),
     ("search.open_result", |c, _, e| c.open_result(e)),
     ("search.previous", |c, _, e| c.find_step(false, e)),
     ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
@@ -109,6 +129,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
+    ("view.char_info", |c, _, e| c.char_info(e)),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
