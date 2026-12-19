@@ -2034,3 +2034,131 @@ fn multi_cursor_add_type_paste_and_escape() {
     h.cmd("edit.duplicate_lines_down");
     assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n> 1 x 2\n> 3 y\n> bar\n");
 }
+
+fn lsp_reqs(out: &[CoreEffect]) -> Vec<evo_core::jobs::LspRequest> {
+    out.iter()
+        .filter_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Lsp(r)) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn language_server_gets_documents_and_shows_diagnostics() {
+    use evo_core::jobs::{Diag, LspEvent, LspRequest, LspServerState};
+    use evo_ui::{DiagSeverity, ViewRequest};
+    let mut h = H::new();
+    // 信頼していないフォルダでは渡さない
+    let a = open(&mut h, &wpath("a.rs"), false);
+    let out = h.done(&a, loaded("fn main() {\n    let x = 1;\n}\n"));
+    assert!(lsp_reqs(&out).is_empty());
+    // 信頼したら、開いている文書を渡す
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root.clone()]);
+    let b = open(&mut h, &wpath("b.rs"), false);
+    let out = h.done(&b, loaded("fn b() {}\n"));
+    let reqs = lsp_reqs(&out);
+    let [LspRequest::Open(o)] = &reqs[..] else {
+        panic!("{reqs:?}")
+    };
+    assert_eq!(o.language, "rust");
+    assert_eq!(o.version, h.core.document(o.doc).unwrap().version);
+    let doc = o.doc;
+    // 起動中は印を出す
+    let status = h.core.shell().status;
+    assert!(status.contains(&StatusItem::LanguageServer { starting: true }));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
+        docs: vec![doc],
+        state: LspServerState::Running,
+    })));
+    // 入力は変更として送る
+    h.key(KeyCode::End, Modifiers::NONE);
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('x'),
+        Modifiers::NONE,
+    )));
+    let reqs = lsp_reqs(&out);
+    assert!(
+        matches!(&reqs[..], [LspRequest::Change { doc: d, .. }] if *d == doc),
+        "{reqs:?}"
+    );
+    let version = h.core.document(doc).unwrap().version;
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(
+        LspEvent::Diagnostics {
+            doc,
+            version,
+            items: vec![
+                Diag {
+                    range: 3..4,
+                    severity: DiagSeverity::Error,
+                    message: "rustc: expected item\nmore".into(),
+                },
+                Diag {
+                    range: 0..2,
+                    severity: DiagSeverity::Warning,
+                    message: "unused".into(),
+                },
+            ],
+        },
+    )));
+    let status = h.core.shell().status;
+    assert!(status.contains(&StatusItem::Diagnostics {
+        errors: 1,
+        warnings: 1
+    }));
+    // 行番号の左に印、範囲に下線
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.shell().editor,
+            rows: 5,
+        },
+        &Env {
+            layout: &h.layout,
+            now: h.now,
+        },
+    );
+    assert!(vm.diag_column);
+    assert_eq!(vm.lines[0].gutter.diag, Some(DiagSeverity::Error));
+    assert!(vm.lines[0].segments.iter().any(|s| {
+        s.decorations
+            .contains(&evo_ui::Decoration::Diagnostic("error".into()))
+    }));
+    // F8 で次の診断へ。カーソルの診断を状態表示に出す
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.cmd("lsp.next_diagnostic");
+    let status = h.core.shell().status;
+    assert!(
+        status.contains(&StatusItem::DiagnosticHere(
+            DiagSeverity::Error,
+            "rustc: expected item".into()
+        )),
+        "{status:?}"
+    );
+    // 診断は編集に合わせて動く
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.typ("//");
+    let d = h.core.document(doc).unwrap();
+    let diags = &d.text.to_string_lossless();
+    assert!(diags.starts_with("//fn"));
+    h.cmd("lsp.diagnostics");
+    assert!(h.text().contains("b.rs (2)"), "{}", h.text());
+    // 閉じたら渡すのをやめる (未保存なので捨てる)
+    for _ in 0..4 {
+        if h.core.document(doc).is_none() {
+            break;
+        }
+        h.cmd("tab.close");
+        if h.confirm_message().as_deref() == Some("confirm-unsaved") {
+            h.choose(1);
+        }
+    }
+    assert!(h.core.document(doc).is_none());
+    let all = lsp_reqs(&h.effects);
+    assert!(
+        all.iter()
+            .any(|r| matches!(r, LspRequest::Close(d) if *d == doc)),
+        "{all:?}"
+    );
+    let _ = root;
+}

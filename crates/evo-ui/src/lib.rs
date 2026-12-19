@@ -24,8 +24,8 @@ pub use shell::{
 };
 pub use value::Value;
 pub use view::{
-    ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, Gutter, ScrollInfo, Segment,
-    ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
+    ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine, Gutter,
+    ScrollInfo, Segment, ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
 };
 
 /// 境界の契約の版番号 (ADR-0037)。互換を壊す変更で major、追加で minor を上げる。

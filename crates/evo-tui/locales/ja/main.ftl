@@ -611,3 +611,27 @@ notice-github-bad-response = GitHub の応答を読めません: { $reason }
 notice-github-expired = コードの期限が切れました。もう一度サインインしてください。
 notice-github-denied = GitHub でサインインが断られました。
 notice-github-store-failed = 資格情報ストアを使えません: { $reason }
+
+## 言語サーバー (v0.5。04 §11、05 §2.9)
+category-selection = 選択
+category-lsp = 言語サーバー
+category-github = GitHub
+cmd-lsp-next-diagnostic = 次の診断へ移動
+cmd-lsp-previous-diagnostic = 前の診断へ移動
+cmd-lsp-diagnostics = 診断の一覧
+cmd-lsp-status = 言語サーバーの状態
+cmd-lsp-restart = 言語サーバーを起こし直す
+cmd-lsp-stop = 言語サーバーを止める
+lsp-diagnostics-title = 診断 ({ $count } 件、{ $files } ファイル)
+lsp-state-starting = 起動中
+lsp-state-running = 動作中
+lsp-state-stopped = 停止
+confirm-lsp-status = 動いている言語サーバー ({ $count })
+choice-close = 閉じる
+notice-lsp-missing = { $language } の言語サーバー ({ $program }) が見つかりません。入れるか、設定の [lsp.{ $language }] の command で指定してください。
+notice-lsp-crashed = { $language } の言語サーバーが落ちたので、起こし直しました。
+notice-lsp-gave-up = { $language } の言語サーバーが何度も落ちたので止めました。lsp.restart で起こし直せます。
+notice-lsp-failed = { $language } の言語サーバーを起こせません: { $reason }
+notice-lsp-none = 動いている言語サーバーはありません。
+notice-lsp-not-attached = この文書は言語サーバーにつながっていません (信頼したフォルダで、言語サーバーのある言語のファイルだけ)。
+notice-lsp-no-diagnostics = 診断はありません。

@@ -11,6 +11,7 @@ pub mod history;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod lsp;
 pub mod project;
 pub mod recovery;
 pub mod save;
@@ -111,6 +112,11 @@ pub struct App {
     update: Arc<update::UpdateService>,
     /// GitHub のサインイン (v0.5。ADR-0071)
     github: Arc<github::GithubService>,
+    /// 言語サーバーの係 (v0.5。最初の依頼で起こす)
+    lsp: Option<lsp::LspHandle>,
+    /// 言語サーバーを起こす手段と、実行ファイルを探す関数 (試験では差し替える)
+    lsp_spawner: Arc<dyn evo_platform::ProcessSpawner>,
+    lsp_resolve: lsp::Resolver,
     /// 試験でブラウザーで開こうとした URL
     opened_urls: Vec<String>,
 }
@@ -191,6 +197,9 @@ impl App {
             git,
             update,
             github,
+            lsp: None,
+            lsp_spawner: Arc::new(evo_platform::OsProcessSpawner::new()),
+            lsp_resolve: lsp::path_resolver(),
             opened_urls: Vec::new(),
         }
     }
@@ -314,6 +323,18 @@ impl App {
     #[doc(hidden)]
     pub fn set_github_service(&mut self, s: github::GithubService) {
         self.github = Arc::new(s);
+    }
+
+    /// 試験用: 言語サーバーを起こす手段と、実行ファイルを探す関数を差し替える。
+    #[doc(hidden)]
+    pub fn set_lsp_spawner(
+        &mut self,
+        spawner: Arc<dyn evo_platform::ProcessSpawner>,
+        resolve: lsp::Resolver,
+    ) {
+        self.lsp = None;
+        self.lsp_spawner = spawner;
+        self.lsp_resolve = resolve;
     }
 
     /// 試験用: ブラウザーで開こうとした URL。
@@ -450,6 +471,24 @@ impl App {
             }
             ServiceEffect::Watch(dirs) => self.watch(&dirs),
             ServiceEffect::Syntax(req) => self.syntax(req),
+            ServiceEffect::Lsp(req) => {
+                if self.lsp.is_none() {
+                    if matches!(req, evo_core::jobs::LspRequest::Shutdown) {
+                        return;
+                    }
+                    let w = self.waker.clone();
+                    self.lsp = Some(lsp::LspHandle::spawn(
+                        self.lsp_spawner.clone(),
+                        self.lsp_resolve.clone(),
+                        self.fs.clone(),
+                        self.tx.clone(),
+                        Arc::new(move || w.wake()),
+                    ));
+                }
+                if let Some(h) = &self.lsp {
+                    h.send(req);
+                }
+            }
             ServiceEffect::OpenUrl(url) => {
                 if !self.jobs_enabled {
                     self.opened_urls.push(url);

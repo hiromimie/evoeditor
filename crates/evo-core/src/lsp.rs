@@ -1,0 +1,512 @@
+//! 言語サーバー (v0.5。04 §11、05 §2.9、ADR-0068)。
+//!
+//! 言語サーバーとのやり取りは evo-app の係 (evo-lsp を使う) が行う。ここでは、どの文書を
+//! 渡すかを決め、届いた診断を持って表示に出す。言語サーバーは信頼したフォルダでだけ動かす。
+
+use std::collections::HashSet;
+
+use evo_text::{Assoc, ChangeSet, Selection};
+use evo_ui::{DiagSeverity, Message, Notice, StatusItem};
+
+use crate::core::{Core, Env};
+use crate::document::{DocRole, DocState, Document};
+use crate::jobs::{
+    Diag, DocId, FileHits, Hit, LspEvent, LspOpen, LspRequest, LspServerInfo, LspServerState,
+    ServiceEffect,
+};
+use crate::paths::within;
+use crate::sanitize::sanitize;
+
+/// 言語サーバーに渡す文書の大きさの上限 (04 §11.2)。
+pub const LSP_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// 文書ごとの言語サーバーの状態。
+#[derive(Debug, Clone)]
+pub(crate) struct DocLsp {
+    /// 言語サーバーの状態
+    pub state: LspServerState,
+    /// 診断 (位置の順。編集の後は変更セットで写す)
+    pub diags: Vec<Diag>,
+}
+
+/// 言語サーバーの全体の状態。
+#[derive(Debug, Default)]
+pub(crate) struct LspCoreState {
+    /// 見つからないと知らせた言語
+    missing: HashSet<String>,
+}
+
+/// 診断の位置を変更セットで写す。
+fn map_diags(diags: &mut [Diag], cs: &ChangeSet) {
+    for d in diags.iter_mut() {
+        let s = cs.map_pos(d.range.start, Assoc::After);
+        let e = cs.map_pos(d.range.end, Assoc::Before).max(s);
+        d.range = s..e;
+    }
+}
+
+impl Core {
+    /// 文書を言語サーバーに渡す (渡せるときだけ。04 §11.1)。
+    pub(crate) fn lsp_open(&mut self, doc: DocId) {
+        let folder = self.tree_root().map(std::path::Path::to_path_buf);
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        if d.lsp.is_some()
+            || !matches!(d.role, DocRole::Normal)
+            || !matches!(d.state, DocState::Ready)
+            || d.deferred.is_some()
+            || d.text.len_bytes() > LSP_MAX_BYTES
+        {
+            return;
+        }
+        let (Some(path), Some(lang)) = (d.path.clone(), d.language) else {
+            return;
+        };
+        let ls = self.settings.lsp.get(lang.id).cloned().unwrap_or_default();
+        if ls.enabled == Some(false) {
+            return;
+        }
+        let Some(dir) = path.parent() else {
+            return;
+        };
+        if !self.trusted_now(dir) {
+            return;
+        }
+        let folder = folder.filter(|f| within(&path, f));
+        let req = LspOpen {
+            doc,
+            path,
+            language: lang.id,
+            folder,
+            version: d.version,
+            text: d.text.clone(),
+            command: ls.command.map(|c| (c, ls.args.clone().unwrap_or_default())),
+            init_options: ls.initialization_options,
+        };
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.lsp = Some(Box::new(DocLsp {
+                state: LspServerState::Starting,
+                diags: Vec::new(),
+            }));
+        }
+        self.emit(ServiceEffect::Lsp(LspRequest::Open(Box::new(req))));
+        self.redraw = true;
+    }
+
+    /// 開いている文書のうち、渡せるものをすべて渡す (信頼したとき)。
+    pub(crate) fn lsp_open_all(&mut self) {
+        let ids: Vec<DocId> = self.docs.keys().copied().collect();
+        for id in ids {
+            self.lsp_open(id);
+        }
+    }
+
+    /// 渡すのをやめる。
+    fn lsp_detach(&mut self, doc: DocId) {
+        if let Some(d) = self.docs.get_mut(&doc)
+            && d.lsp.take().is_some()
+        {
+            self.emit(ServiceEffect::Lsp(LspRequest::Close(doc)));
+            self.redraw = true;
+        }
+    }
+
+    /// 信頼を外したフォルダの下の文書を渡すのをやめる。
+    pub(crate) fn lsp_untrusted(&mut self, root: &std::path::Path) {
+        let ids: Vec<DocId> = self
+            .docs
+            .values()
+            .filter(|d| d.lsp.is_some() && d.path.as_deref().is_some_and(|p| within(p, root)))
+            .map(|d| d.id)
+            .collect();
+        for id in ids {
+            self.lsp_detach(id);
+        }
+    }
+
+    /// 本文が変わった。
+    pub(crate) fn lsp_after_change(&mut self, doc: DocId, cs: &ChangeSet) {
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        let Some(l) = d.lsp.as_mut() else {
+            return;
+        };
+        map_diags(&mut l.diags, cs);
+        if d.text.len_bytes() > LSP_MAX_BYTES {
+            self.lsp_detach(doc);
+            return;
+        }
+        let req = LspRequest::Change {
+            doc,
+            version: d.version,
+            text: d.text.clone(),
+            changes: cs.clone(),
+        };
+        self.emit(ServiceEffect::Lsp(req));
+    }
+
+    /// 本文を丸ごと差し替えた (読み直した、別の文字コードで開き直した)。渡し直す。
+    pub(crate) fn lsp_reloaded(&mut self, doc: DocId) {
+        if self.docs.get(&doc).is_some_and(|d| d.lsp.is_some()) {
+            self.lsp_detach(doc);
+        }
+        self.lsp_open(doc);
+    }
+
+    /// 保存した。名前が変わったら渡し直す。
+    pub(crate) fn lsp_after_save(&mut self, doc: DocId, renamed: bool) {
+        if renamed {
+            self.lsp_reloaded(doc);
+        } else if self.docs.get(&doc).is_some_and(|d| d.lsp.is_some()) {
+            self.emit(ServiceEffect::Lsp(LspRequest::Save(doc)));
+        }
+    }
+
+    /// 閉じた。
+    pub(crate) fn lsp_closed(&mut self, d: &Document) {
+        if d.lsp.is_some() {
+            self.emit(ServiceEffect::Lsp(LspRequest::Close(d.id)));
+        }
+    }
+
+    /// 係からの知らせ。
+    pub(crate) fn lsp_event(&mut self, e: LspEvent) {
+        match e {
+            LspEvent::Diagnostics {
+                doc,
+                version,
+                items,
+            } => {
+                let Some(d) = self.docs.get_mut(&doc) else {
+                    return;
+                };
+                let len = d.text.len_bytes();
+                let cur = d.version;
+                let Some(l) = d.lsp.as_mut() else {
+                    return;
+                };
+                if version > cur {
+                    return;
+                }
+                l.diags = items;
+                for x in &mut l.diags {
+                    x.range.start = x.range.start.min(len);
+                    x.range.end = x.range.end.clamp(x.range.start, len);
+                }
+                l.diags.sort_by_key(|x| x.range.start);
+                self.redraw = true;
+            }
+            LspEvent::State { docs, state } => {
+                for id in docs {
+                    if let Some(l) = self.docs.get_mut(&id).and_then(|d| d.lsp.as_mut()) {
+                        l.state = state;
+                        if state == LspServerState::Stopped {
+                            l.diags.clear();
+                        }
+                    }
+                }
+                self.redraw = true;
+            }
+            LspEvent::Detached(doc) => {
+                if let Some(d) = self.docs.get_mut(&doc) {
+                    d.lsp = None;
+                }
+                self.redraw = true;
+            }
+            LspEvent::Missing { language, program } => {
+                if self.lsp.missing.insert(language.clone()) {
+                    self.notify(Notice::info(
+                        Message::new("notice-lsp-missing")
+                            .arg("language", sanitize(&language))
+                            .arg("program", sanitize(&program)),
+                    ));
+                }
+            }
+            LspEvent::Crashed { language, gave_up } => {
+                let id = if gave_up {
+                    "notice-lsp-gave-up"
+                } else {
+                    "notice-lsp-crashed"
+                };
+                self.notify(Notice::warning(
+                    Message::new(id).arg("language", sanitize(&language)),
+                ));
+            }
+            LspEvent::Failed { language, reason } => {
+                self.notify(Notice::warning(
+                    Message::new("notice-lsp-failed")
+                        .arg("language", sanitize(&language))
+                        .arg("reason", sanitize(&reason)),
+                ));
+            }
+            LspEvent::Status(list) => self.lsp_show_status(list),
+        }
+    }
+
+    fn lsp_show_status(&mut self, list: Vec<LspServerInfo>) {
+        if list.is_empty() {
+            self.info("notice-lsp-none");
+            return;
+        }
+        let details = list
+            .iter()
+            .map(|s| {
+                let state = match s.state {
+                    LspServerState::Starting => "starting",
+                    LspServerState::Running => "running",
+                    LspServerState::Stopped => "stopped",
+                };
+                let label = self
+                    .labels
+                    .get(&format!("lsp-state-{state}"))
+                    .cloned()
+                    .unwrap_or_else(|| state.to_string());
+                format!(
+                    "{} ({}): {} [{}] {}",
+                    sanitize(&s.language),
+                    sanitize(&s.program),
+                    sanitize(&s.root.to_string_lossy()),
+                    label,
+                    if s.crashes > 0 {
+                        format!("×{}", s.crashes)
+                    } else {
+                        String::new()
+                    }
+                )
+                .trim_end()
+                .to_string()
+            })
+            .collect();
+        let mut c = crate::ui::ConfirmState::new(
+            Message::new("confirm-lsp-status").arg("count", list.len() as u64),
+            vec![("choice-close", crate::ui::ConfirmAction::Cancel)],
+        );
+        c.details = details;
+        c.doc = None;
+        self.push_confirm(c);
+    }
+
+    /// `lsp.*` のコマンド。
+    pub(crate) fn lsp_command(&mut self, id: &str, env: &Env<'_>) {
+        let doc = self.main_id();
+        let attached = self.docs.get(&doc).is_some_and(|d| d.lsp.is_some());
+        match id {
+            "lsp.next_diagnostic" => self.lsp_step(true, env),
+            "lsp.previous_diagnostic" => self.lsp_step(false, env),
+            "lsp.diagnostics" => self.lsp_list(),
+            "lsp.status" => self.emit(ServiceEffect::Lsp(LspRequest::Status)),
+            "lsp.restart" => {
+                if attached {
+                    self.emit(ServiceEffect::Lsp(LspRequest::Restart(Some(doc))));
+                } else {
+                    // 渡していなければ、渡せるか試す (設定を直した後など)
+                    self.lsp_open(doc);
+                    if !self.docs.get(&doc).is_some_and(|d| d.lsp.is_some()) {
+                        self.info("notice-lsp-not-attached");
+                    }
+                }
+            }
+            "lsp.stop" => {
+                if attached {
+                    self.emit(ServiceEffect::Lsp(LspRequest::Stop(Some(doc))));
+                } else {
+                    self.info("notice-lsp-not-attached");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 次の診断、前の診断へ動かす (F8、Shift+F8)。
+    fn lsp_step(&mut self, forward: bool, env: &Env<'_>) {
+        let head = self.cur_view().selection.primary().head;
+        let Some(diags) = self.main().lsp.as_ref().map(|l| &l.diags) else {
+            self.info("notice-lsp-no-diagnostics");
+            return;
+        };
+        if diags.is_empty() {
+            self.info("notice-lsp-no-diagnostics");
+            return;
+        }
+        let target = if forward {
+            diags
+                .iter()
+                .find(|d| d.range.start > head)
+                .or_else(|| diags.first())
+        } else {
+            diags
+                .iter()
+                .rev()
+                .find(|d| d.range.start < head)
+                .or_else(|| diags.last())
+        };
+        let Some(pos) = target.map(|d| d.range.start) else {
+            return;
+        };
+        let pos = crate::core::snap(&self.main().text, pos);
+        self.cur_view_mut().selection = Selection::point(pos);
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
+    /// `lsp.diagnostics`。開いている文書の診断を結果のタブに並べる。
+    fn lsp_list(&mut self) {
+        let mut files = Vec::new();
+        let mut count = 0usize;
+        let mut docs: Vec<&Document> = self
+            .docs
+            .values()
+            .filter(|d| d.lsp.as_ref().is_some_and(|l| !l.diags.is_empty()))
+            .collect();
+        docs.sort_by(|a, b| a.path.cmp(&b.path));
+        for d in docs {
+            let (Some(path), Some(l)) = (&d.path, &d.lsp) else {
+                continue;
+            };
+            let hits: Vec<Hit> = l
+                .diags
+                .iter()
+                .map(|x| {
+                    let line = d.text.line_of(x.range.start.min(d.text.len_bytes()));
+                    let mark = match x.severity {
+                        DiagSeverity::Error => "E",
+                        DiagSeverity::Warning => "W",
+                        DiagSeverity::Info => "i",
+                    };
+                    let first = x.message.lines().next().unwrap_or_default();
+                    Hit {
+                        line,
+                        column: x.range.start - d.text.line_start(line),
+                        preview: format!("{mark} {first}"),
+                    }
+                })
+                .collect();
+            count += hits.len();
+            files.push(FileHits {
+                path: path.clone(),
+                hits,
+            });
+        }
+        if files.is_empty() {
+            self.info("notice-lsp-no-diagnostics");
+            return;
+        }
+        let root = self
+            .tree_root()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let title = Message::new("lsp-diagnostics-title")
+            .arg("count", count as u64)
+            .arg("files", files.len() as u64);
+        let results = crate::project::Results::for_list(root, title, files);
+        self.results_tab(results);
+    }
+
+    /// 状態表示の項目 (診断の数、カーソルの診断、言語サーバーの状態)。
+    pub(crate) fn lsp_status_items(&self, d: &Document, head: usize) -> Vec<StatusItem> {
+        let Some(l) = &d.lsp else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        match l.state {
+            LspServerState::Starting => items.push(StatusItem::LanguageServer { starting: true }),
+            LspServerState::Stopped => items.push(StatusItem::LanguageServer { starting: false }),
+            LspServerState::Running => {}
+        }
+        let errors = l
+            .diags
+            .iter()
+            .filter(|x| x.severity == DiagSeverity::Error)
+            .count() as u64;
+        let warnings = l
+            .diags
+            .iter()
+            .filter(|x| x.severity == DiagSeverity::Warning)
+            .count() as u64;
+        if errors + warnings > 0 {
+            items.push(StatusItem::Diagnostics { errors, warnings });
+        }
+        if let Some(x) = l
+            .diags
+            .iter()
+            .filter(|x| x.range.start <= head && head <= x.range.end)
+            .max_by_key(|x| x.severity)
+        {
+            let first = x.message.lines().next().unwrap_or_default();
+            items.push(StatusItem::DiagnosticHere(x.severity, sanitize(first)));
+        }
+        items
+    }
+}
+
+/// 行の一番重い診断 (行の中で始まるもの)。
+pub(crate) fn line_severity(
+    d: &Document,
+    line_start: usize,
+    line_end: usize,
+) -> Option<DiagSeverity> {
+    let l = d.lsp.as_ref()?;
+    let lo = l.diags.partition_point(|x| x.range.start < line_start);
+    l.diags[lo..]
+        .iter()
+        .take_while(|x| x.range.start <= line_end)
+        .map(|x| x.severity)
+        .max()
+}
+
+/// 範囲に重なる診断のうち一番重いもの (下線)。
+pub(crate) fn range_severity(
+    diags: &[Diag],
+    range: &std::ops::Range<usize>,
+) -> Option<DiagSeverity> {
+    diags
+        .iter()
+        .filter(|x| x.range.start < range.end && range.start < x.range.end.max(x.range.start + 1))
+        .map(|x| x.severity)
+        .max()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use evo_text::{Edit, Origin, Text};
+
+    #[test]
+    fn diagnostics_follow_edits() {
+        let t = Text::from_str("abc def ghi");
+        let mut diags = vec![Diag {
+            range: 4..7,
+            severity: DiagSeverity::Error,
+            message: "x".into(),
+        }];
+        let cs = ChangeSet::from_edits(&t, Origin::User, [Edit::new(0..0, "12")]);
+        map_diags(&mut diags, &cs);
+        assert_eq!(diags[0].range, 6..9);
+        // 範囲が消えたら長さ 0 にする
+        let t = Text::from_str("12abc def ghi");
+        let cs = ChangeSet::from_edits(&t, Origin::User, [Edit::new(5..10, "")]);
+        map_diags(&mut diags, &cs);
+        assert_eq!(diags[0].range, 5..5);
+    }
+
+    #[test]
+    fn severity_in_range() {
+        let diags = vec![
+            Diag {
+                range: 0..3,
+                severity: DiagSeverity::Warning,
+                message: String::new(),
+            },
+            Diag {
+                range: 2..2,
+                severity: DiagSeverity::Error,
+                message: String::new(),
+            },
+        ];
+        assert_eq!(range_severity(&diags, &(0..1)), Some(DiagSeverity::Warning));
+        assert_eq!(range_severity(&diags, &(2..3)), Some(DiagSeverity::Error));
+        assert_eq!(range_severity(&diags, &(3..4)), None);
+    }
+}

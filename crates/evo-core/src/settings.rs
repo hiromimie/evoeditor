@@ -97,6 +97,23 @@ pub struct Settings {
     pub git_path: String,
     /// `update.check_on_start` (v0.5。ADR-0070)
     pub update_check_on_start: bool,
+    /// `lsp.auto_completion` (v0.5。04 §11.3)
+    pub lsp_auto_completion: bool,
+    /// `[lsp.<言語>]` (v0.5。04 §11.1)
+    pub lsp: BTreeMap<String, LspSettings>,
+}
+
+/// 言語サーバーの設定 `[lsp.<言語>]` (04 §11.1)。書いていないキーは `None`。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LspSettings {
+    /// `command` (ユーザーの設定だけ)
+    pub command: Option<String>,
+    /// `args` (ユーザーの設定だけ)
+    pub args: Option<Vec<String>>,
+    /// `enabled` (ユーザーの設定だけ)
+    pub enabled: Option<bool>,
+    /// `initialization_options` (JSON の文字列。信頼したワークスペースの設定でも書ける)
+    pub initialization_options: Option<String>,
 }
 
 /// 言語ごとに変えられる設定 (06 §6.5)。書いていないキーは `None`。
@@ -168,6 +185,8 @@ impl Default for Settings {
             tree_exclude: vec![".git".into()],
             git_path: String::new(),
             update_check_on_start: false,
+            lsp_auto_completion: true,
+            lsp: BTreeMap::new(),
             tree_show_ignored: true,
             languages: BTreeMap::new(),
         }

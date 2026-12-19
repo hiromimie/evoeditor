@@ -184,6 +184,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
     ("git.", |c, r, e| c.git_command(&r.id, &r.args, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
+    ("lsp.", |c, r, e| c.lsp_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),

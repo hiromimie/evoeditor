@@ -611,3 +611,27 @@ notice-github-bad-response = Cannot read the GitHub response: { $reason }
 notice-github-expired = The code has expired. Please sign in again.
 notice-github-denied = The sign-in was denied on GitHub.
 notice-github-store-failed = Cannot use the credential store: { $reason }
+
+## Language servers (v0.5. 04 §11, 05 §2.9)
+category-selection = Selection
+category-lsp = Language Server
+category-github = GitHub
+cmd-lsp-next-diagnostic = Go to Next Diagnostic
+cmd-lsp-previous-diagnostic = Go to Previous Diagnostic
+cmd-lsp-diagnostics = List Diagnostics
+cmd-lsp-status = Language Server Status
+cmd-lsp-restart = Restart Language Server
+cmd-lsp-stop = Stop Language Server
+lsp-diagnostics-title = Diagnostics ({ $count } in { $files } files)
+lsp-state-starting = starting
+lsp-state-running = running
+lsp-state-stopped = stopped
+confirm-lsp-status = Running language servers ({ $count })
+choice-close = Close
+notice-lsp-missing = The { $language } language server ({ $program }) was not found. Install it, or set command under [lsp.{ $language }] in the settings.
+notice-lsp-crashed = The { $language } language server crashed and was restarted.
+notice-lsp-gave-up = The { $language } language server crashed too often and was stopped. Run lsp.restart to start it again.
+notice-lsp-failed = Cannot start the { $language } language server: { $reason }
+notice-lsp-none = No language servers are running.
+notice-lsp-not-attached = This document is not connected to a language server (only files of supported languages in trusted folders).
+notice-lsp-no-diagnostics = No diagnostics.

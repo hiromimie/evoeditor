@@ -74,6 +74,144 @@ pub enum ServiceEffect {
     Syntax(SyntaxRequest),
     /// ブラウザーで開く (https の URL だけ。v0.5)
     OpenUrl(String),
+    /// 言語サーバーの係への依頼 (届いた順に処理する。v0.5。04 §11)
+    Lsp(LspRequest),
+}
+
+/// 言語サーバーの係への依頼 (v0.5。04 §11)。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum LspRequest {
+    /// 文書を渡す (言語サーバーがなければ起こす)
+    Open(Box<LspOpen>),
+    /// 本文が変わった (`changes` は前に渡した版からの変更)
+    Change {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 本文の写し (変更の後)
+        text: Text,
+        /// 変更
+        changes: evo_text::ChangeSet,
+    },
+    /// 保存した
+    Save(DocId),
+    /// 閉じた (渡すのをやめる)
+    Close(DocId),
+    /// 動いている言語サーバーを知らせる (`LspEvent::Status` で返す)
+    Status,
+    /// 言語サーバーを起こし直す (`None` はすべて)
+    Restart(Option<DocId>),
+    /// 言語サーバーを止める (`None` はすべて)
+    Stop(Option<DocId>),
+    /// 終える (`shutdown` と `exit` を送り、1秒で終わらなければ止める)
+    Shutdown,
+}
+
+/// 文書を言語サーバーに渡す依頼 (v0.5。04 §11.1)。
+#[derive(Debug, Clone)]
+pub struct LspOpen {
+    /// 文書
+    pub doc: DocId,
+    /// パス
+    pub path: PathBuf,
+    /// 言語の ID (04 §9.1)
+    pub language: &'static str,
+    /// 開いているフォルダ (ファイルがその下にあるとき)。`None` なら根の印から探す
+    pub folder: Option<PathBuf>,
+    /// 版番号
+    pub version: u64,
+    /// 本文の写し
+    pub text: Text,
+    /// ユーザーの設定 `[lsp.<言語>]` の `command` と `args`
+    pub command: Option<(String, Vec<String>)>,
+    /// `initialization_options` (JSON の文字列)
+    pub init_options: Option<String>,
+}
+
+/// 診断 (本文のバイト範囲。v0.5。05 §2.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diag {
+    /// 範囲
+    pub range: std::ops::Range<usize>,
+    /// 重さ
+    pub severity: evo_ui::DiagSeverity,
+    /// 文 (出どころを前に付けたもの。制御文字を除く前)
+    pub message: String,
+}
+
+/// 言語サーバーの状態 (v0.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LspServerState {
+    /// 起動中 (初期化を待っている)
+    Starting,
+    /// 動いている
+    Running,
+    /// 止まった (落ちて起こし直しをやめた、止めた)
+    Stopped,
+}
+
+/// 動いている言語サーバーの一覧の1行 (`lsp.status`)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspServerInfo {
+    /// 言語の ID
+    pub language: String,
+    /// 実行ファイル
+    pub program: String,
+    /// 根
+    pub root: PathBuf,
+    /// 状態
+    pub state: LspServerState,
+    /// 落ちた回数
+    pub crashes: u32,
+}
+
+/// 言語サーバーの係からの知らせ (v0.5。04 §11)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LspEvent {
+    /// 診断 (`version` は位置を求めた本文の版)
+    Diagnostics {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 診断 (位置の順)
+        items: Vec<Diag>,
+    },
+    /// 文書の言語サーバーの状態が変わった
+    State {
+        /// 文書
+        docs: Vec<DocId>,
+        /// 状態
+        state: LspServerState,
+    },
+    /// 言語サーバーが見つからない (言語ごとに1回だけ知らせる)
+    Missing {
+        /// 言語の ID
+        language: String,
+        /// 探した実行ファイル
+        program: String,
+    },
+    /// 落ちた (`gave_up` なら3分に3回を超えたので起こし直さない)
+    Crashed {
+        /// 言語の ID
+        language: String,
+        /// 起こし直しをやめたか
+        gave_up: bool,
+    },
+    /// 起動に失敗した
+    Failed {
+        /// 言語の ID
+        language: String,
+        /// 理由
+        reason: String,
+    },
+    /// `LspRequest::Status` の答え
+    Status(Vec<LspServerInfo>),
+    /// この文書の言語の言語サーバーがない (組み込みの表にも設定にもない)。渡すのをやめる
+    Detached(DocId),
 }
 
 /// 構文の色付けのスレッドへの依頼 (04 §9.2)。
@@ -923,6 +1061,8 @@ pub enum RecoveryAction {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum ServiceEvent {
+    /// 言語サーバーの係からの知らせ (v0.5)
+    Lsp(LspEvent),
     /// 前回のセッションを戻す (04 §8.7)。数は見つからなかったファイルの数
     RestoreSession(Box<crate::session::Session>, usize),
     /// ジョブの結果

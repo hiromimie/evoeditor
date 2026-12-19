@@ -130,7 +130,13 @@ const WORKSPACE_SECTIONS: &[&str] = &["editor", "display"];
 const TRUST_SECTIONS: &[&str] = &["lsp", "git"];
 /// ユーザーの設定にだけ書けるキー (外部のコマンドを指す。リポジトリから動かさせない。
 /// v0.5。ADR-0068、ADR-0069)。`*` は言語の名前。
-const USER_ONLY_KEYS: &[&str] = &["git.path", "lsp.*.command", "lsp.*.args", "update.*"];
+const USER_ONLY_KEYS: &[&str] = &[
+    "git.path",
+    "lsp.*.command",
+    "lsp.*.args",
+    "lsp.*.enabled",
+    "update.*",
+];
 
 /// `key` がユーザーの設定にだけ書けるキーか。
 fn user_only(key: &str) -> bool {
@@ -170,6 +176,7 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
         if let Scope::Workspace(trusted) = scope
             && !matches!(k.as_str(), "version" | "pro" | "language")
             && !WORKSPACE_SECTIONS.contains(&k.as_str())
+            && !(trusted && TRUST_SECTIONS.contains(&k.as_str()))
         {
             if TRUST_SECTIONS.contains(&k.as_str()) && !trusted {
                 warnings.push(Message::new("config-workspace-untrusted").arg("key", k.as_str()));
@@ -207,6 +214,7 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                     cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
                 }
             }
+            ("lsp", Toml::Table(t)) => parse_lsp(&mut s, t, scope, &mut warnings),
             (section, Toml::Table(t)) => {
                 for (k2, v2) in t {
                     let full = format!("{section}.{k2}");
@@ -374,6 +382,76 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         w.push(warn_bad(key));
     }
     true
+}
+
+/// `[lsp]` と `[lsp.<言語>]` を読む (04 §11.1)。
+fn parse_lsp(s: &mut Settings, t: &Table, scope: Scope, w: &mut Vec<Message>) {
+    for (k, v) in t {
+        let key = format!("lsp.{k}");
+        if k == "auto_completion" {
+            match v.as_bool() {
+                Some(b) => s.lsp_auto_completion = b,
+                None => w.push(warn_bad(&key)),
+            }
+            continue;
+        }
+        if evo_core::language::by_id(k).is_none() {
+            w.push(warn_unknown(&key));
+            continue;
+        }
+        let Some(inner) = v.as_table() else {
+            w.push(warn_bad(&key));
+            continue;
+        };
+        let mut l = s.lsp.get(k).cloned().unwrap_or_default();
+        for (k2, v2) in inner {
+            let full = format!("{key}.{k2}");
+            if matches!(scope, Scope::Workspace(_)) && user_only(&full) {
+                w.push(Message::new("config-workspace-user-only").arg("key", full));
+                continue;
+            }
+            let ok = match k2.as_str() {
+                "command" => v2.as_str().map(|c| l.command = Some(c.to_string())),
+                "args" => v2.as_array().and_then(|a| {
+                    a.iter()
+                        .map(|x| x.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                        .map(|a| l.args = Some(a))
+                }),
+                "enabled" => v2.as_bool().map(|b| l.enabled = Some(b)),
+                "initialization_options" => {
+                    l.initialization_options = Some(toml_to_json(v2).to_string());
+                    Some(())
+                }
+                _ => {
+                    w.push(warn_unknown(&full));
+                    continue;
+                }
+            };
+            if ok.is_none() {
+                w.push(warn_bad(&full));
+            }
+        }
+        s.lsp.insert(k.clone(), l);
+    }
+}
+
+/// TOML の値を JSON にする (`initialization_options`)。
+fn toml_to_json(v: &Toml) -> serde_json::Value {
+    use serde_json::Value as J;
+    match v {
+        Toml::String(s) => J::String(s.clone()),
+        Toml::Integer(i) => J::from(*i),
+        Toml::Float(f) => serde_json::Number::from_f64(*f).map_or(J::Null, J::Number),
+        Toml::Boolean(b) => J::Bool(*b),
+        Toml::Datetime(d) => J::String(d.to_string()),
+        Toml::Array(a) => J::Array(a.iter().map(toml_to_json).collect()),
+        Toml::Table(t) => J::Object(
+            t.iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
+        ),
+    }
 }
 
 /// テーマの名前として使えるか (ファイル名になるので、英数字と `-`、`_`、`.` だけ。05 §5.3)。
@@ -934,8 +1012,41 @@ theme = "../x"
                 "config-workspace-key:undo"
             ]
         );
-        let (_, w) = apply_workspace(&fs, &root, base, true);
-        assert!(w.iter().all(|m| m.id == "config-workspace-key"));
+        let (_, w) = apply_workspace(&fs, &root, base.clone(), true);
+        let ids: Vec<&str> = w.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["config-unknown-key", "config-workspace-key"]);
+        // 言語サーバーのコマンドはユーザーの設定だけ。初期化の設定は信頼すれば書ける (04 §11.1)
+        fs.put(
+            workspace_config_path(&root),
+            b"[lsp.rust]\ncommand = \"evil\"\nenabled = true\ninitialization_options = { check = { command = \"clippy\" } }\n",
+        );
+        let (s, w) = apply_workspace(&fs, &root, base, true);
+        let l = &s.lsp["rust"];
+        assert_eq!(l.command, None);
+        assert_eq!(l.enabled, None);
+        assert_eq!(
+            l.initialization_options.as_deref(),
+            Some(r#"{"check":{"command":"clippy"}}"#)
+        );
+        let ids: Vec<&str> = w.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["config-workspace-user-only", "config-workspace-user-only"]
+        );
+    }
+
+    #[test]
+    fn lsp_settings() {
+        let (s, w) = parse_config(
+            "[lsp]\nauto_completion = false\n[lsp.python]\ncommand = \"pylsp\"\nargs = [\"-v\"]\nenabled = false\n[lsp.nope]\ncommand = \"x\"\n[lsp.rust]\nargs = [1]\n",
+        );
+        assert!(!s.lsp_auto_completion);
+        let p = &s.lsp["python"];
+        assert_eq!(p.command.as_deref(), Some("pylsp"));
+        assert_eq!(p.args.as_deref(), Some(&["-v".to_string()][..]));
+        assert_eq!(p.enabled, Some(false));
+        let ids: Vec<&str> = w.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["config-unknown-key", "config-bad-value"]);
     }
 
     #[test]

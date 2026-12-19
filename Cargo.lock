@@ -684,6 +684,7 @@ name = "evo-app"
 version = "0.4.10"
 dependencies = [
  "evo-core",
+ "evo-lsp",
  "evo-platform",
  "evo-syntax",
  "evo-testkit",
@@ -847,6 +848,7 @@ dependencies = [
  "lexopt",
  "log",
  "proptest",
+ "serde_json",
  "vt100",
 ]
 

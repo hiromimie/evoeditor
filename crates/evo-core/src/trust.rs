@@ -182,6 +182,8 @@ impl Core {
             self.ask_trust(dir);
         }
         self.trust_run.waits = rest;
+        // 言語サーバーを始める (04 §11.1)
+        self.lsp_open_all();
     }
 
     /// 「信頼しない」を忘れる (コマンドで選び直したとき)。
@@ -214,6 +216,7 @@ impl Core {
         ));
         // 信頼が要る機能を始める (v0.5)
         self.git_discover(root);
+        self.lsp_open_all();
     }
 
     /// `workspace.untrust`。開いているフォルダと、その下の記録を外す。親を信頼していれば外せない。
@@ -241,8 +244,9 @@ impl Core {
             Message::new("notice-trust-removed").arg("path", sanitize(&root.to_string_lossy())),
         ));
         self.trust_run.once.retain(|t| !within(t, &root));
-        // 信頼しなくなったので git を止める (v0.5。ADR-0069)
+        // 信頼しなくなったので git と言語サーバーを止める (v0.5。ADR-0068、ADR-0069)
         self.git_restrict();
+        self.lsp_untrusted(&root);
     }
 
     /// 一覧を書くジョブを出す。

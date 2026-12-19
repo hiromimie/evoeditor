@@ -772,6 +772,8 @@ inherits = "default"
 | `search.match`、`search.current` | `#e6dcc0` / `#574a33`、`#221f2b` / `#c9a46a` |
 | `whitespace`、`control`、`control.bidi` | `#4d4759`、`#8fbcc0`、`#ffffff` / `#a04848` |
 | `diagnostic.unencodable` | `#f2d6d6` / `#6a2f3a`、下線 (v0.4.7) |
+| `diagnostic.error`、`diagnostic.warning`、`diagnostic.info` | `#de8686`、`#d6b56e`、文字の色のまま。どれも下線 (v0.5) |
+| `diagnostic.gutter.error`、`diagnostic.gutter.warning`、`diagnostic.gutter.info` | 行番号の左の印。`#de8686` 太字、`#d6b56e` 太字、`#9a93a8` (v0.5) |
 | `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#a3bf8a`、`#de8686`、`#d6b56e` |
 | `diff.inline.added`、`diff.inline.removed`、`diff.inline.changed` | `#dbe8cf` / `#36472f`、`#f2d6d6` / `#55323a`、`#ece3c8` / `#4d4532` |
 | `syntax.keyword` | `#c39ad6` |

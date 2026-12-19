@@ -1676,3 +1676,68 @@ fn secondary_cursors_are_drawn_and_counted() {
     h.typ("c");
     assert!(h.row(0).contains("c c"), "{}", h.all());
 }
+
+#[test]
+fn language_server_diagnostics_are_drawn() {
+    use evo_app::ui::Value;
+    use serde_json::json;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-lsp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(dir.join("main.rs"), "fn main() {\n    let x = 1;\n}\n").unwrap();
+    let mut h = Harness::os(&base, 60, 10);
+    // 開いたら、2行目の x に警告、1行目にエラーを返す偽の言語サーバー
+    let server = evo_testkit::FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(|v| v.as_str()) == Some("textDocument/didOpen") {
+            let uri = m["params"]["textDocument"]["uri"].clone();
+            return Some(vec![json!({"jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "diagnostics": [
+                    {"range": {"start": {"line": 1, "character": 8},
+                               "end": {"line": 1, "character": 9}},
+                     "severity": 2, "message": "unused variable"},
+                    {"range": {"start": {"line": 0, "character": 3},
+                               "end": {"line": 0, "character": 7}},
+                     "severity": 1, "message": "bad name"}]}})]);
+        }
+        Some(Vec::new())
+    });
+    h.app.set_lsp_spawner(
+        Arc::new(server.clone()),
+        Arc::new(|name: &str| Some(std::path::PathBuf::from("/bin").join(name))),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(dir.join("main.rs").to_string_lossy().as_ref()),
+        )]),
+    );
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.all().contains("E1 W1") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    assert!(all.contains("E1 W1"), "{all}");
+    // 行番号の左の印と下線
+    assert!(h.row(0).starts_with("E1 "), "{all}");
+    assert!(h.row(1).starts_with("W2 "), "{all}");
+    assert!(h.row(2).starts_with(" 3 "), "{all}");
+    let scr = h.fe.screen().unwrap();
+    let x = h.row(1).find('x').unwrap() as u16;
+    assert!(scr.cell(x, 1).unwrap().style.underline, "{all}");
+    // カーソルを診断に動かすと、その文を出す
+    h.key(Key::F(8), KeyMods::default());
+    assert!(h.all().contains("bad name"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}

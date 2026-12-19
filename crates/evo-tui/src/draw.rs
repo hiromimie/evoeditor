@@ -1,10 +1,10 @@
 //! 表示モデルとシェルのモデルを画面に描く (05 §4、§7)。
 
 use evo_ui::{
-    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, DriveKind,
-    GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel,
-    ScrollInfo, Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel,
-    TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
+    DriveKind, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId,
+    PaneModel, ScrollInfo, Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem,
+    TabModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -388,6 +388,15 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
                 s.fg = Color::Red;
                 s.underline = true;
             }
+            // 言語サーバーの診断 (05 §2.9)。下線を描けない端末では色で分かる
+            Decoration::Diagnostic(n) => {
+                s.underline = true;
+                s.fg = match n.as_str() {
+                    "error" => Color::Red,
+                    "warning" => Color::Yellow,
+                    _ => s.fg,
+                };
+            }
             _ => {}
         }
         if !matches!(d, Decoration::Syntax(_)) {
@@ -449,7 +458,14 @@ fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
 }
 
 /// 1行を描く。
-fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digits: u32) {
+fn draw_line(
+    scr: &mut Screen,
+    y: u16,
+    lay: &PaneRect,
+    line: &DisplayLine,
+    digits: u32,
+    diag_column: bool,
+) {
     let gstyle = ui(scr, "ui.gutter", fg(Color::Gray));
     let num = line
         .gutter
@@ -477,6 +493,26 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
     };
     let gend = lay.x + lay.gutter;
     let x = scr.put_str(lay.x, y, &num, gstyle, gend);
+    // 診断の印 (05 §2.9)。行番号の欄の一番左の1桁
+    if diag_column && let Some(sev) = line.gutter.diag {
+        let (m, color) = match sev {
+            DiagSeverity::Error => ("E", Color::Red),
+            DiagSeverity::Warning => ("W", Color::Yellow),
+            _ => ("i", Color::Gray),
+        };
+        let mut st = Style {
+            fg: color,
+            bold: true,
+            ..Style::default()
+        };
+        if let Some(t) = scr
+            .theme()
+            .lookup(&format!("diagnostic.gutter.{}", sev.name()))
+        {
+            t.apply(&mut st);
+        }
+        scr.put_str(lay.x, y, m, st, gend);
+    }
     let x = scr.put_str(x, y, mark, mstyle, gend);
     scr.fill(y, x, gend, Style::default());
     let max = gend + lay.text_width;
@@ -633,7 +669,7 @@ fn draw_lines(
     for row in 0..lay.rows {
         let y = lay.y + row;
         match lines.get(row as usize) {
-            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits),
+            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits, vm.diag_column),
             None => {
                 scr.fill(y, lay.x, end, Style::default());
                 let st = ui(scr, "ui.nontext", fg(Color::Gray));
@@ -925,6 +961,25 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
             }
+            StatusItem::LanguageServer { starting } => {
+                // 言語の名前 (直前の項目) の横に印を付ける (05 §2.9)
+                let mark = if *starting { "…" } else { "!" };
+                match right.last_mut() {
+                    Some(l) => l.push_str(mark),
+                    None => right.push(mark.to_string()),
+                }
+            }
+            StatusItem::Diagnostics { errors, warnings } => {
+                let mut s = Vec::new();
+                if *errors > 0 {
+                    s.push(format!("E{errors}"));
+                }
+                if *warnings > 0 {
+                    s.push(format!("W{warnings}"));
+                }
+                right.push(s.join(" "));
+            }
+            StatusItem::DiagnosticHere(_, text) => left.push(text.clone()),
             StatusItem::Language { name, stopped } => {
                 if *stopped {
                     right.push(tr.tr(

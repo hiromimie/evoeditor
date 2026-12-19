@@ -1,7 +1,7 @@
 //! シェルのモデル: 画面全体の構成 (05 §7)。
 
 use crate::message::{Message, Notice};
-use crate::view::ViewId;
+use crate::view::{DiagSeverity, ViewId};
 
 /// 区画の ID (05 §2.5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -324,6 +324,21 @@ pub enum StatusItem {
     GitRestricted,
     /// 裏の操作の途中経過 (fetch、push など。v0.5)
     Job(Message),
+    /// 診断の数 (どちらかが 0 でないとき。v0.5。05 §2.9)
+    Diagnostics {
+        /// エラー
+        errors: u64,
+        /// 警告
+        warnings: u64,
+    },
+    /// カーソルの位置の診断の1行目 (制御文字を除いた後のもの。v0.5)
+    DiagnosticHere(DiagSeverity, String),
+    /// 言語サーバーの状態 (起動中か止まった。動いているときは出さない。v0.5)。
+    /// 言語の名前の横に印を付ける
+    LanguageServer {
+        /// 起動中なら真、止まったなら偽
+        starting: bool,
+    },
     /// 構文の色付けの言語 (04 §9.1)
     Language {
         /// 言語の表示名

@@ -61,6 +61,8 @@ pub struct Results {
     convert: Option<Box<crate::convert::ConvertList>>,
     /// 一括変換の一覧の、行ごとのファイルの番号
     rows: Vec<Option<usize>>,
+    /// 決まった見出し (診断の一覧など。v0.5)
+    fixed_title: Option<Message>,
 }
 
 /// プロジェクト全体の置換の案。
@@ -80,6 +82,19 @@ impl Results {
         Self {
             root,
             convert: Some(Box::new(list)),
+            ..Default::default()
+        }
+    }
+
+    /// 決まった見出しの一覧 (診断の一覧。v0.5)。
+    pub(crate) fn for_list(root: PathBuf, title: Message, files: Vec<FileHits>) -> Self {
+        let count = files.iter().map(|f| f.hits.len()).sum();
+        Self {
+            root,
+            files,
+            count,
+            summary: Some(ProjectSummary::default()),
+            fixed_title: Some(title),
             ..Default::default()
         }
     }
@@ -152,6 +167,9 @@ impl Results {
 
     /// 見出し (タブと状態の表示)。
     fn title(&self) -> Message {
+        if let Some(t) = &self.fixed_title {
+            return t.clone();
+        }
         if let Some(list) = &self.convert {
             return list.title(Some(&self.root));
         }

@@ -274,6 +274,13 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("diff.inline.added", Some(0xdbe8cf), Some(0x36472f), BOLD),
     ("diff.inline.removed", Some(0xf2d6d6), Some(0x55323a), BOLD),
     ("diff.inline.changed", Some(0xece3c8), Some(0x4d4532), BOLD),
+    // 言語サーバーの診断 (v0.5。05 §2.9)
+    ("diagnostic.error", Some(0xde8686), None, UNDERLINE),
+    ("diagnostic.warning", Some(0xd6b56e), None, UNDERLINE),
+    ("diagnostic.info", None, None, UNDERLINE),
+    ("diagnostic.gutter.error", Some(0xde8686), None, BOLD),
+    ("diagnostic.gutter.warning", Some(0xd6b56e), None, BOLD),
+    ("diagnostic.gutter.info", Some(0x9a93a8), None, 0),
     ("diff.gutter.added", Some(0xa3bf8a), None, 0),
     ("diff.gutter.removed", Some(0xde8686), None, 0),
     ("diff.gutter.modified", Some(0xd6b56e), None, 0),

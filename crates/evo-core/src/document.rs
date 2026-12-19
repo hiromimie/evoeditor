@@ -215,6 +215,8 @@ pub struct Document {
     pub(crate) pending_top: Option<usize>,
     /// まだ読んでいない (セッションの復元で、前に出したときに読む。04 §8.7)
     pub(crate) deferred: Option<Box<crate::session::DeferredOpen>>,
+    /// 言語サーバーに渡している (v0.5。04 §11)。渡していなければ `None`
+    pub(crate) lsp: Option<Box<crate::lsp::DocLsp>>,
 }
 
 impl Document {
@@ -262,6 +264,7 @@ impl Document {
             pending_git_diff: false,
             pending_top: None,
             deferred: None,
+            lsp: None,
         }
     }
 

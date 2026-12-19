@@ -222,6 +222,19 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             .hash(&mut hasher);
         s.name.hash(&mut hasher);
     }
+    // 診断 (05 §2.9)。表示行に重なるものだけ
+    let line_diags: &[crate::jobs::Diag] = match &c.doc.lsp {
+        Some(l) => &l.diags[..l.diags.partition_point(|x| x.range.start <= end)],
+        None => &[],
+    };
+    for x in line_diags.iter().filter(|x| x.range.end >= from) {
+        (
+            x.range.start.saturating_sub(from),
+            x.range.len(),
+            x.severity,
+        )
+            .hash(&mut hasher);
+    }
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
@@ -245,6 +258,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             && s.range.start <= range.start
         {
             decos.push(Decoration::Syntax(s.name.to_string()));
+        }
+        if let Some(sev) = crate::lsp::range_severity(line_diags, &range) {
+            decos.push(Decoration::Diagnostic(sev.name().to_owned()));
         }
         if sel
             .ranges()
@@ -359,6 +375,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 Gutter {
                     number: number.map(|n| n as u64),
                     diff: dk,
+                    diag: None,
                 },
             )
         }
@@ -370,6 +387,12 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 diff: c.doc.git.as_deref().and_then(|g| {
                     crate::git::mark_at(g, c.doc.text.line_start(line), c.doc.text.line_end(line))
                 }),
+                // 診断の印 (05 §2.9)
+                diag: crate::lsp::line_severity(
+                    c.doc,
+                    c.doc.text.line_start(line),
+                    c.doc.text.line_end(line),
+                ),
             },
         ),
     };
@@ -574,8 +597,10 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             total_lines: total_rows as u64,
             first_line: first as u64,
         },
-        gutter_digits: digits(total),
+        // 言語サーバーが付いていれば、行番号の左に診断の印の1桁を取る
+        gutter_digits: digits(total) + u32::from(doc.lsp.is_some()),
         columns,
+        diag_column: doc.lsp.is_some(),
     }
 }
 
@@ -599,6 +624,10 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         && let Some((name, stopped)) = core.syntax_status(main)
     {
         items.push(StatusItem::Language { name, stopped });
+    }
+    if doc.title.is_none() {
+        let head = view.selection.primary().head;
+        items.extend(core.lsp_status_items(main, head));
     }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),

@@ -656,6 +656,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 - 組み込みの表 (案): Rust は `rust-analyzer`、C と C++ は `clangd`、C# は `csharp-ls`、Python は `pyright-langserver --stdio` (なければ `basedpyright-langserver --stdio`)、JavaScript、TypeScript、TSX は `typescript-language-server --stdio`、JSON は `vscode-json-language-server --stdio`、CSS は `vscode-css-language-server --stdio`、HTML は `vscode-html-language-server --stdio`、YAML は `yaml-language-server --stdio`、TOML は `taplo lsp stdio`、Bash は `bash-language-server start`、Markdown は `marksman server`、XML は `lemminx`。PowerShell は組み込みにしない (設定すれば使える)。
 - ユーザーの設定 `[lsp.<言語>]` の `command`、`args`、`enabled` で変えられる。ワークスペースの設定では変えられない (信頼していても。リポジトリから任意のコマンドを動かさせないため)。`initialization_options` だけはワークスペースの設定でも書ける。
 - 起動は、信頼したフォルダで、その言語の文書を初めて開いたとき。1つの言語と1つの根 (開いたフォルダ。フォルダを開いていなければ、ファイルから上へたどって `.git`、`Cargo.toml`、`package.json`、`pyproject.toml` のある所) ごとに1つ。見つからなければ、言語ごとに1回だけ「言語サーバーが見つかりません」と知らせる。
+- 実装の細部 (v0.5 の実装で決めたこと): 言語サーバーの係は evo-app の1本のスレッドで、Core からの依頼と言語サーバーから届いたものを順に処理する。初期化が済むまで `didOpen` を待たせる。言語サーバーの文書がすべて閉じたら、その言語サーバーを終える。組み込みの表にも設定にもない言語の文書は、知らせずに渡すのをやめる。信頼を外したフォルダの下の文書も渡すのをやめる。
 - 落ちたら、3分の間に3回まで起こし直す。それを超えたら止めて知らせる。`lsp.restart` と `lsp.stop` で手で操作できる。エディタを終えるときは `shutdown` と `exit` を送り、1秒で終わらなければ止める。
 
 ### 11.2 やり取り
@@ -669,7 +670,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 
 | 機能 | 内容 |
 |---|---|
-| 診断 | `publishDiagnostics` を文書ごとに持つ (1文書 1,000 件まで)。編集の後は、新しい診断が来るまで変更セットで位置を写す |
+| 診断 | `publishDiagnostics` を文書ごとに持つ (1文書 1,000 件まで)。編集の後は、新しい診断が来るまで変更セットで位置を写す。位置は係が受け取った時点の本文でバイトの位置にし、文は出どころ (`rustc` など) を前に付ける。言語サーバーにつながった文書は、行番号の欄を1桁広げて一番左に印を出す |
 | 補完 | 区切りの文字 (`triggerCharacters`) と Ctrl+Space で求める。名前の途中の入力では 150ms 止まってから求める (設定 `lsp.auto_completion`、既定 true)。スニペットは、置き場所の印を除いた文字列として入れる。`additionalTextEdits` (use 文の追加など) も同じトランザクションで当てる |
 | 定義へ移動 | 1つなら開いて移る。複数なら結果のタブに並べる。移る前の位置を覚え、`cursor.back` (Alt+←) で戻れる |
 | 参照 | 結果のタブ (プロジェクト全体の検索と同じ形) に並べる |

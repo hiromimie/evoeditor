@@ -27,6 +27,7 @@ pub mod keys;
 pub mod language;
 mod lineops;
 mod localhistory;
+pub(crate) mod lsp;
 mod multicursor;
 mod palette;
 pub mod paths;

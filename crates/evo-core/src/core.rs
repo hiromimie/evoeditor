@@ -237,6 +237,8 @@ pub struct Core {
     pub(crate) update: crate::update::UpdateState,
     /// GitHub のサインイン (v0.5)
     pub(crate) github: crate::github::GithubState,
+    /// 言語サーバー (v0.5)
+    pub(crate) lsp: crate::lsp::LspCoreState,
 }
 
 impl Core {
@@ -273,6 +275,7 @@ impl Core {
             git: Default::default(),
             update: Default::default(),
             github: Default::default(),
+            lsp: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -1274,6 +1277,7 @@ impl Core {
 
     fn handle_service(&mut self, e: ServiceEvent, env: &Env<'_>) {
         match e {
+            ServiceEvent::Lsp(e) => self.lsp_event(e),
             ServiceEvent::JobDone {
                 id,
                 doc,
