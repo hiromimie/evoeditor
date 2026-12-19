@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use evo_platform::HttpClient;
+
+mod service;
+pub use service::{RELEASES_PAGE, UpdateService, message};
 use sha2::Digest;
 
 /// リリースを調べる API の URL。

@@ -37,6 +37,7 @@ use evo_ui::{
 
 pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
+pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
@@ -105,6 +106,10 @@ pub struct App {
     syntax_inline: Option<Box<evo_syntax::Engine>>,
     /// PC の git (v0.5。ADR-0069)
     git: Arc<jobs::GitSlot>,
+    /// 更新 (v0.5。ADR-0070)
+    update: Arc<update::UpdateService>,
+    /// 試験でブラウザーで開こうとした URL
+    opened_urls: Vec<String>,
 }
 
 impl std::fmt::Debug for App {
@@ -129,7 +134,12 @@ impl App {
             opts.settings.git_path.clone(),
             Arc::new(evo_platform::OsProcessSpawner::new()),
         ));
+        let update = Arc::new(update::UpdateService::new(
+            std::env::current_exe().ok(),
+            opts.dirs.local.join("update-checked"),
+        ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        core.schedule_update_check((opts.clock)());
         core.set_home_dir(
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .map(std::path::PathBuf::from),
@@ -172,6 +182,8 @@ impl App {
             syntax: None,
             syntax_inline: None,
             git,
+            update,
+            opened_urls: Vec::new(),
         }
     }
 
@@ -284,6 +296,18 @@ impl App {
         self.cancels.len()
     }
 
+    /// 試験用: 更新の窓口を差し替える。
+    #[doc(hidden)]
+    pub fn set_update_service(&mut self, s: update::UpdateService) {
+        self.update = Arc::new(s);
+    }
+
+    /// 試験用: ブラウザーで開こうとした URL。
+    #[doc(hidden)]
+    pub fn opened_urls(&self) -> &[String] {
+        &self.opened_urls
+    }
+
     /// 試験用: ジョブをスレッドで走らせずに、`take_jobs` で取り出せるようにする。
     #[doc(hidden)]
     pub fn disable_job_threads(&mut self) {
@@ -300,6 +324,7 @@ impl App {
             config: self.dirs.config.clone(),
             global_ignores: self.jobs_enabled,
             git: self.git.clone(),
+            update: self.update.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),
@@ -410,6 +435,17 @@ impl App {
             }
             ServiceEffect::Watch(dirs) => self.watch(&dirs),
             ServiceEffect::Syntax(req) => self.syntax(req),
+            ServiceEffect::OpenUrl(url) => {
+                if !self.jobs_enabled {
+                    self.opened_urls.push(url);
+                } else if let Err(e) = evo_platform::open_url(&url) {
+                    self.notify(Notice::error(
+                        Message::new("notice-open-url-failed")
+                            .arg("url", evo_core::sanitize::sanitize(&url))
+                            .arg("reason", e.to_string()),
+                    ));
+                }
+            }
             ServiceEffect::SaveSession(s) => {
                 // 終了の直前なので、その場で書く (04 §8.7)。書けなくても終了は止めない
                 if let Err(e) = session::write_session(self.fs.as_ref(), &self.dirs.local, &s) {

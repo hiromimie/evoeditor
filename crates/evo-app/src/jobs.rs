@@ -35,6 +35,8 @@ pub struct JobEnv {
     pub global_ignores: bool,
     /// PC の git (最初に使うときに探す。v0.5。ADR-0069)
     pub git: Arc<GitSlot>,
+    /// 更新 (v0.5。ADR-0070)
+    pub update: Arc<crate::update::UpdateService>,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -322,6 +324,13 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 crate::git::push(g, workdir, *set_upstream, &mut progress, cancel).map(Some)
             }))
         }
+        JobKind::UpdateCheck { auto } => {
+            JobOutcome::UpdateChecked(env.update.run_check(*auto, std::time::SystemTime::now()))
+        }
+        JobKind::UpdateInstall { tag } => {
+            let mut progress = update_progress(env, req);
+            JobOutcome::UpdateInstalled(env.update.run_install(tag, &mut progress, cancel))
+        }
         JobKind::FindUnencodable {
             text,
             encoding,
@@ -436,6 +445,25 @@ fn remote_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(Strin
         let _ = env.tx.send(ServiceEvent::Partial {
             id: req.id,
             outcome: JobOutcome::GitProgress(line),
+        });
+        (env.wake)();
+    }
+}
+
+/// 更新の進み具合を送る (多すぎないよう 0.2 秒に1回まで)。
+fn update_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(u64, Option<u64>) + 'a {
+    let mut last: Option<std::time::Instant> = None;
+    move |done: u64, total: Option<u64>| {
+        let now = std::time::Instant::now();
+        if last.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(200))
+            && total != Some(done)
+        {
+            return;
+        }
+        last = Some(now);
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::UpdateProgress(done, total),
         });
         (env.wake)();
     }

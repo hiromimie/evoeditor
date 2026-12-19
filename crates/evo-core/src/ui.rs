@@ -172,6 +172,12 @@ pub(crate) enum ConfirmAction {
     Trust(crate::trust::TrustAnswer),
     /// upstream を設定して push する (v0.5)
     GitPushUpstream,
+    /// この版に更新する (タグ。v0.5)
+    UpdateInstall(String),
+    /// リリースのページを開く (URL。v0.5)
+    UpdatePage(String),
+    /// 落としている更新を止める (v0.5)
+    UpdateStop,
 }
 
 /// 確認の状態。
@@ -549,6 +555,9 @@ impl Core {
                         | ConfirmAction::TreeRemove(_)
                         | ConfirmAction::Trust(_)
                         | ConfirmAction::GitPushUpstream
+                        | ConfirmAction::UpdateInstall(_)
+                        | ConfirmAction::UpdatePage(_)
+                        | ConfirmAction::UpdateStop
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -565,6 +574,9 @@ impl Core {
             ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
             ConfirmAction::Trust(a) => self.trust_answered(a),
             ConfirmAction::GitPushUpstream => self.git_push(true),
+            ConfirmAction::UpdateInstall(tag) => self.update_install(tag),
+            ConfirmAction::UpdatePage(url) => self.update_open_page(url),
+            ConfirmAction::UpdateStop => self.update_stop(),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

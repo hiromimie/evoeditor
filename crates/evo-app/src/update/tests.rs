@@ -282,3 +282,56 @@ fn not_writable_folder_is_refused_before_download() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn service_checks_once_a_day_on_start_and_installs_the_checked_version() {
+    use std::time::{Duration, SystemTime};
+    let dir = tmp("service");
+    let exe = dir.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    let http = std::sync::Arc::new(FakeHttp::default());
+    let key = publish(&http, "v9.0.0", b"new-exe", false);
+    let state = dir.join("local").join("update-checked");
+    let s = UpdateService::for_test(
+        http.clone(),
+        Some(exe.clone()),
+        state.clone(),
+        Some(key),
+        "0.5.0",
+    );
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    // 起動のとき: 1回目は調べ、24 時間の間は調べない
+    assert_eq!(
+        s.run_check(true, t0).unwrap().map(|f| f.tag).as_deref(),
+        Some("v9.0.0")
+    );
+    assert!(state.exists());
+    assert_eq!(s.run_check(true, t0 + Duration::from_secs(3600)), Ok(None));
+    assert!(
+        s.run_check(true, t0 + Duration::from_secs(25 * 3600))
+            .unwrap()
+            .is_some()
+    );
+    // コマンドからは、いつでも調べる
+    assert!(s.run_check(false, t0).unwrap().is_some());
+    // 調べた版に更新する
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        s.run_install("v9.0.0", &mut |_, _| {}, &cancel),
+        Ok("v9.0.0".to_string())
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new-exe");
+    // なくなった版
+    let e = s
+        .run_install("v8.0.0", &mut |_, _| {}, &cancel)
+        .unwrap_err();
+    assert_eq!(e.id, "notice-update-gone");
+    // 鍵がなければ断る
+    let s2 = UpdateService::for_test(http, Some(exe.clone()), state, None, "0.5.0");
+    s2.run_check(false, t0).unwrap();
+    let e = s2
+        .run_install("v9.0.0", &mut |_, _| {}, &cancel)
+        .unwrap_err();
+    assert_eq!(e.id, "notice-update-not-signed");
+    let _ = std::fs::remove_dir_all(&dir);
+}

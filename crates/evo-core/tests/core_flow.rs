@@ -1746,3 +1746,141 @@ fn git_waits_for_trust_and_asks_once() {
     assert!(h.core.trust_list().is_empty());
     let _ = root;
 }
+
+#[test]
+fn update_check_asks_and_installs() {
+    use evo_core::jobs::UpdateFound;
+    let mut h = H::new();
+    // 最新のとき
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { auto: false })).expect("調べる");
+    assert!(
+        h.core
+            .shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Job(m) if m.id == "status-update-checking"))
+    );
+    h.done(&j, JobOutcome::UpdateChecked(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-latest")
+    );
+    // 新しい版があるとき: 確認の枠にノートの最初の 10 行
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    let notes: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: format!("\n{notes}"),
+            page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+        }))),
+    );
+    let c = h.core.shell().confirm.expect("確認");
+    assert_eq!(c.message.id, "confirm-update");
+    assert_eq!(c.details.len(), 10);
+    assert_eq!(c.details[0], "line 1");
+    // リリースのページを開く
+    let out = h.choose(1);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenUrl(u)) if u.ends_with("/v9.0.0")
+    )));
+    // もう一度調べて「更新する」
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+        }))),
+    );
+    let out = h.choose(0);
+    let inst = job_of(
+        &out,
+        |k| matches!(k, JobKind::UpdateInstall { tag } if tag == "v9.0.0"),
+    )
+    .expect("更新する");
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-update-downloading")
+    );
+    h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: inst.id,
+        outcome: JobOutcome::UpdateProgress(1_048_576, Some(2_097_152)),
+    }));
+    let c = h.core.shell().confirm.expect("進み具合");
+    assert_eq!(
+        c.message.get("progress"),
+        Some(&evo_ui::MessageArg::from("1.0 / 2.0 MB".to_string()))
+    );
+    h.done(&inst, JobOutcome::UpdateInstalled(Ok("v9.0.0".into())));
+    assert_eq!(h.confirm_message(), None);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-done")
+    );
+    // 落としている途中で Esc: 止める
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases".into(),
+        }))),
+    );
+    h.choose(0);
+    let out = h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(_))))
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-cancelled")
+    );
+}
+
+#[test]
+fn update_check_on_start_only_shows_status() {
+    use evo_core::jobs::UpdateFound;
+    let mut h = H::with(Settings {
+        update_check_on_start: true,
+        ..Default::default()
+    });
+    let now = h.now;
+    h.core.schedule_update_check(now);
+    let out = h.cmd("app.no_such_command_to_flush");
+    let timer = out
+        .iter()
+        .find_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Timer { id, at }) => Some((*id, *at)),
+            _ => None,
+        })
+        .expect("タイマー");
+    assert_eq!(timer.1, now + Duration::from_secs(5));
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timer.0)));
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { auto: true })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases".into(),
+        }))),
+    );
+    assert_eq!(h.confirm_message(), None, "起動のときは確認の枠を出さない");
+    assert!(
+        h.core
+            .shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Job(m) if m.id == "status-update-available"))
+    );
+}

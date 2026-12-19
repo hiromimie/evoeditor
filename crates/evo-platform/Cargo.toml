@@ -15,7 +15,7 @@ notify = { version = "9.0.0", default-features = false }
 sys-locale = "0.3.2"
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 # HTTP と TLS (v0.5。ADR-0071、06 §6.8)。ルート証明書は OS の証明書ストア、暗号は ring
-ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 [features]

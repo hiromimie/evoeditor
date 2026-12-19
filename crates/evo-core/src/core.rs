@@ -123,6 +123,8 @@ pub(crate) enum JobPurpose {
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
     Git(crate::git::GitJob),
+    /// 更新 (v0.5。06 §6.9)
+    Update,
 }
 
 /// 保存に成功したときの続き。
@@ -151,6 +153,8 @@ pub(crate) enum TimerPurpose {
     GitMarks(DocId),
     /// Git の監視の通知をまとめてから読み直す (04 §10.1)
     GitChanged,
+    /// 起動のときに更新を調べる (v0.5。06 §6.9)
+    UpdateCheck,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -227,6 +231,8 @@ pub struct Core {
     pub(crate) project: crate::project::ProjectState,
     /// Git (v0.4。04 §10)
     pub(crate) git: crate::git::GitState,
+    /// 更新 (v0.5。06 §6.9)
+    pub(crate) update: crate::update::UpdateState,
 }
 
 impl Core {
@@ -261,6 +267,7 @@ impl Core {
             trust_run: Default::default(),
             project: Default::default(),
             git: Default::default(),
+            update: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -1194,6 +1201,7 @@ impl Core {
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
             TimerPurpose::GitChanged => self.git_changed(),
+            TimerPurpose::UpdateCheck => self.update_check(true),
         }
     }
 
@@ -1230,6 +1238,10 @@ impl Core {
                 }
                 if let JobPurpose::Git(job) = purpose {
                     self.git_job_done(id, job, version, outcome);
+                    return;
+                }
+                if let JobPurpose::Update = purpose {
+                    self.update_done(id, outcome);
                     return;
                 }
                 if let JobPurpose::Project = purpose {
@@ -1276,6 +1288,11 @@ impl Core {
                 Some(JobPurpose::Git(_)) => {
                     if let crate::jobs::JobOutcome::GitProgress(line) = outcome {
                         self.git_progress(id, line);
+                    }
+                }
+                Some(JobPurpose::Update) => {
+                    if let crate::jobs::JobOutcome::UpdateProgress(done, total) = outcome {
+                        self.update_progress(id, done, total);
                     }
                 }
                 _ => {}

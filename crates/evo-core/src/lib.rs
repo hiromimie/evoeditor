@@ -42,6 +42,7 @@ mod tabs;
 mod tree;
 mod trust;
 mod ui;
+mod update;
 mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};

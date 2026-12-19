@@ -72,6 +72,8 @@ pub enum ServiceEffect {
     Watch(Vec<PathBuf>),
     /// 構文の色付けのスレッドへの依頼 (届いた順に処理する。04 §9.2)
     Syntax(SyntaxRequest),
+    /// ブラウザーで開く (https の URL だけ。v0.5)
+    OpenUrl(String),
 }
 
 /// 構文の色付けのスレッドへの依頼 (04 §9.2)。
@@ -300,6 +302,17 @@ pub enum JobKind {
         workdir: PathBuf,
         /// `origin` に同じ名前で push して追跡を設定するか
         set_upstream: bool,
+    },
+    /// 新しい版があるかを調べる (v0.5。06 §6.9、ADR-0070)。
+    /// `auto` は起動のときの確認 (前に調べてから 24 時間たっていなければ調べない)
+    UpdateCheck {
+        /// 起動のときの確認か
+        auto: bool,
+    },
+    /// 調べた版に更新する (落として、確かめて、exe を入れ替える)。途中は `ServiceEvent::Partial`
+    UpdateInstall {
+        /// タグ (`v0.5.1`)
+        tag: String,
     },
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
@@ -1039,8 +1052,25 @@ pub enum JobOutcome {
     /// ステージ、取り消し、コミット、fetch、push の結果 (コミットなら短いハッシュ、
     /// fetch と push なら git の出力の最後の行)
     GitDone(Result<Option<String>, GitError>),
+    /// 更新を調べた結果 (`Ok(None)` は最新か、起動のときの確認を飛ばした。v0.5)
+    UpdateChecked(Result<Option<UpdateFound>, Message>),
+    /// 更新の進み具合 (落とした量、全体の量)
+    UpdateProgress(u64, Option<u64>),
+    /// 更新の結果 (`Ok` は入れ替えたタグ)
+    UpdateInstalled(Result<String, Message>),
     /// 取り消された
     Cancelled,
+}
+
+/// 見つけた新しい版 (v0.5。06 §6.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateFound {
+    /// タグ (`v0.5.1`)
+    pub tag: String,
+    /// リリースノート
+    pub notes: String,
+    /// リリースのページ
+    pub page: String,
 }
 
 /// すべて置換ができなかった理由。

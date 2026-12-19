@@ -436,6 +436,7 @@ const BUILTINS: &[Builtin] = &[
     ("palette.delete_backward", None, None, false),
     // ヘルプ
     ("help.show", Some(MH), None, true),
+    ("app.check_update", Some(MH), None, true),
     ("menu.open", None, None, true),
     // カーソルと選択
     ("cursor.left", None, None, true),

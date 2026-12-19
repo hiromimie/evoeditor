@@ -22,6 +22,7 @@ struct Args {
     version: bool,
     help: bool,
     log: bool,
+    update: bool,
 }
 
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
@@ -33,6 +34,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             Long("version") | Short('V') => a.version = true,
             Long("help") | Short('h') => a.help = true,
             Long("log") => a.log = true,
+            Long("update") => a.update = true,
             Long("encoding") => {
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.encoding = Some(v.to_string_lossy().into_owned());
@@ -57,7 +59,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
         format!(
             "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル]\n\n\
              オプション:\n  --encoding <名前>  判定をせず、この文字コードで開く (shift_jis、euc-jp、utf-16le など)\n  \
-             --log              PC ごとの場所にログを書く\n  --version          版と設定の場所を出す\n  \
+             --log              PC ごとの場所にログを書く\n  --update           新しい版を確かめて更新する\n  --version          版と設定の場所を出す\n  \
              --help             この説明を出す\n\n設定の場所: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
         )
@@ -65,7 +67,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
         format!(
             "evoeditor {ver}\n\nUsage: evoeditor [options] [file]\n\n\
              Options:\n  --encoding <name>  Open with this encoding without detection (shift_jis, euc-jp, utf-16le, ...)\n  \
-             --log              Write a log to the per-PC folder\n  --version          Print the version and the settings folder\n  \
+             --log              Write a log to the per-PC folder\n  --update           Check for a new version and update\n  --version          Print the version and the settings folder\n  \
              --help             Print this help\n\nSettings folder: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
         )
@@ -108,6 +110,9 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    if args.update {
+        return update_cli(lang, dirs.as_ref());
+    }
     if let Some(name) = &args.encoding
         && TextEncoding::from_label(name).is_none()
     {
@@ -145,8 +150,92 @@ fn color_depth() -> evo_app::ui::ColorDepth {
     }
 }
 
+/// `evoeditor --update` (06 §6.9)。画面を開かずに確かめ、y/N で尋ねて更新する。
+fn update_cli(lang: Lang, dirs: Option<&Dirs>) -> ExitCode {
+    use evo_app::update::UpdateService;
+    let tr = evo_tui::Translator::new(lang);
+    let state = dirs.map_or_else(
+        || std::env::temp_dir().join("evoeditor-update-checked"),
+        |d| d.local.join("update-checked"),
+    );
+    let svc = UpdateService::new(std::env::current_exe().ok(), state);
+    println!("{}", tr.tr(&Message::new("status-update-checking")));
+    let found = match svc.run_check(false, std::time::SystemTime::now()) {
+        Ok(Some(f)) => f,
+        Ok(None) => {
+            println!(
+                "{}",
+                tr.tr(&Message::new("notice-update-latest")
+                    .arg("version", format!("v{}", env!("CARGO_PKG_VERSION"))))
+            );
+            return ExitCode::SUCCESS;
+        }
+        Err(m) => {
+            eprintln!("{}", tr.tr(&m));
+            return ExitCode::FAILURE;
+        }
+    };
+    let tag = evo_app::sanitize(&found.tag);
+    for line in found.notes.lines().take(10) {
+        println!("  {}", evo_app::sanitize(line.trim_end()));
+    }
+    print!(
+        "{} [y/N] ",
+        tr.tr(&Message::new("confirm-update")
+            .arg("current", format!("v{}", env!("CARGO_PKG_VERSION")))
+            .arg("version", tag))
+    );
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    if std::io::stdin().read_line(&mut answer).is_err()
+        || !matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
+    {
+        return ExitCode::SUCCESS;
+    }
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut last = 0u64;
+    let mut progress = |done: u64, total: Option<u64>| {
+        // 1MB ごとに出す
+        if done / 1_048_576 != last / 1_048_576 || total == Some(done) {
+            last = done;
+            let p = match total {
+                Some(t) => format!(
+                    "{:.1} / {:.1} MB",
+                    done as f64 / 1_048_576.0,
+                    t as f64 / 1_048_576.0
+                ),
+                None => format!("{:.1} MB", done as f64 / 1_048_576.0),
+            };
+            print!(
+                "\r{}",
+                tr.tr(&Message::new("status-update-downloading").arg("progress", p))
+            );
+            let _ = std::io::stdout().flush();
+        }
+    };
+    match svc.run_install(&found.tag, &mut progress, &cancel) {
+        Ok(tag) => {
+            println!();
+            println!(
+                "{}",
+                tr.tr(&Message::new("notice-update-done").arg("version", evo_app::sanitize(&tag)))
+            );
+            ExitCode::SUCCESS
+        }
+        Err(m) => {
+            println!();
+            eprintln!("{}", tr.tr(&m));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
+    // 前の更新の残り (`.old`、`.new`) を消す (06 §6.9)
+    if let Ok(exe) = std::env::current_exe() {
+        evo_app::update::cleanup(&exe);
+    }
 
     // 4. 設定の場所と設定
     let writable = evo_app::prepare_dirs(fs.as_ref(), &dirs);

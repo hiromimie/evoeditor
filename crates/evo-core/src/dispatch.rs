@@ -15,6 +15,7 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 
 /// ID ごとの実行の関数 (ID の順。二分探索で引く)。
 const HANDLERS: &[(&str, Handler)] = &[
+    ("app.check_update", |c, _, _| c.update_check(false)),
     ("app.quit", |c, _, e| c.quit(e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),

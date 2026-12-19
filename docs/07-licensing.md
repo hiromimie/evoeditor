@@ -109,14 +109,15 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 
 | 用途 | クレート | ライセンス | 備考 |
 |---|---|---|---|
-| HTTP (evo-platform の中だけ) | ureq 3 | MIT OR Apache-2.0 | 機能は `rustls-no-provider`、`platform-verifier`、`win-system-proxy`、`json`。webpki-roots の機能は使わない |
-| TLS の暗号 (evo-platform の中だけ) | ring | Apache-2.0 AND ISC | aws-lc-rs は C のビルドが要るので使わない |
-| ルート証明書 (evo-platform の中だけ) | rustls-platform-verifier | MIT OR Apache-2.0 | OS の証明書ストア (OQ-18) |
+| HTTP (evo-platform の中だけ) | ureq 3.6.0 | MIT OR Apache-2.0 | 機能は `rustls-no-provider`、`platform-verifier`、`win-system-proxy` (winreg、MIT)。webpki-roots の機能は使わない。JSON は serde_json で読むので `json` は使わない |
+| TLS の暗号 (evo-platform の中だけ) | rustls 0.23 の `ring` | Apache-2.0 OR ISC OR MIT、ring は Apache-2.0 AND ISC | aws-lc-rs は C のビルドが要るので使わない |
+| ルート証明書 (evo-platform の中だけ) | rustls-platform-verifier (ureq から) | MIT OR Apache-2.0 | OS の証明書ストア (OQ-18)。wasm 向けだけに入る webpki-root-certs (CDLA) は使わないので、`deny.toml` の `[graph] targets` で配る OS に絞る |
 | 資格情報 (evo-platform の中だけ) | keyring | MIT OR Apache-2.0 | Windows の資格情報マネージャーと Linux の Secret Service (C のライブラリを使わない方式) |
 | LSP の型 (evo-lsp の中だけ) | lsp-types | MIT | |
-| JSON (evo-lsp、evo-app) | serde_json | MIT OR Apache-2.0 | |
-| 更新の確かめ (evo-app の中だけ) | sha2、minisign-verify | MIT OR Apache-2.0、MIT | |
-| 更新の展開 (evo-app の中だけ) | zip (Windows)、flate2 と tar (Linux) | MIT、MIT OR Apache-2.0 | 展開の機能だけを使う |
+| JSON (evo-lsp、evo-app) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
+| 更新の確かめ (evo-app の中だけ) | sha2 0.11.3、minisign-verify 0.3.2 | MIT OR Apache-2.0、MIT | |
+| 更新の展開 (evo-app の中だけ) | zip 9.10.0 (`deflate-flate2` だけ)、flate2 1.1.11、tar 0.4.47 (既定の機能なし) | MIT、MIT OR Apache-2.0、MIT OR Apache-2.0 | 展開の機能だけを使う。zip と tar は両方の OS で入れる (試験で両方を作るため) |
+| 試験 (開発用、evo-app) | minisign 0.11.0 | MIT | 偽のリリースに署名する。製品には入れない |
 | 外す | gix、gix-fs | — | Git は PC の git にする (ADR-0069) |
 
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
