@@ -203,6 +203,8 @@ pub struct Document {
     pub(crate) syntax: crate::syntax::SyntaxState,
     /// 読み終えたら動かす行と列 (行の中のバイト)
     pub(crate) pending_goto: Option<(usize, usize)>,
+    /// 読み終えて動かしたら、その位置の一致を選んで強調する (結果のタブから開いた。v0.4.8)
+    pub(crate) pending_match: bool,
     /// 読み終えたら動かす行と桁 (書記素。どちらも0から)。ファイル名で開くの `:行` (ADR-0062)
     pub(crate) pending_goto_char: Option<(usize, Option<usize>)>,
     /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
@@ -254,6 +256,7 @@ impl Document {
             count_job: None,
             syntax: Default::default(),
             pending_goto: None,
+            pending_match: false,
             pending_goto_char: None,
             git: None,
             pending_git_diff: false,

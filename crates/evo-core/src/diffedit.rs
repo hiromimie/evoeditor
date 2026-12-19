@@ -351,7 +351,12 @@ impl Core {
         };
         let other = self.docs[&ddoc].diff().map(|d| d.extra.other.clone());
         match other {
-            Some(o @ (DiffSource::Saved { .. } | DiffSource::File(_) | DiffSource::Git { .. })) => {
+            Some(
+                o @ (DiffSource::Saved { .. }
+                | DiffSource::File(_)
+                | DiffSource::Git { .. }
+                | DiffSource::History { .. }),
+            ) => {
                 let text = self.docs[&right].text.clone();
                 self.start_job(
                     right,

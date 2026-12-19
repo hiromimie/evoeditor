@@ -572,6 +572,7 @@ impl Core {
             "tree.reveal_active" => self.tree_reveal(),
             "tree.leave" => self.tree_unfocus(),
             "tree.parent" => self.tree_parent(),
+            "tree.set_root" => self.tree_set_root(),
             "tree.new_file" => self.tree_ask_new(false),
             "tree.new_folder" => self.tree_ask_new(true),
             "tree.rename" => self.tree_ask_rename(),
@@ -743,6 +744,28 @@ impl Core {
             t.focused = focused;
             t.selected = Some(old);
             t.fix_scroll();
+        }
+    }
+
+    /// 選んでいる行のフォルダ (ファイルならその親) を根にする (`tree.set_root`、05 §2.7)。
+    fn tree_set_root(&mut self) {
+        let Some(t) = self.tree.as_ref() else {
+            return;
+        };
+        if t.drives.is_some() {
+            return;
+        }
+        let (shown, focused, old) = (t.shown, t.focused, t.root.clone());
+        let Some(dir) = self.tree_target_dir() else {
+            return;
+        };
+        if dir == old {
+            return;
+        }
+        self.open_folder(dir);
+        if let Some(t) = self.tree.as_mut() {
+            t.shown = shown;
+            t.focused = focused;
         }
     }
 

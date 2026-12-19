@@ -34,6 +34,9 @@ impl Core {
             }
             self.ensure_visible(env);
         }
+        if std::mem::take(&mut self.main_mut().pending_match) && self.cur_view().doc == doc {
+            self.select_result_match(env);
+        }
         if let Some((line, col)) = self.main_mut().pending_goto_char.take() {
             // ファイル名で開くの `:行` (ADR-0062)
             self.goto_line_char(line, col, env);

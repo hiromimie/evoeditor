@@ -556,6 +556,14 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("a.txt"), "{}", h.all());
+    // Alt+↓ で選んだフォルダ (proj) を根にし、Alt+↑ で戻る
+    h.key(Key::Down, KeyMods::ALT);
+    h.pump();
+    assert!(h.row(0).contains("proj"), "{}", h.all());
+    assert!(!h.all().contains("other.txt"), "{}", h.all());
+    h.key(Key::Up, KeyMods::ALT);
+    h.pump();
+    assert!(h.row(0).contains("work"), "{}", h.all());
     // Alt+↑ でも上へ
     h.key(Key::Up, KeyMods::ALT);
     h.pump();
@@ -759,7 +767,8 @@ fn project_search_lists_and_opens_results() {
     h.pump();
     let all = h.all();
     assert!(h.row(13).contains("a.txt [Modified]"), "{all}");
-    assert!(all.contains("Ln 3, Col 7"), "{all}");
+    // 一致を選び (末尾がカーソル)、ファイルの中の一致を強調して数える (v0.4.8)
+    assert!(all.contains("3/3  Ln 3, Col 13"), "{all}");
     // 除外するものも探す。ファイル名で絞る
     h.command("search.toggle_include_ignored", Value::Null);
     h.command(
@@ -792,7 +801,7 @@ fn project_search_lists_and_opens_results() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.row(13).contains("b.rs"), "{}", h.all());
-    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
+    assert!(h.row(13).contains("1/1  Ln 1, Col 11"), "{}", h.all());
 }
 
 #[test]
@@ -926,6 +935,105 @@ fn character_info_conversion_and_unencodable() {
     }]);
     h.pump();
     assert!(h.all().contains("compare with clipboard"), "{}", h.all());
+}
+
+#[test]
+fn local_history_keeps_versions_before_save() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let path = wp("C:\\work\\h.txt");
+    h.fs.put(&path, b"first\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(path.as_str()))]),
+    );
+    // 履歴がまだない
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("no local history yet"), "{}", h.all());
+    h.command("cursor.doc_end", Value::Null);
+    h.command(
+        "edit.insert_text",
+        Value::object([("text", Value::from("second\n"))]),
+    );
+    h.command("file.save", Value::Null);
+    assert_eq!(h.fs.get(&path).unwrap(), b"first\nsecond\n");
+    // 保存の前の版を選んで比べる
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("Version of"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("compare with the version of"), "{all}");
+    assert!(all.contains("second"), "{all}");
+    // 秘密のファイルは残さない
+    let key = wp("C:\\work\\id.pem");
+    h.fs.put(&key, b"k\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(key.as_str()))]),
+    );
+    h.command(
+        "edit.insert_text",
+        Value::object([("text", Value::from("x"))]),
+    );
+    h.command("file.save", Value::Null);
+    h.command("file.history", Value::Null);
+    assert!(h.all().contains("no local history yet"), "{}", h.all());
+}
+
+#[test]
+fn replace_in_project_after_review() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 100, 24);
+    h.fs.mkdir(wp("C:\\work\\p"));
+    let (a, b, c) = (
+        wp("C:\\work\\p\\a.txt"),
+        wp("C:\\work\\p\\b.txt"),
+        wp("C:\\work\\p\\c.txt"),
+    );
+    h.fs.put(&a, b"foo a\n");
+    h.fs.put(&b, b"x\r\nfoo b foo\r\n");
+    h.fs.put(&c, b"foo c\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(a.as_str()))]),
+    );
+    // 検索の前は使えない
+    h.command("search.replace_in_project", Value::Null);
+    assert!(h.all().contains("after the project search"), "{}", h.all());
+    h.command(
+        "search.in_project",
+        Value::object([("query", Value::from("foo"))]),
+    );
+    assert!(h.all().contains("3 files"), "{}", h.all());
+    h.command("search.replace_in_project", Value::Null);
+    h.typ("bar");
+    h.key(Key::Enter, KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("[x]") && all.contains("-> bar c"), "{all}");
+    // c.txt の行を外す (見出し、[x] の行、-> の行、空の行が並ぶ)
+    h.command(
+        "cursor.goto_line",
+        Value::object([("line", Value::from(10))]),
+    );
+    h.command("search.toggle_replace_line", Value::Null);
+    assert!(h.all().contains("[ ]"), "{}", h.all());
+    assert!(!h.all().contains("-> bar c"), "{}", h.all());
+    h.command("search.replace_in_project_apply", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("Replaced 3 matches in 2 files"), "{all}");
+    // 開いていないファイルは改行を保って保存し、外したファイルは変えない
+    assert_eq!(h.fs.get(&b).unwrap(), b"x\r\nbar b bar\r\n");
+    assert_eq!(h.fs.get(&c).unwrap(), b"foo c\n");
+    // 開いているファイルは本文だけ変え、保存しない
+    assert_eq!(h.fs.get(&a).unwrap(), b"foo a\n");
+    h.command("tab.previous", Value::Null);
+    assert!(h.all().contains("bar a"), "{}", h.all());
 }
 
 #[test]

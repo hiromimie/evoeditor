@@ -57,6 +57,11 @@ version = 1
 # max_entries = 10000
 # max_bytes = "64MB"
 
+[history]
+# enabled = true            # 保存の前のファイルを PC ごとの場所に残す / keep the file before each save in a local history
+# max_versions = 20         # 1ファイルの版の数 / versions per file
+# max_total = "200MB"       # 全体の大きさ / total size
+
 [swap]
 # delay_ms = 2000
 # exclude = [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.kdbx", "id_rsa", "id_ed25519", "*.gpg"]
@@ -241,6 +246,18 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         "session.restore" => match v.as_bool() {
             Some(b) => s.session_restore = b,
             None => bad = true,
+        },
+        "history.enabled" => match v.as_bool() {
+            Some(b) => s.history_enabled = b,
+            None => bad = true,
+        },
+        "history.max_versions" => match int(v) {
+            Some(n) if n >= 1 => s.history_max_versions = n.min(1000) as u32,
+            _ => bad = true,
+        },
+        "history.max_total" => match size(v) {
+            Some(n) if n > 0 => s.history_max_total = n,
+            _ => bad = true,
         },
         "undo.max_entries" => match int(v) {
             Some(n) if n >= 1 => s.undo_max_entries = n as usize,

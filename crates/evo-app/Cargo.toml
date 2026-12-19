@@ -19,6 +19,7 @@ evo-workspace.workspace = true
 evo-vcs.workspace = true
 log = { version = "0.4.35", features = ["std"] }
 toml = "1.2.3"
+jiff = "1.1.1"
 
 [dev-dependencies]
 evo-testkit.workspace = true

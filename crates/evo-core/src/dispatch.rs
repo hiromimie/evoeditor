@@ -82,6 +82,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
     ("file.find", |c, _, _| c.cmd_file_find()),
+    ("file.history", |c, _, _| c.cmd_file_history()),
     ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
     ("file.open_folder", |c, r, _| c.cmd_open_folder(&r.args)),
@@ -108,6 +109,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.previous", |c, _, e| c.find_step(false, e)),
     ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
     ("search.replace_all", |c, _, _| c.replace_all()),
+    ("search.replace_in_project", |c, _, _| {
+        c.cmd_replace_in_project()
+    }),
+    ("search.replace_in_project_apply", |c, _, e| {
+        c.apply_project_replace(e)
+    }),
     ("search.replace_one", |c, _, e| c.replace_one(e)),
     ("search.toggle_case", |c, _, e| {
         c.toggle_search(|q| q.case_sensitive ^= true, e)
@@ -117,6 +124,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("search.toggle_regex", |c, _, e| {
         c.toggle_search(|q| q.regex ^= true, e)
+    }),
+    ("search.toggle_replace_line", |c, _, _| {
+        c.toggle_replace_line()
     }),
     ("search.toggle_width_insensitive", |c, _, e| {
         c.toggle_search(|q| q.width_insensitive ^= true, e)

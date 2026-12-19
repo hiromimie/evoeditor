@@ -13,6 +13,8 @@ pub(crate) struct PaletteState {
     pub(crate) selected: usize,
     /// ファイル名で開く (05 §3.2.3) のとき、その状態
     pub(crate) finder: Option<Box<crate::finder::FinderState>>,
+    /// ローカルの履歴の版を選ぶ (v0.4.8。ADR-0065) とき、その状態
+    pub(crate) history: Option<Box<crate::localhistory::HistoryPick>>,
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
@@ -57,6 +59,9 @@ impl Core {
         };
         if p.finder.is_some() {
             return self.finder_items(p);
+        }
+        if p.history.is_some() {
+            return self.history_items(p);
         }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
         let mut found: Vec<(u32, usize, usize, PaletteItem)> = Vec::new();
@@ -120,7 +125,10 @@ impl Core {
 
     /// `palette.open`。開いていれば閉じる。
     pub(crate) fn palette_open(&mut self) {
-        let was_commands = self.palette.as_ref().is_some_and(|p| p.finder.is_none());
+        let was_commands = self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.finder.is_none() && p.history.is_none());
         self.close_palette();
         if !was_commands {
             self.palette = Some(PaletteState::default());
@@ -156,6 +164,12 @@ impl Core {
                 }
             }
             "palette.accept" => {
+                if self.palette.as_ref().is_some_and(|p| p.history.is_some()) {
+                    if let Some(p) = self.palette.take() {
+                        self.history_accept(p);
+                    }
+                    return;
+                }
                 if self.palette.as_ref().is_some_and(|p| p.finder.is_some()) {
                     if let Some(p) = self.palette.take() {
                         self.finder_accept(p, env);

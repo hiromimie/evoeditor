@@ -111,6 +111,10 @@ pub(crate) enum JobPurpose {
     Finder,
     /// 保存できない文字を探す (ビュー、文書の版番号。ADR-0064)
     Unencodable(ViewId, u64),
+    /// ローカルの履歴の版の一覧 (文書。v0.4.8)
+    History(DocId),
+    /// プロジェクト全体の置換 (開いている文書の分の結果。v0.4.8)
+    ProjectReplace(Box<crate::jobs::ReplaceSummary>),
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)

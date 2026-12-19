@@ -221,6 +221,10 @@ pub enum JobKind {
     SearchProject(Box<ProjectSearch>),
     /// ファイル名で開くための一覧 (05 §3.2.3)。途中の結果は `ServiceEvent::Partial` で返す
     ListFiles(Box<ListFiles>),
+    /// ローカルの履歴の版の一覧 (v0.4.8。ADR-0065)
+    ListHistory(PathBuf),
+    /// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8)
+    ReplaceInFiles(Box<ProjectReplace>),
     /// 保存できない文字を探す (ADR-0064)。`from` から後ろ、終わりまで行ったら頭から
     FindUnencodable {
         /// 本文の写し
@@ -365,6 +369,49 @@ pub struct LineMark {
     pub lines: std::ops::Range<usize>,
     /// 種類
     pub kind: evo_ui::DiffKind,
+}
+
+/// プロジェクト全体の置換の要求 (開いていないファイル。v0.4.8。ADR-0065)。
+#[derive(Debug, Clone)]
+pub struct ProjectReplace {
+    /// ファイルと、置換する行 (0 から、並び順)
+    pub files: Vec<(PathBuf, Vec<usize>)>,
+    /// 条件
+    pub query: SearchQuery,
+    /// 置換の文字列
+    pub replacement: String,
+    /// 正規表現のキャッシュの上限
+    pub cache_bytes: usize,
+    /// 改行のないファイルで置換の文字列の改行に使う改行
+    pub default_eol: Eol,
+    /// ローカルの履歴に写す上限 (写さないなら `None`)
+    pub history: Option<HistoryLimits>,
+}
+
+/// プロジェクト全体の置換で飛ばした理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplaceSkip {
+    /// 検索の後にファイルが変わった
+    Changed,
+    /// 保存の文字コードで表せない文字ができる
+    Unencodable,
+    /// 読み取り専用
+    ReadOnly,
+    /// 読めない (文字コードを往復できないものを含む)
+    Unreadable,
+    /// 保存に失敗した
+    Failed,
+}
+
+/// プロジェクト全体の置換の結果。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReplaceSummary {
+    /// 書き換えたファイルの数
+    pub files: usize,
+    /// 置換した一致の数
+    pub replaced: usize,
+    /// 飛ばしたファイル
+    pub skipped: Vec<(PathBuf, ReplaceSkip)>,
 }
 
 /// プロジェクト全体の検索の要求。
@@ -557,6 +604,28 @@ pub struct SaveRequest {
     pub clear_readonly: bool,
     /// 名前を付けて保存で、既にあるファイルを上書きしてよい (利用者が確認した)
     pub replace_existing: bool,
+    /// 置き換える前のファイルをローカルの履歴に写す (v0.4.8。ADR-0065)。写さないなら `None`
+    pub history: Option<HistoryLimits>,
+}
+
+/// ローカルの履歴の上限 (v0.4.8。ADR-0065)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryLimits {
+    /// 1ファイルの版の数
+    pub max_versions: u32,
+    /// 全体の大きさ (バイト)
+    pub max_total: u64,
+}
+
+/// ローカルの履歴の1つの版。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryVersion {
+    /// 写したファイル
+    pub file: PathBuf,
+    /// 写した時刻 (表示用。PC の時間帯)
+    pub when: String,
+    /// 大きさ (バイト)
+    pub size: u64,
 }
 
 /// 差分の相手。
@@ -576,6 +645,15 @@ pub enum DiffSource {
     Document(DocId),
     /// クリップボードの中身 (v0.4.7。ADR-0064。左は読み取り専用)
     Clipboard,
+    /// ローカルの履歴の版 (v0.4.8。ADR-0065。文書と同じ文字コードで読む)
+    History {
+        /// 履歴のファイル
+        file: PathBuf,
+        /// 文字コード
+        encoding: TextEncoding,
+        /// 写した時刻 (見出し用)
+        when: String,
+    },
     /// Git (v0.4。05 §2.8)。`staged` が偽なら index と文書、真なら HEAD と index を比べる
     Git {
         /// 作業ツリーの一番上
@@ -828,6 +906,10 @@ pub enum JobOutcome {
     FileList(Vec<PathBuf>),
     /// ファイルの一覧の終わり。`true` は上限で打ち切った
     FileListDone(bool),
+    /// ローカルの履歴の版 (新しい順。v0.4.8)
+    History(Vec<HistoryVersion>),
+    /// プロジェクト全体の置換の結果 (v0.4.8)
+    Replaced(ReplaceSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
     /// リポジトリを探した結果 (`None` はリポジトリでない)

@@ -424,6 +424,7 @@ dependencies = [
  "evo-ui",
  "evo-vcs",
  "evo-workspace",
+ "jiff",
  "log",
  "toml",
 ]
