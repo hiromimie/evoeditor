@@ -663,6 +663,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
         },
         InputKind::Encoding => match i.purpose {
             crate::ui::InputPurpose::Reopen => "input-title-reopen",
+            crate::ui::InputPurpose::ConvertFolder(_) => "input-title-convert-folder",
             _ => "input-title-save-encoding",
         },
         _ => "input-title-find",

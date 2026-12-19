@@ -1535,3 +1535,100 @@ fn git_stages_and_unstages_one_hunk() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn convert_folder_after_review() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 100, 24);
+    h.fs.mkdir(wp("C:\\work\\p\\sub"));
+    let sjis = |s: &str| encoding_rs::SHIFT_JIS.encode(s).0.into_owned();
+    let text = "日本語のテキストです。漢字とかなを含みます。\r\n二行目もあります。\r\n".repeat(3);
+    let (a, b, c, d) = (
+        wp("C:\\work\\p\\a.txt"),
+        wp("C:\\work\\p\\b.txt"),
+        wp("C:\\work\\p\\sub\\c.txt"),
+        wp("C:\\work\\p\\d.md"),
+    );
+    h.fs.put(&a, &sjis(&text));
+    h.fs.put(&b, b"already\n");
+    h.fs.put(&c, b"open\r\nfile\r\n");
+    h.fs.put(&d, b"md\r\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    // 開いていて未保存の変更がある文書は飛ばす
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(c.as_str()))]),
+    );
+    h.pump();
+    h.command("tree.leave", Value::Null);
+    h.typ("x");
+    // ツリーを隠すと、ツリーの根が対象になる (1回目でツリーへ移り、2回目で隠す)
+    h.command("tree.toggle", Value::Null);
+    h.command("tree.toggle", Value::Null);
+    h.command(
+        "file.convert_folder",
+        Value::object([
+            ("encoding", Value::from("utf-8")),
+            ("eol", Value::from("lf")),
+            ("files", Value::from("*.txt")),
+        ]),
+    );
+    h.pump();
+    let all = h.all();
+    assert!(
+        all.contains("[x] a.txt  Shift_JIS CRLF -> UTF-8 LF"),
+        "{all}"
+    );
+    assert!(
+        all.contains(&format!("[x] {}  UTF-8 CRLF -> UTF-8 LF", wp("sub\\c.txt"))),
+        "{all}"
+    );
+    // 目的どおりのファイルと、絞り込みに当たらないファイルは出さない
+    assert!(!all.contains("b.txt") && !all.contains("d.md"), "{all}");
+    assert!(all.contains("Review the files to convert"), "{all}");
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    let all = h.all();
+    // 飛ばしたファイルがあると、その知らせが出る (変えた数は下でファイルを見て確かめる)
+    assert!(
+        all.contains("sub/c.txt (modified)") || all.contains("sub\\c.txt (modified)"),
+        "{all}"
+    );
+    assert_eq!(h.fs.get(&a).unwrap(), text.replace("\r\n", "\n").as_bytes());
+    assert_eq!(h.fs.get(&d).unwrap(), b"md\r\n");
+    assert_eq!(h.fs.get(&c).unwrap(), b"open\r\nfile\r\n");
+    // 前の版はローカルの履歴に残る
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(a.as_str()))]),
+    );
+    h.pump();
+    h.command("file.history", Value::Null);
+    h.pump();
+    assert!(h.all().contains("Version of"), "{}", h.all());
+    h.command("palette.cancel", Value::Null);
+    // 表せない文字があるファイルは [!] にして変えない
+    h.fs.put(&b, "emoji 😀\n".as_bytes());
+    h.command(
+        "file.convert_folder",
+        Value::object([
+            ("encoding", Value::from("shift_jis")),
+            ("eol", Value::from("keep")),
+            ("files", Value::from("b.txt")),
+        ]),
+    );
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("[!] b.txt  UTF-8 LF -> Shift_JIS ="), "{all}");
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    assert!(
+        h.all().contains("No files need to be converted"),
+        "{}",
+        h.all()
+    );
+    assert_eq!(h.fs.get(&b).unwrap(), "emoji 😀\n".as_bytes());
+}

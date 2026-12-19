@@ -1311,6 +1311,9 @@ impl Core {
             (JobPurpose::ProjectReplace(open), JobOutcome::Replaced(closed)) => {
                 self.project_replaced(*open, closed);
             }
+            (JobPurpose::FolderConvert(open), JobOutcome::Replaced(closed)) => {
+                self.folder_converted(*open, closed);
+            }
             (JobPurpose::Unencodable(view, ver), JobOutcome::Unencodable(at)) => {
                 self.unencodable_found(view, ver, at, env);
             }

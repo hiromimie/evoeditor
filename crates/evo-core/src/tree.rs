@@ -770,7 +770,7 @@ impl Core {
     }
 
     /// 新しいファイルかフォルダを作るフォルダ (選んでいる行のフォルダ、ファイルならその親)。
-    fn tree_target_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn tree_target_dir(&self) -> Option<PathBuf> {
         let root = self.tree_root()?.to_path_buf();
         Some(match self.tree_selected() {
             Some((p, true)) => p,

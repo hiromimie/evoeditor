@@ -274,6 +274,7 @@ const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string
 const PROJECT_ARGS: &str =
     r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
 const GOTO_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}}}"#;
+const CONVERT_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"eol":{"enum":["keep","crlf","lf","cr"]},"files":{"type":"string"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
@@ -294,6 +295,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.save_as", Some(MF), Some(PATH_ARGS), true),
     ("file.reload", Some(MF), None, true),
     ("file.history", Some(MF), None, true),
+    ("file.convert_folder", Some(MF), Some(CONVERT_ARGS), true),
     (
         "file.reopen_with_encoding",
         Some(MF),

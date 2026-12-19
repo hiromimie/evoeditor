@@ -12,6 +12,7 @@ cmd-file-open = Open
 cmd-file-open-folder = Open Folder
 cmd-file-find = Go to File
 cmd-file-history = Compare with Local History
+cmd-file-convert-folder = Convert Encoding and Line Endings in Folder
 cmd-tree-toggle = Toggle File Tree
 cmd-tree-reveal-active = Reveal Active File in Tree
 cmd-tree-refresh = Refresh File Tree
@@ -278,6 +279,18 @@ project-results-title = Search "{ $pattern }": { $count } results in { $files } 
     [error] {" "}(invalid query)
    *[done] {""}
 }
+convert-results-title = Convert "{ $folder }": { $files } files{ $state ->
+    [running] {" "}(checking…)
+    [stopped] {" "}(stopped)
+    [capped] {" "}(stopped at the limit)
+    [error] {" "}(invalid filter)
+   *[done] {""}
+}
+notice-convert-nothing-to-do = Both the encoding and the line endings are "keep".
+notice-convert-none = No files need to be converted.
+notice-convert-review = Review the files to convert. Space excludes a file, Ctrl+Enter or Ctrl+D converts, Esc cancels. The { $unencodable } files marked [!] have characters the new encoding cannot represent and are left as they are.
+notice-convert-not-ready = Still checking the files.
+notice-folder-converted = Converted { $files } files.
 notice-open-denied = You do not have permission to open it. { $reason }
 notice-open-locked = It cannot be opened because another program is using it. { $reason }
 notice-open-reserved = A file with this name cannot be opened. { $reason }
@@ -360,6 +373,9 @@ input-title-new-file = New File
 input-title-new-folder = New Folder
 input-title-rename = Rename
 input-title-reopen = Encoding to Reopen With
+input-title-convert-folder = Convert Encoding and Line Endings in Folder
+input-convert-encoding = Encoding (keep to leave as is)
+input-convert-eol = Line endings (keep, crlf, lf)
 input-title-save-encoding = Encoding to Save With
 input-unknown-encoding = Unknown encoding: { $name }
 input-pattern-error = Pattern error: { $error }

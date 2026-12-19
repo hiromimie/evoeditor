@@ -12,6 +12,7 @@ cmd-file-open = 開く
 cmd-file-open-folder = フォルダを開く
 cmd-file-find = ファイル名で開く
 cmd-file-history = ローカルの履歴と比べる
+cmd-file-convert-folder = フォルダの文字コードと改行を変える
 cmd-tree-toggle = ファイルツリーを出す・隠す
 cmd-tree-reveal-active = 今のファイルをツリーで示す
 cmd-tree-refresh = ファイルツリーを読み直す
@@ -278,6 +279,18 @@ project-results-title = 検索「{ $pattern }」: { $count } 件、{ $files } �
     [error] (条件の誤り)
    *[done] {""}
 }
+convert-results-title = 一括変換「{ $folder }」: { $files } ファイル{ $state ->
+    [running] (調べています…)
+    [stopped] (止めました)
+    [capped] (上限に達したのでやめました)
+    [error] (絞り込みの誤り)
+   *[done] {""}
+}
+notice-convert-nothing-to-do = 文字コードも改行も「keep」(変えない) です。
+notice-convert-none = 変える必要があるファイルはありません。
+notice-convert-review = 変えるファイルを確かめてください。Space で外し、Ctrl+Enter か Ctrl+D で変換します。Esc でやめます。[!] の { $unencodable } ファイルは新しい文字コードで表せない文字があるので変えません。
+notice-convert-not-ready = まだ調べています。
+notice-folder-converted = { $files } ファイルの文字コードと改行を変えました。
 notice-open-denied = 開く権限がありません。{ $reason }
 notice-open-locked = ほかのプログラムが使っているので開けません。{ $reason }
 notice-open-reserved = この名前のファイルは開けません。{ $reason }
@@ -360,6 +373,9 @@ input-title-new-file = 新しいファイル
 input-title-new-folder = 新しいフォルダ
 input-title-rename = 名前の変更
 input-title-reopen = 開き直す文字コード
+input-title-convert-folder = フォルダの文字コードと改行を変える
+input-convert-encoding = 文字コード (keep で変えない)
+input-convert-eol = 改行 (keep、crlf、lf)
 input-title-save-encoding = 保存する文字コード
 input-unknown-encoding = 知らない文字コードです: { $name }
 input-pattern-error = 条件の誤り: { $error }

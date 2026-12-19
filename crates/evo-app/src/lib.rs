@@ -4,6 +4,7 @@
 //! イベントとして Core に返す。フロントエンド (evo-tui) は `Host` だけを見る。
 
 pub mod config;
+pub mod convert;
 pub mod git;
 pub mod history;
 pub mod jobs;
