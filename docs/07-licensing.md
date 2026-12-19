@@ -105,7 +105,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |
 
-v0.5 で足す依存と外す依存 (**提案**。ADR-0068〜ADR-0071。版は実装の時に crates.io で確かめてこの表に書く):
+v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は実装の時に crates.io で確かめてこの表に書く):
 
 | 用途 | クレート | ライセンス | 備考 |
 |---|---|---|---|
@@ -169,4 +169,4 @@ ADR-0017 の「public にする前に」の具体。2026-12-17 にすべて確�
 | 番号 | 件名 |
 |---|---|
 | ~~OQ-17~~ | 脆弱性の報告窓口 → ADR-0051 で確定 (GitHub の private vulnerability reporting) |
-| ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) を提案 (webpki-roots は入れない) |
+| ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) に決めた (webpki-roots は入れない) |

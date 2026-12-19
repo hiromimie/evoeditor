@@ -240,8 +240,8 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | diff | imara-diff 0.2 | Apache-2.0 | evo-diff |
 | 構文解析 | tree-sitter 0.27 と各言語の文法 (04 §9.1) | MIT | evo-syntax |
 | LSP | lsp-types と自前の JSON-RPC | MIT | evo-lsp |
-| Git | gix (v0.4 まで)。v0.5 から PC の git を子プロセスで呼ぶ (ADR-0069、提案) | MIT OR Apache-2.0 | evo-vcs |
-| HTTP と TLS | ureq、rustls (ring)、rustls-platform-verifier (v0.5、提案。ADR-0071) | MIT/Apache 系 (ring は Apache-2.0 AND ISC)。webpki-roots は入れない | evo-platform |
+| Git | gix (v0.4 まで)。v0.5 から PC の git を子プロセスで呼ぶ (ADR-0069) | MIT OR Apache-2.0 | evo-vcs |
+| HTTP と TLS | ureq、rustls (ring)、rustls-platform-verifier (v0.5。ADR-0071) | MIT/Apache 系 (ring は Apache-2.0 AND ISC)。webpki-roots は入れない | evo-platform |
 | Win32 API | windows-sys | MIT OR Apache-2.0 | evo-platform |
 | 資格情報 | keyring | MIT OR Apache-2.0 | evo-platform |
 | ファイル監視 | notify | CC0-1.0 | evo-platform |
@@ -273,4 +273,4 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 |---|---|
 | OQ-05 | GPUI の安定性、Windows の IME、アクセシビリティを試作で確かめる (§7) |
 | OQ-21 | AI 連携と外部からの操作の機能を、無償版と有償版でどう分けるか (ADR-0043、§5) |
-| ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) を提案 |
+| ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) に決めた |
