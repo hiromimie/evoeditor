@@ -24,6 +24,7 @@
 - Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット。外部の git もフックも動かしません (v0.4)。
 - フォルダごとの設定 (`.evoeditor\config.toml`) と、フォルダの信頼 (v0.4)。
 - 2MB を超え 10MB までのファイルにも、軽い方式で構文の色を付けます。状態表示に「(簡易)」と出ます (v0.4.2)。
+- 既定の配色は落ち着いた紫寄りの暗い配色です。端末の16色に従う見た目は `theme = "terminal"` で選べます。編集の区画の右端に縦のスクロールバーを出します (v0.4.3)。
 
 ## 動く環境
 
@@ -50,14 +51,14 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.4.2-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.4.3-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.4.2-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.4.2-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.4.3-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.4.3-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
