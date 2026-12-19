@@ -24,10 +24,19 @@ impl Core {
             let l = line.min(text.len_lines().saturating_sub(1));
             let pos = (text.line_start(l) + column).min(text.line_end(l));
             let pos = crate::core::snap(text, pos);
+            let top = self.main_mut().pending_top.take();
             for v in self.views.values_mut().filter(|v| v.doc == doc) {
                 v.selection = Selection::point(pos);
+                if let Some(t) = top {
+                    // セッションの復元: 表示の一番上の行も戻す (04 §8.7)
+                    v.scroll_line = t.min(l);
+                }
             }
             self.ensure_visible(env);
+        }
+        if let Some((line, col)) = self.main_mut().pending_goto_char.take() {
+            // ファイル名で開くの `:行` (ADR-0062)
+            self.goto_line_char(line, col, env);
         }
         if long {
             self.start_marks(doc, env);

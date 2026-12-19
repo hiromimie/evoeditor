@@ -1280,6 +1280,7 @@ impl Core {
             }
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
+            ServiceEvent::RestoreSession(s, missing) => self.restore_session(*s, missing, env),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
             ServiceEvent::Syntax(r) => self.syntax_done(r),
         }
@@ -1316,6 +1317,10 @@ impl Core {
     }
 
     pub(crate) fn finish_quit(&mut self) {
+        if self.settings.session_restore {
+            let s = self.session_snapshot();
+            self.emit(ServiceEffect::SaveSession(Box::new(s)));
+        }
         self.quit_requested = true;
         self.emit_ui(Effect::Quit);
     }

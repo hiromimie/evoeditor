@@ -57,6 +57,11 @@ impl Harness {
         fs.mkdir("C:\\app\\evoeditor-config");
         fs.mkdir("C:\\local");
         fs.mkdir("C:\\work");
+        Self::with_fs(lang, w, h, fs)
+    }
+
+    /// 同じファイルシステムで起動し直す (セッションの試験)。
+    fn with_fs(lang: Lang, w: u16, h: u16, fs: Arc<FakeFs>) -> Self {
         let dyn_fs: Arc<dyn FileSystem> = fs.clone();
         let dirs = Dirs::at("C:\\app\\evoeditor-config", "C:\\local");
         evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
@@ -799,6 +804,7 @@ fn go_to_file_finds_and_opens() {
     h.fs.put(wp("C:\\work\\p\\readme.md"), b"r\n");
     h.fs.put(wp("C:\\work\\p\\src\\main.rs"), b"fn main() {}\n");
     h.fs.put(wp("C:\\work\\p\\src\\deep\\mod.rs"), b"// mod\n");
+    h.fs.put(wp("C:\\work\\p\\src\\lib.rs"), b"a\nbcd\n");
     h.fs.put(wp("C:\\work\\p\\out\\main.o"), b"x");
     // フォルダも名前のある文書もなければ使えない
     let ctrl = KeyMods {
@@ -837,6 +843,21 @@ fn go_to_file_finds_and_opens() {
     assert!(h.all().contains("mod.rs"), "{}", h.all());
     h.key(Key::Char('p'), ctrl);
     assert!(!h.all().contains("mod.rs"), "{}", h.all());
+    // 後ろに `:行:桁` を付けると、開いてその位置へ移る (ADR-0062)
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    h.typ("lib:2:3");
+    assert!(h.row(1).contains("lib.rs"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.row(13).contains("lib.rs"), "{}", h.all());
+    assert!(h.row(13).contains("Ln 2, Col 3"), "{}", h.all());
+    // 開いているファイルでも移る
+    h.key(Key::Char('p'), ctrl);
+    h.pump();
+    h.typ("main.rs:1:4");
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
 }
 
 #[test]
@@ -907,6 +928,103 @@ fn line_operations_and_go_to_line() {
     h.key(Key::Char('s'), ctrl);
     h.pump();
     assert_eq!(h.fs.get_string(&path).unwrap(), "x\ny\ny");
+}
+
+#[test]
+fn session_is_restored_on_next_start() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let a = wp("C:\\work\\p\\a.txt");
+    let b = wp("C:\\work\\p\\b.txt");
+    let c = wp("C:\\work\\p\\c.txt");
+    let body: String = (1..=50).map(|i| format!("line {i}\n")).collect();
+    h.fs.put(&a, body.as_bytes());
+    h.fs.put(&b, b"bee\n");
+    h.fs.put(&c, b"sea\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    for p in [&a, &b, &c] {
+        h.command(
+            "file.open",
+            Value::object([("path", Value::from(p.as_str()))]),
+        );
+    }
+    // a.txt の 30 行目へ。名前のない文書は戻さない
+    h.command("tab.next", Value::Null);
+    h.command(
+        "cursor.goto_line",
+        Value::object([("line", Value::from(30i64)), ("column", Value::from(3i64))]),
+    );
+    h.command("view.toggle_wrap", Value::Null);
+    h.command("file.new", Value::Null);
+    h.command("tab.previous", Value::Null);
+    h.command("app.quit", Value::Null);
+    let saved =
+        h.fs.get_string(h.app.dirs().local.join("session.toml"))
+            .unwrap();
+    assert!(
+        saved.contains("a.txt") && saved.contains("line = 29"),
+        "{saved}"
+    );
+    assert!(saved.contains("wrap = true"), "{saved}");
+    // 次の起動: c.txt は消えた。前に出ていた a.txt だけを読み、b.txt は前に出したときに読む
+    h.fs.remove(std::path::Path::new(&c)).unwrap();
+    let fs = h.fs.clone();
+    let mut h = Harness::with_fs(Lang::En, 90, 12, fs);
+    h.app.restore_session();
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("Ln 30, Col 3"), "{all}");
+    assert!(all.contains("line 30"), "{all}");
+    assert!(all.contains("1 file(s) from the last session"), "{all}");
+    assert!(all.contains("a.txt") && all.contains("b.txt"), "{all}");
+    assert!(!all.contains("c.txt"), "{all}");
+    assert_eq!(h.app.running_jobs(), 0);
+    h.command("tab.next", Value::Null);
+    assert!(h.all().contains("bee"), "{}", h.all());
+}
+
+#[test]
+fn session_keeps_splits_and_skips_unreadable_file() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 90, 12);
+    let a = wp("C:\\work\\a.txt");
+    let b = wp("C:\\work\\b.txt");
+    h.fs.put(&a, b"alpha\n");
+    h.fs.put(&b, b"beta\n");
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(a.as_str()))]),
+    );
+    h.command("view.split_right", Value::Null);
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(b.as_str()))]),
+    );
+    h.command("app.quit", Value::Null);
+    let path = h.app.dirs().local.join("session.toml");
+    let saved = h.fs.get_string(&path).unwrap();
+    assert!(
+        saved.contains("horizontal") && saved.contains("focus = 1"),
+        "{saved}"
+    );
+    let fs = h.fs.clone();
+    let mut h2 = Harness::with_fs(Lang::En, 90, 12, fs.clone());
+    h2.app.restore_session();
+    h2.pump();
+    let all = h2.all();
+    assert!(all.contains("alpha") && all.contains("beta"), "{all}");
+    assert!(all.contains("│"), "{all}");
+    // 読めない session.toml は、知らせて戻さない
+    fs.put(&path, b"version = 9\n");
+    let mut h3 = Harness::with_fs(Lang::En, 90, 12, fs);
+    h3.app.restore_session();
+    h3.pump();
+    let all = h3.all();
+    assert!(all.contains("Could not read the last session"), "{all}");
+    assert!(!all.contains("alpha"), "{all}");
 }
 
 #[test]

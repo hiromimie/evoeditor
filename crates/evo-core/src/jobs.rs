@@ -52,6 +52,8 @@ pub struct FileRecord {
 pub enum ServiceEffect {
     /// ジョブを起動する
     Job(JobRequest),
+    /// セッションを書く (正常な終了のとき。04 §8.7)。すぐに書き終える
+    SaveSession(Box<crate::session::Session>),
     /// ジョブを取り消す
     CancelJob(JobId),
     /// その時刻に `ServiceEvent::Timer` で起こす
@@ -702,6 +704,8 @@ pub enum RecoveryAction {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum ServiceEvent {
+    /// 前回のセッションを戻す (04 §8.7)。数は見つからなかったファイルの数
+    RestoreSession(Box<crate::session::Session>, usize),
     /// ジョブの結果
     JobDone {
         /// 番号

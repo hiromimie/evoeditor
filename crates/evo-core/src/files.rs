@@ -926,9 +926,14 @@ impl Core {
 
     /// 処理の後に、監視するフォルダと後ろのタブの確認を合わせる (04 §5.6)。
     pub(crate) fn after_handle(&mut self) {
+        // セッションの復元で、まだ読んでいないタブを前に出した (04 §8.7)
+        if self.target.is_none() {
+            self.load_deferred();
+        }
         let mut dirs: Vec<PathBuf> = self
             .docs
             .values()
+            .filter(|d| d.deferred.is_none())
             .filter_map(|d| d.path.as_deref()?.parent().map(Path::to_path_buf))
             .filter(|p| !p.as_os_str().is_empty())
             .collect();

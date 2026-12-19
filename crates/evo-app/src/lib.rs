@@ -11,6 +11,7 @@ pub mod logger;
 pub mod project;
 pub mod recovery;
 pub mod save;
+pub mod session;
 pub mod swap;
 pub mod util;
 
@@ -221,6 +222,23 @@ impl App {
         }
     }
 
+    /// 前回のセッションを戻す (04 §8.7)。起動の引数にファイルもフォルダもなく、
+    /// `session.restore` が真のときに、復旧の後で呼ぶ。
+    pub fn restore_session(&mut self) {
+        let fs = self.fs.clone();
+        let (s, missing) = match session::read_session(fs.as_ref(), &self.dirs.local) {
+            Ok(Some(x)) => x,
+            Ok(None) => return,
+            Err(m) => {
+                self.notify(Notice::warning(m));
+                return;
+            }
+        };
+        let _ = self
+            .tx
+            .send(ServiceEvent::RestoreSession(Box::new(s), missing));
+    }
+
     /// 終わるときに、このプロセスが開いている印を消す (ADR-0044)。
     pub fn release_open_marks(&self) {
         swap::release_open_marks(self.fs.as_ref(), &self.dirs.swap(), self.me);
@@ -376,6 +394,12 @@ impl App {
             }
             ServiceEffect::Watch(dirs) => self.watch(&dirs),
             ServiceEffect::Syntax(req) => self.syntax(req),
+            ServiceEffect::SaveSession(s) => {
+                // 終了の直前なので、その場で書く (04 §8.7)。書けなくても終了は止めない
+                if let Err(e) = session::write_session(self.fs.as_ref(), &self.dirs.local, &s) {
+                    log::warn!("セッションを書けない: {e}");
+                }
+            }
             _ => {}
         }
     }

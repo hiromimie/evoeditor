@@ -49,6 +49,9 @@ version = 1
 [files]
 # auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
 
+[session]
+# restore = true            # ファイルを渡さずに起動したとき、前回のタブを戻す / restore the last tabs when started without files
+
 [undo]
 # max_entries = 10000
 # max_bytes = "64MB"
@@ -228,6 +231,10 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
         },
         "files.auto_reload" => match v.as_bool() {
             Some(b) => s.auto_reload = b,
+            None => bad = true,
+        },
+        "session.restore" => match v.as_bool() {
+            Some(b) => s.session_restore = b,
             None => bad = true,
         },
         "undo.max_entries" => match int(v) {
