@@ -11,7 +11,7 @@ use evo_core::jobs::{
 };
 use evo_core::settings::Settings;
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
-use evo_text::{EolCounts, Text};
+use evo_text::{Eol, EolCounts, Text};
 use evo_ui::{
     Capabilities, CommandRequest, Decoration, Effect, Event, ImeEvent, Invoker, KeyCode, KeyEvent,
     Message, Modifiers, PasteSource, StatusItem, Value, ViewRequest,
@@ -163,7 +163,15 @@ fn typing_undo_redo_groups() {
 
 #[test]
 fn newline_uses_document_eol_and_paste_normalizes() {
-    let mut h = H::new();
+    // 新しい文書の改行は設定に従う (既定は Windows が CRLF、ほかは LF。ADR-0066)
+    assert_eq!(
+        Settings::default().eol_default,
+        if cfg!(windows) { Eol::CrLf } else { Eol::Lf }
+    );
+    let mut h = H::with(Settings {
+        eol_default: Eol::CrLf,
+        ..Settings::default()
+    });
     h.typ("a");
     h.key(KeyCode::Enter, Modifiers::NONE);
     assert_eq!(h.text(), "a\r\n");

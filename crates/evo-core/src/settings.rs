@@ -133,7 +133,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
-            eol_default: Eol::CrLf,
+            // Windows は CRLF、ほかは LF (06 §5、ADR-0066)
+            eol_default: if cfg!(windows) { Eol::CrLf } else { Eol::Lf },
             tab_width: 4,
             insert_spaces: false,
             ambiguous_width: AmbiguousWidth::Narrow,

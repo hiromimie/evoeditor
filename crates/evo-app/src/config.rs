@@ -25,7 +25,7 @@ pub const CONFIG_TEMPLATE: &str = r#"# evoeditor の設定 (再起動で反映)�
 version = 1
 
 [editor]
-# eol_default = "crlf"      # "crlf" | "lf" | "cr"
+# eol_default = "crlf"      # "crlf" | "lf" | "cr" (既定は Windows が crlf、ほかは lf / default: crlf on Windows, lf elsewhere)
 # tab_width = 4
 # insert_spaces = false
 
