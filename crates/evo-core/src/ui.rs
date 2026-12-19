@@ -178,6 +178,10 @@ pub(crate) enum ConfirmAction {
     UpdatePage(String),
     /// 落としている更新を止める (v0.5)
     UpdateStop,
+    /// サインインのページを開く (URL。v0.5)
+    GithubOpen(String),
+    /// サインインをやめる (v0.5)
+    GithubStop,
 }
 
 /// 確認の状態。
@@ -558,6 +562,8 @@ impl Core {
                         | ConfirmAction::UpdateInstall(_)
                         | ConfirmAction::UpdatePage(_)
                         | ConfirmAction::UpdateStop
+                        | ConfirmAction::GithubOpen(_)
+                        | ConfirmAction::GithubStop
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -577,6 +583,8 @@ impl Core {
             ConfirmAction::UpdateInstall(tag) => self.update_install(tag),
             ConfirmAction::UpdatePage(url) => self.update_open_page(url),
             ConfirmAction::UpdateStop => self.update_stop(),
+            ConfirmAction::GithubOpen(url) => self.github_open(url),
+            ConfirmAction::GithubStop => self.github_stop(),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

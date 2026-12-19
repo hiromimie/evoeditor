@@ -37,6 +37,8 @@ pub struct JobEnv {
     pub git: Arc<GitSlot>,
     /// 更新 (v0.5。ADR-0070)
     pub update: Arc<crate::update::UpdateService>,
+    /// GitHub のサインイン (v0.5。ADR-0071)
+    pub github: Arc<crate::github::GithubService>,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -310,10 +312,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         ),
         JobKind::GitFetch { workdir } => {
             let mut progress = remote_progress(env, req);
-            JobOutcome::GitDone(
-                git_or_fail(env)
-                    .and_then(|g| crate::git::fetch(g, workdir, &mut progress, cancel).map(Some)),
-            )
+            JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
+                let g = g.clone().with_remote_auth(env.github.git_auth());
+                crate::git::fetch(&g, workdir, &mut progress, cancel).map(Some)
+            }))
         }
         JobKind::GitPush {
             workdir,
@@ -321,9 +323,25 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         } => {
             let mut progress = remote_progress(env, req);
             JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
-                crate::git::push(g, workdir, *set_upstream, &mut progress, cancel).map(Some)
+                let g = g.clone().with_remote_auth(env.github.git_auth());
+                crate::git::push(&g, workdir, *set_upstream, &mut progress, cancel).map(Some)
             }))
         }
+        JobKind::GithubSignIn => {
+            let mut on_code = |code| {
+                let _ = env.tx.send(ServiceEvent::Partial {
+                    id: req.id,
+                    outcome: JobOutcome::GithubCode(code),
+                });
+                (env.wake)();
+            };
+            match env.github.sign_in(&mut on_code, cancel) {
+                _ if cancel.load(std::sync::atomic::Ordering::Relaxed) => JobOutcome::Cancelled,
+                r => JobOutcome::GithubAccount(r.map(Some)),
+            }
+        }
+        JobKind::GithubSignOut => JobOutcome::GithubAccount(env.github.sign_out()),
+        JobKind::GithubStatus => JobOutcome::GithubAccount(env.github.status()),
         JobKind::UpdateCheck { auto } => {
             JobOutcome::UpdateChecked(env.update.run_check(*auto, std::time::SystemTime::now()))
         }

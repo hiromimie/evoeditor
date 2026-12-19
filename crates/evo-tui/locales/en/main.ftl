@@ -589,3 +589,25 @@ cmd-selection-add-next-match = Add Next Match to Selection
 cmd-selection-select-all-matches = Select All Matches
 cmd-cursor-add-above = Add Cursor Above
 cmd-cursor-add-below = Add Cursor Below
+
+## GitHub sign-in (v0.5. 05 §2.9, ADR-0071)
+cmd-github-sign-in = Sign In to GitHub
+cmd-github-sign-out = Sign Out of GitHub
+cmd-github-status = GitHub Sign-In Status
+status-github-connecting = Connecting to GitHub
+status-github-waiting = Waiting for GitHub approval
+confirm-github-code = Open { $url } in a browser and enter the code { $code } to approve (the code is copied to the clipboard). Waiting for approval.
+choice-github-open = Open in Browser
+choice-github-stop = Stop
+notice-github-busy = A GitHub sign-in task is already running.
+notice-github-cancelled = GitHub sign-in stopped.
+notice-github-signed-in = Signed in as { $login }.
+notice-github-signed-in-session = Signed in as { $login }. The credential store is not available, so this is kept only until you quit.
+notice-github-signed-out = Signed out of GitHub. You can revoke the approval under Applications in your GitHub settings.
+notice-github-status = Signed in to GitHub as { $login }.
+notice-github-not-signed-in = Not signed in to GitHub.
+notice-github-network = Cannot reach GitHub: { $reason }
+notice-github-bad-response = Cannot read the GitHub response: { $reason }
+notice-github-expired = The code has expired. Please sign in again.
+notice-github-denied = The sign-in was denied on GitHub.
+notice-github-store-failed = Cannot use the credential store: { $reason }

@@ -25,7 +25,7 @@ trait とその Windows の実装は evo-platform に置き、evo-app と evo-tu
 | `Clock` | 現在時刻、単調時計 | 標準ライブラリ |
 | `ProcessSpawner` | LSP サーバーや外部の git など子プロセスの起動 (v0.4.1 で作る。使うのは v0.5 から) | 標準ライブラリのプロセスの起動＋ジョブオブジェクト (§6.3) |
 | `Watcher` | ファイルの変更の監視。フォルダを再帰なしで監視し、パスと種類 (変更、消えた、名前が変わった、あふれた) を返す。監視できない場所 (ネットワークドライブ、WSL の DrvFs、取り外せるドライブ。`GetDriveTypeW` などで判定) かどうかも答える | notify (v0.2。04 §5.6。v0.1 はフォーカスと保存の前に確かめる) |
-| `CredentialStore` | GitHub のトークンなどの保存 | keyring 経由で Windows の資格情報マネージャー |
+| `SecretStore` | GitHub のトークンなどの保存 | Windows の資格情報マネージャー (windows-sys で直接)、Linux の Secret Service (keyring-core) |
 | `Dirs` | 置き場所を2つに分けて返す。設定の場所 (設定、キー割り当て、テーマ、ワークスペースの信頼の一覧。当面は実行ファイルの隣の `evoeditor-config\`) と、PC ごとの場所 (スワップ、保存中の印、ログ、キャッシュ。動作の種類によらない)。置き場所を決めるのはこの trait だけにし、インストール版を足すときは動作の種類の判定を足すだけで済むようにする (ADR-0038、ADR-0041) | §6.1 |
 | `Trash` | ごみ箱へ送る、送れる場所かの判定 (v0.4。05 §2.7) | trash クレート (§6.7) |
 | `Volumes` | ドライブとマウントの一覧、種類、ラベル (v0.4。05 §2.7) | `GetLogicalDrives` など (§6.7) |
@@ -319,9 +319,10 @@ v0.5 で足すこと (**確定**。ADR-0068):
 
 **確定** (ADR-0071)。
 
-- **置き場所**: OS の資格情報ストア (keyring クレート)。Windows は資格情報マネージャー (名前 `evoeditor:github.com`)。Linux は Secret Service。使えなければ保存せず、その起動の間だけ持つ (そのことを知らせる)。ファイルには書かない (ポータブル版の `evoeditor-config\` にも書かない)。
+- **置き場所**: OS の資格情報ストア。Windows は資格情報マネージャー (汎用の資格情報、名前 `evoeditor:github.com`。windows-sys で直接呼ぶ)。Linux は Secret Service (keyring-core と zbus-secret-service-keyring-store。D-Bus に C のライブラリを使わない)。中身はログイン名とトークンの JSON。`github.status` はこれを読むだけで通信しない。使えなければ保存せず、その起動の間だけ持つ (そのことを知らせる)。ファイルには書かない (ポータブル版の `evoeditor-config\` にも書かない)。
 - **device flow**: `https://github.com/login/device/code` にクライアント ID と権限 `repo` を送り、示された間隔で `https://github.com/login/oauth/access_token` を問い合わせる。期限が切れたらやめて知らせる。
-- **git に渡す**: github.com の HTTPS の remote に fetch か push をするとき、git の引数に `-c credential.helper="!'<evoeditor の絶対パス>' --git-credential"` を足す。引数の `-c` は、git の設定にある資格情報の仕組みの後に試される。evoeditor は `--git-credential get` で呼ばれたら、github.com のときだけ `username=x-access-token` と `password=<トークン>` を返す。`store` と `erase` は何もしない。
+- **クライアント ID**: `Ov23liPN5jq7ipSRXhDa` (hiromimie が登録した OAuth アプリ。device flow はクライアントの秘密を使わないので、ソースに書いてよい)。示すページは応答の URL ではなく、決まった `https://github.com/login/device` にする。
+- **git に渡す**: サインインしているとき、fetch と push の git の引数に `-c credential.helper="!'<evoeditor の絶対パス>' --git-credential"` を足す (Windows ではパスの区切りを `/` にする)。github.com 以外の remote には helper が何も答えない。引数の `-c` は、git の設定にある資格情報の仕組みの後に試される。evoeditor は `--git-credential get` で呼ばれたら、github.com のときだけ `username=x-access-token` と `password=<トークン>` を返す。`store` と `erase` は何もしない。資格情報ストアに置けなかったとき (起動の間だけ持つとき) は、fetch と push の git にだけ環境変数 `EVOEDITOR_GITHUB_TOKEN` でトークンを渡し、helper はそれを先に使う。
 - **サインアウト**: `github.sign_out` で資格情報ストアから消す。GitHub の側の許可の取り消しは、GitHub の設定の画面を案内する。
 
 ## 7. 配布

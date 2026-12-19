@@ -264,7 +264,40 @@ fn fetches_and_pushes_to_a_local_remote() {
         ),
         "second\nfirst\n"
     );
+    // 遠くと通信するときだけ、決めた設定と環境変数を足す (06 §6.10)
+    let hooks = r.dir.with_extension("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let seen_file = r.dir.with_extension("seen");
+    let hook = hooks.join("pre-push");
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\nprintf '%s' \"$EVO_TEST_AUTH\" > '{}'\n",
+            seen_file.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    write(&r.dir, "a.txt", "three\n");
+    r.g.stage_path(&r.dir, &a).unwrap();
+    r.g.commit(&r.dir, "third", true).unwrap();
+    let g = r.g.clone().with_remote_auth(RemoteAuth {
+        config: vec![format!(
+            "core.hooksPath={}",
+            hooks.to_string_lossy().replace('\\', "/")
+        )],
+        env: vec![("EVO_TEST_AUTH".into(), "token".into())],
+    });
+    g.push(&r.dir, false, &mut |s| seen.push(s), &cancel)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&seen_file).unwrap(), "token");
     let _ = std::fs::remove_dir_all(&bare);
+    let _ = std::fs::remove_dir_all(&hooks);
+    let _ = std::fs::remove_file(&seen_file);
 }
 
 #[test]

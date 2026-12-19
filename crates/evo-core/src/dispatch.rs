@@ -104,6 +104,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.set_save_encoding", |c, r, e| {
         c.cmd_set_save_encoding(&r.args, e)
     }),
+    ("github.sign_in", |c, _, _| {
+        c.github_command(crate::github::GithubJob::SignIn)
+    }),
+    ("github.sign_out", |c, _, _| {
+        c.github_command(crate::github::GithubJob::SignOut)
+    }),
+    ("github.status", |c, _, _| {
+        c.github_command(crate::github::GithubJob::Status)
+    }),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),
     ("search.cancel_project", |c, _, _| c.cancel_project()),

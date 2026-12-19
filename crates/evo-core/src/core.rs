@@ -125,6 +125,8 @@ pub(crate) enum JobPurpose {
     Git(crate::git::GitJob),
     /// 更新 (v0.5。06 §6.9)
     Update,
+    /// GitHub のサインイン (v0.5。06 §6.10)
+    Github,
 }
 
 /// 保存に成功したときの続き。
@@ -233,6 +235,8 @@ pub struct Core {
     pub(crate) git: crate::git::GitState,
     /// 更新 (v0.5。06 §6.9)
     pub(crate) update: crate::update::UpdateState,
+    /// GitHub のサインイン (v0.5)
+    pub(crate) github: crate::github::GithubState,
 }
 
 impl Core {
@@ -268,6 +272,7 @@ impl Core {
             project: Default::default(),
             git: Default::default(),
             update: Default::default(),
+            github: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -1290,6 +1295,10 @@ impl Core {
                     self.update_done(id, outcome);
                     return;
                 }
+                if let JobPurpose::Github = purpose {
+                    self.github_done(id, outcome);
+                    return;
+                }
                 if let JobPurpose::Project = purpose {
                     self.project_outcome(id, outcome);
                     return;
@@ -1341,6 +1350,7 @@ impl Core {
                         self.update_progress(id, done, total);
                     }
                 }
+                Some(JobPurpose::Github) => self.github_partial(id, outcome),
                 _ => {}
             },
             ServiceEvent::Progress {

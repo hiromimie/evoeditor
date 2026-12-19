@@ -27,6 +27,7 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_Diagnostics_Debug",
@@ -51,6 +52,9 @@ signal-hook = { version = "0.3.18", default-features = false, features = ["itera
 libc = "0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# GitHub のトークンの置き場所 (Secret Service。06 §6.10、ADR-0071)。D-Bus は Rust だけで話す
+keyring-core = "1.1.0"
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-io-crypto-rust"] }
 # X11 と Wayland のクリップボード (06 §9.2)。画像は使わない
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 

@@ -624,6 +624,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     }
     items.extend(core.git_status_items());
     items.extend(core.update_status_items());
+    items.extend(core.github_status_items());
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {

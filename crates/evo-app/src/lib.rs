@@ -6,6 +6,7 @@
 pub mod config;
 pub mod convert;
 pub mod git;
+pub mod github;
 pub mod history;
 pub mod jobs;
 pub mod load;
@@ -108,6 +109,8 @@ pub struct App {
     git: Arc<jobs::GitSlot>,
     /// 更新 (v0.5。ADR-0070)
     update: Arc<update::UpdateService>,
+    /// GitHub のサインイン (v0.5。ADR-0071)
+    github: Arc<github::GithubService>,
     /// 試験でブラウザーで開こうとした URL
     opened_urls: Vec<String>,
 }
@@ -137,6 +140,10 @@ impl App {
         let update = Arc::new(update::UpdateService::new(
             std::env::current_exe().ok(),
             opts.dirs.local.join("update-checked"),
+        ));
+        let github = Arc::new(github::GithubService::new(
+            evo_platform::os_secret_store(),
+            std::env::current_exe().ok(),
         ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
         core.schedule_update_check((opts.clock)());
@@ -183,6 +190,7 @@ impl App {
             syntax_inline: None,
             git,
             update,
+            github,
             opened_urls: Vec::new(),
         }
     }
@@ -302,6 +310,12 @@ impl App {
         self.update = Arc::new(s);
     }
 
+    /// 試験用: GitHub のサインインの窓口を差し替える。
+    #[doc(hidden)]
+    pub fn set_github_service(&mut self, s: github::GithubService) {
+        self.github = Arc::new(s);
+    }
+
     /// 試験用: ブラウザーで開こうとした URL。
     #[doc(hidden)]
     pub fn opened_urls(&self) -> &[String] {
@@ -325,6 +339,7 @@ impl App {
             global_ignores: self.jobs_enabled,
             git: self.git.clone(),
             update: self.update.clone(),
+            github: self.github.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

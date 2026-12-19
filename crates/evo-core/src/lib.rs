@@ -20,6 +20,7 @@ mod find;
 mod finder;
 pub mod fold;
 pub mod git;
+pub(crate) mod github;
 pub mod history;
 pub mod jobs;
 pub mod keys;

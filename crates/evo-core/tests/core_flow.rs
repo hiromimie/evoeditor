@@ -1848,6 +1848,85 @@ fn update_check_asks_and_installs() {
 }
 
 #[test]
+fn github_sign_in_shows_the_code_and_reports_the_account() {
+    use evo_core::jobs::{GithubAccount, GithubCode};
+    let mut h = H::new();
+    let out = h.cmd("github.sign_in");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignIn)).expect("サインイン");
+    // 動いている間は重ねない
+    h.cmd("github.status");
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-busy")
+    );
+    let out = h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: j.id,
+        outcome: JobOutcome::GithubCode(GithubCode {
+            user_code: "ABCD-1234".into(),
+            uri: "https://github.com/login/device".into(),
+        }),
+    }));
+    // コードはクリップボードにも写す
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t == "ABCD-1234"
+    )));
+    let c = h.core.shell().confirm.expect("コード");
+    assert_eq!(c.message.id, "confirm-github-code");
+    // ブラウザーで開いても待ち続ける
+    let out = h.choose(0);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenUrl(u)) if u == "https://github.com/login/device"
+    )));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-github-code"));
+    h.done(
+        &j,
+        JobOutcome::GithubAccount(Ok(Some(GithubAccount {
+            login: "octo".into(),
+            stored: true,
+        }))),
+    );
+    assert_eq!(h.confirm_message(), None);
+    let n = h.core.shell().notice.expect("知らせ");
+    assert_eq!(n.message.id, "notice-github-signed-in");
+    // Esc でやめる
+    let out = h.cmd("github.sign_in");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignIn)).expect("サインイン");
+    h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: j.id,
+        outcome: JobOutcome::GithubCode(GithubCode {
+            user_code: "WXYZ-0000".into(),
+            uri: "https://github.com/login/device".into(),
+        }),
+    }));
+    let out = h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(_))))
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-cancelled")
+    );
+    // 状態とサインアウト
+    let out = h.cmd("github.status");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubStatus)).expect("状態");
+    h.done(&j, JobOutcome::GithubAccount(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-not-signed-in")
+    );
+    let out = h.cmd("github.sign_out");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignOut)).expect("サインアウト");
+    h.done(&j, JobOutcome::GithubAccount(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-signed-out")
+    );
+}
+
+#[test]
 fn update_check_on_start_only_shows_status() {
     use evo_core::jobs::UpdateFound;
     let mut h = H::with(Settings {

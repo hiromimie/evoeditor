@@ -180,8 +180,19 @@ pub struct Git {
     program: PathBuf,
     version: String,
     spawner: Arc<dyn ProcessSpawner>,
-    /// 引数の前に足す `-c` の設定 (GitHub のサインインの資格情報など。06 §6.10)
+    /// 引数の前に足す `-c` の設定
     config: Vec<String>,
+    /// 遠くと通信するとき (fetch と push) だけ足すもの (GitHub のサインイン。06 §6.10)
+    remote_auth: RemoteAuth,
+}
+
+/// 遠くと通信するときだけ git に足すもの (06 §6.10)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteAuth {
+    /// 引数の前に足す `-c` の設定 (`credential.helper=…`)
+    pub config: Vec<String>,
+    /// 足す環境変数
+    pub env: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for Git {
@@ -263,6 +274,7 @@ impl Git {
             version: String::new(),
             spawner,
             config: Vec::new(),
+            remote_auth: RemoteAuth::default(),
         };
         let out = g
             .run_raw(None, &[OsString::from("--version")], None, &[], None)
@@ -291,6 +303,12 @@ impl Git {
     /// すべての呼び出しに `-c <設定>` を足す (06 §6.10)。
     pub fn with_config(mut self, config: Vec<String>) -> Self {
         self.config = config;
+        self
+    }
+
+    /// fetch と push のときだけ足す設定と環境変数を決める (06 §6.10)。
+    pub fn with_remote_auth(mut self, auth: RemoteAuth) -> Self {
+        self.remote_auth = auth;
         self
     }
 
@@ -647,7 +665,7 @@ impl Git {
     }
 
     /// 遠くと通信する操作の環境 (ssh に尋ねさせない。ADR-0069)。
-    fn remote_env(&self, workdir: &Path) -> Vec<(&'static str, &'static str)> {
+    fn remote_env(&self, workdir: &Path) -> Vec<(&str, &str)> {
         let user_ssh = std::env::var_os("GIT_SSH_COMMAND").is_some()
             || std::env::var_os("GIT_SSH").is_some()
             || self
@@ -668,8 +686,20 @@ impl Git {
         progress: &mut dyn FnMut(String),
         cancel: &AtomicBool,
     ) -> Result<String> {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let env = self.remote_env(workdir);
+        let mut all: Vec<OsString> = Vec::new();
+        for c in &self.remote_auth.config {
+            all.push("-c".into());
+            all.push(c.into());
+        }
+        all.extend(args.iter().map(OsString::from));
+        let args = all;
+        let mut env = self.remote_env(workdir);
+        env.extend(
+            self.remote_auth
+                .env
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str())),
+        );
         let out = self.run_progress(
             Some(workdir),
             &args,

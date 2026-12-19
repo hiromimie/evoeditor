@@ -23,6 +23,8 @@ struct Args {
     help: bool,
     log: bool,
     update: bool,
+    /// git から資格情報の仕組みとして呼ばれた (操作の名前。06 §6.10)
+    git_credential: Option<String>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
@@ -35,6 +37,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             Long("help") | Short('h') => a.help = true,
             Long("log") => a.log = true,
             Long("update") => a.update = true,
+            Long("git-credential") => {
+                let v = p.value().map_err(|e| e.to_string())?;
+                a.git_credential = Some(v.to_string_lossy().into_owned());
+            }
             Long("encoding") => {
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.encoding = Some(v.to_string_lossy().into_owned());
@@ -97,6 +103,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(op) = &args.git_credential {
+        return git_credential(op);
+    }
     if args.help {
         print!("{}", usage(ja, &config_shown));
         return ExitCode::SUCCESS;
@@ -147,6 +156,24 @@ fn color_depth() -> evo_app::ui::ColorDepth {
         ColorDepth::Ansi256
     } else {
         ColorDepth::Ansi16
+    }
+}
+
+/// `evoeditor --git-credential <操作>` (06 §6.10)。git が資格情報を尋ねたときに答える。
+fn git_credential(op: &str) -> ExitCode {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let token = std::env::var(evo_app::github::TOKEN_ENV).ok();
+    let store = evo_platform::os_secret_store();
+    match evo_app::github::credential_helper(
+        op,
+        &mut stdin.lock(),
+        &mut stdout.lock(),
+        token,
+        store.as_ref(),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }
 
@@ -402,5 +429,12 @@ mod tests {
         assert!(parse(&["--nope"]).is_err());
         assert!(parse(&["--encoding"]).is_err());
         assert!(parse(&["--version"]).unwrap().version);
+        assert_eq!(
+            parse(&["--git-credential", "get"])
+                .unwrap()
+                .git_credential
+                .as_deref(),
+            Some("get")
+        );
     }
 }

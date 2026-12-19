@@ -314,6 +314,13 @@ pub enum JobKind {
         /// タグ (`v0.5.1`)
         tag: String,
     },
+    /// GitHub にサインインする (device flow。v0.5。06 §6.10、ADR-0071)。
+    /// コードは `ServiceEvent::Partial` の `JobOutcome::GithubCode` で返す
+    GithubSignIn,
+    /// GitHub からサインアウトする (保存したトークンを消す)
+    GithubSignOut,
+    /// サインインしているアカウントを調べる (保存したものを読むだけで、通信しない)
+    GithubStatus,
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
         /// index の内容。`None` は未追跡 (全体が追加)
@@ -1058,8 +1065,30 @@ pub enum JobOutcome {
     UpdateProgress(u64, Option<u64>),
     /// 更新の結果 (`Ok` は入れ替えたタグ)
     UpdateInstalled(Result<String, Message>),
+    /// サインインのコード (v0.5。06 §6.10)
+    GithubCode(GithubCode),
+    /// サインイン、サインアウト、状態の結果 (`Ok(None)` はサインインしていない)
+    GithubAccount(Result<Option<GithubAccount>, Message>),
     /// 取り消された
     Cancelled,
+}
+
+/// GitHub のサインインのコード (v0.5。05 §2.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GithubCode {
+    /// 利用者がブラウザーで入れるコード (`ABCD-1234`)
+    pub user_code: String,
+    /// コードを入れるページ
+    pub uri: String,
+}
+
+/// サインインしている GitHub のアカウント (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GithubAccount {
+    /// ログイン名
+    pub login: String,
+    /// OS の資格情報ストアに保存したか (偽ならこの起動の間だけ)
+    pub stored: bool,
 }
 
 /// 見つけた新しい版 (v0.5。06 §6.9)。

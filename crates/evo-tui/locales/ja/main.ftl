@@ -589,3 +589,25 @@ cmd-selection-add-next-match = 次の一致を選択に足す
 cmd-selection-select-all-matches = 一致をすべて選ぶ
 cmd-cursor-add-above = 上の行にカーソルを足す
 cmd-cursor-add-below = 下の行にカーソルを足す
+
+## GitHub へのサインイン (v0.5。05 §2.9、ADR-0071)
+cmd-github-sign-in = GitHub にサインイン
+cmd-github-sign-out = GitHub からサインアウト
+cmd-github-status = GitHub のサインインの状態
+status-github-connecting = GitHub につないでいます
+status-github-waiting = GitHub の許可を待っています
+confirm-github-code = ブラウザーで { $url } を開き、コード { $code } を入れて認めてください (コードはクリップボードに写しました)。認められるまで待ちます。
+choice-github-open = ブラウザーで開く
+choice-github-stop = やめる
+notice-github-busy = GitHub のサインインの処理をしているところです。
+notice-github-cancelled = GitHub へのサインインをやめました。
+notice-github-signed-in = { $login } でサインインしました。
+notice-github-signed-in-session = { $login } でサインインしました。資格情報ストアを使えないため、この起動の間だけ覚えます。
+notice-github-signed-out = GitHub からサインアウトしました。GitHub の側の許可は、GitHub の設定の Applications から取り消せます。
+notice-github-status = GitHub に { $login } でサインインしています。
+notice-github-not-signed-in = GitHub にサインインしていません。
+notice-github-network = GitHub につなげません: { $reason }
+notice-github-bad-response = GitHub の応答を読めません: { $reason }
+notice-github-expired = コードの期限が切れました。もう一度サインインしてください。
+notice-github-denied = GitHub でサインインが断られました。
+notice-github-store-failed = 資格情報ストアを使えません: { $reason }
