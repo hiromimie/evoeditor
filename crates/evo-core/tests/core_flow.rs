@@ -2486,3 +2486,46 @@ fn rename_reviews_then_applies_to_open_and_closed_files() {
     let n = h.core.shell().notice.expect("知らせ").message;
     assert_eq!(n.id, "notice-lsp-renamed");
 }
+
+#[test]
+fn language_server_commands_say_why_not_attached() {
+    use evo_core::jobs::{LspEvent, LspRequest};
+    let mut h = H::new();
+    // 信頼していないフォルダ: わけを知らせ、信頼するかを尋ねる
+    let a = open(&mut h, &wpath("a.rs"), false);
+    h.done(&a, loaded("fn a() {}\n"));
+    h.key(KeyCode::F(12), Modifiers::NONE);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-off-untrusted")
+    );
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    // 信頼したら渡す
+    let out = h.choose(0);
+    let reqs = lsp_reqs(&out);
+    let Some(LspRequest::Open(o)) = reqs.first() else {
+        panic!("{reqs:?}")
+    };
+    let doc = o.doc;
+    // 言語サーバーが見つからない
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Missing {
+        language: "rust".into(),
+        program: "rust-analyzer".into(),
+    })));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Detached(
+        doc,
+    ))));
+    h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-missing")
+    );
+    // 言語が分からない文書
+    let b = open(&mut h, &wpath("b.unknownext"), false);
+    h.done(&b, loaded("x\n"));
+    h.key(KeyCode::F(12), Modifiers::NONE);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-off-language")
+    );
+}

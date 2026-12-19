@@ -177,12 +177,7 @@ impl Core {
 
     /// 問い合わせを送れないわけを知らせる。
     fn lsp_not_ready(&mut self) {
-        let attached = self.cur_view().source.is_none() && self.cur_doc().lsp.is_some();
-        self.info(if attached {
-            "notice-lsp-not-ready"
-        } else {
-            "notice-lsp-not-attached"
-        });
+        self.lsp_why_not();
     }
 
     fn lsp_ask(&mut self, kind: Kind) -> Option<u64> {

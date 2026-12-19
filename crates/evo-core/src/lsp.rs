@@ -3,7 +3,7 @@
 //! 言語サーバーとのやり取りは evo-app の係 (evo-lsp を使う) が行う。ここでは、どの文書を
 //! 渡すかを決め、届いた診断を持って表示に出す。言語サーバーは信頼したフォルダでだけ動かす。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use evo_text::{Assoc, ChangeSet, Selection};
 use evo_ui::{DiagSeverity, Message, Notice, StatusItem};
@@ -34,8 +34,10 @@ pub(crate) struct DocLsp {
 /// 言語サーバーの全体の状態。
 #[derive(Debug, Default)]
 pub(crate) struct LspCoreState {
-    /// 見つからないと知らせた言語
-    missing: HashSet<String>,
+    /// 見つからないと知らせた言語と、探したプログラム
+    missing: HashMap<String, String>,
+    /// 言語サーバーのない言語 (組み込みの表にも設定にもない)
+    no_server: HashSet<String>,
 }
 
 /// 診断の位置を変更セットで写す。
@@ -218,6 +220,11 @@ impl Core {
             LspEvent::Detached(doc) => {
                 if let Some(d) = self.docs.get_mut(&doc) {
                     d.lsp = None;
+                    if let Some(lang) = d.language
+                        && !self.lsp.missing.contains_key(lang.id)
+                    {
+                        self.lsp.no_server.insert(lang.id.to_string());
+                    }
                 }
                 self.lsp_query_forget(doc);
                 self.redraw = true;
@@ -231,7 +238,12 @@ impl Core {
                 }
             }
             LspEvent::Missing { language, program } => {
-                if self.lsp.missing.insert(language.clone()) {
+                if self
+                    .lsp
+                    .missing
+                    .insert(language.clone(), program.clone())
+                    .is_none()
+                {
                     self.notify(Notice::info(
                         Message::new("notice-lsp-missing")
                             .arg("language", sanitize(&language))
@@ -258,6 +270,85 @@ impl Core {
             }
             LspEvent::Status(list) => self.lsp_show_status(list),
         }
+    }
+
+    /// 前のビューの文書が言語サーバーにつながっていないわけを知らせる。つなげる状態なら
+    /// つなぐ (信頼していなければ、信頼するかを尋ねる)。
+    pub(crate) fn lsp_why_not(&mut self) {
+        if self.cur_view().source.is_some() {
+            self.info("notice-lsp-off-view");
+            return;
+        }
+        let doc = self.cur_view().doc;
+        let d = &self.docs[&doc];
+        if d.lsp.is_some() {
+            self.info("notice-lsp-not-ready");
+            return;
+        }
+        if !matches!(d.role, DocRole::Normal) || d.path.is_none() {
+            self.info("notice-lsp-off-file");
+            return;
+        }
+        if !matches!(d.state, DocState::Ready) || d.deferred.is_some() {
+            self.info("notice-lsp-not-ready");
+            return;
+        }
+        let Some(lang) = d.language else {
+            self.info("notice-lsp-off-language");
+            return;
+        };
+        let lang = lang.id;
+        if d.text.len_bytes() > LSP_MAX_BYTES {
+            self.info("notice-lsp-off-large");
+            return;
+        }
+        let ls = self.settings.lsp.get(lang).cloned().unwrap_or_default();
+        if ls.enabled == Some(false) {
+            self.notify(Notice::info(
+                Message::new("notice-lsp-off-disabled").arg("language", lang),
+            ));
+            return;
+        }
+        let path = d.path.clone().expect("ある");
+        let dir = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        if !self.trusted_now(&dir) {
+            let root = self
+                .tree_root()
+                .filter(|r| within(&path, r))
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or(dir);
+            self.notify(Notice::info(
+                Message::new("notice-lsp-off-untrusted")
+                    .arg("folder", sanitize(&root.to_string_lossy())),
+            ));
+            // まだ尋ねていなければ、信頼するかを尋ねる (06 §6.6)
+            self.require_trust(&root, crate::trust::TrustWait::Lsp);
+            return;
+        }
+        if ls.command.is_none() {
+            if let Some(p) = self.lsp.missing.get(lang).cloned() {
+                self.notify(Notice::info(
+                    Message::new("notice-lsp-missing")
+                        .arg("language", lang)
+                        .arg("program", sanitize(&p)),
+                ));
+                return;
+            }
+            if self.lsp.no_server.contains(lang) {
+                self.notify(Notice::info(
+                    Message::new("notice-lsp-off-no-server").arg("language", lang),
+                ));
+                return;
+            }
+        }
+        // つなげるはずなのにつながっていない: つなぎ直す
+        self.lsp.missing.remove(lang);
+        self.lsp.no_server.remove(lang);
+        self.lsp_open(doc);
+        self.info("notice-lsp-not-ready");
     }
 
     fn lsp_show_status(&mut self, list: Vec<LspServerInfo>) {
@@ -319,10 +410,14 @@ impl Core {
                 if attached {
                     self.emit(ServiceEffect::Lsp(LspRequest::Restart(Some(doc))));
                 } else {
-                    // 渡していなければ、渡せるか試す (設定を直した後など)
+                    // 渡していなければ、渡せるか試す (設定を直した後、入れた後など)
+                    if let Some(lang) = self.docs.get(&doc).and_then(|d| d.language) {
+                        self.lsp.missing.remove(lang.id);
+                        self.lsp.no_server.remove(lang.id);
+                    }
                     self.lsp_open(doc);
                     if !self.docs.get(&doc).is_some_and(|d| d.lsp.is_some()) {
-                        self.info("notice-lsp-not-attached");
+                        self.lsp_why_not();
                     }
                 }
             }
@@ -330,7 +425,7 @@ impl Core {
                 if attached {
                     self.emit(ServiceEffect::Lsp(LspRequest::Stop(Some(doc))));
                 } else {
-                    self.info("notice-lsp-not-attached");
+                    self.lsp_why_not();
                 }
             }
             _ => {}

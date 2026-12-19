@@ -29,6 +29,8 @@ pub(crate) enum TrustAnswer {
 pub(crate) enum TrustWait {
     /// Git のリポジトリを探す (探すフォルダ)
     Git(PathBuf),
+    /// 言語サーバーにつなぐ (信頼したら開いている文書をすべて渡すので、ここでは何もしない)
+    Lsp,
 }
 
 /// 信頼の確認画面の状態 (v0.5。06 §6.6)。
@@ -194,6 +196,7 @@ impl Core {
     fn run_trust_wait(&mut self, w: TrustWait) {
         match w {
             TrustWait::Git(dir) => self.git_discover_trusted(dir),
+            TrustWait::Lsp => {}
         }
     }
 
