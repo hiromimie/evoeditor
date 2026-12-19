@@ -856,11 +856,12 @@
 
 **確定** (2026-12-19、ユーザーが直すと決めた)。v0.4.8 の Linux 版を tmux の中で確かめたとき、2つの不便が見つかった。
 
-- **決定 (キー)**: Ctrl+Enter で確定する2つの操作に、Ctrl+D も割り当てる。プロジェクト全体の置換の実行 (`search.replace_in_project_apply`、文脈 `results`) と、コミットの確定 (`git.commit_confirm`、文脈 `commit`)。案内の文にも Ctrl+D を書く。Ctrl+Enter もそのまま残す。キーの選び方は **仮確定** (ユーザーが実機で確かめる)。最初の案は Ctrl+S だったが、Ctrl+S は保存に使いたいとユーザーが決めたので Ctrl+D にした (2026-12-19)。
+- **決定 (キー)**: Ctrl+Enter で確定する2つの操作に、Ctrl+D も割り当てる。プロジェクト全体の置換の実行 (`search.replace_in_project_apply`、文脈 `results`) と、コミットの確定 (`git.commit_confirm`、文脈 `commit`)。案内の文にも Ctrl+D を書く。Ctrl+Enter もそのまま残す。キーは 2026-12-19 にユーザーが実機で確かめて **確定**。最初の案は Ctrl+S だったが、Ctrl+S は保存に使いたいとユーザーが決めたので Ctrl+D にした (2026-12-19)。
 - **決定 (改行)**: 新しい文書の改行の既定 (`editor.eol_default`) を OS で分ける。Windows は CRLF のまま、Linux などほかの OS は LF にする。設定で書けば、どの OS でもその値を使う。ADR-0022 の「Linux / macOS に対応するときに、OS ごとの既定を見直す」を行うもの。
 - **決定 (版)**: v0.4.9 として patch で出す (ADR-0047 の追記)。設定ファイルの形式は変えない。
 - **理由**: 多くの Linux の端末と tmux では、Ctrl+Enter が Enter と同じに届き、置換やコミットをキーで確定できない (パレットからしかできない)。Ctrl+D は Windows Terminal と tmux が使わず、Linux の端末でも届く。ファンクションキーはノート PC で Fn が要るので選ばなかった。Linux のテキストは LF が普通で、CRLF の新しいファイルはほかの道具で扱いにくい。
 - 採らなかった案: Ctrl+S (保存に使う)。Ctrl+J (端末では Enter と同じに届くことがある)。Alt+Enter (Windows Terminal が全画面の切り替えに使う)。英字1文字のキー (押し間違えで多くのファイルを書き換えかねない)。
+- **追記** (2026-12-19): ユーザーが実機で確かめ、v0.4.9 として出すと決めた。
 
 ## 未決事項
 
