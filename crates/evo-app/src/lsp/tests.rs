@@ -356,3 +356,143 @@ fn queries_are_answered_in_byte_positions() {
     // 取り消し
     r.h.send(LspRequest::Cancel(9));
 }
+
+/// 本物の rust-analyzer (09 §4、04 §11.4)。入っていなければ飛ばす。
+/// リポジトリの rust-toolchain.toml の版のものを使う (`rustup which`)。
+fn real_rust_analyzer() -> Option<PathBuf> {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let out = std::process::Command::new("rustup")
+        .args(["which", "rust-analyzer"])
+        .current_dir(dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+        .or_else(|| {
+            evo_platform::find_program(
+                std::ffi::OsStr::new("rust-analyzer"),
+                std::env::var_os("PATH").as_deref(),
+            )
+        })?;
+    std::process::Command::new(&out)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|_| out)
+}
+
+#[test]
+fn real_rust_analyzer_diagnoses_finds_and_renames() {
+    let Some(ra) = real_rust_analyzer() else {
+        eprintln!("rust-analyzer がないので飛ばす");
+        return;
+    };
+    let base = std::env::var_os("EVO_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-real-ra-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("src")).unwrap();
+    let base = std::path::absolute(&base).unwrap();
+    std::fs::write(
+        base.join("Cargo.toml"),
+        "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let text = "fn helper() -> i32 {\n    1\n}\n\nfn main() {\n    let v = helper();\n    let _ = v;\n}\n\nfn broken() {\n    let = 1;\n}\n";
+    let main = base.join("src").join("main.rs");
+    std::fs::write(&main, text).unwrap();
+    let (tx, rx) = channel();
+    let resolve: Resolver = Arc::new(move |_: &str| Some(ra.clone()));
+    let h = LspHandle::spawn(
+        Arc::new(evo_platform::OsProcessSpawner::new()),
+        resolve,
+        Arc::new(evo_platform::OsFs::new()),
+        tx,
+        Arc::new(|| {}),
+    );
+    h.send(LspRequest::Open(Box::new(LspOpen {
+        doc: DocId(1),
+        path: main.clone(),
+        language: "rust",
+        folder: Some(base.clone()),
+        version: 1,
+        text: Text::from_str(text),
+        command: None,
+        init_options: Some(
+            json!({"checkOnSave": false, "cachePriming": {"enable": false}}).to_string(),
+        ),
+    })));
+    let wait = |f: &dyn Fn(&LspEvent) -> bool| -> Option<LspEvent> {
+        let end = Instant::now() + Duration::from_secs(120);
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(ServiceEvent::Lsp(e)) if f(&e) => return Some(e),
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+        }
+        None
+    };
+    // 構文の誤りの診断
+    let d = wait(&|e| matches!(e, LspEvent::Diagnostics { items, .. } if !items.is_empty()));
+    let Some(LspEvent::Diagnostics { items, .. }) = d else {
+        panic!("診断が届かない");
+    };
+    let line_of = |b: usize| text[..b].matches('\n').count();
+    assert!(
+        items.iter().any(|x| line_of(x.range.start) == 10),
+        "{items:?}"
+    );
+    // 定義へ移動 (読み込みが済むまで尋ね直す)
+    let call = text.find("helper()").unwrap();
+    let call = text[call + 1..].find("helper()").unwrap() + call + 1;
+    let mut id = 0;
+    let mut found = None;
+    for _ in 0..60 {
+        id += 1;
+        h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos: call + 2,
+            kind: LspQuery::Definition,
+        });
+        let a = wait(&|e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id));
+        if let Some(LspEvent::Answer {
+            answer: LspAnswer::Locations(list),
+            ..
+        }) = a
+            && !list.is_empty()
+        {
+            found = Some(list);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let list = found.expect("定義が見つかる");
+    assert_eq!((list[0].line, list[0].column), (0, 3));
+    assert!(evo_core::paths::same(&list[0].path, &main), "{list:?}");
+    // 名前の変更
+    id += 1;
+    h.send(LspRequest::Query {
+        id,
+        doc: DocId(1),
+        version: 1,
+        pos: call + 2,
+        kind: LspQuery::Rename("helper2".into()),
+    });
+    let Some(LspEvent::Answer {
+        answer: LspAnswer::Rename(files),
+        ..
+    }) = wait(&|e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id))
+    else {
+        panic!("名前の変更の答え");
+    };
+    let edits: usize = files.iter().map(|f| f.edits.len()).sum();
+    assert_eq!(edits, 2, "{files:?}");
+    assert!(files[0].edits.iter().all(|e| e.old == "helper"));
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
