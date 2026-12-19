@@ -1,0 +1,113 @@
+//! つながりの試験。偽の言語サーバー (evo-testkit) と管で行う (04 §11.4)。
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use evo_platform::ProcessCommand;
+use evo_testkit::FakeLanguageServer;
+use serde_json::{Value, json};
+
+use crate::{Connection, Incoming};
+
+fn start(server: &FakeLanguageServer) -> (Connection, mpsc::Receiver<Incoming>) {
+    let (tx, rx) = mpsc::channel();
+    let c = Connection::start(
+        server,
+        &ProcessCommand::new("/fake/server"),
+        Box::new(move |m| {
+            let _ = tx.send(m);
+        }),
+    )
+    .unwrap();
+    (c, rx)
+}
+
+fn next(rx: &mpsc::Receiver<Incoming>) -> Incoming {
+    rx.recv_timeout(Duration::from_secs(5)).expect("届く")
+}
+
+#[test]
+fn requests_notifications_and_server_requests() {
+    let server = FakeLanguageServer::standard(|m| {
+        match m.get("method").and_then(Value::as_str) {
+            Some("textDocument/hover") => Some(vec![
+                // 先にサーバーからの要求を送り、それから答える
+                json!({"jsonrpc": "2.0", "id": "c1", "method": "workspace/configuration",
+                       "params": {"items": [{}, {}]}}),
+                json!({"jsonrpc": "2.0", "method": "window/logMessage",
+                       "params": {"type": 3, "message": "hi"}}),
+                json!({"jsonrpc": "2.0", "id": m["id"].clone(),
+                       "error": {"code": -32800, "message": "cancelled"}}),
+            ]),
+            _ => Some(Vec::new()),
+        }
+    });
+    let (c, rx) = start(&server);
+    let id = c
+        .request(
+            "initialize",
+            crate::protocol::initialize_params(std::path::Path::new("/w"), None),
+        )
+        .unwrap();
+    match next(&rx) {
+        Incoming::Response { id: got, result } => {
+            assert_eq!(got, id);
+            let caps = crate::protocol::parse_capabilities(&result.unwrap());
+            assert!(caps.hover && caps.rename);
+        }
+        other => panic!("{other:?}"),
+    }
+    c.notify("initialized", json!({})).unwrap();
+    let h = c.request("textDocument/hover", json!({})).unwrap();
+    match next(&rx) {
+        Incoming::Notification { method, .. } => assert_eq!(method, "window/logMessage"),
+        other => panic!("{other:?}"),
+    }
+    match next(&rx) {
+        Incoming::Response { id, result } => {
+            assert_eq!(id, h);
+            assert_eq!(result.unwrap_err().code, -32800);
+        }
+        other => panic!("{other:?}"),
+    }
+    // サーバーからの要求には、項目の数だけ null を返している
+    assert!(server.wait_for(|r| {
+        r.iter()
+            .any(|m| m["id"] == "c1" && m["result"] == json!([null, null]))
+    }));
+    c.cancel(h);
+    assert!(server.wait_for(|r| {
+        r.iter()
+            .any(|m| m["method"] == "$/cancelRequest" && m["params"]["id"] == h)
+    }));
+}
+
+#[test]
+fn crash_is_reported() {
+    let server = FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(Value::as_str) == Some("crash") {
+            None
+        } else {
+            Some(Vec::new())
+        }
+    });
+    let (c, rx) = start(&server);
+    c.notify("crash", json!({})).unwrap();
+    assert_eq!(next(&rx), Incoming::Exited);
+    assert!(c.exited());
+}
+
+#[test]
+fn spawn_failure_is_an_error() {
+    let server = FakeLanguageServer::standard(|_| Some(Vec::new()));
+    server.set_fail(true);
+    let (tx, _rx) = mpsc::channel();
+    let r = Connection::start(
+        &server,
+        &ProcessCommand::new("/fake/server"),
+        Box::new(move |m| {
+            let _ = tx.send(m);
+        }),
+    );
+    assert!(r.is_err());
+}

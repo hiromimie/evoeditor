@@ -23,6 +23,7 @@ evo-testkit = { path = "crates/evo-testkit" }
 evo-syntax = { path = "crates/evo-syntax" }
 evo-workspace = { path = "crates/evo-workspace" }
 evo-vcs = { path = "crates/evo-vcs" }
+evo-lsp = { path = "crates/evo-lsp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

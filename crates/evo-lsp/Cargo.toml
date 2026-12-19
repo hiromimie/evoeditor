@@ -1,0 +1,23 @@
+[package]
+name = "evo-lsp"
+description = "evoeditor の言語サーバーとのやり取り (JSON-RPC、位置の変換、起動の表。04 §11、ADR-0068)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+evo-text.workspace = true
+evo-platform.workspace = true
+lsp-types = "0.97.0"
+serde_json = "1.0.157"
+log = "0.4.35"
+
+[dev-dependencies]
+evo-testkit.workspace = true
+
+[lints]
+workspace = true

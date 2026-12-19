@@ -3,6 +3,7 @@
 //! - `FakeFs`: メモリ上のファイルシステム。操作ごとにエラーコード単位の失敗を注入できる (09 §2.3)。
 //! - `ManualClock`: 手で進める時計。
 //! - `FakeSpawner`: 子プロセスの偽物。起動したコマンドと、子への入力を記録する (06 §6.3)。
+//! - `FakeLanguageServer`: 決めた応答を返す偽の言語サーバー (04 §11.4)。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -985,3 +986,6 @@ mod spawner_tests {
         assert_eq!(c.try_wait().expect("問い合わせ"), Some(None));
     }
 }
+
+mod lsp;
+pub use lsp::{FakeLanguageServer, LspHandler};
