@@ -256,6 +256,7 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("ui.notice.warning", Some(0xd6b56e), None, BOLD),
     // 装飾
     ("selection", None, Some(0x3a3350), 0),
+    ("ui.cursor.secondary", Some(0x221f2b), Some(0xa99bd0), 0),
     ("search.match", Some(0xe6dcc0), Some(0x574a33), 0),
     ("search.current", Some(0x221f2b), Some(0xc9a46a), BOLD),
     ("whitespace", Some(0x4d4759), None, 0),

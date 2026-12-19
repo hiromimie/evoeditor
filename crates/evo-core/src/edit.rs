@@ -115,7 +115,18 @@ impl Core {
         if edits.is_empty() {
             return;
         }
-        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        // 複数カーソルで消す範囲が重なったら、まとめる (04 §2.2)
+        edits.sort_by_key(|e| e.range.start);
+        let mut merged: Vec<Edit> = Vec::with_capacity(edits.len());
+        for e in edits {
+            match merged.last_mut() {
+                Some(last) if e.range.start <= last.range.end => {
+                    last.range.end = last.range.end.max(e.range.end);
+                }
+                _ => merged.push(e),
+            }
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, merged);
         let after = Selection::new(
             sel.ranges()
                 .iter()
@@ -144,63 +155,64 @@ impl Core {
         } else {
             "\t".into()
         };
-        let p = sel.primary();
-        let multi_line = !p.is_empty() && text.line_of(p.start()) != text.line_of(p.end());
+        let multi_line = sel
+            .ranges()
+            .iter()
+            .any(|r| !r.is_empty() && text.line_of(r.start()) != text.line_of(r.end()));
         if !outdent && !multi_line {
-            // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる
-            let s = if ds.insert_spaces {
+            // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる。カーソルごとに桁を見る
+            let texts: Vec<String> = if ds.insert_spaces {
                 let opts = self.display_options();
-                let col = self
-                    .main()
-                    .cols(&opts)
-                    .column_at(&text, p.start(), &opts, env.layout.measure())
-                    .col as usize;
-                " ".repeat(tab - col % tab)
+                let doc = self.main();
+                let mut cols = doc.cols(&opts);
+                sel.ranges()
+                    .iter()
+                    .map(|r| {
+                        let col = cols
+                            .column_at(&text, r.start(), &opts, env.layout.measure())
+                            .col as usize;
+                        " ".repeat(tab - col % tab)
+                    })
+                    .collect()
             } else {
-                "\t".into()
+                vec!["\t".to_string(); sel.ranges().len()]
             };
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
             self.main_mut().history.seal();
-            self.replace_selection(&s, GroupKind::Other, Origin::User, env);
+            self.replace_each(&refs, GroupKind::Other, Origin::User, env);
             return;
         }
-        // 選択した行の頭に入れる、または頭から1段消す
-        let first = text.line_of(p.start());
-        let mut last = text.line_of(p.end());
-        if last > first && p.end() == text.line_start(last) {
-            last -= 1; // 次の行の頭で終わる選択は、その行を含めない
-        }
+        // 選択がかかる行の頭に入れる、または頭から1段消す
         let mut edits = Vec::new();
-        for line in first..=last {
-            let start = text.line_start(line);
-            let end = text.line_end(line);
-            if outdent {
-                let mut i = start;
-                while i < end && i - start < tab {
-                    match text.byte(i) {
-                        b'\t' => {
-                            i += 1;
-                            break;
+        for (first, last) in crate::multicursor::line_blocks(&text, &sel) {
+            for line in first..=last {
+                let start = text.line_start(line);
+                let end = text.line_end(line);
+                if outdent {
+                    let mut i = start;
+                    while i < end && i - start < tab {
+                        match text.byte(i) {
+                            b'\t' => {
+                                i += 1;
+                                break;
+                            }
+                            b' ' => i += 1,
+                            _ => break,
                         }
-                        b' ' => i += 1,
-                        _ => break,
                     }
+                    if i > start {
+                        edits.push(Edit::new(start..i, ""));
+                    }
+                } else if end > start {
+                    edits.push(Edit::new(start..start, unit.clone()));
                 }
-                if i > start {
-                    edits.push(Edit::new(start..i, ""));
-                }
-            } else if end > start {
-                edits.push(Edit::new(start..start, unit.clone()));
             }
         }
         if edits.is_empty() {
             return;
         }
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
-        let anchor_assoc = evo_text::Assoc::Before;
-        let after = Selection::single(Range::new(
-            cs.map_pos(p.anchor, anchor_assoc),
-            cs.map_pos(p.head, evo_text::Assoc::After),
-        ));
+        let after = crate::lineops::map_selection(&sel, &cs);
         self.main_mut().history.seal();
         self.apply_change(cs, after, GroupKind::Other, env);
     }
@@ -266,7 +278,9 @@ impl Core {
         let m = env.layout.measure();
         let rows = self.pane().rows.max(2) as usize - 1;
         let sel = self.cur_view().selection.clone();
-        let sticky = self.cur_view().sticky_col;
+        // 縦の移動で覚える桁は、カーソルが1つのときだけ使う (複数ならそれぞれの桁で動く)
+        let single = sel.ranges().len() == 1;
+        let sticky = self.cur_view().sticky_col.filter(|_| single);
         let mut new_sticky = None;
         let wrap = self.wrap_options(self.cur_view());
         let doc = self.cur_doc();
@@ -344,7 +358,7 @@ impl Core {
         {
             let v = self.cur_view_mut();
             v.selection = Selection::new(ranges, primary);
-            v.sticky_col = new_sticky;
+            v.sticky_col = new_sticky.filter(|_| single);
         }
         if matches!(what, "page_up" | "page_down") && wrap.is_some() {
             let view = self.active_view();

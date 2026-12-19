@@ -294,6 +294,8 @@ pub enum StatusItem {
         /// 列
         column: u64,
     },
+    /// カーソルの数 (2つ以上のとき。v0.5)
+    Cursors(u64),
     /// 検索の一致の数
     Search {
         /// 今の一致の番号 (1 から)

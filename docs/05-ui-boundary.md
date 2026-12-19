@@ -762,6 +762,7 @@ inherits = "default"
 | `ui.choice.selected` | 確認の選んでいる選択肢 | `ui.menu.selected` と同じ |
 | `ui.notice.error`、`ui.notice.warning` | 知らせと確認の見出し | `#de8686`、`#d6b56e` |
 | `ui.scrollbar`、`ui.scrollbar.thumb` | 縦のスクロールバーの溝とつまみ (§4.7) | `#2a2633` (背景)、`#4a3d66` (背景) |
+| `ui.cursor.secondary` | 主でないカーソルのある文字 (v0.5。04 §2.2)。`terminal` では反転 | `#221f2b` (前景)、`#a99bd0` (背景) |
 
 装飾と構文の色も、`default` では次のようにする。書いていない名前は、上の階層か §5.1 の見た目になる。
 

@@ -5,6 +5,7 @@ use evo_ui::{InputKind, Message, Value};
 
 use crate::core::{Core, Env};
 use crate::history::GroupKind;
+use crate::multicursor::line_blocks;
 use crate::ui::{Field, InputPurpose, InputState};
 
 /// 言語のコメントの記号。
@@ -44,16 +45,6 @@ pub(crate) fn parse_line_column(s: &str) -> Option<(usize, Option<usize>)> {
     Some((line, col))
 }
 
-/// 対象の行 (04 §2.1)。選択の終わりが行の頭なら、その行を含めない。
-fn target_lines(text: &Text, sel: Range) -> (usize, usize) {
-    let first = text.line_of(sel.start());
-    let mut last = text.line_of(sel.end());
-    if last > first && sel.end() == text.line_start(last) {
-        last -= 1;
-    }
-    (first, last)
-}
-
 /// 行の字下げの終わり (バイト)。
 fn indent_end(text: &Text, line: usize) -> usize {
     let (start, end) = (text.line_start(line), text.line_end(line));
@@ -75,13 +66,24 @@ fn content_end(text: &Text, line: usize) -> usize {
 }
 
 /// コメントを切り替える編集。空でない行がなければ `None`。
+#[cfg(test)]
 pub(crate) fn toggle_comment_edits(
     text: &Text,
     first: usize,
     last: usize,
     c: Comment,
 ) -> Option<Vec<Edit>> {
-    let lines: Vec<usize> = (first..=last)
+    toggle_comment_lines(text, first..=last, c)
+}
+
+/// 行の列 (昇順) のコメントを切り替える編集。すべてが注釈なら外し、そうでなければ付ける。
+pub(crate) fn toggle_comment_lines(
+    text: &Text,
+    lines: impl IntoIterator<Item = usize>,
+    c: Comment,
+) -> Option<Vec<Edit>> {
+    let lines: Vec<usize> = lines
+        .into_iter()
         .filter(|&l| indent_end(text, l) < text.line_end(l))
         .collect();
     if lines.is_empty() {
@@ -210,7 +212,7 @@ impl Core {
         true
     }
 
-    /// `edit.toggle_comment`。
+    /// `edit.toggle_comment`。選択がかかる行をまとめて切り替える (04 §2.2)。
     pub(crate) fn toggle_comment(&mut self, env: &Env<'_>) {
         if !self.line_op_ready() {
             return;
@@ -221,110 +223,199 @@ impl Core {
             return;
         };
         let text = self.main().text.clone();
-        let p = self.cur_view().selection.primary();
-        let (first, last) = target_lines(&text, p);
-        let Some(edits) = toggle_comment_edits(&text, first, last, c) else {
+        let sel = self.cur_view().selection.clone();
+        let blocks = line_blocks(&text, &sel);
+        let lines = blocks.iter().flat_map(|&(f, l)| f..=l);
+        let Some(edits) = toggle_comment_lines(&text, lines, c) else {
             return;
         };
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
-        let after = Selection::single(Range::new(
-            cs.map_pos(p.anchor, evo_text::Assoc::Before),
-            cs.map_pos(p.head, evo_text::Assoc::After),
-        ));
+        let after = map_selection(&sel, &cs);
         self.main_mut().history.seal();
         self.apply_change(cs, after, GroupKind::Other, env);
     }
 
-    /// `edit.duplicate_lines_down`、`edit.duplicate_lines_up`。
+    /// `edit.duplicate_lines_down`、`edit.duplicate_lines_up`。行のまとまりごとに写す。
     pub(crate) fn duplicate_lines(&mut self, up: bool, env: &Env<'_>) {
         if !self.line_op_ready() {
             return;
         }
         let text = self.main().text.clone();
-        let p = self.cur_view().selection.primary();
-        let (first, last) = target_lines(&text, p);
-        let start = text.line_start(first);
-        let end = text.line_end_with_eol(last);
-        let block = text.slice_to_string(start..end);
-        if block.is_empty() {
-            return; // 文書の末尾の空の行
+        let sel = self.cur_view().selection.clone();
+        let eol = self.main().eol.as_str();
+        // (まとまりの終わり、入れる文字列)
+        let mut inserts: Vec<(usize, usize, String)> = Vec::new();
+        for (first, last) in line_blocks(&text, &sel) {
+            let start = text.line_start(first);
+            let end = text.line_end_with_eol(last);
+            let block = text.slice_to_string(start..end);
+            if block.is_empty() {
+                continue; // 文書の末尾の空の行
+            }
+            // 写しを元のすぐ後ろに入れる。最後の行に改行がなければ、文書の改行を足す
+            let insert = if text.line_end(last) == end {
+                format!("{eol}{block}")
+            } else {
+                block
+            };
+            inserts.push((start, end, insert));
         }
-        // 写しを元のすぐ後ろに入れる。最後の行に改行がなければ、文書の改行を足す
-        let (at, insert) = if text.line_end(last) == end {
-            let eol = self.main().eol.as_str();
-            (end, format!("{eol}{block}"))
-        } else {
-            (end, block)
+        if inserts.is_empty() {
+            return;
+        }
+        let edits: Vec<Edit> = inserts
+            .iter()
+            .map(|(_, end, s)| Edit::new(*end..*end, s.clone()))
+            .collect();
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        // 選択は、下へ写すなら写しの側へ、上へなら元の位置 (前のまとまりの写しの分だけずれる)
+        let shift_of = |x: usize| -> usize {
+            let mut add = 0;
+            for (start, end, s) in &inserts {
+                if *end < x || (!up && *start <= x && x <= *end) {
+                    add += s.len();
+                }
+            }
+            x + add
         };
-        let shift = if up { 0 } else { insert.len() };
-        let cs = ChangeSet::from_edits(&text, Origin::User, vec![Edit::new(at..at, insert)]);
-        let after = Selection::single(Range::new(p.anchor + shift, p.head + shift));
+        let after = Selection::new(
+            sel.ranges()
+                .iter()
+                .map(|r| Range::new(shift_of(r.anchor), shift_of(r.head)))
+                .collect(),
+            sel.primary_index(),
+        );
         self.main_mut().history.seal();
         self.apply_change(cs, after, GroupKind::Other, env);
     }
 
-    /// `edit.move_lines_up`、`edit.move_lines_down`。
+    /// `edit.move_lines_up`、`edit.move_lines_down`。行のまとまりごとに動かす。
+    /// どれか1つでも動かせなければ (先頭か末尾) 何もしない。
     pub(crate) fn move_lines(&mut self, up: bool, env: &Env<'_>) {
         if !self.line_op_ready() {
             return;
         }
         let text = self.main().text.clone();
-        let p = self.cur_view().selection.primary();
-        let (first, last) = target_lines(&text, p);
-        let n = text.len_lines();
-        let bstart = text.line_start(first);
-        let bend = text.line_end_with_eol(last);
-        let block_has_eol = text.line_end(last) != bend;
-        if bstart == bend {
-            return; // 文書の末尾の空の行
+        let sel = self.cur_view().selection.clone();
+        let mut moves = Vec::new();
+        for (first, last) in line_blocks(&text, &sel) {
+            let Some(m) = move_block(&text, first, last, up) else {
+                return;
+            };
+            moves.push(m);
         }
-        let (region, new, delta): (std::ops::Range<usize>, String, isize) = if up {
-            if first == 0 {
-                return;
-            }
-            let ps = text.line_start(first - 1);
-            let prev = text.slice_to_string(ps..bstart);
-            let prev_content = text.slice_to_string(ps..text.line_end(first - 1));
-            let prev_eol = &prev[prev_content.len()..];
-            let block = text.slice_to_string(bstart..bend);
-            let new = if block_has_eol {
-                format!("{block}{prev}")
-            } else {
-                format!("{block}{prev_eol}{prev_content}")
-            };
-            (ps..bend, new, -(prev.len() as isize))
-        } else {
-            if last + 1 >= n || !block_has_eol {
-                return;
-            }
-            let ns = bend;
-            let ne = text.line_end_with_eol(last + 1);
-            if ns == ne {
-                return; // 次は文書の末尾の空の行
-            }
-            let next = text.slice_to_string(ns..ne);
-            let next_content = text.slice_to_string(ns..text.line_end(last + 1));
-            let block = text.slice_to_string(bstart..bend);
-            let block_content = text.slice_to_string(bstart..text.line_end(last));
-            let block_eol = &block[block_content.len()..];
-            let new = if next.len() == next_content.len() {
-                // 次の行が最後の行で改行がない: 改行の有無は末尾に残す
-                format!("{next_content}{block_eol}{block_content}")
-            } else {
-                format!("{next}{block}")
-            };
-            let moved = if next.len() == next_content.len() {
-                next_content.len() + block_eol.len()
-            } else {
-                next.len()
-            };
-            (bstart..ne, new, moved as isize)
+        let edits: Vec<Edit> = moves
+            .iter()
+            .map(|(region, new, _, _)| Edit::new(region.clone(), new.clone()))
+            .collect();
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let mv = |x: usize| -> usize {
+            let d = moves
+                .iter()
+                .find(|(_, _, block, _)| block.start <= x && x <= block.end)
+                .map_or(0, |m| m.3);
+            (x as isize + d).max(0) as usize
         };
-        let cs = ChangeSet::from_edits(&text, Origin::User, vec![Edit::new(region, new)]);
-        let mv = |x: usize| (x as isize + delta).max(0) as usize;
-        let after = Selection::single(Range::new(mv(p.anchor), mv(p.head)));
+        let after = Selection::new(
+            sel.ranges()
+                .iter()
+                .map(|r| Range::new(mv(r.anchor), mv(r.head)))
+                .collect(),
+            sel.primary_index(),
+        );
         self.main_mut().history.seal();
         self.apply_change(cs, after, GroupKind::Other, env);
+    }
+}
+
+/// 変更の後の選択 (範囲の始まりは前に、終わりは後ろに寄せる。カーソルだけなら後ろに)。
+pub(crate) fn map_selection(sel: &Selection, cs: &ChangeSet) -> Selection {
+    use evo_text::Assoc;
+    Selection::new(
+        sel.ranges()
+            .iter()
+            .map(|r| {
+                if r.is_empty() {
+                    Range::point(cs.map_pos(r.head, Assoc::After))
+                } else if r.anchor <= r.head {
+                    Range::new(
+                        cs.map_pos(r.anchor, Assoc::Before),
+                        cs.map_pos(r.head, Assoc::After),
+                    )
+                } else {
+                    Range::new(
+                        cs.map_pos(r.anchor, Assoc::After),
+                        cs.map_pos(r.head, Assoc::Before),
+                    )
+                }
+            })
+            .collect(),
+        sel.primary_index(),
+    )
+}
+
+/// 1つの行のまとまりを上か下へ動かす編集 (書き換える範囲、新しい中身、まとまりのバイト範囲、
+/// まとまりのずれ)。動かせなければ `None`。
+#[allow(clippy::type_complexity)]
+fn move_block(
+    text: &Text,
+    first: usize,
+    last: usize,
+    up: bool,
+) -> Option<(
+    std::ops::Range<usize>,
+    String,
+    std::ops::Range<usize>,
+    isize,
+)> {
+    let n = text.len_lines();
+    let bstart = text.line_start(first);
+    let bend = text.line_end_with_eol(last);
+    let block_has_eol = text.line_end(last) != bend;
+    if bstart == bend {
+        return None; // 文書の末尾の空の行
+    }
+    if up {
+        if first == 0 {
+            return None;
+        }
+        let ps = text.line_start(first - 1);
+        let prev = text.slice_to_string(ps..bstart);
+        let prev_content = text.slice_to_string(ps..text.line_end(first - 1));
+        let prev_eol = &prev[prev_content.len()..];
+        let block = text.slice_to_string(bstart..bend);
+        let new = if block_has_eol {
+            format!("{block}{prev}")
+        } else {
+            format!("{block}{prev_eol}{prev_content}")
+        };
+        Some((ps..bend, new, bstart..bend, -(prev.len() as isize)))
+    } else {
+        if last + 1 >= n || !block_has_eol {
+            return None;
+        }
+        let ns = bend;
+        let ne = text.line_end_with_eol(last + 1);
+        if ns == ne {
+            return None; // 次は文書の末尾の空の行
+        }
+        let next = text.slice_to_string(ns..ne);
+        let next_content = text.slice_to_string(ns..text.line_end(last + 1));
+        let block = text.slice_to_string(bstart..bend);
+        let block_content = text.slice_to_string(bstart..text.line_end(last));
+        let block_eol = &block[block_content.len()..];
+        let new = if next.len() == next_content.len() {
+            // 次の行が最後の行で改行がない: 改行の有無は末尾に残す
+            format!("{next_content}{block_eol}{block_content}")
+        } else {
+            format!("{next}{block}")
+        };
+        let moved = if next.len() == next_content.len() {
+            next_content.len() + block_eol.len()
+        } else {
+            next.len()
+        };
+        Some((bstart..ne, new, bstart..bend, moved as isize))
     }
 }
 

@@ -639,6 +639,10 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         .cols(&core.display_options_of(doc))
         .graphemes_mut(&doc.text, head)
         + 1;
+    let cursors = view.selection.ranges().len();
+    if cursors > 1 {
+        items.push(StatusItem::Cursors(cursors as u64));
+    }
     items.push(StatusItem::Position { line, column });
     items
 }

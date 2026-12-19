@@ -580,3 +580,12 @@ notice-update-replace-failed = Could not replace the program (restored the old o
 notice-update-no-exe = Cannot find the program file to update.
 notice-update-gone = { $version } is no longer available. Please check again.
 notice-open-url-failed = Could not open { $url }: { $reason }
+
+## 複数カーソル (v0.5)
+tui-status-cursors = { $count } cursors
+notice-too-many-cursors = Up to { $max } cursors.
+notice-no-more-matches = No more matches.
+cmd-selection-add-next-match = Add Next Match to Selection
+cmd-selection-select-all-matches = Select All Matches
+cmd-cursor-add-above = Add Cursor Above
+cmd-cursor-add-below = Add Cursor Below

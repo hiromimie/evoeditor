@@ -727,6 +727,10 @@ impl Core {
             self.close_diff(env);
             return;
         }
+        // カーソルが2つ以上なら、主のカーソルだけを残す (04 §2.2)
+        if self.keep_primary_only() {
+            return;
+        }
         if self.cur_view().search_highlight {
             self.cur_view_mut().search_highlight = false;
             self.redraw = true;

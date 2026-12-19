@@ -356,6 +356,20 @@ impl Core {
         self.views.get(&id)
     }
 
+    /// 試験用: 前に出ているビューの選択を決める (本文の長さと文字の境目に収める)。
+    #[doc(hidden)]
+    pub fn set_selection_for_test(&mut self, sel: Selection) {
+        let text = self.cur_doc().text.clone();
+        let len = text.len_bytes();
+        let fix = |p: usize| snap(&text, p.min(len));
+        let ranges = sel
+            .ranges()
+            .iter()
+            .map(|r| Range::new(fix(r.anchor), fix(r.head)))
+            .collect();
+        self.cur_view_mut().selection = Selection::new(ranges, sel.primary_index());
+    }
+
     /// 設定の場所を知らせる (`settings.open` で使う。06 §6.5)。
     pub fn set_config_dir(&mut self, dir: PathBuf) {
         self.config_dir = Some(dir);
@@ -810,7 +824,7 @@ impl Core {
                 }
                 // 改行は文書の改行に合わせる (ADR-0022 の補足)。貼り付けは1回分
                 let text = self.main().eol.normalize(&text);
-                self.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                self.paste_text(&text, env);
             }
             Context::Input => {
                 let one_line = self.input.as_ref().is_some_and(|i| !i.allows_newline());
@@ -842,6 +856,11 @@ impl Core {
         } else {
             evo_text::prev_grapheme_boundary(&text, pos)
         };
+        if p.kind == PointerKind::Press && p.mods.alt && !p.mods.shift && !p.mods.ctrl {
+            // Alt+クリック: カーソルを足す、外す (04 §2.2)
+            self.toggle_cursor_at(pos, env);
+            return;
+        }
         let view = self.cur_view_mut();
         match p.kind {
             PointerKind::Press => {
@@ -1019,10 +1038,23 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 主選択を置き換える (入力、貼り付け、IME の確定)。
+    /// すべての選択を同じ文字列で置き換える (入力、貼り付け、IME の確定)。
     pub(crate) fn replace_selection(
         &mut self,
         s: &str,
+        kind: GroupKind,
+        origin: Origin,
+        env: &Env<'_>,
+    ) {
+        let n = self.cur_view().selection.ranges().len();
+        self.replace_each(&vec![s; n], kind, origin, env);
+    }
+
+    /// 選択をそれぞれの文字列で置き換える (`texts` は選択の数だけ。複数カーソルの貼り付け)。
+    /// 新しいカーソルは各挿入の後ろに置く。
+    pub(crate) fn replace_each(
+        &mut self,
+        texts: &[&str],
         kind: GroupKind,
         origin: Origin,
         env: &Env<'_>,
@@ -1032,20 +1064,34 @@ impl Core {
         let edits: Vec<Edit> = sel
             .ranges()
             .iter()
-            .map(|r| Edit::new(r.start()..r.end(), s))
+            .zip(texts)
+            .map(|(r, s)| Edit::new(r.start()..r.end(), *s))
             .collect();
         let cs = ChangeSet::from_edits(text, origin, edits);
-        // 新しいカーソルは各挿入の後ろ
         let mut delta: isize = 0;
         let mut ranges = Vec::new();
-        for r in sel.ranges() {
+        for (r, s) in sel.ranges().iter().zip(texts) {
             let start = (r.start() as isize + delta) as usize;
-            let end = start + s.len();
-            ranges.push(Range::point(end));
+            ranges.push(Range::point(start + s.len()));
             delta += s.len() as isize - (r.end() - r.start()) as isize;
         }
         let after = Selection::new(ranges, sel.primary_index());
         self.apply_change(cs, after, kind, env);
+    }
+
+    /// 貼り付け。行の数とカーソルの数が同じなら1行ずつ配る (04 §2.2)。
+    pub(crate) fn paste_text(&mut self, text: &str, env: &Env<'_>) {
+        let n = self.cur_view().selection.ranges().len();
+        if n > 1 {
+            let eol = self.main().eol.as_str();
+            let body = text.strip_suffix(eol).unwrap_or(text);
+            let lines: Vec<&str> = body.split(eol).collect();
+            if lines.len() == n {
+                self.replace_each(&lines, GroupKind::Other, Origin::User, env);
+                return;
+            }
+        }
+        self.replace_selection(text, GroupKind::Other, Origin::User, env);
     }
 
     fn insert_typed(&mut self, s: &str, env: &Env<'_>) {

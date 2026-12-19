@@ -580,3 +580,12 @@ notice-update-replace-failed = 実行ファイルを入れ替えられません�
 notice-update-no-exe = 実行ファイルの場所がわからないため、更新できません。
 notice-update-gone = { $version } が見つからなくなりました。もう一度確かめてください。
 notice-open-url-failed = { $url } を開けません: { $reason }
+
+## 複数カーソル (v0.5)
+tui-status-cursors = { $count } か所
+notice-too-many-cursors = カーソルは { $max } 個までです。
+notice-no-more-matches = ほかに一致がありません。
+cmd-selection-add-next-match = 次の一致を選択に足す
+cmd-selection-select-all-matches = 一致をすべて選ぶ
+cmd-cursor-add-above = 上の行にカーソルを足す
+cmd-cursor-add-below = 下の行にカーソルを足す

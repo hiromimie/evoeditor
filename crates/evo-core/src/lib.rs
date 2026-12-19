@@ -26,6 +26,7 @@ pub mod keys;
 pub mod language;
 mod lineops;
 mod localhistory;
+mod multicursor;
 mod palette;
 pub mod paths;
 mod project;

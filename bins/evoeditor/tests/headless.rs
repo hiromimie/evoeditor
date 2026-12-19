@@ -1657,3 +1657,22 @@ fn convert_folder_after_review() {
     );
     assert_eq!(h.fs.get(&b).unwrap(), "emoji 😀\n".as_bytes());
 }
+
+#[test]
+fn secondary_cursors_are_drawn_and_counted() {
+    let mut h = Harness::new(Lang::En, 60, 10);
+    h.typ("ab ab");
+    h.key(Key::Home, KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.render();
+    let row0 = h.row(0);
+    let x0 = row0.find("ab ab").unwrap() as u16;
+    let scr = h.fe.screen().unwrap();
+    // 足した一致が主になる。主でないカーソル (1つ目の ab の後ろ) は見た目を変える
+    assert!(scr.cell(x0 + 2, 0).unwrap().style.reverse, "{}", h.all());
+    assert!(!scr.cell(x0 + 5, 0).unwrap().style.reverse);
+    assert!(h.all().contains("2 cursors"), "{}", h.all());
+    h.typ("c");
+    assert!(h.row(0).contains("c c"), "{}", h.all());
+}

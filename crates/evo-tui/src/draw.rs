@@ -644,6 +644,20 @@ fn draw_lines(
     if !cursor {
         return;
     }
+    // 主でないカーソルは、その文字の見た目を変えて示す (04 §2.2)
+    if vm.cursors.len() > 1 {
+        let st = ui(scr, "ui.cursor.secondary", Style::reversed());
+        for c in vm.cursors.iter().filter(|c| !c.primary) {
+            if let Some(row) = lines
+                .iter()
+                .rposition(|l| l.range.start <= c.pos && c.pos <= l.range.end)
+                && let Some(col) = column_of(scr, &lines[row], c.pos)
+                && col < lay.text_width
+            {
+                scr.restyle(lay.x + lay.gutter + col, lay.y + row as u16, st);
+            }
+        }
+    }
     if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
         // 折り返しの境目の位置は、後ろの表示行に出す
         if let Some(row) = lines
@@ -935,6 +949,9 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
                     Message::new("tui-status-search-total").arg("total", *total)
                 };
                 right.push(tr.tr(&m));
+            }
+            StatusItem::Cursors(n) => {
+                right.push(tr.tr(&Message::new("tui-status-cursors").arg("count", *n)));
             }
             StatusItem::Position { line, column } => right.push(
                 tr.tr(&Message::new("tui-status-position")

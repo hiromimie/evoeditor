@@ -17,6 +17,10 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 const HANDLERS: &[(&str, Handler)] = &[
     ("app.check_update", |c, _, _| c.update_check(false)),
     ("app.quit", |c, _, e| c.quit(e)),
+    ("cursor.add_above", |c, _, e| {
+        c.add_cursor_vertical(false, e)
+    }),
+    ("cursor.add_below", |c, _, e| c.add_cursor_vertical(true, e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
@@ -137,6 +141,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
+    }),
+    ("selection.add_next_match", |c, _, e| c.add_next_match(e)),
+    ("selection.select_all_matches", |c, _, e| {
+        c.select_all_matches(e)
     }),
     ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),

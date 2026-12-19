@@ -1884,3 +1884,74 @@ fn update_check_on_start_only_shows_status() {
             .any(|s| matches!(s, StatusItem::Job(m) if m.id == "status-update-available"))
     );
 }
+
+#[test]
+fn multi_cursor_add_type_paste_and_escape() {
+    let mut h = H::with(Settings {
+        eol_default: Eol::Lf,
+        ..Default::default()
+    });
+    h.ui(Event::Paste {
+        text: "foo x foo\nfoo y\nbar\n".into(),
+        source: evo_ui::PasteSource::Bracketed,
+    });
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    // Ctrl+D: 空ならカーソルの単語を選び、次からは同じ文字列の次の一致を足す
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 3);
+    assert!(h.core.shell().status.contains(&StatusItem::Cursors(3)));
+    // 入力はすべての選択に効き、undo 1回で戻る
+    h.typ("Q");
+    assert_eq!(h.text(), "Q x Q\nQ y\nbar\n");
+    h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    assert_eq!(h.text(), "foo x foo\nfoo y\nbar\n");
+    // Esc で主のカーソルだけ
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 1);
+    // Ctrl+Shift+L: 一致をすべて選ぶ
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.key(KeyCode::Char('l'), Modifiers::CTRL_SHIFT);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 3);
+    // 行の数とカーソルの数が同じなら、1行ずつ配る
+    h.ui(Event::Paste {
+        text: "1\n2\n3\n".into(),
+        source: evo_ui::PasteSource::Clipboard,
+    });
+    assert_eq!(h.text(), "1 x 2\n3 y\nbar\n");
+    // Ctrl+Alt+↓: 下の行の同じ桁にカーソルを足す
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    let ctrl_alt = Modifiers {
+        ctrl: true,
+        alt: true,
+        shift: false,
+    };
+    h.key(KeyCode::Down, ctrl_alt);
+    h.key(KeyCode::Down, ctrl_alt);
+    h.typ("> ");
+    assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n");
+    // 行の操作は、まとめた行に1回だけ
+    h.cmd("edit.duplicate_lines_down");
+    assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n> 1 x 2\n> 3 y\n> bar\n");
+}
