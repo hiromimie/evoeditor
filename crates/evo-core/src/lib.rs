@@ -5,6 +5,7 @@
 
 pub mod chars;
 pub mod commands;
+pub mod convert;
 mod core;
 pub mod diff;
 mod diffedit;

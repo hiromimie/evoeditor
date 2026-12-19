@@ -57,6 +57,10 @@ pub struct Results {
     replace: Option<ReplacePlan>,
     /// 行ごとの一致 (ファイルの番号、一致の番号)。見出しと空の行は `None`
     items: Vec<Option<(usize, usize)>>,
+    /// フォルダの一括変換の一覧なら、その中身 (v0.4.10。ADR-0067)
+    convert: Option<Box<crate::convert::ConvertList>>,
+    /// 一括変換の一覧の、行ごとのファイルの番号
+    rows: Vec<Option<usize>>,
 }
 
 /// プロジェクト全体の置換の案。
@@ -71,11 +75,42 @@ struct ReplacePlan {
 }
 
 impl Results {
+    /// フォルダの一括変換の一覧 (v0.4.10)。
+    pub(crate) fn for_convert(root: PathBuf, list: crate::convert::ConvertList) -> Self {
+        Self {
+            root,
+            convert: Some(Box::new(list)),
+            ..Default::default()
+        }
+    }
+
+    /// 一括変換の一覧か。
+    pub(crate) fn is_convert(&self) -> bool {
+        self.convert.is_some()
+    }
+
+    pub(crate) fn convert(&self) -> Option<&crate::convert::ConvertList> {
+        self.convert.as_deref()
+    }
+
+    pub(crate) fn convert_mut(&mut self) -> Option<&mut crate::convert::ConvertList> {
+        self.convert.as_deref_mut()
+    }
+
+    /// 一括変換の一覧の、行のファイルの番号。
+    pub(crate) fn row(&self, line: usize) -> Option<usize> {
+        self.rows.get(line).copied().flatten()
+    }
+
     /// 本文と行き先を作る。
     fn build(&mut self) -> String {
         let mut out = String::new();
         self.targets.clear();
         self.items.clear();
+        self.rows.clear();
+        if let Some(list) = &self.convert {
+            return list.build(&mut self.targets, &mut self.rows);
+        }
         for (fi, f) in self.files.iter().enumerate() {
             let rel = relative(&f.path, &self.root).unwrap_or_else(|| f.path.clone());
             out.push_str(&sanitize(&rel.to_string_lossy()));
@@ -117,6 +152,9 @@ impl Results {
 
     /// 見出し (タブと状態の表示)。
     fn title(&self) -> Message {
+        if let Some(list) = &self.convert {
+            return list.title(Some(&self.root));
+        }
         let state = match &self.summary {
             None => "running",
             Some(s) if s.error.is_some() => "error",
@@ -230,7 +268,7 @@ impl Core {
     }
 
     /// 結果のタブを出す (前の結果のタブがあれば中身を入れ替える)。
-    fn results_tab(&mut self, results: Results) -> DocId {
+    pub(crate) fn results_tab(&mut self, results: Results) -> DocId {
         let existing = self
             .project
             .doc
@@ -259,7 +297,7 @@ impl Core {
         doc
     }
 
-    fn set_results(&mut self, doc: DocId, mut results: Results) {
+    pub(crate) fn set_results(&mut self, doc: DocId, mut results: Results) {
         let text = results.build();
         let title = results.title();
         if let Some(d) = self.docs.get_mut(&doc) {
@@ -318,6 +356,10 @@ impl Core {
 
     /// `search.cancel_project`。止めても、それまでの結果は残す。
     pub(crate) fn cancel_project(&mut self) {
+        if self.project_is_convert() {
+            self.cancel_convert();
+            return;
+        }
         if self.project.job.is_none()
             && let Some(doc) = self.project.doc
             && let Some(d) = self.docs.get_mut(&doc)
@@ -468,6 +510,10 @@ impl Core {
 
     /// `search.toggle_replace_line`。今の行の一致を置換に入れるか外すかを切り替える。
     pub(crate) fn toggle_replace_line(&mut self) {
+        if self.is_convert_list() {
+            self.toggle_convert_line();
+            return;
+        }
         let doc = self.cur_doc().id;
         let line = self
             .cur_doc()
@@ -501,6 +547,10 @@ impl Core {
 
     /// `search.replace_in_project_apply`。確認した置換を行う。
     pub(crate) fn apply_project_replace(&mut self, env: &Env<'_>) {
+        if self.project_is_convert() {
+            self.apply_convert(env);
+            return;
+        }
         let Some(doc) = self.project.doc.filter(|d| self.docs.contains_key(d)) else {
             return;
         };
@@ -617,32 +667,47 @@ impl Core {
                 .arg("replaced", replaced as u64)
                 .arg("files", files as u64),
         ));
-        if !skipped.is_empty() {
-            let root = self.tree_root().map(PathBuf::from);
-            let names: Vec<String> = skipped
-                .iter()
-                .take(3)
-                .map(|(p, why)| {
-                    let rel = root
-                        .as_deref()
-                        .and_then(|r| relative(p, r))
-                        .unwrap_or_else(|| p.clone());
-                    let why = match why {
-                        ReplaceSkip::Changed => "changed",
-                        ReplaceSkip::Unencodable => "unencodable",
-                        ReplaceSkip::ReadOnly => "readonly",
-                        ReplaceSkip::Unreadable => "unreadable",
-                        _ => "failed",
-                    };
-                    format!("{} ({why})", sanitize(&rel.to_string_lossy()))
-                })
-                .collect();
-            self.notify(evo_ui::Notice::warning(
-                Message::new("notice-project-replace-skipped")
-                    .arg("count", skipped.len() as u64)
-                    .arg("names", names.join(", ")),
-            ));
-        }
+        self.notify_skipped(&skipped);
         self.start_project_search();
+    }
+
+    /// 結果のタブが一括変換の一覧か (v0.4.10)。
+    pub(crate) fn project_is_convert(&self) -> bool {
+        self.project
+            .doc
+            .and_then(|d| self.docs.get(&d))
+            .is_some_and(|d| matches!(&d.role, DocRole::Results(r) if r.is_convert()))
+    }
+
+    /// 飛ばしたファイルを知らせる (先頭の3つの名前と理由)。
+    pub(crate) fn notify_skipped(&mut self, skipped: &[(PathBuf, ReplaceSkip)]) {
+        if skipped.is_empty() {
+            return;
+        }
+        let root = self.tree_root().map(PathBuf::from);
+        let names: Vec<String> = skipped
+            .iter()
+            .take(3)
+            .map(|(p, why)| {
+                let rel = root
+                    .as_deref()
+                    .and_then(|r| relative(p, r))
+                    .unwrap_or_else(|| p.clone());
+                let why = match why {
+                    ReplaceSkip::Changed => "changed",
+                    ReplaceSkip::Unencodable => "unencodable",
+                    ReplaceSkip::ReadOnly => "readonly",
+                    ReplaceSkip::Unreadable => "unreadable",
+                    ReplaceSkip::Modified => "modified",
+                    ReplaceSkip::Failed => "failed",
+                };
+                format!("{} ({why})", sanitize(&rel.to_string_lossy()))
+            })
+            .collect();
+        self.notify(evo_ui::Notice::warning(
+            Message::new("notice-project-replace-skipped")
+                .arg("count", skipped.len() as u64)
+                .arg("names", names.join(", ")),
+        ));
     }
 }

@@ -58,6 +58,8 @@ pub(crate) enum InputPurpose {
     GotoLine,
     /// プロジェクト全体の置換の文字列 (v0.4.8)
     ProjectReplace,
+    /// フォルダの一括変換 (対象のフォルダ。v0.4.10)
+    ConvertFolder(PathBuf),
 }
 
 /// 入力欄の状態。
@@ -98,6 +100,17 @@ impl InputState {
 
     pub fn candidates(&self) -> Vec<String> {
         match &self.purpose {
+            InputPurpose::ConvertFolder(_) if self.active == 1 => {
+                crate::convert::eol_candidates(&self.fields[1].text, self.candidate.is_some())
+            }
+            InputPurpose::ConvertFolder(_) if self.active == 0 => {
+                let prefix = self.fields[0].text.to_ascii_lowercase();
+                std::iter::once(crate::convert::KEEP)
+                    .chain(crate::encoding::ENCODING_CANDIDATES.iter().copied())
+                    .filter(|c| self.candidate.is_some() || c.starts_with(prefix.trim()))
+                    .map(str::to_string)
+                    .collect()
+            }
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {
                 let prefix = self.fields[0].text.to_ascii_lowercase();
                 crate::encoding::ENCODING_CANDIDATES
@@ -335,6 +348,7 @@ impl Core {
                 } else {
                     (input.active + n - 1) % n
                 };
+                input.candidate = None;
             }
             "input.candidate_prev" | "input.candidate_next" => {
                 let list = input.candidates();
@@ -426,6 +440,16 @@ impl Core {
             InputPurpose::ProjectReplace => {
                 self.input = None;
                 self.project_replace_plan(text);
+            }
+            InputPurpose::ConvertFolder(folder) => {
+                let field = |i: usize| {
+                    input
+                        .fields
+                        .get(i)
+                        .map(|f| f.text.clone())
+                        .unwrap_or_default()
+                };
+                self.convert_folder_accept(folder, &field(0), &field(1), field(2));
             }
             InputPurpose::ProjectFind => {
                 let files = self

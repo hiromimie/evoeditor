@@ -80,6 +80,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.toggle_comment", |c, _, e| c.toggle_comment(e)),
     ("edit.undo", |c, _, e| c.undo(e)),
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
+    ("file.convert_folder", |c, r, _| {
+        c.cmd_convert_folder(&r.args)
+    }),
     ("file.enable_editing", |c, _, _| c.cmd_enable_editing()),
     ("file.find", |c, _, _| c.cmd_file_find()),
     ("file.history", |c, _, _| c.cmd_file_history()),

@@ -115,6 +115,10 @@ pub(crate) enum JobPurpose {
     History(DocId),
     /// プロジェクト全体の置換 (開いている文書の分の結果。v0.4.8)
     ProjectReplace(Box<crate::jobs::ReplaceSummary>),
+    /// フォルダの一括変換の対象を調べる (v0.4.10)
+    ConvertScan,
+    /// フォルダの一括変換 (開いている文書の分の結果。v0.4.10)
+    FolderConvert(Box<crate::jobs::ReplaceSummary>),
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
@@ -1224,6 +1228,10 @@ impl Core {
                 }
                 if let JobPurpose::Project = purpose {
                     self.project_outcome(id, outcome);
+                    return;
+                }
+                if let JobPurpose::ConvertScan = purpose {
+                    self.convert_scanned(id, outcome);
                     return;
                 }
                 if let JobPurpose::Finder = purpose {

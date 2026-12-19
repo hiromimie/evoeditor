@@ -225,6 +225,10 @@ pub enum JobKind {
     ListHistory(PathBuf),
     /// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8)
     ReplaceInFiles(Box<ProjectReplace>),
+    /// フォルダの一括変換の対象を調べる (v0.4.10。ADR-0067)
+    ScanFolder(Box<FolderScan>),
+    /// フォルダの一括変換で、開いていないファイルを書き換える (v0.4.10。ADR-0067)
+    ConvertFiles(Box<FolderConvert>),
     /// 保存できない文字を探す (ADR-0064)。`from` から後ろ、終わりまで行ったら頭から
     FindUnencodable {
         /// 本文の写し
@@ -401,6 +405,79 @@ pub enum ReplaceSkip {
     Unreadable,
     /// 保存に失敗した
     Failed,
+    /// 開いている文書に未保存の変更がある (フォルダの一括変換。v0.4.10)
+    Modified,
+}
+
+/// 変換の目的 (変えないものは `None`。v0.4.10。ADR-0067)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConvertTarget {
+    /// 文字コードと BOM の有無
+    pub encoding: Option<(TextEncoding, bool)>,
+    /// 改行
+    pub eol: Option<Eol>,
+}
+
+/// フォルダの一括変換の対象を調べる要求。
+#[derive(Debug, Clone)]
+pub struct FolderScan {
+    /// 対象のフォルダ
+    pub root: PathBuf,
+    /// ファイル名の絞り込み (検索と同じ glob)
+    pub files: String,
+    /// 隠す名前 (`tree.exclude`)
+    pub exclude: Vec<String>,
+    /// これより大きいファイルは飛ばす (バイト)
+    pub max_file: u64,
+    /// 変える必要があるファイルの数の上限
+    pub cap: usize,
+    /// 目的
+    pub target: ConvertTarget,
+}
+
+/// 変える必要があるファイル。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConvertItem {
+    /// パス
+    pub path: PathBuf,
+    /// 今の文字コード
+    pub encoding: TextEncoding,
+    /// 今の BOM の有無
+    pub bom: bool,
+    /// 今の改行 (改行がなければ `None`)
+    pub eol: Option<Eol>,
+    /// 改行が混ざっている
+    pub mixed: bool,
+    /// 新しい文字コードで表せない文字がある
+    pub unencodable: bool,
+    /// 調べたときの記録 (後で変わったかを見る)
+    pub record: FileRecord,
+}
+
+/// 調べた結果の集計。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ScanSummary {
+    /// 調べたファイルの数
+    pub files: usize,
+    /// 読めずに飛ばしたファイルの数 (大きい、テキストでないなど)
+    pub skipped: usize,
+    /// 上限で打ち切った
+    pub capped: bool,
+    /// 止めた
+    pub stopped: bool,
+    /// 絞り込みの誤り
+    pub error: Option<String>,
+}
+
+/// フォルダの一括変換で、開いていないファイルを書き換える要求。
+#[derive(Debug, Clone)]
+pub struct FolderConvert {
+    /// ファイルと、調べたときの記録
+    pub files: Vec<(PathBuf, FileRecord)>,
+    /// 目的
+    pub target: ConvertTarget,
+    /// ローカルの履歴に写す上限 (写さないなら `None`)
+    pub history: Option<HistoryLimits>,
 }
 
 /// プロジェクト全体の置換の結果。
@@ -910,6 +987,8 @@ pub enum JobOutcome {
     History(Vec<HistoryVersion>),
     /// プロジェクト全体の置換の結果 (v0.4.8)
     Replaced(ReplaceSummary),
+    /// フォルダの一括変換の対象 (v0.4.10)
+    FolderScanned(Vec<ConvertItem>, ScanSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
     /// リポジトリを探した結果 (`None` はリポジトリでない)
