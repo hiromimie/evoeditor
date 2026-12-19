@@ -234,6 +234,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.new_folder", Conditions::HAS_TREE),
     ("tree.rename", Conditions::HAS_TREE),
     ("tree.parent", Conditions::HAS_TREE),
+    ("tree.set_root", Conditions::HAS_TREE),
     ("tree.delete", Conditions::HAS_TREE),
     ("tree.cut", Conditions::HAS_TREE),
     ("tree.copy", Conditions::HAS_TREE),
@@ -397,6 +398,7 @@ const BUILTINS: &[Builtin] = &[
     ("tree.reveal_active", Some(MV), None, true),
     ("tree.refresh", Some(MV), None, true),
     ("tree.parent", Some(MV), None, true),
+    ("tree.set_root", Some(MV), None, true),
     ("tree.new_file", Some(MF), None, true),
     ("tree.new_folder", Some(MF), None, true),
     ("tree.rename", Some(MF), None, true),
@@ -552,6 +554,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     // 根を変える (05 §2.7)
     (Context::Tree, "backspace", "tree.parent"),
     (Context::Tree, "alt+up", "tree.parent"),
+    (Context::Tree, "alt+down", "tree.set_root"),
     (Context::Tree, "ctrl+o", "file.open_folder"),
     (Context::Diff, "f7", "diff.next_hunk"),
     (Context::Diff, "shift+f7", "diff.previous_hunk"),

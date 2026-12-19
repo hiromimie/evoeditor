@@ -29,6 +29,7 @@ cmd-tree-home = ツリー: 先頭
 cmd-tree-end = ツリー: 末尾
 cmd-tree-leave = ファイルツリーから戻る
 cmd-tree-parent = ツリー: 1つ上のフォルダへ
+cmd-tree-set-root = ツリー: 選んだフォルダを根にする
 cmd-tree-delete = ツリーで削除 (ごみ箱へ)
 cmd-tree-cut = ツリーで切り取り
 cmd-tree-copy = ツリーでコピー

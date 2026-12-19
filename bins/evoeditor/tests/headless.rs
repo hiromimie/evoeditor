@@ -556,6 +556,14 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("a.txt"), "{}", h.all());
+    // Alt+↓ で選んだフォルダ (proj) を根にし、Alt+↑ で戻る
+    h.key(Key::Down, KeyMods::ALT);
+    h.pump();
+    assert!(h.row(0).contains("proj"), "{}", h.all());
+    assert!(!h.all().contains("other.txt"), "{}", h.all());
+    h.key(Key::Up, KeyMods::ALT);
+    h.pump();
+    assert!(h.row(0).contains("work"), "{}", h.all());
     // Alt+↑ でも上へ
     h.key(Key::Up, KeyMods::ALT);
     h.pump();

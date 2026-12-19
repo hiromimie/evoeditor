@@ -29,6 +29,7 @@ cmd-tree-home = Tree: First
 cmd-tree-end = Tree: Last
 cmd-tree-leave = Leave File Tree
 cmd-tree-parent = File Tree: Parent Folder
+cmd-tree-set-root = File Tree: Set Selected Folder as Root
 cmd-tree-delete = File Tree: Delete (to Recycle Bin)
 cmd-tree-cut = File Tree: Cut
 cmd-tree-copy = File Tree: Copy

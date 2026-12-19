@@ -214,6 +214,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - `tree.parent` (ツリーの中で Backspace と Alt+↑): 1つ上のフォルダを根にする。それまでの根のフォルダの行を選ぶ。ドライブの一番上 (`D:\`、Linux は `/`) では何もせずに知らせる。メニューの「表示」にも出す。
   - ツリーの中の Ctrl+O は `file.open_folder` (根のパスを入れた入力欄で尋ねる)。`D:\` などを入れると、別のドライブを根にできる。編集の区画の Ctrl+O はこれまでどおりファイルを開く。
   - Backspace と Alt+↑ にしたのは、Windows Terminal に取られず、ノート PC でも Fn を使わずに押せるため。ドライブの一覧から選ぶ操作は v0.4。
+  - `tree.set_root` (ツリーの中で Alt+↓。v0.4.8 に追加、ADR-0065 の追記): 選んでいる行のフォルダ (ファイルならその親) を根にする。ツリーを出しているか、フォーカスがあるかはそのまま。今の根と同じなら何もしない。ドライブの一覧を出しているときは何もしない (一覧では Enter で根にする)。メニューの「表示」にも出す。
 - 削除、移動、.gitignore、ドライブの一覧 (v0.4。ADR-0056、**確定**):
   - .gitignore: ignore クレートで `.gitignore`、`.git/info/exclude`、Git のグローバルの除外、`.ignore` を読む。当たるものは隠さず薄く出す (スタイル `tree.ignored`)。設定 `tree.show_ignored` (既定 true) を false にすると隠す。判定はプロジェクト全体の検索 (04 §7.2) と共通にする。`tree.exclude` はこれまでどおり常に隠す。
   - 削除: `tree.delete` (ツリーの中で Delete)。確認を1回出し、ごみ箱へ送る (06 §6.7)。ごみ箱がない場所 (ネットワークドライブ、取り外せるドライブなど) では「完全に消える」と示して確かめる。フォルダは中身ごと送る。開いている文書のファイルを消したら、タブは残して「ファイルが消えた」状態にする (04 §5.1 と同じ。未保存の変更は失わない)。
@@ -470,6 +471,7 @@ v0.4 で足すコマンドとキー (**確定**。ADR-0056):
 | 切り取り、コピー、貼り付け | ツリーの中で Ctrl+X、Ctrl+C、Ctrl+V | `tree.cut`、`tree.copy`、`tree.paste` | 文脈 `tree` の割り当てが `editor` より勝つ |
 | 移動 | なし | `tree.move` | 引数は `path` |
 | ドライブの一覧 | なし | `tree.drives` | ドライブの一番上での Backspace と Alt+↑ も |
+| 選んだフォルダを根にする | ツリーの中で Alt+↓ | `tree.set_root` | ファイルならその親。§2.7。v0.4.8 |
 | プロジェクト全体の検索 | Ctrl+Shift+F、Alt+Shift+F | `search.in_project` | Windows Terminal は既定で Ctrl+Shift+F を自分の検索に使うので、Alt+Shift+F も割り当てる (実機で確かめる) |
 | 差分を比べ直す | なし | `diff.refresh` | |
 | 開いている文書と比べる | なし | `diff.with_document` | |
@@ -486,7 +488,7 @@ v0.4.4〜v0.4.6 で足すコマンドとキー (**確定**。ADR-0061、ADR-0062
 | ファイル名で開く | Ctrl+P | `file.find` | §3.2.3。v0.4.4 |
 | 行番号で移動 | Ctrl+G | `cursor.goto_line` | 引数は `line` と `column` (どちらも1から)。なければ入力欄で `行` か `行:桁` を尋ねる。v0.4.5 |
 | コメントの切り替え | Ctrl+/ | `edit.toggle_comment` | 04 §2.1。v0.4.5 |
-| 行を上へ、下へ移す | Alt+↑、Alt+↓ | `edit.move_lines_up`、`edit.move_lines_down` | 04 §2.1。ツリーの中の Alt+↑ はこれまでどおり `tree.parent`。v0.4.5 |
+| 行を上へ、下へ移す | Alt+↑、Alt+↓ | `edit.move_lines_up`、`edit.move_lines_down` | 04 §2.1。ツリーの中の Alt+↑ はこれまでどおり `tree.parent`、Alt+↓ は `tree.set_root` (v0.4.8)。v0.4.5 |
 | 行を下へ、上へ複製する | Alt+Shift+↓、Alt+Shift+↑ | `edit.duplicate_lines_down`、`edit.duplicate_lines_up` | 04 §2.1。v0.4.5 |
 
 - Windows Terminal は既定で Alt+矢印 を区画のフォーカスの移動に、Alt+Shift+矢印 を区画の大きさの変更に使う。区画が1つのときは evoeditor に届く見込みなので、実機で確かめる。届かなければ、実装のときにキーを見直す (ADR-0034)。
