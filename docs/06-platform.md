@@ -85,6 +85,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 - キー入力は crossterm で読む。crossterm で足りない箇所は自前の実装に置き換えられるよう、`Terminal` trait の裏に置く (ADR-0019)。
 - crossterm は Windows ではコンソールの API (`ReadConsoleInputW`) で入力を読むため、bracketed paste に対応していない可能性が高い。M1 の最初に実機で確かめる (ADR-0034)。使えなければ、`ENABLE_VIRTUAL_TERMINAL_INPUT` で VT の入力を受け取り、キーと bracketed paste を自前で解釈する処理を `Terminal` の Windows の実装に持つ。
 - Ctrl+C はコンソールの既定の処理 (プロセスの終了) を止め、通常のキーとしてコアに渡す。
+- Ctrl+/ (v0.4.5。ADR-0062): 従来の VT の入力で届く 0x1F (Ctrl+_ と同じ) を Ctrl+/ として読む。win32-input-mode では、Ctrl を押した仮想キー `VK_OEM_2` (0xBF。US 配列と JIS 配列の `/` のキー) を Ctrl+/ として読む (文字が制御文字になるので、仮想キーから求める)。
 - IME の変換は端末 (Windows Terminal) が行い、確定した文字列だけがキー入力として届く。未確定の文字列は TUI では受け取れず、端末が自分で表示する。05 §8 の能力の宣言は「端末による」で、Windows Terminal では「端末が表示する」とする。FR-304 は、TUI では端末の表示で満たし、GUI ではエディタがその場に表示して満たす。
 
 ### 4.3 貼り付けの判別
@@ -126,7 +127,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 項目 | 場所 |
 |---|---|
 | 設定・キー割り当て・テーマ・ワークスペースの信頼の一覧 (設定の場所) | 実行ファイルの隣の `evoeditor-config\`。実行ファイルのパスは `GetModuleFileNameW` で求める |
-| スワップ・保存中の印・ログ・キャッシュ (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない) |
+| スワップ・保存中の印・ログ・キャッシュ・セッション (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない)。セッションは `session.toml` (v0.4.6。04 §8.7) |
 | GitHub のトークン | OS の資格情報ストア |
 | 実行ファイルの置き場所 | zip を好きな場所に展開 |
 
@@ -198,6 +199,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `syntax.enabled` | true | 構文の色付けをするか (v0.3。04 §9) |
 | `tree.width` | 30 | ファイルツリーの幅 (桁。v0.3。05 §2.7) |
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
+| `session.restore` | true | ファイルを渡さずに起動したとき、前回の終了のときのタブと分割を戻す。false なら保存も復元もしない (v0.4.6。04 §8.7。ADR-0063) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
 - v0.1 は動作中に読み直さず、再起動で反映する。
