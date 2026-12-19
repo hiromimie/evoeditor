@@ -506,9 +506,16 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
         "ctrl+enter",
         "search.replace_in_project_apply",
     ),
+    // Ctrl+Enter が届かない端末のため (Linux の多くの端末、tmux。ADR-0066)
+    (
+        Context::Results,
+        "ctrl+d",
+        "search.replace_in_project_apply",
+    ),
     (Context::Changes, "enter", "git.open_change"),
     (Context::Changes, "space", "git.stage"),
     (Context::Commit, "ctrl+enter", "git.commit_confirm"),
+    (Context::Commit, "ctrl+d", "git.commit_confirm"),
     (Context::Editor, "ctrl+a", "edit.select_all"),
     (Context::Editor, "ctrl+c", "edit.copy"),
     (Context::Editor, "ctrl+x", "edit.cut"),

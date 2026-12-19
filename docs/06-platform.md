@@ -176,7 +176,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | キー | 既定 | 説明 |
 |---|---|---|
 | `version` | 1 | 設定ファイルの形式の版。形式を変えるときの移行に使う |
-| `editor.eol_default` | `"crlf"` | 新しい文書の改行 (ADR-0022) |
+| `editor.eol_default` | Windows は `"crlf"`、ほかは `"lf"` | 新しい文書の改行 (ADR-0022、ADR-0066。v0.4.8 まではどの OS も `"crlf"`) |
 | `editor.tab_width` | 4 | タブの幅 (05 §4.4) |
 | `editor.insert_spaces` | false | true なら Tab キーで空白を入れる |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |

@@ -856,7 +856,7 @@ impl Core {
             .labels
             .get("git-commit-guide")
             .cloned()
-            .unwrap_or_else(|| "Ctrl+Enter: commit. Hooks do not run.".into());
+            .unwrap_or_else(|| "Ctrl+Enter / Ctrl+D: commit. Hooks do not run.".into());
         if let Some(d) = self.docs.get_mut(&doc) {
             d.role = DocRole::CommitMessage;
             d.title = Some(title);
