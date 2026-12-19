@@ -596,6 +596,8 @@ command = ""
 
 **確定** (ADR-0046)。既定の見た目は、端末の16色だけで作る (端末の配色に従うので、明暗どちらの端末でも読める)。24ビット色は、端末が使えるとき (能力の宣言。§8) だけ使う。テーマの形式 (OQ-13) は v0.3 で決める (§5.3)。スタイルの名前から色への対応は、v0.1 では実装に埋め込む。
 
+**仮確定** (ADR-0059 で改める)。既定のテーマ `default` は、24ビット色の落ち着いた暗い配色にする (§5.4)。この節の16色だけの見た目は、組み込みのテーマ `terminal` として残す。16色しか使えない端末では `terminal` を使う。
+
 ### 5.2 v0.1 の diff の見せ方
 
 **確定** (ADR-0046)。diff の結果は、読み取り専用の一時ビューに出す。行ごとに `DiffLine` の装飾 (追加、削除、変更) を付け、行単位で見せる。行内の差分 (`DiffInline`)、ハンクの操作、左右並びの表示は v0.2。範囲の詳細は 04 §7.1。
@@ -611,7 +613,7 @@ command = ""
 | 項目 | 内容 |
 |---|---|
 | 置き場所 | 設定の場所の `themes\<名前>.toml` (06 §6.1)。設定 `display.theme` (既定 `"default"`) で選ぶ |
-| 組み込み | `default` だけ。端末の16色だけで作る (§5.1)。同じ名前のファイルがあれば、ファイルが勝つ |
+| 組み込み | `default` (落ち着いた暗い配色。§5.4) と `terminal` (端末の16色だけ。§5.1)。同じ名前のファイルがあれば、ファイルが勝つ。`inherits` のたどりは組み込みの名前で止まり、それを一番下に置く (ADR-0059) |
 | 形式 | `version` (1)、`inherits` (省略できる。元にするテーマの名前)、`[styles]` の表。表のキーはスタイルの名前、値は `fg`、`bg`、`bold`、`italic`、`underline` を持つ表 |
 | 色 | 端末の16色の名前 (`black`、`red`、…、`bright_white`)、`#rrggbb`、`default` (端末の色) |
 | 名前の探し方 | 名前がなければ、最後の `.` から後ろを外した名前を探す (`syntax.keyword.control` → `syntax.keyword` → `syntax`)。どれもなければ既定の見た目 |
@@ -628,9 +630,57 @@ inherits = "default"
 "syntax.comment" = { fg = "bright_black", italic = true }
 ```
 
-- 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `default` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。テーマに名前があれば、その項目だけを上書きする。構文の色の上に、選択と検索の一致を重ねる。
+- 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `terminal` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。`default` は §5.4 の名前も持つ。テーマに名前があれば、その項目だけを上書きする。背景 (`bg`) のある項目は、反転をやめてその色で描く (ADR-0059)。構文の色の上に、選択と検索の一致を重ねる。
 - テーマの色の対比 (NFR-403) は、組み込みの `default` で確かめる。利用者のテーマは確かめない。
 - テーマは起動時に読む。動作中の読み直しはしない (06 §6.5)。
+
+### 5.4 既定の配色 (ADR-0059)
+
+**仮確定** (ADR-0059。色の値はユーザーが実機で確かめてから確定にする)。
+
+組み込みの `default` は、24ビット色の落ち着いた暗い配色にする。彩度を抑え、地の色は青みのある暗い灰色にする。画面の部品のスタイルの名前と、`default` の色は次のとおり (前景 / 背景)。`terminal` はこれらを持たず、§5.1 の見た目で描く。
+
+| スタイルの名前 | 部品 | `default` の色 |
+|---|---|---|
+| `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#c9ccd1` / `#1f2329` |
+| `ui.gutter` | 行番号 | `#6f7682` |
+| `ui.nontext` | 文書の後ろの `~` | `#3e4451` |
+| `ui.separator` | 区画と左右の差分の区切りの線 | `#3a404b` |
+| `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#8f96a3` / `#262b33`、`#dfe2e7` / `#1f2329` |
+| `ui.statusbar` | 状態表示 | `#d0d5dd` / `#2e3d4f` |
+| `ui.menubar`、`ui.menubar.open` | メニューの行と、開いているメニュー | `#c9ccd1` / `#2a3039`、`#eef0f3` / `#3c5470` |
+| `ui.menu`、`ui.menu.selected` | メニューの項目と、選んでいる項目 | `#c9ccd1` / `#2a3039`、`#eef0f3` / `#3c5470` |
+| `ui.palette`、`ui.palette.selected` | コマンドパレットと、選んでいる項目 | `ui.menu` と同じ |
+| `ui.tree`、`ui.tree.title`、`ui.tree.selected`、`ui.tree.dim` | ツリーの地、根の名前、選んでいる行、薄い行 | `#b9bec7` / `#1a1d22`、`#9fb3c8`、`#e6e9ee` / `#33404f`、`#6f7682` |
+| `ui.hint`、`ui.key` | 補助の文字 (候補、案内) と、キーの名前 | `#858c98`、`#86afbb` |
+| `ui.field` | 入力の欄 | `#262b33` (背景) |
+| `ui.choice.selected` | 確認の選んでいる選択肢 | `ui.menu.selected` と同じ |
+| `ui.notice.error`、`ui.notice.warning` | 知らせと確認の見出し | `#de8686`、`#d6b56e` |
+
+装飾と構文の色も、`default` では次のようにする。書いていない名前は、上の階層か §5.1 の見た目になる。
+
+| スタイルの名前 | `default` の色 |
+|---|---|
+| `selection` | 背景 `#333d4d` (反転しない) |
+| `search.match`、`search.current` | `#e6dcc0` / `#5b4f30`、`#1f2329` / `#c9a46a` |
+| `whitespace`、`control`、`control.bidi` | `#4a515c`、`#7fb8b2`、`#ffffff` / `#a04848` |
+| `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#9fbb83`、`#de8686`、`#d6b56e` |
+| `diff.inline.added`、`diff.inline.removed`、`diff.inline.changed` | `#dbe8cf` / `#36472f`、`#f2d6d6` / `#55323a`、`#ece3c8` / `#4d4532` |
+| `syntax.keyword` | `#b48fbf` |
+| `syntax.string`、`syntax.character` | `#9fbb83` |
+| `syntax.string.escape` | `#c9a46a` |
+| `syntax.number`、`syntax.constant` | `#d0a06f` |
+| `syntax.comment` | `#848c99`、斜体 |
+| `syntax.function` | `#7fa6cc` |
+| `syntax.type` | `#ccb67f` |
+| `syntax.property` | `#a9bfd3` |
+| `syntax.attribute`、`syntax.label` | `#a89dcc` |
+| `syntax.tag` | `#cf8e7e` |
+| `syntax.markup.heading` | `#7fa6cc`、太字 |
+| `syntax.markup.link` | `#7fb8b2`、下線 |
+| `suggestion` | `#6f7682` |
+
+- 色の対比 (NFR-403): `ui.text` の地に対して、本文と構文の色は 4.5 以上、行番号と補助の文字は 3 以上にする。空白の記号と `~` は除く。試験で確かめる。
 
 ## 6. 効果 (Effect)
 

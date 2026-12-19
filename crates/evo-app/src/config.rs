@@ -443,38 +443,45 @@ fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
 /// テーマのフォルダの名前 (設定の場所の下。05 §5.3)。
 pub const THEMES_DIR: &str = "themes";
 
-/// 組み込みのテーマの名前。
-const BUILTIN_THEME: &str = "default";
+/// 組み込みのテーマの名前 (05 §5.3、ADR-0059)。最初が既定。
+const BUILTIN_THEMES: [&str; 2] = ["default", "terminal"];
 
-/// テーマのファイルを `inherits` をたどって読む (05 §5.3)。戻り値は元にするものから順の
-/// (名前, 中身) の列。組み込みの `default` は列に入れない (フロントエンドが一番下に置く)。
+/// テーマの読み込みの結果 (05 §5.3)。
+#[derive(Debug, Default)]
+pub struct ThemeChain {
+    /// 一番下に置く組み込みのテーマの名前
+    pub base: String,
+    /// 元にするものから順の (名前, 中身) の列。組み込みのテーマは入れない
+    pub chain: Vec<(String, Value)>,
+}
+
+/// テーマのファイルを `inherits` をたどって読む (05 §5.3)。たどりは組み込みの名前
+/// (`default`、`terminal`) で止まり、それを `base` にする (フロントエンドが一番下に置く)。
 /// 読めないときは警告して空の列を返す (`default` を使う)。
-pub fn theme_chain(
-    fs: &dyn FileSystem,
-    dir: &Path,
-    name: &str,
-) -> (Vec<(String, Value)>, Vec<Message>) {
+pub fn theme_chain(fs: &dyn FileSystem, dir: &Path, name: &str) -> (ThemeChain, Vec<Message>) {
     let mut chain: Vec<(String, Value)> = Vec::new();
     let mut warnings = Vec::new();
     let mut cur = name.to_owned();
+    let builtin = |n: &str| BUILTIN_THEMES.contains(&n);
+    let fail = |w| (ThemeChain::default_base(), w);
     loop {
         if chain.iter().any(|(n, _)| *n == cur) {
-            if cur != BUILTIN_THEME {
+            if !builtin(&cur) {
                 warnings.push(Message::new("theme-cycle").arg("theme", cur));
-                return (Vec::new(), warnings);
+                return fail(warnings);
             }
             // default.toml が組み込みの default を元にする
             break;
         }
         if chain.len() >= 8 || !is_theme_name(&cur) {
             warnings.push(Message::new("theme-cycle").arg("theme", cur));
-            return (Vec::new(), warnings);
+            return fail(warnings);
         }
         let path = dir.join(THEMES_DIR).join(format!("{cur}.toml"));
         let Some(src) = read_text(fs, &path) else {
-            if cur != BUILTIN_THEME {
+            if !builtin(&cur) {
                 warnings.push(Message::new("theme-not-found").arg("theme", cur));
-                return (Vec::new(), warnings);
+                return fail(warnings);
             }
             break;
         };
@@ -486,7 +493,7 @@ pub fn theme_chain(
                         .arg("file", format!("{THEMES_DIR}/{cur}.toml"))
                         .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
                 );
-                return (Vec::new(), warnings);
+                return fail(warnings);
             }
         };
         let next = table.get("inherits").map(|v| v.as_str().map(str::to_owned));
@@ -496,16 +503,31 @@ pub fn theme_chain(
             Some(None) => {
                 warnings.push(
                     Message::new("theme-bad-value")
-                        .arg("theme", cur)
+                        .arg("theme", cur.clone())
                         .arg("key", "inherits"),
                 );
                 break;
             }
+            // 組み込みと同じ名前のファイルで `inherits` がなければ、その組み込みを元にする
             None => break,
         }
     }
     chain.reverse();
-    (chain, warnings)
+    let base = if builtin(&cur) {
+        cur
+    } else {
+        BUILTIN_THEMES[0].to_owned()
+    };
+    (ThemeChain { base, chain }, warnings)
+}
+
+impl ThemeChain {
+    fn default_base() -> Self {
+        Self {
+            base: BUILTIN_THEMES[0].to_owned(),
+            chain: Vec::new(),
+        }
+    }
 }
 
 /// ワークスペースの設定の置き場所 (`<フォルダ>/.evoeditor/config.toml`。06 §6.5)。
@@ -767,22 +789,36 @@ theme = "../x"
         fs.put(themes.join("a.toml"), b"inherits = \"b\"\n");
         fs.put(themes.join("b.toml"), b"inherits = \"a\"\n");
         fs.put(themes.join("default.toml"), b"inherits = \"default\"\n");
+        fs.put(
+            themes.join("calm.toml"),
+            b"version = 1\ninherits = \"terminal\"\n",
+        );
         let (c, w) = theme_chain(&fs, dir, "mine");
         assert!(w.is_empty());
-        let names: Vec<_> = c.iter().map(|(n, _)| n.as_str()).collect();
+        let names: Vec<_> = c.chain.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["base", "mine"]);
+        assert_eq!(c.base, "default");
         let (c, w) = theme_chain(&fs, dir, "a");
-        assert!(c.is_empty());
+        assert!(c.chain.is_empty());
+        assert_eq!(c.base, "default");
         assert_eq!(w[0].id, "theme-cycle");
         let (c, w) = theme_chain(&fs, dir, "none");
-        assert!(c.is_empty());
+        assert!(c.chain.is_empty());
         assert_eq!(w[0].id, "theme-not-found");
-        // 組み込みの default はファイルがなくても警告しない
+        // 組み込みの default と terminal はファイルがなくても警告しない (ADR-0059)
         let (c, w) = theme_chain(&FakeFs::new(), dir, "default");
-        assert!(c.is_empty() && w.is_empty());
+        assert!(c.chain.is_empty() && w.is_empty());
+        let (c, w) = theme_chain(&FakeFs::new(), dir, "terminal");
+        assert!(c.chain.is_empty() && w.is_empty());
+        assert_eq!(c.base, "terminal");
         let (c, w) = theme_chain(&fs, dir, "default");
-        assert_eq!(c.len(), 1);
+        assert_eq!(c.chain.len(), 1);
         assert!(w.is_empty());
+        // terminal を元にするテーマ
+        let (c, w) = theme_chain(&fs, dir, "calm");
+        assert!(w.is_empty());
+        assert_eq!(c.chain.len(), 1);
+        assert_eq!(c.base, "terminal");
     }
 
     #[test]

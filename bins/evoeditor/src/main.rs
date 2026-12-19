@@ -195,9 +195,17 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
     let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
     warnings.extend(w);
-    let (theme, w) = evo_tui::theme::Theme::build(&chain);
-    warnings.extend(w);
     let colors = color_depth();
+    // 16色しか使えない端末では、地の色の違いが黒にまとまるので terminal を下に置く (ADR-0059)
+    let base = if colors == evo_app::ui::ColorDepth::Ansi16
+        && chain.base == evo_tui::theme::DEFAULT_THEME
+    {
+        evo_tui::theme::TERMINAL_THEME
+    } else {
+        chain.base.as_str()
+    };
+    let (theme, w) = evo_tui::theme::Theme::build(base, &chain.chain);
+    warnings.extend(w);
     // Capabilities は #[non_exhaustive] なので、外のクレートからは作った後に変える
     #[allow(clippy::field_reassign_with_default)]
     let capabilities = {
