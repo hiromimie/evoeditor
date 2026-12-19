@@ -767,7 +767,8 @@ fn project_search_lists_and_opens_results() {
     h.pump();
     let all = h.all();
     assert!(h.row(13).contains("a.txt [Modified]"), "{all}");
-    assert!(all.contains("Ln 3, Col 7"), "{all}");
+    // 一致を選び (末尾がカーソル)、ファイルの中の一致を強調して数える (v0.4.8)
+    assert!(all.contains("3/3  Ln 3, Col 13"), "{all}");
     // 除外するものも探す。ファイル名で絞る
     h.command("search.toggle_include_ignored", Value::Null);
     h.command(
@@ -800,7 +801,7 @@ fn project_search_lists_and_opens_results() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.row(13).contains("b.rs"), "{}", h.all());
-    assert!(h.row(13).contains("Ln 1, Col 4"), "{}", h.all());
+    assert!(h.row(13).contains("1/1  Ln 1, Col 11"), "{}", h.all());
 }
 
 #[test]

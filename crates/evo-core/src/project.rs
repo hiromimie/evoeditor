@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use evo_text::Selection;
+use evo_text::{Range, Selection};
 use evo_ui::{InputKind, Message, Value, ViewId};
 
 use crate::core::{Core, Env, JobPurpose};
@@ -357,9 +357,35 @@ impl Core {
         let d = self.main_mut();
         if d.is_loading() {
             d.pending_goto = Some((line, column));
+            d.pending_match = true;
         } else {
             self.goto_line_column(line, column, env);
+            self.select_result_match(env);
         }
+    }
+
+    /// 結果のタブから開いた位置の一致を選び、ファイルの中のほかの一致も強調する
+    /// (ファイル内の検索と同じ。Esc で消える。v0.4.8)。
+    pub(crate) fn select_result_match(&mut self, env: &Env<'_>) {
+        let cache = self.settings.cache_regex_bytes as usize;
+        let Ok(s) = self.search.query.compile(cache) else {
+            return;
+        };
+        let text = self.cur_doc().text.clone();
+        let pos = self.cur_view().selection.primary().head;
+        let found = s
+            .find_from(&text, pos)
+            .filter(|r| r.start == pos && r.end > r.start);
+        self.search.searcher = Some(s);
+        let v = self.cur_view_mut();
+        v.search_highlight = true;
+        v.search_origin = None;
+        if let Some(r) = found {
+            v.selection = Selection::single(Range::new(r.start, r.end));
+        }
+        self.ensure_visible(env);
+        self.recount();
+        self.redraw = true;
     }
 
     /// 前のタブの文書で、行と列へ動かす。
