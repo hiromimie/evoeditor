@@ -445,8 +445,9 @@ fn config_and_local_folders_are_used() {
         .map(|d| d.count())
         .unwrap_or(0);
     assert!(swaps > 0, "スワップが書かれない");
-    // F1 のヘルプに設定の場所が出る
-    t.key(F1);
+    // ヘルプ (Ctrl+K H。ADR-0078) に設定の場所が出る
+    t.key(CTRL_K);
+    t.key(KEY_H);
     let screen = t.screen();
     assert!(
         screen.contains("設定の場所") || screen.contains("Settings folder"),
