@@ -227,7 +227,9 @@ fn tag(
             Ok(TagTok::Name) if after_eq => {
                 let e = s[a..]
                     .find(|c: char| c.is_whitespace() || c == '>')
-                    .map_or(s.len(), |i| a + i);
+                    .map_or(s.len(), |i| a + i)
+                    // 名前の字句が、ここで空白とみなす文字 (U+0085 など) を含むことがある
+                    .max(b);
                 out.push(a..e, Style::String);
                 lex.bump(e - b);
             }
