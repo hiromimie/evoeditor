@@ -606,7 +606,7 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. The only de
 | Choose in a conflict block | None | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
 | Next conflict, previous conflict | F7, Shift+F7 | `conflict.next`, `conflict.previous` | Context `conflict` (only documents with conflict blocks; falls back to `editor` when unbound) |
 | Whole file to one side, compare | None | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
-| stash, list, apply, pop | None (Enter, Delete in the list) | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes` |
+| stash, list, apply, pop | None (Enter, Delete in the list) | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
 | Discard changes | None | `git.discard`, `git.discard_all` | |
 | amend, force push | None | `git.commit_amend`, `git.push_force` | |
 | History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1 |

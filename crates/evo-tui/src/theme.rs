@@ -118,6 +118,17 @@ impl Theme {
                 },
             ),
             ("syntax.function", fg(Cyan)),
+            (
+                "conflict.marker",
+                ThemeStyle {
+                    fg: Some(Magenta),
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            ),
+            ("conflict.ours", fg(Green)),
+            ("conflict.base", fg(Yellow)),
+            ("conflict.theirs", fg(Cyan)),
             ("syntax.type", fg(Yellow)),
             ("syntax.attribute", fg(Magenta)),
             ("syntax.tag", fg(Blue)),
@@ -294,6 +305,11 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("tree.git.conflicted", Some(0xde8686), None, 0),
     ("tree.git.contains", Some(0xc9a46a), None, 0),
     ("suggestion", Some(0x756f84), None, 0),
+    // 競合の塊 (v0.6。ADR-0076)。行の地の色で側を分ける
+    ("conflict.marker", Some(0xd8cdf0), Some(0x4a3d66), BOLD),
+    ("conflict.ours", None, Some(0x283528), 0),
+    ("conflict.base", None, Some(0x36322a), 0),
+    ("conflict.theirs", None, Some(0x26304a), 0),
     // 構文
     ("syntax.keyword", Some(0xc39ad6), None, 0),
     ("syntax.string", Some(0xa3bf8a), None, 0),

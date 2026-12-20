@@ -659,7 +659,12 @@ impl Git {
         {
             return Err(Error::NoIdentity);
         }
-        if self.status(workdir)?.staged.is_empty() {
+        // マージの途中は、ステージした変更がなくてもマージのコミットを作れる (ADR-0075)
+        if self.status(workdir)?.staged.is_empty()
+            && !self
+                .run(workdir, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
+                .ok()
+        {
             return Err(Error::NothingStaged);
         }
         let mut msg = message.to_string();

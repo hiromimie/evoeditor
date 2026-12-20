@@ -36,6 +36,14 @@ pub enum Context {
     Completion,
     /// ホバー (`editor` の中の文脈。v0.5)
     Hover,
+    /// ブランチの一覧のタブ (`editor` の中の文脈。v0.6)
+    Branches,
+    /// stash の一覧のタブ (`editor` の中の文脈。v0.6)
+    Stashes,
+    /// コミットの中身のタブ (`editor` の中の文脈。v0.6)
+    CommitView,
+    /// 競合の印がある文書 (`editor` の中の文脈。v0.6)
+    Conflict,
 }
 
 impl Context {
@@ -54,6 +62,10 @@ impl Context {
             "completion" => Some(Context::Completion),
             "hover" => Some(Context::Hover),
             "tree" => Some(Context::Tree),
+            "branches" => Some(Context::Branches),
+            "stashes" => Some(Context::Stashes),
+            "commit_view" => Some(Context::CommitView),
+            "conflict" => Some(Context::Conflict),
             _ => None,
         }
     }
@@ -73,6 +85,10 @@ impl Context {
             Context::Completion => "completion",
             Context::Hover => "hover",
             Context::Tree => "tree",
+            Context::Branches => "branches",
+            Context::Stashes => "stashes",
+            Context::CommitView => "commit_view",
+            Context::Conflict => "conflict",
         }
     }
 }
@@ -88,17 +104,20 @@ pub enum MenuGroupId {
     Search,
     /// 表示
     View,
+    /// Git (v0.6。ADR-0075)
+    Git,
     /// ヘルプ
     Help,
 }
 
 impl MenuGroupId {
     /// 並び順。
-    pub const ALL: [MenuGroupId; 5] = [
+    pub const ALL: [MenuGroupId; 6] = [
         MenuGroupId::File,
         MenuGroupId::Edit,
         MenuGroupId::Search,
         MenuGroupId::View,
+        MenuGroupId::Git,
         MenuGroupId::Help,
     ];
 
@@ -109,6 +128,7 @@ impl MenuGroupId {
             MenuGroupId::Edit => "menu-edit",
             MenuGroupId::Search => "menu-search",
             MenuGroupId::View => "menu-view",
+            MenuGroupId::Git => "menu-git",
             MenuGroupId::Help => "menu-help",
         }
     }
@@ -270,6 +290,43 @@ const WHEN: &[(&str, Conditions)] = &[
     ("git.fetch", Conditions::HAS_REPO),
     ("git.push", Conditions::HAS_REPO),
     ("git.cancel", Conditions::HAS_REPO),
+    // v0.6.0 (05 §2.8.1、ADR-0074)
+    ("git.branches", Conditions::HAS_REPO),
+    ("git.branch_create", Conditions::HAS_REPO),
+    ("git.switch", Conditions::HAS_REPO),
+    ("git.branch_rename", Conditions::HAS_REPO),
+    ("git.branch_delete", Conditions::HAS_REPO),
+    ("git.pull", Conditions::HAS_REPO),
+    ("git.push_force", Conditions::HAS_REPO),
+    ("git.merge", Conditions::HAS_REPO),
+    ("git.merge_no_ff", Conditions::HAS_REPO),
+    ("git.merge_squash", Conditions::HAS_REPO),
+    ("git.continue", Conditions::HAS_REPO),
+    ("git.abort", Conditions::HAS_REPO),
+    ("git.skip", Conditions::HAS_REPO),
+    ("git.stash", Conditions::HAS_REPO),
+    ("git.stash_include_untracked", Conditions::HAS_REPO),
+    ("git.stashes", Conditions::HAS_REPO),
+    ("git.stash_apply", Conditions::HAS_REPO),
+    ("git.stash_pop", Conditions::HAS_REPO),
+    ("git.stash_drop", Conditions::HAS_REPO),
+    ("git.discard", Conditions::HAS_REPO),
+    ("git.discard_all", Conditions::HAS_REPO),
+    ("git.commit_amend", Conditions::HAS_REPO),
+    ("git.stage_all", Conditions::HAS_REPO),
+    ("git.unstage_all", Conditions::HAS_REPO),
+    ("git.clean", Conditions::HAS_REPO),
+    ("git.ignore", Conditions::HAS_REPO),
+    ("git.take_ours_file", Conditions::HAS_REPO),
+    ("git.take_theirs_file", Conditions::HAS_REPO),
+    ("git.compare_conflict", Conditions::HAS_REPO),
+    ("git.stash_show", Conditions::HAS_REPO),
+    ("conflict.next", Conditions::HAS_REPO),
+    ("conflict.previous", Conditions::HAS_REPO),
+    ("conflict.take_ours", Conditions::HAS_REPO),
+    ("conflict.take_theirs", Conditions::HAS_REPO),
+    ("conflict.take_both", Conditions::HAS_REPO),
+    ("conflict.take_base", Conditions::HAS_REPO),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -295,7 +352,7 @@ const LANGUAGE_ARGS: &str =
     r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
-use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
+use MenuGroupId::{Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, View as MV};
 
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
@@ -405,18 +462,55 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", None, Some(LANGUAGE_ARGS), false),
-    ("git.changes", Some(MV), None, true),
-    ("git.stage", Some(MF), None, true),
-    ("git.unstage", Some(MF), None, true),
-    ("git.stage_hunk", Some(MV), None, true),
-    ("git.unstage_hunk", Some(MV), None, true),
-    ("git.commit", Some(MF), None, true),
+    // Git (v0.6 でメニュー「Git」に移す。ADR-0075)
+    ("git.changes", Some(MG), None, true),
+    ("git.stage", Some(MG), None, true),
+    ("git.unstage", Some(MG), None, true),
+    ("git.stage_all", Some(MG), None, true),
+    ("git.unstage_all", Some(MG), None, true),
+    ("git.stage_hunk", Some(MG), None, true),
+    ("git.unstage_hunk", Some(MG), None, true),
+    ("git.commit", Some(MG), None, true),
+    ("git.commit_amend", Some(MG), None, true),
+    ("git.fetch", Some(MG), None, true),
+    ("git.pull", Some(MG), None, true),
+    ("git.push", Some(MG), None, true),
+    ("git.push_force", Some(MG), None, true),
+    ("git.branches", Some(MG), None, true),
+    ("git.branch_create", Some(MG), None, true),
+    ("git.switch", Some(MG), None, true),
+    ("git.merge", Some(MG), None, true),
+    ("git.merge_no_ff", Some(MG), None, true),
+    ("git.merge_squash", Some(MG), None, true),
+    ("git.continue", Some(MG), None, true),
+    ("git.abort", Some(MG), None, true),
+    ("git.skip", Some(MG), None, true),
+    ("git.stash", Some(MG), None, true),
+    ("git.stash_include_untracked", Some(MG), None, true),
+    ("git.stashes", Some(MG), None, true),
+    ("git.discard", Some(MG), None, true),
+    ("git.discard_all", Some(MG), None, true),
+    ("git.clean", Some(MG), None, true),
+    ("git.ignore", Some(MG), None, true),
+    ("git.take_ours_file", Some(MG), None, true),
+    ("git.take_theirs_file", Some(MG), None, true),
+    ("git.compare_conflict", Some(MG), None, true),
     ("git.commit_confirm", None, None, true),
-    ("git.open_change", None, None, false),
     ("git.commit_no_verify", None, None, true),
-    ("git.fetch", Some(MF), None, true),
-    ("git.push", Some(MF), None, true),
     ("git.cancel", None, None, true),
+    ("git.branch_rename", None, None, true),
+    ("git.branch_delete", None, None, true),
+    ("git.stash_apply", None, None, true),
+    ("git.stash_pop", None, None, true),
+    ("git.stash_drop", None, None, true),
+    ("git.open_change", None, None, false),
+    ("git.stash_show", None, None, false),
+    ("conflict.next", None, None, true),
+    ("conflict.previous", None, None, true),
+    ("conflict.take_ours", None, None, true),
+    ("conflict.take_theirs", None, None, true),
+    ("conflict.take_both", None, None, true),
+    ("conflict.take_base", None, None, true),
     ("lsp.next_diagnostic", Some(MV), None, true),
     ("lsp.previous_diagnostic", Some(MV), None, true),
     ("lsp.diagnostics", Some(MV), None, true),
@@ -560,6 +654,14 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     ),
     (Context::Changes, "enter", "git.open_change"),
     (Context::Changes, "space", "git.stage"),
+    (Context::Branches, "enter", "git.switch"),
+    (Context::Branches, "f2", "git.branch_rename"),
+    (Context::Branches, "delete", "git.branch_delete"),
+    (Context::Stashes, "enter", "git.stash_show"),
+    (Context::Stashes, "delete", "git.stash_drop"),
+    (Context::CommitView, "enter", "git.open_change"),
+    (Context::Conflict, "f7", "conflict.next"),
+    (Context::Conflict, "shift+f7", "conflict.previous"),
     (Context::Commit, "ctrl+enter", "git.commit_confirm"),
     (Context::Commit, "ctrl+d", "git.commit_confirm"),
     (Context::Editor, "ctrl+a", "edit.select_all"),

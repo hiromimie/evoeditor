@@ -435,7 +435,13 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             )
         }
         None => (
-            Vec::new(),
+            // 競合の塊 (v0.6。ADR-0076): 印の行と各側の行に色を付ける
+            c.doc
+                .conflicts
+                .as_deref()
+                .and_then(|bs| crate::conflict::role_at(bs, line))
+                .map(|role| vec![Decoration::Named(role.style().to_owned())])
+                .unwrap_or_default(),
             Gutter {
                 number: Some(line as u64 + 1),
                 // Git の変更行 (04 §10.2)

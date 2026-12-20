@@ -1423,6 +1423,8 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
     );
     h.command("git.changes", Value::Null);
     h.command("cursor.doc_start", Value::Null);
+    // 空の行では知らせる
+    h.key(Key::Down, KeyMods::default());
     h.key(Key::Char(' '), KeyMods::default());
     h.pump();
     assert!(
@@ -1430,7 +1432,7 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
         "{}",
         h.all()
     );
-    for _ in 0..3 {
+    for _ in 0..2 {
         h.key(Key::Down, KeyMods::default());
     }
     h.key(Key::Char('\u{3000}'), KeyMods::default());
@@ -1439,6 +1441,121 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
         git(&repo, &["status", "--porcelain"]).unwrap(),
         "M  a.txt\n"
     );
+    // 見出しの行の Space は、その見出しの下を全部外す、全部ステージする (v0.6。ADR-0074 の追記)
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        " M a.txt\n"
+    );
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..2 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_merge_conflict_resolve_in_document_and_continue() {
+    // v0.6.0 (ADR-0075、ADR-0076): ブランチの一覧からマージし、競合を文書の印で解いて続ける
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-merge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "top\nmid\nend\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    git(&repo, &["switch", "-q", "-c", "topic"]);
+    std::fs::write(repo.join("a.txt"), "top\ntheirs\nend\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "topic"]);
+    git(&repo, &["switch", "-q", "main"]);
+    std::fs::write(repo.join("a.txt"), "top\nours\nend\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "main"]);
+
+    let mut h = Harness::os(&base, 100, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    // ブランチの一覧: 手元の見出し、main、topic の順。状態表示のブランチの名前を押して開く
+    h.pump();
+    let status_row = 29;
+    let row = h.fe.screen().unwrap().row_text(status_row);
+    let at = row.find("git:main").expect("状態表示のブランチ");
+    let col = h.fe.screen().unwrap().text_width(&row[..at]) + 1;
+    h.send(vec![TermEvent::Mouse {
+        kind: MouseKind::Press,
+        button: MouseButton::Left,
+        mods: KeyMods::default(),
+        col,
+        row: status_row,
+    }]);
+    h.pump();
+    assert!(h.all().contains("topic"), "{}", h.all());
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.command("git.merge", Value::Null);
+    h.pump();
+    h.pump();
+    assert!(h.all().contains("|MERGING"), "{}", h.all());
+    // 変更の一覧の「競合」の行から文書を開き、印の塊を取り込む側にする
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.command("conflict.next", Value::Null);
+    h.command("conflict.take_theirs", Value::Null);
+    h.command("file.save", Value::Null);
+    h.pump();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "top\ntheirs\nend\n"
+    );
+    // Space で解決済みにして、続ける (マージのメッセージでコミット)
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    h.command("git.continue", Value::Null);
+    h.pump();
+    h.command("git.commit_confirm", Value::Null);
+    h.pump();
+    let parents = git(&repo, &["log", "-1", "--format=%P"]).unwrap();
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
+    assert!(!h.all().contains("|MERGING"), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
 }
 

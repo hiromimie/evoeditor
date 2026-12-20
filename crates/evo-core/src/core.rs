@@ -140,6 +140,8 @@ pub(crate) enum AfterSave {
     CloseView(ViewId),
     /// 区画を閉じる
     ClosePane(PaneId),
+    /// 待っている Git の操作を動かす (v0.6。ADR-0075)
+    GitPending,
 }
 
 /// タイマーの目的。
@@ -673,6 +675,9 @@ impl Core {
                 }
                 // Git の変更の一覧とコミットの文書 (05 §2.8)
                 out.extend(self.git_context());
+                // ブランチ、stash、コミットの中身の一覧と、競合の印 (v0.6。05 §2.8.1)
+                out.extend(self.git_list_context());
+                out.extend(self.conflict_context());
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -757,7 +762,11 @@ impl Core {
             | Context::Changes
             | Context::Commit
             | Context::Completion
-            | Context::Hover => {
+            | Context::Hover
+            | Context::Branches
+            | Context::Stashes
+            | Context::CommitView
+            | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
@@ -1313,7 +1322,7 @@ impl Core {
                     return;
                 }
                 if let JobPurpose::Git(job) = purpose {
-                    self.git_job_done(id, job, version, outcome);
+                    self.git_job_done(id, job, version, outcome, env);
                     return;
                 }
                 if let JobPurpose::Update = purpose {

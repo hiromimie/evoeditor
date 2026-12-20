@@ -62,6 +62,12 @@ pub(crate) enum InputPurpose {
     ConvertFolder(PathBuf),
     /// 名前の変更の新しい名前 (v0.5)
     LspRename,
+    /// 新しいブランチの名前 (起点。v0.6)
+    GitBranchCreate(Option<String>),
+    /// ブランチの新しい名前 (元の名前。v0.6)
+    GitBranchRename(String),
+    /// stash のメッセージ (未追跡も含めるか。v0.6)
+    GitStash(bool),
 }
 
 /// 入力欄の状態。
@@ -184,6 +190,8 @@ pub(crate) enum ConfirmAction {
     GithubOpen(String),
     /// サインインをやめる (v0.5)
     GithubStop,
+    /// Git の操作 (v0.6。ADR-0075)
+    Git(Box<crate::gitops::GitConfirm>),
 }
 
 /// 確認の状態。
@@ -458,6 +466,9 @@ impl Core {
                 self.project_replace_plan(text);
             }
             InputPurpose::LspRename => self.lsp_rename_accept(text),
+            InputPurpose::GitBranchCreate(start) => self.git_branch_create_accept(start, &text),
+            InputPurpose::GitBranchRename(old) => self.git_branch_rename_accept(old, &text),
+            InputPurpose::GitStash(untracked) => self.git_stash_accept(untracked, &text),
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {
                     input
@@ -567,6 +578,7 @@ impl Core {
                         | ConfirmAction::UpdateStop
                         | ConfirmAction::GithubOpen(_)
                         | ConfirmAction::GithubStop
+                        | ConfirmAction::Git(_)
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -588,6 +600,7 @@ impl Core {
             ConfirmAction::UpdateStop => self.update_stop(),
             ConfirmAction::GithubOpen(url) => self.github_open(url),
             ConfirmAction::GithubStop => self.github_stop(),
+            ConfirmAction::Git(c) => self.git_confirmed(*c, env),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

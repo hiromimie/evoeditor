@@ -306,9 +306,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             workdir,
             message,
             verify,
+            amend,
         } => JobOutcome::GitDone(
             git_or_fail(env)
-                .and_then(|g| crate::git::commit(g, workdir, message, *verify).map(Some)),
+                .and_then(|g| crate::git::commit(g, workdir, message, *verify, *amend).map(Some)),
         ),
         JobKind::GitFetch { workdir } => {
             let mut progress = remote_progress(env, req);
@@ -325,6 +326,21 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
                 let g = g.clone().with_remote_auth(env.github.git_auth());
                 crate::git::push(&g, workdir, *set_upstream, &mut progress, cancel).map(Some)
+            }))
+        }
+        JobKind::GitRun {
+            workdir,
+            git_dir,
+            cmd,
+        } => {
+            let mut progress = remote_progress(env, req);
+            JobOutcome::GitRan(git_or_fail(env).and_then(|g| {
+                let g = if crate::git::is_remote(cmd) {
+                    g.clone().with_remote_auth(env.github.git_auth())
+                } else {
+                    g.clone()
+                };
+                crate::git::run(env, &g, workdir, git_dir, cmd, &mut progress, cancel)
             }))
         }
         JobKind::GithubSignIn => {

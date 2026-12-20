@@ -114,8 +114,7 @@ fn classify(out: &Output) -> Error {
     if s.contains("index.lock") {
         return Error::Locked;
     }
-    if s.contains("would be overwritten by") || s.contains("Please commit your changes or stash")
-    {
+    if s.contains("would be overwritten by") || s.contains("Please commit your changes or stash") {
         return Error::LocalChanges;
     }
     if s.contains("CONFLICT") || s.contains("could not apply") || s.contains("fix conflicts") {
@@ -247,7 +246,12 @@ impl Git {
         let exists = self
             .run(
                 workdir,
-                &["rev-parse", "-q", "--verify", &format!("refs/heads/{local}")],
+                &[
+                    "rev-parse",
+                    "-q",
+                    "--verify",
+                    &format!("refs/heads/{local}"),
+                ],
             )?
             .ok();
         if exists {
@@ -260,6 +264,12 @@ impl Git {
     /// 名前を変える。
     pub fn branch_rename(&self, workdir: &Path, old: &str, new: &str) -> Result<String> {
         self.run_op(workdir, &["branch", "-m", old, new])
+    }
+
+    /// 今のブランチの upstream を設定する (`origin/main` の形)。
+    pub fn set_upstream(&self, workdir: &Path, upstream: &str) -> Result<String> {
+        let arg = format!("--set-upstream-to={upstream}");
+        self.run_op(workdir, &["branch", &arg])
     }
 
     /// 消す。`force` でマージしていなくても消す。

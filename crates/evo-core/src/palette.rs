@@ -15,6 +15,8 @@ pub(crate) struct PaletteState {
     pub(crate) finder: Option<Box<crate::finder::FinderState>>,
     /// ローカルの履歴の版を選ぶ (v0.4.8。ADR-0065) とき、その状態
     pub(crate) history: Option<Box<crate::localhistory::HistoryPick>>,
+    /// ブランチを選ぶ (v0.6) とき、その状態
+    pub(crate) git_pick: Option<Box<crate::gitops::GitPick>>,
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
@@ -41,6 +43,16 @@ impl Core {
         // Git の変更の一覧の見出し (05 §2.8)
         ids.push("git-changes-staged".into());
         ids.push("git-changes-unstaged".into());
+        // v0.6 の一覧の見出し (05 §2.8.1)
+        for id in [
+            "git-changes-conflicts",
+            "git-branches-local",
+            "git-branches-remote",
+            "git-stashes-heading",
+            "git-commit-files",
+        ] {
+            ids.push(id.into());
+        }
         ids.push("git-commit-guide".into());
         ids.push("confirm-trust-detail".into());
         for s in ["starting", "running", "stopped"] {
@@ -66,6 +78,9 @@ impl Core {
         }
         if p.history.is_some() {
             return self.history_items(p);
+        }
+        if p.git_pick.is_some() {
+            return self.git_pick_items(p);
         }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
         let mut found: Vec<(u32, usize, usize, PaletteItem)> = Vec::new();
@@ -132,7 +147,7 @@ impl Core {
         let was_commands = self
             .palette
             .as_ref()
-            .is_some_and(|p| p.finder.is_none() && p.history.is_none());
+            .is_some_and(|p| p.finder.is_none() && p.history.is_none() && p.git_pick.is_none());
         self.close_palette();
         if !was_commands {
             self.palette = Some(PaletteState::default());
@@ -168,6 +183,12 @@ impl Core {
                 }
             }
             "palette.accept" => {
+                if self.palette.as_ref().is_some_and(|p| p.git_pick.is_some()) {
+                    if let Some(p) = self.palette.take() {
+                        self.git_pick_accept(p);
+                    }
+                    return;
+                }
                 if self.palette.as_ref().is_some_and(|p| p.history.is_some()) {
                     if let Some(p) = self.palette.take() {
                         self.history_accept(p);

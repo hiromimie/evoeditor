@@ -558,6 +558,8 @@ pub enum JobKind {
         message: String,
         /// フックを動かすか (偽なら `--no-verify`)
         verify: bool,
+        /// 直前のコミットを直すか (`--amend`。v0.6)
+        amend: bool,
     },
     /// 今のブランチの remote から取ってくる (v0.5。04 §10.6)
     GitFetch {
@@ -589,6 +591,16 @@ pub enum JobKind {
     GithubSignOut,
     /// サインインしているアカウントを調べる (保存したものを読むだけで、通信しない)
     GithubStatus,
+    /// v0.6 で足した Git の操作 (04 §10.7)。結果は `JobOutcome::GitRan`。
+    /// 遠くと通信する操作の途中経過は `JobOutcome::GitProgress`
+    GitRun {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// `.git` のフォルダ
+        git_dir: PathBuf,
+        /// 操作
+        cmd: Box<GitCmd>,
+    },
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
         /// index の内容。`None` は未追跡 (全体が追加)
@@ -596,6 +608,254 @@ pub enum JobKind {
         /// 本文の写し
         text: Text,
     },
+}
+
+/// v0.6 の Git の操作 (04 §10.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitCmd {
+    /// 今のブランチの upstream を設定する (`origin/main`)。設定したら pull する
+    SetUpstream(String),
+    /// ブランチの一覧
+    Branches,
+    /// ブランチを作って切り替える (元。`None` は HEAD)
+    BranchCreate {
+        /// 名前
+        name: String,
+        /// 元
+        start: Option<String>,
+    },
+    /// 切り替える (`remote` なら remote のブランチを追跡する手元のブランチへ)
+    Switch {
+        /// 名前
+        name: String,
+        /// remote のブランチか
+        remote: bool,
+        /// 先に stash するか
+        stash: bool,
+    },
+    /// 名前を変える
+    BranchRename {
+        /// 今の名前
+        old: String,
+        /// 新しい名前
+        new: String,
+    },
+    /// 消す (`force` はマージしていなくても)
+    BranchDelete {
+        /// 名前
+        name: String,
+        /// 強制
+        force: bool,
+    },
+    /// remote のブランチを消す
+    RemoteBranchDelete {
+        /// remote
+        remote: String,
+        /// ブランチ
+        branch: String,
+    },
+    /// pull
+    Pull(GitPullMode),
+    /// 強制の push (`--force-with-lease`)
+    PushForce,
+    /// マージする
+    Merge {
+        /// ブランチ
+        branch: String,
+        /// やり方
+        mode: GitMergeMode,
+    },
+    /// 止まっている操作を続ける
+    Continue(GitOperation),
+    /// 止まっている操作をやめる
+    Abort(GitOperation),
+    /// 今のコミットを飛ばす
+    Skip(GitOperation),
+    /// stash に入れる
+    StashPush {
+        /// メッセージ
+        message: String,
+        /// 未追跡のファイルも
+        untracked: bool,
+    },
+    /// stash の一覧
+    Stashes,
+    /// stash を当てる (`pop` は当てて消す)
+    StashApply {
+        /// 名前 (`stash@{0}`)
+        name: String,
+        /// 当てて消すか
+        pop: bool,
+    },
+    /// stash を消す
+    StashDrop(String),
+    /// 変更を捨てる。捨てる前にローカルの履歴に写す (ADR-0075)
+    Discard {
+        /// 追跡しているファイル
+        paths: Vec<PathBuf>,
+        /// ステージした変更も捨てるか
+        staged: bool,
+        /// ごみ箱へ送る未追跡のファイル
+        untracked: Vec<PathBuf>,
+        /// ローカルの履歴の上限 (`None` は写さない)
+        history: Option<HistoryLimits>,
+    },
+    /// 未追跡のファイルの一覧 (clean の対象)
+    Untracked,
+    /// 未追跡のファイルをごみ箱へ送る (`remove` なら完全に消す)。送れなかったものを返す
+    Clean {
+        /// ファイルとフォルダ
+        paths: Vec<PathBuf>,
+        /// 完全に消すか
+        remove: bool,
+    },
+    /// 全部ステージする
+    StageAll,
+    /// 全部外す
+    UnstageAll,
+    /// HEAD のメッセージと、HEAD が upstream にあるか (amend)
+    HeadMessage,
+    /// `.git` の中のメッセージのファイル (`MERGE_MSG`、`SQUASH_MSG`)
+    GitFileMessage(String),
+    /// コミットの中身
+    ShowCommit(String),
+    /// 2つの版のファイルの内容 (比べる)。`rev` は `HEAD`、`:2`、ハッシュなど
+    Blobs {
+        /// ファイル
+        path: PathBuf,
+        /// 左の版
+        left: String,
+        /// 右の版
+        right: String,
+        /// 文字コード
+        encoding: TextEncoding,
+    },
+    /// 競合のファイル全体を片側にする (前の中身はローカルの履歴へ)
+    TakeSide {
+        /// ファイル
+        path: PathBuf,
+        /// 今の側か
+        ours: bool,
+        /// ローカルの履歴の上限
+        history: Option<HistoryLimits>,
+    },
+    /// 競合を解決済みにする (`keep` が偽なら消して解決)
+    Resolve {
+        /// ファイル
+        path: PathBuf,
+        /// 残すか
+        keep: bool,
+    },
+    /// `.gitignore` に1行足す (開いていないとき)。`untrack` があれば追跡もやめる
+    Ignore {
+        /// 足す行
+        line: String,
+        /// 追跡をやめるファイル
+        untrack: Option<PathBuf>,
+    },
+    /// 追跡しているファイルか
+    IsTracked(PathBuf),
+}
+
+/// pull のやり方 (04 §10.7.2)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitPullMode {
+    /// git の設定のまま (なければ fast-forward だけ)
+    Default,
+    /// マージ
+    Merge,
+    /// rebase
+    Rebase,
+}
+
+/// マージのやり方。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitMergeMode {
+    /// git の設定のまま
+    Default,
+    /// `--no-ff`
+    NoFf,
+    /// `--squash`
+    Squash,
+}
+
+/// 止まっている操作 (04 §10.7.1)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitOperation {
+    /// マージ
+    Merge,
+    /// rebase (今の番号、全体の数)
+    Rebase(u32, u32),
+    /// cherry-pick
+    CherryPick,
+    /// revert
+    Revert,
+}
+
+/// ブランチ (04 §10.7.2)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBranch {
+    /// 名前
+    pub name: String,
+    /// remote のブランチなら remote の名前
+    pub remote: Option<String>,
+    /// 今のブランチか
+    pub current: bool,
+    /// upstream との差
+    pub ahead_behind: Option<(u32, u32)>,
+    /// 最後のコミットの時刻
+    pub date: String,
+    /// 最後のコミットの件名
+    pub subject: String,
+}
+
+/// stash。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitStash {
+    /// 名前 (`stash@{0}`)
+    pub name: String,
+    /// 時刻
+    pub date: String,
+    /// メッセージ
+    pub message: String,
+}
+
+/// コミットの中身。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitInfo {
+    /// ハッシュ
+    pub hash: String,
+    /// 作者
+    pub author: String,
+    /// 時刻
+    pub date: String,
+    /// 親
+    pub parents: Vec<String>,
+    /// メッセージ
+    pub message: String,
+    /// 変更したファイル (種類の1文字、絶対パス)
+    pub files: Vec<(char, PathBuf)>,
+}
+
+/// v0.6 の Git の操作の結果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitReply {
+    /// 終わった (git の出力の最後の行たち)
+    Done(String),
+    /// ブランチの一覧
+    Branches(Vec<GitBranch>),
+    /// stash の一覧
+    Stashes(Vec<GitStash>),
+    /// コミットの中身
+    Commit(Box<GitCommitInfo>),
+    /// 2つの版の内容 (なければ空)
+    Texts(Text, Text),
+    /// パスの一覧
+    Paths(Vec<PathBuf>),
+    /// メッセージ (と、HEAD が upstream にあるか)
+    Message(String, bool),
+    /// はい、いいえ
+    Bool(bool),
 }
 
 /// Git のリポジトリの場所 (04 §10.1)。
@@ -653,6 +913,10 @@ pub struct GitInfo {
     pub staged: Vec<GitChange>,
     /// ステージしていない変更 (未追跡を含む。パスの順)
     pub unstaged: Vec<GitChange>,
+    /// 止まっている操作 (v0.6。04 §10.7.1)
+    pub operation: Option<GitOperation>,
+    /// 競合のうち、片側か両側がファイルを消したもの (v0.6)
+    pub conflict_deleted: Vec<PathBuf>,
 }
 
 /// Git の操作の失敗 (04 §10.3)。
@@ -672,6 +936,14 @@ pub enum GitError {
     Cancelled,
     /// 文字コードで表せない文字がある
     Unencodable,
+    /// 手元の変更が切り替え先などとぶつかる (v0.6)
+    LocalChanges,
+    /// 競合で止まった (v0.6)
+    Conflicts,
+    /// 手元と remote が分かれている (v0.6)
+    Diverged,
+    /// マージしていないブランチ (v0.6)
+    NotMerged,
     /// その他
     Other(String),
 }
@@ -1340,6 +1612,8 @@ pub enum JobOutcome {
     /// ステージ、取り消し、コミット、fetch、push の結果 (コミットなら短いハッシュ、
     /// fetch と push なら git の出力の最後の行)
     GitDone(Result<Option<String>, GitError>),
+    /// v0.6 の Git の操作の結果
+    GitRan(Result<GitReply, GitError>),
     /// 更新を調べた結果 (`Ok(None)` は最新か、起動のときの確認を飛ばした。v0.5)
     UpdateChecked(Result<Option<UpdateFound>, Message>),
     /// 更新の進み具合 (落とした量、全体の量)

@@ -629,7 +629,7 @@ impl Core {
     }
 
     /// 選んでいる行のパスと、フォルダか。
-    fn tree_selected(&self) -> Option<(PathBuf, bool)> {
+    pub(crate) fn tree_selected(&self) -> Option<(PathBuf, bool)> {
         let t = self.tree.as_ref()?;
         let rows = t.rows();
         let r = &rows[t.selected_index(&rows)?];

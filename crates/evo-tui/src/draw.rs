@@ -339,6 +339,10 @@ fn style_name(d: &Decoration) -> Option<std::borrow::Cow<'_, str>> {
 fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style {
     let mut s = Style::default();
     for d in line {
+        // 競合の塊の行 (v0.6。ADR-0076)
+        if matches!(d, Decoration::Named(_)) {
+            themed(theme, d, &mut s);
+        }
         if let Decoration::DiffLine(k) = d {
             s.fg = match k {
                 DiffKind::Added => Color::Green,

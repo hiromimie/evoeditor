@@ -15,6 +15,8 @@ impl Core {
     pub(crate) fn on_doc_loaded(&mut self, doc: DocId, long: bool, env: &Env<'_>) {
         // Git の変更行 (04 §10.2)。変更の一覧から開いたら index との差分も開く
         self.git_refresh_doc(doc);
+        // 競合の印 (v0.6。ADR-0076)
+        self.conflict_refresh(doc);
         if std::mem::take(&mut self.main_mut().pending_git_diff) {
             self.git_diff_doc(doc);
         }
@@ -60,6 +62,7 @@ impl Core {
         self.map_matches(cs, env);
         self.schedule_diff_refresh(doc, env);
         self.git_after_change(doc, cs, env);
+        self.conflict_refresh(doc);
         self.lsp_after_change(doc, cs);
         self.schedule_swap(env);
     }

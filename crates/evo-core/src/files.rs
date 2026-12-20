@@ -499,6 +499,9 @@ impl Core {
                 self.close_pane(Some(p), env);
                 return;
             }
+            Some(AfterSave::GitPending) => {
+                self.git_pending_check();
+            }
             None => {}
         }
         if let Some(q) = self.main_mut().save_queued.take() {
@@ -513,6 +516,7 @@ impl Core {
         }
         d.saving = None;
         d.save_queued = None;
+        self.git_pending_cancel();
         let name = self
             .main()
             .last_save

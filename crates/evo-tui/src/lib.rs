@@ -228,6 +228,27 @@ impl Frontend {
         {
             return Vec::new();
         }
+        // 状態表示のブランチの名前を押したら、ブランチの一覧を開く (v0.6。05 §2.8.1)
+        if row == self.layout.status_row {
+            if kind == MouseKind::Press && button == MouseButton::Left {
+                let branch = shell.status.iter().find_map(|it| match it {
+                    evo_ui::StatusItem::Branch(b) => Some(
+                        self.tr
+                            .tr(&evo_ui::Message::new("tui-status-branch").arg("name", b.as_str())),
+                    ),
+                    _ => None,
+                });
+                if let Some(text) = branch
+                    && hit_text(scr, row, col, &text)
+                {
+                    return vec![Event::Command(evo_ui::CommandRequest::user(
+                        "git.branches",
+                        evo_ui::Invoker::Palette,
+                    ))];
+                }
+            }
+            return Vec::new();
+        }
         let kind = match kind {
             MouseKind::Press => PointerKind::Press,
             MouseKind::Drag => PointerKind::Drag,
@@ -546,4 +567,23 @@ impl Tui {
             term.write_all(out.as_bytes())?;
         }
     }
+}
+
+/// 画面の行 `row` の列 `col` が、文字列 `text` を描いたところに当たるか。
+fn hit_text(scr: &screen::Screen, row: u16, col: u16, text: &str) -> bool {
+    for x0 in 0..=col {
+        let mut s = String::new();
+        let mut x = x0;
+        while s.len() < text.len() {
+            let Some(c) = scr.cell(x, row) else {
+                break;
+            };
+            s.push_str(&c.text);
+            x += 1;
+        }
+        if s == text && col < x {
+            return true;
+        }
+    }
+    false
 }

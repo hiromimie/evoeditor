@@ -77,6 +77,7 @@ version = 1
 
 [git]
 # path = ""                 # git の場所 (空なら PATH から探す) / path to git (empty: search PATH)
+# pull_divergent = "ask"     # pull で分かれたとき: "ask"、"merge"、"rebase" / when pull diverges
 
 [update]
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
@@ -373,6 +374,15 @@ const KEYS: &[KeyDef] = &[
     def("tree.exclude", Place::User, false, strings!(tree_exclude)),
     def("git.path", Place::UserOnly, false, |s, v| {
         v.as_str().map(|p| s.git_path = p.to_string()).is_some()
+    }),
+    def("git.pull_divergent", Place::User, false, |s, v| {
+        match v.as_str() {
+            Some(m @ ("ask" | "merge" | "rebase")) => {
+                s.git_pull_divergent = m.to_owned();
+                true
+            }
+            _ => false,
+        }
     }),
     def(
         "lsp.auto_completion",

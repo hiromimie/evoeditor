@@ -604,7 +604,7 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。既定�
 | 競合の塊を選ぶ | なし | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
 | 次の競合、前の競合 | F7、Shift+F7 | `conflict.next`、`conflict.previous` | 文脈 `conflict` (競合の塊がある文書だけ。割り当てがなければ `editor` で解決する) |
 | ファイル全体を片側に、比べる | なし | `git.take_ours_file`、`git.take_theirs_file`、`git.compare_conflict` | 変更の一覧の競合の行 |
-| stash、一覧、適用、取り出し | なし (一覧で Enter、Delete) | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes` |
+| stash、一覧、適用、取り出し | なし (一覧で Enter、Delete) | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes`。Enter は `git.stash_show` (中身のタブ。パレットには出さない) |
 | 変更を捨てる | なし | `git.discard`、`git.discard_all` | |
 | amend、強制の push | なし | `git.commit_amend`、`git.push_force` | |
 | 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1 |

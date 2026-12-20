@@ -362,17 +362,16 @@ fn branches_switch_rename_delete() {
 
 #[test]
 fn switch_refuses_conflicting_local_changes() {
-    let Some(r) = repo("switch-local") else { return };
+    let Some(r) = repo("switch-local") else {
+        return;
+    };
     first_commit(&r);
     r.g.branch_create(&r.dir, "other", None, true).unwrap();
     write(&r.dir, "a.txt", "changed on other\n");
     git(&r.dir, &["commit", "-q", "-am", "other"]);
     r.g.switch(&r.dir, "main", false).unwrap();
     write(&r.dir, "a.txt", "local edit\n");
-    assert_eq!(
-        r.g.switch(&r.dir, "other", false),
-        Err(Error::LocalChanges)
-    );
+    assert_eq!(r.g.switch(&r.dir, "other", false), Err(Error::LocalChanges));
     r.g.stash_push(&r.dir, "keep", false).unwrap();
     let st = r.g.stashes(&r.dir).unwrap();
     assert_eq!(st.len(), 1);
@@ -472,7 +471,8 @@ fn stage_all_clean_list_amend_and_show() {
     assert_eq!(info.files, vec![('A', a.clone())]);
     // 作業ツリーの変更を捨てる
     write(&r.dir, "a.txt", "changed\n");
-    r.g.discard(&r.dir, std::slice::from_ref(&a), false).unwrap();
+    r.g.discard(&r.dir, std::slice::from_ref(&a), false)
+        .unwrap();
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "one\ntwo\nthree\n");
     r.g.untrack(&r.dir, &a).unwrap();
     assert!(!r.g.is_tracked(&r.dir, &a));
@@ -486,13 +486,35 @@ fn pull_fast_forward_and_diverged() {
     let _ = std::fs::remove_dir_all(&bare);
     let _ = std::fs::remove_dir_all(&other);
     let ok = |args: &[&str]| {
-        assert!(Command::new("git").args(args).output().unwrap().status.success());
+        assert!(
+            Command::new("git")
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
     };
-    ok(&["init", "-q", "--bare", "-b", "main", &bare.to_string_lossy()]);
+    ok(&[
+        "init",
+        "-q",
+        "--bare",
+        "-b",
+        "main",
+        &bare.to_string_lossy(),
+    ]);
     first_commit(&r);
-    git(&r.dir, &["remote", "add", "origin", &bare.to_string_lossy()]);
+    git(
+        &r.dir,
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
     git(&r.dir, &["push", "-q", "-u", "origin", "main"]);
-    ok(&["clone", "-q", &bare.to_string_lossy(), &other.to_string_lossy()]);
+    ok(&[
+        "clone",
+        "-q",
+        &bare.to_string_lossy(),
+        &other.to_string_lossy(),
+    ]);
     for (k, v) in [
         ("user.name", "O"),
         ("user.email", "o@example.invalid"),
@@ -506,7 +528,8 @@ fn pull_fast_forward_and_diverged() {
     git(&other, &["push", "-q"]);
     let cancel = AtomicBool::new(false);
     let mut p = |_s: String| {};
-    r.g.pull(&r.dir, PullMode::Default, &mut p, &cancel).unwrap();
+    r.g.pull(&r.dir, PullMode::Default, &mut p, &cancel)
+        .unwrap();
     assert!(r.dir.join("o.txt").exists());
     // 分かれると、設定がなければ断る。rebase を選べば通る
     write(&other, "o.txt", "o2\n");
@@ -515,7 +538,8 @@ fn pull_fast_forward_and_diverged() {
     write(&r.dir, "mine.txt", "m\n");
     git(&r.dir, &["add", "."]);
     git(&r.dir, &["commit", "-q", "-m", "mine"]);
-    if r.g.config_get(&r.dir, "pull.rebase").is_none() && r.g.config_get(&r.dir, "pull.ff").is_none()
+    if r.g.config_get(&r.dir, "pull.rebase").is_none()
+        && r.g.config_get(&r.dir, "pull.ff").is_none()
     {
         assert_eq!(
             r.g.pull(&r.dir, PullMode::Default, &mut p, &cancel),
@@ -524,7 +548,7 @@ fn pull_fast_forward_and_diverged() {
     }
     r.g.pull(&r.dir, PullMode::Rebase, &mut p, &cancel).unwrap();
     assert_eq!(r.g.status(&r.dir).unwrap().ahead_behind, Some((1, 0)));
-    assert!(r.g.head_pushed(&r.dir) == false);
+    assert!(!r.g.head_pushed(&r.dir));
     // remote のブランチを消す
     git(&r.dir, &["push", "-q", "origin", "main:gone"]);
     r.g.remote_branch_delete(&r.dir, "origin", "gone", &mut p, &cancel)

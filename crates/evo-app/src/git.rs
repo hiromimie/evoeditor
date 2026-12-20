@@ -5,8 +5,9 @@ use std::sync::atomic::AtomicBool;
 
 use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
 use evo_core::jobs::{
-    DiffResult, GitChange, GitChangeKind, GitError, GitHead, GitInfo, GitMissing, GitRepo,
-    JobOutcome,
+    DiffResult, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError, GitHead,
+    GitInfo, GitMergeMode, GitMissing, GitOperation, GitPullMode, GitReply, GitRepo, GitStash,
+    HistoryLimits, JobOutcome,
 };
 use evo_text::Text;
 use evo_ui::Message;
@@ -57,6 +58,8 @@ pub fn status(git: &Git, workdir: &Path) -> Result<GitInfo, String> {
         ahead_behind: st.ahead_behind,
         staged: changes(st.staged),
         unstaged: changes(st.unstaged),
+        operation: Git::operation(&git_dir_of(workdir)).map(operation),
+        conflict_deleted: st.conflict_deleted,
     })
 }
 
@@ -91,6 +94,10 @@ fn error(e: evo_vcs::Error) -> GitError {
         evo_vcs::Error::NoUpstream(b) => GitError::NoUpstream(b),
         evo_vcs::Error::NoBranch => GitError::NoBranch,
         evo_vcs::Error::Cancelled => GitError::Cancelled,
+        evo_vcs::Error::LocalChanges => GitError::LocalChanges,
+        evo_vcs::Error::Conflicts => GitError::Conflicts,
+        evo_vcs::Error::Diverged => GitError::Diverged,
+        evo_vcs::Error::NotMerged => GitError::NotMerged,
         other => GitError::Other(other.to_string()),
     }
 }
@@ -125,8 +132,15 @@ pub fn stage_text(
 }
 
 /// index の内容でコミットする (`verify` が偽ならフックを飛ばす)。
-pub fn commit(git: &Git, workdir: &Path, message: &str, verify: bool) -> Result<String, GitError> {
-    git.commit(workdir, message, verify).map_err(error)
+pub fn commit(
+    git: &Git,
+    workdir: &Path,
+    message: &str,
+    verify: bool,
+    amend: bool,
+) -> Result<String, GitError> {
+    git.commit_with(workdir, message, verify, amend)
+        .map_err(error)
 }
 
 /// fetch する。
@@ -213,6 +227,299 @@ pub fn diff(
         left,
         right,
     }))
+}
+
+/// `.git` のフォルダ (`.git` がファイルなら、その中の `gitdir:` の先)。
+fn git_dir_of(workdir: &Path) -> std::path::PathBuf {
+    let dot = workdir.join(".git");
+    if let Ok(s) = std::fs::read_to_string(&dot)
+        && let Some(rest) = s.trim().strip_prefix("gitdir:")
+    {
+        let p = std::path::PathBuf::from(rest.trim());
+        return if p.is_absolute() { p } else { workdir.join(p) };
+    }
+    dot
+}
+
+fn operation(op: evo_vcs::Operation) -> GitOperation {
+    match op {
+        evo_vcs::Operation::Merge => GitOperation::Merge,
+        evo_vcs::Operation::Rebase(a, b) => GitOperation::Rebase(a, b),
+        evo_vcs::Operation::CherryPick => GitOperation::CherryPick,
+        evo_vcs::Operation::Revert => GitOperation::Revert,
+    }
+}
+
+fn vcs_operation(op: GitOperation) -> evo_vcs::Operation {
+    match op {
+        GitOperation::Merge => evo_vcs::Operation::Merge,
+        GitOperation::Rebase(a, b) => evo_vcs::Operation::Rebase(a, b),
+        GitOperation::CherryPick => evo_vcs::Operation::CherryPick,
+        GitOperation::Revert => evo_vcs::Operation::Revert,
+    }
+}
+
+/// 遠くと通信する操作か (進み具合を出し、GitHub の資格情報を渡す。04 §10.7.1)。
+pub fn is_remote(cmd: &GitCmd) -> bool {
+    matches!(
+        cmd,
+        GitCmd::Pull(_) | GitCmd::PushForce | GitCmd::RemoteBranchDelete { .. }
+    )
+}
+
+/// ローカルの履歴に写す (捨てる前。ADR-0075)。写せなくても続ける。
+fn keep_history(env: &crate::jobs::JobEnv, path: &Path, limits: Option<HistoryLimits>) {
+    if let Some(l) = limits
+        && env.fs.exists(path)
+    {
+        let _ = crate::history::keep(
+            env.fs.as_ref(),
+            &env.history,
+            path,
+            l,
+            crate::history::now_ms(),
+        );
+    }
+}
+
+/// ファイルを丸ごと読む。
+fn read_all(fs: &dyn evo_platform::FileSystem, path: &Path) -> Option<Vec<u8>> {
+    let mut h = fs.open_read(path).ok()?;
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match h.read(&mut buf) {
+            Ok(0) => return Some(out),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(_) => return None,
+        }
+    }
+}
+
+/// `.gitignore` の末尾に1行足す (改行は今のファイルに合わせる)。
+fn append_ignore(
+    fs: &dyn evo_platform::FileSystem,
+    workdir: &Path,
+    line: &str,
+) -> Result<(), String> {
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(());
+    }
+    let path = workdir.join(".gitignore");
+    let old = if fs.exists(&path) {
+        read_all(fs, &path).ok_or_else(|| "cannot read .gitignore".to_string())?
+    } else {
+        Vec::new()
+    };
+    let eol: &[u8] = if old.windows(2).any(|w| w == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    // もう同じ行があれば足さない
+    if String::from_utf8_lossy(&old)
+        .lines()
+        .any(|l| l.trim() == line)
+    {
+        return Ok(());
+    }
+    let mut new = old.clone();
+    if !new.is_empty() && !new.ends_with(b"\n") {
+        new.extend_from_slice(eol);
+    }
+    new.extend_from_slice(line.as_bytes());
+    new.extend_from_slice(eol);
+    let mut h = fs.open_write(&path).map_err(|e| e.to_string())?;
+    h.write_all(&new).map_err(|e| e.to_string())?;
+    h.truncate_here().map_err(|e| e.to_string())?;
+    h.flush().map_err(|e| e.to_string())
+}
+
+/// v0.6 の Git の操作 (04 §10.7)。
+pub fn run(
+    env: &crate::jobs::JobEnv,
+    git: &Git,
+    workdir: &Path,
+    git_dir: &Path,
+    cmd: &GitCmd,
+    progress: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<GitReply, GitError> {
+    let done = |r: evo_vcs::Result<String>| r.map(GitReply::Done).map_err(error);
+    match cmd {
+        GitCmd::Branches => git
+            .branches(workdir)
+            .map(|v| {
+                GitReply::Branches(
+                    v.into_iter()
+                        .map(|b| GitBranch {
+                            name: b.name,
+                            remote: b.remote,
+                            current: b.current,
+                            ahead_behind: b.ahead_behind,
+                            date: b.date,
+                            subject: b.subject,
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(error),
+        GitCmd::BranchCreate { name, start } => {
+            done(git.branch_create(workdir, name, start.as_deref(), true))
+        }
+        GitCmd::Switch {
+            name,
+            remote,
+            stash,
+        } => {
+            if *stash {
+                git.stash_push(workdir, &format!("evoeditor: switch to {name}"), false)
+                    .map_err(error)?;
+            }
+            done(git.switch(workdir, name, *remote))
+        }
+        GitCmd::BranchRename { old, new } => done(git.branch_rename(workdir, old, new)),
+        GitCmd::BranchDelete { name, force } => done(git.branch_delete(workdir, name, *force)),
+        GitCmd::RemoteBranchDelete { remote, branch } => {
+            done(git.remote_branch_delete(workdir, remote, branch, progress, cancel))
+        }
+        GitCmd::Pull(mode) => {
+            let m = match mode {
+                GitPullMode::Default => evo_vcs::PullMode::Default,
+                GitPullMode::Merge => evo_vcs::PullMode::Merge,
+                GitPullMode::Rebase => evo_vcs::PullMode::Rebase,
+            };
+            done(git.pull(workdir, m, progress, cancel))
+        }
+        GitCmd::PushForce => done(git.push_force(workdir, progress, cancel)),
+        GitCmd::Merge { branch, mode } => {
+            let m = match mode {
+                GitMergeMode::Default => evo_vcs::MergeMode::Default,
+                GitMergeMode::NoFf => evo_vcs::MergeMode::NoFf,
+                GitMergeMode::Squash => evo_vcs::MergeMode::Squash,
+            };
+            done(git.merge(workdir, branch, m))
+        }
+        GitCmd::Continue(op) => done(git.op_continue(workdir, vcs_operation(*op))),
+        GitCmd::Abort(op) => done(git.op_abort(workdir, vcs_operation(*op))),
+        GitCmd::Skip(op) => done(git.op_skip(workdir, vcs_operation(*op))),
+        GitCmd::StashPush { message, untracked } => {
+            done(git.stash_push(workdir, message, *untracked))
+        }
+        GitCmd::Stashes => git
+            .stashes(workdir)
+            .map(|v| {
+                GitReply::Stashes(
+                    v.into_iter()
+                        .map(|s| GitStash {
+                            name: s.name,
+                            date: s.date,
+                            message: s.message,
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(error),
+        GitCmd::StashApply { name, pop } => done(git.stash_apply(workdir, name, *pop)),
+        GitCmd::StashDrop(name) => done(git.stash_drop(workdir, name)),
+        GitCmd::Discard {
+            paths,
+            staged,
+            untracked,
+            history,
+        } => {
+            for p in paths.iter().chain(untracked) {
+                keep_history(env, p, *history);
+            }
+            let out = git.discard(workdir, paths, *staged).map_err(error)?;
+            let mut failed = Vec::new();
+            for p in untracked {
+                if env.fs.trash(p).is_err() {
+                    failed.push(p.display().to_string());
+                }
+            }
+            if failed.is_empty() {
+                Ok(GitReply::Done(out))
+            } else {
+                Err(GitError::Other(format!(
+                    "not moved to trash: {}",
+                    failed.join(", ")
+                )))
+            }
+        }
+        GitCmd::Untracked => git.untracked(workdir).map(GitReply::Paths).map_err(error),
+        GitCmd::Clean { paths, remove } => {
+            let mut left = Vec::new();
+            for p in paths {
+                let r = if *remove {
+                    env.fs.remove_all(p)
+                } else if env.fs.can_trash(p) {
+                    env.fs.trash(p)
+                } else {
+                    left.push(p.clone());
+                    continue;
+                };
+                if r.is_err() {
+                    left.push(p.clone());
+                }
+            }
+            Ok(GitReply::Paths(left))
+        }
+        GitCmd::StageAll => done(git.stage_all(workdir)),
+        GitCmd::UnstageAll => done(git.unstage_all(workdir)),
+        GitCmd::HeadMessage => git
+            .head_message(workdir)
+            .map(|m| GitReply::Message(m, git.head_pushed(workdir)))
+            .map_err(error),
+        GitCmd::GitFileMessage(name) => Ok(GitReply::Message(
+            Git::git_file_message(git_dir, name).unwrap_or_default(),
+            false,
+        )),
+        GitCmd::ShowCommit(rev) => git
+            .show_commit(workdir, rev)
+            .map(|c| {
+                GitReply::Commit(Box::new(GitCommitInfo {
+                    hash: c.hash,
+                    author: c.author,
+                    date: c.date,
+                    parents: c.parents,
+                    message: c.message,
+                    files: c.files,
+                }))
+            })
+            .map_err(error),
+        GitCmd::Blobs {
+            path,
+            left,
+            right,
+            encoding,
+        } => {
+            let read = |rev: &str| -> Result<Text, GitError> {
+                let b = git.blob_at(workdir, rev, path).map_err(error)?;
+                Ok(b.map(|b| decode(&b, *encoding)).unwrap_or_default())
+            };
+            Ok(GitReply::Texts(read(left)?, read(right)?))
+        }
+        GitCmd::TakeSide {
+            path,
+            ours,
+            history,
+        } => {
+            keep_history(env, path, *history);
+            done(git.checkout_side(workdir, path, *ours))
+        }
+        GitCmd::Resolve { path, keep } => done(git.resolve(workdir, path, *keep)),
+        GitCmd::SetUpstream(upstream) => done(git.set_upstream(workdir, upstream)),
+        GitCmd::Ignore { line, untrack } => {
+            append_ignore(env.fs.as_ref(), workdir, line).map_err(GitError::Other)?;
+            if let Some(p) = untrack {
+                git.untrack(workdir, p).map_err(error)?;
+            }
+            Ok(GitReply::Done(String::new()))
+        }
+        GitCmd::IsTracked(p) => Ok(GitReply::Bool(git.is_tracked(workdir, p))),
+    }
 }
 
 #[cfg(test)]

@@ -633,7 +633,7 @@ fn menu_and_help_are_generated_from_registry() {
     h.key(KeyCode::F(10), Modifiers::NONE);
     let shell = h.core.shell();
     let menu = shell.menu.expect("メニュー");
-    assert_eq!(menu.groups.len(), 5);
+    assert_eq!(menu.groups.len(), 6);
     let save = menu.groups[0]
         .items
         .iter()
@@ -1510,6 +1510,8 @@ fn git_marks_branch_and_watch() {
             ahead_behind: Some((2, 0)),
             staged: vec![],
             unstaged: vec![],
+            operation: None,
+            conflict_deleted: vec![],
         })),
     );
     let status = h.core.shell().status;
