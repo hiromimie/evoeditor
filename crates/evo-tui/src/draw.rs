@@ -1263,6 +1263,15 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
         scr.put_str(x0 + 1, y, label, st, x0 + box_w);
         scr.put_str(x0 + box_w - kw - 1, y, key, st, x0 + box_w);
     }
+    let shown = items.len().min(max_rows);
+    scroll_marks(
+        scr,
+        (x0 + box_w).saturating_sub(1),
+        first,
+        shown,
+        items.len(),
+        item,
+    );
     scr.cursor = CursorState::Hidden;
 }
 
@@ -1336,7 +1345,13 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         let cat = if file {
             String::new()
         } else {
-            format!("{}: ", tr.tr(&item.category))
+            let c = format!("{}: ", tr.tr(&item.category));
+            // 名前がもう分類で始まっていれば重ねない (「Git: Git: …」にしない)
+            if tr.tr(&item.label).starts_with(&c) {
+                String::new()
+            } else {
+                c
+            }
         };
         let x = scr.put_str(
             x0 + 1,
@@ -1371,6 +1386,21 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             }
         }
         scr.put_str(x1.saturating_sub(kw + 1), y, &key, st, x1);
+    }
+    let shown = p.items.len().min(max_rows);
+    scroll_marks(scr, x1.saturating_sub(1), first, shown, p.items.len(), hint);
+}
+
+/// 一覧の上下に続きがあれば、右端に ▲ と ▼ を出す (メニューとパレット)。
+fn scroll_marks(scr: &mut Screen, x: u16, first: usize, shown: usize, total: usize, st: Style) {
+    if shown == 0 {
+        return;
+    }
+    if first > 0 {
+        scr.put_str(x, 1, "▲", st, x + 1);
+    }
+    if first + shown < total {
+        scr.put_str(x, shown as u16, "▼", st, x + 1);
     }
 }
 

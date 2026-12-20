@@ -479,6 +479,7 @@ notice-diff-no-document = 比べられる、ほかの開いているファイル
 cmd-workspace-trust = このフォルダを信頼する
 cmd-workspace-untrust = このフォルダの信頼をやめる
 category-workspace = ワークスペース
+category-settings = 設定
 tui-status-restricted = 制限モード
 tui-status-branch = git:{ $name }
 notice-trust-added = 「{ $path }」を信頼しました。

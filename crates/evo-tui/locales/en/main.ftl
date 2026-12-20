@@ -479,6 +479,7 @@ notice-diff-no-document = There is no other open file to compare with
 cmd-workspace-trust = Trust This Folder
 cmd-workspace-untrust = Stop Trusting This Folder
 category-workspace = Workspace
+category-settings = Settings
 tui-status-restricted = Restricted Mode
 tui-status-branch = git:{ $name }
 notice-trust-added = Now trusting "{ $path }".
