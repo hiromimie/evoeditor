@@ -876,6 +876,10 @@ fn go_to_file_finds_and_opens() {
     h.pump();
     assert!(h.row(13).contains("main.rs"), "{}", h.all());
     assert!(h.all().contains("fn main() {}"), "{}", h.all());
+    // 開いた後はツリーではなく文書に文字が入る
+    h.typ("X");
+    assert!(h.all().contains("Xfn main() {}"), "{}", h.all());
+    h.key(Key::Char('z'), ctrl);
     // フォルダの名前でも絞れる。もう一度 Ctrl+P で閉じる
     h.key(Key::Char('p'), ctrl);
     h.pump();

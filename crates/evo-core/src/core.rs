@@ -825,6 +825,15 @@ impl Core {
         {
             k.code = evo_ui::KeyCode::Char(h);
         }
+        // 日本語入力で確定した文字は、普通の文字のキーとして届く (ADR-0078)
+        if let evo_ui::KeyCode::Char(c) = k.code
+            && !c.is_ascii()
+            && !k.mods.ctrl
+            && !k.mods.alt
+        {
+            self.info("notice-key-prefix-ime");
+            return;
+        }
         let contexts = self.key_contexts(ctx, &evo_ui::KeyEvent::new(first.code, first.mods));
         let second = KeyChord::from_event(&k);
         let mut tries = vec![second];

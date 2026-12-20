@@ -695,6 +695,11 @@ fn key_prefix_and_portable_keys() {
     assert!(format!("{out:?}").contains("notice-key-unbound"));
     // 文字は入らない
     assert_eq!(h.text(), "");
+    // 日本語入力で確定した文字が届いたら、日本語入力の案内を出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('が'), Modifiers::NONE);
+    assert!(format!("{out:?}").contains("notice-key-prefix-ime"));
+    assert_eq!(h.text(), "");
     // Ctrl+K M でメニュー、頭文字 G で Git の見出しへ
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
     h.key(KeyCode::Char('m'), Modifiers::NONE);

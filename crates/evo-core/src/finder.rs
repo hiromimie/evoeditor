@@ -340,6 +340,8 @@ impl Core {
         self.finder_recent.retain(|r| *r != path);
         self.finder_recent.insert(0, path.clone());
         self.finder_recent.truncate(50);
+        // ツリーにフォーカスがあっても、開いた文書へ移す
+        self.tree_unfocus();
         self.request_open(path, None, false, env);
         if let Some((line, col)) = split_goto(&p.query).1 {
             let at = (line - 1, col.map(|c| c - 1));
