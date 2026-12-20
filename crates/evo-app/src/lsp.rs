@@ -1,0 +1,935 @@
+//! 言語サーバーの係 (v0.5。04 §11、ADR-0068)。
+//!
+//! 1本のスレッドが、Core からの依頼と言語サーバーから届いたものを順に処理する。
+//! 言語サーバーは、1つの言語と1つの根ごとに1つ起こす。結果は `ServiceEvent::Lsp` で返す。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use evo_core::jobs::{
+    CompletionItem, Diag, DocId, LspAnswer, LspEvent, LspFileEdit, LspLocation, LspOpen, LspQuery,
+    LspRequest, LspServerInfo, LspServerState, LspTextEdit, ServiceEvent,
+};
+use evo_lsp::protocol::{self, ServerCaps, Severity, SyncKind};
+use evo_lsp::{Connection, Incoming, servers, uri};
+use evo_platform::{FileSystem, ProcessCommand, ProcessSpawner};
+use evo_text::Text;
+use evo_ui::DiagSeverity;
+use serde_json::{Value, json};
+
+/// 起こし直す上限 (この間にこの回数まで。04 §11.1)。
+const CRASH_WINDOW: Duration = Duration::from_secs(180);
+const CRASH_LIMIT: usize = 3;
+/// 終えるときに待つ時間。
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
+
+/// 実行ファイルを探す関数 (名前か絶対パスから)。試験では差し替える。
+pub type Resolver = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+/// PATH から探す。
+pub fn path_resolver() -> Resolver {
+    Arc::new(|name: &str| {
+        evo_platform::find_program(
+            std::ffi::OsStr::new(name),
+            std::env::var_os("PATH").as_deref(),
+        )
+    })
+}
+
+enum Msg {
+    Req(LspRequest),
+    /// 言語サーバーの番号、起こした回の番号、届いたもの
+    Incoming(u64, u64, Incoming),
+}
+
+/// 係への窓口。捨てると言語サーバーを終える。
+pub struct LspHandle {
+    tx: Sender<Msg>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for LspHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LspHandle").finish_non_exhaustive()
+    }
+}
+
+impl LspHandle {
+    /// 係のスレッドを起こす。
+    pub fn spawn(
+        spawner: Arc<dyn ProcessSpawner>,
+        resolve: Resolver,
+        fs: Arc<dyn FileSystem>,
+        out: Sender<ServiceEvent>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        let (tx, rx) = channel();
+        let tx2 = tx.clone();
+        let thread = std::thread::Builder::new()
+            .name("evo-lsp".into())
+            .spawn(move || {
+                let mut m = Manager {
+                    spawner,
+                    resolve,
+                    fs,
+                    out,
+                    wake,
+                    me: tx2,
+                    servers: HashMap::new(),
+                    docs: HashMap::new(),
+                    next_server: 1,
+                    pending: Vec::new(),
+                };
+                m.run(&rx);
+            })
+            .ok();
+        Self { tx, thread }
+    }
+
+    /// 依頼を渡す。
+    pub fn send(&self, req: LspRequest) {
+        let _ = self.tx.send(Msg::Req(req));
+    }
+}
+
+impl Drop for LspHandle {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Msg::Req(LspRequest::Shutdown));
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct Server {
+    language: String,
+    root: PathBuf,
+    program: PathBuf,
+    args: Vec<String>,
+    init_options: Option<Value>,
+    conn: Option<Connection>,
+    init_id: Option<i64>,
+    caps: Option<ServerCaps>,
+    state: LspServerState,
+    crashes: Vec<Instant>,
+    crash_count: u32,
+    /// 止めている (落ちたと数えない)
+    stopping: bool,
+    /// 起こした回の番号
+    generation: u64,
+}
+
+struct DocEntry {
+    server: u64,
+    uri: String,
+    language: &'static str,
+    version: u64,
+    text: Text,
+    opened: bool,
+}
+
+/// 答えを待っている問い合わせ。
+struct Pending {
+    server: u64,
+    rpc: i64,
+    query: u64,
+    kind: LspQuery,
+    /// 尋ねた位置
+    pos: usize,
+    /// 尋ねたときの本文
+    text: Text,
+}
+
+struct Manager {
+    spawner: Arc<dyn ProcessSpawner>,
+    resolve: Resolver,
+    fs: Arc<dyn FileSystem>,
+    out: Sender<ServiceEvent>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    me: Sender<Msg>,
+    servers: HashMap<u64, Server>,
+    docs: HashMap<DocId, DocEntry>,
+    next_server: u64,
+    pending: Vec<Pending>,
+}
+
+fn severity(s: Severity) -> DiagSeverity {
+    match s {
+        Severity::Error => DiagSeverity::Error,
+        Severity::Warning => DiagSeverity::Warning,
+        Severity::Info | Severity::Hint => DiagSeverity::Info,
+    }
+}
+
+impl Manager {
+    fn run(&mut self, rx: &Receiver<Msg>) {
+        while let Ok(m) = rx.recv() {
+            match m {
+                Msg::Req(LspRequest::Shutdown) => {
+                    self.shutdown_all();
+                    return;
+                }
+                Msg::Req(r) => self.request(r),
+                Msg::Incoming(id, generation, i) => {
+                    // 前に起こした回の知らせは捨てる (起こし直した後に届く `Exited` など)
+                    if self
+                        .servers
+                        .get(&id)
+                        .is_some_and(|s| s.generation == generation)
+                    {
+                        self.incoming(id, i);
+                    }
+                }
+            }
+        }
+        self.shutdown_all();
+    }
+
+    fn emit(&self, e: LspEvent) {
+        let _ = self.out.send(ServiceEvent::Lsp(e));
+        (self.wake)();
+    }
+
+    fn request(&mut self, r: LspRequest) {
+        match r {
+            LspRequest::Open(o) => self.open(*o),
+            LspRequest::Change {
+                doc,
+                version,
+                text,
+                changes,
+            } => {
+                let Some(e) = self.docs.get_mut(&doc) else {
+                    return;
+                };
+                let old = std::mem::replace(&mut e.text, text);
+                e.version = version;
+                if !e.opened {
+                    return;
+                }
+                let Some(s) = self.servers.get(&e.server) else {
+                    return;
+                };
+                let (Some(conn), Some(caps)) = (&s.conn, &s.caps) else {
+                    return;
+                };
+                let v = i64::try_from(version).unwrap_or(i64::MAX);
+                let params = match caps.sync {
+                    SyncKind::None => return,
+                    SyncKind::Full => protocol::did_change_full(&e.uri, v, &e.text),
+                    SyncKind::Incremental => {
+                        protocol::did_change(&e.uri, v, &old, &changes.edits(), caps.encoding)
+                    }
+                };
+                let _ = conn.notify("textDocument/didChange", params);
+            }
+            LspRequest::Save(doc) => {
+                let Some(e) = self.docs.get(&doc).filter(|e| e.opened) else {
+                    return;
+                };
+                if let Some(s) = self.servers.get(&e.server)
+                    && let (Some(conn), Some(caps)) = (&s.conn, &s.caps)
+                    && caps.save
+                {
+                    let _ = conn.notify("textDocument/didSave", protocol::doc_only(&e.uri));
+                }
+            }
+            LspRequest::Close(doc) => {
+                let Some(e) = self.docs.remove(&doc) else {
+                    return;
+                };
+                if e.opened
+                    && let Some(s) = self.servers.get(&e.server)
+                    && let Some(conn) = &s.conn
+                {
+                    let _ = conn.notify("textDocument/didClose", protocol::doc_only(&e.uri));
+                }
+                // 文書がなくなった言語サーバーは終える
+                if !self.docs.values().any(|d| d.server == e.server)
+                    && let Some(mut s) = self.servers.remove(&e.server)
+                {
+                    stop_server(&mut s);
+                }
+            }
+            LspRequest::Status => {
+                let mut list: Vec<LspServerInfo> = self
+                    .servers
+                    .values()
+                    .map(|s| LspServerInfo {
+                        language: s.language.clone(),
+                        program: s.program.to_string_lossy().into_owned(),
+                        root: s.root.clone(),
+                        state: s.state,
+                        crashes: s.crash_count,
+                    })
+                    .collect();
+                list.sort_by(|a, b| (&a.language, &a.root).cmp(&(&b.language, &b.root)));
+                self.emit(LspEvent::Status(list));
+            }
+            LspRequest::Restart(doc) => {
+                let ids = self.server_ids(doc);
+                for id in ids {
+                    if let Some(s) = self.servers.get_mut(&id) {
+                        stop_server(s);
+                        s.crashes.clear();
+                    }
+                    self.start(id);
+                }
+            }
+            LspRequest::Stop(doc) => {
+                let ids = self.server_ids(doc);
+                for id in ids {
+                    if let Some(s) = self.servers.get_mut(&id) {
+                        stop_server(s);
+                        s.state = LspServerState::Stopped;
+                    }
+                    for e in self.docs.values_mut().filter(|e| e.server == id) {
+                        e.opened = false;
+                    }
+                    self.emit_state(id);
+                }
+            }
+            LspRequest::Shutdown => self.shutdown_all(),
+            LspRequest::Query {
+                id,
+                doc,
+                version: _,
+                pos,
+                kind,
+            } => self.query(id, doc, pos, kind),
+            LspRequest::Cancel(id) => {
+                if let Some(i) = self.pending.iter().position(|p| p.query == id) {
+                    let p = self.pending.remove(i);
+                    if let Some(c) = self.servers.get(&p.server).and_then(|s| s.conn.as_ref()) {
+                        c.cancel(p.rpc);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn answer(&self, id: u64, answer: LspAnswer) {
+        self.emit(LspEvent::Answer { id, answer });
+    }
+
+    /// 位置について尋ねる。
+    fn query(&mut self, id: u64, doc: DocId, pos: usize, kind: LspQuery) {
+        let Some(e) = self.docs.get(&doc).filter(|e| e.opened) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let Some(s) = self.servers.get(&e.server) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let (Some(conn), Some(caps)) = (&s.conn, &s.caps) else {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        };
+        let supported = match kind {
+            LspQuery::Completion { .. } => caps.completion,
+            LspQuery::Hover => caps.hover,
+            LspQuery::Definition => caps.definition,
+            LspQuery::References => caps.references,
+            LspQuery::Rename(_) => caps.rename,
+        };
+        if !supported {
+            self.answer(id, LspAnswer::Unsupported);
+            return;
+        }
+        let p = evo_lsp::pos::to_lsp(&e.text, pos, caps.encoding);
+        let mut params = protocol::position_params(&e.uri, p);
+        let method = match &kind {
+            LspQuery::Completion { trigger } => {
+                params["context"] = match trigger {
+                    Some(c) => json!({"triggerKind": 2, "triggerCharacter": c.to_string()}),
+                    None => json!({"triggerKind": 1}),
+                };
+                "textDocument/completion"
+            }
+            LspQuery::Hover => "textDocument/hover",
+            LspQuery::Definition => "textDocument/definition",
+            LspQuery::References => {
+                params["context"] = json!({"includeDeclaration": true});
+                "textDocument/references"
+            }
+            LspQuery::Rename(name) => {
+                params["newName"] = json!(name);
+                "textDocument/rename"
+            }
+        };
+        match conn.request(method, params) {
+            Ok(rpc) => self.pending.push(Pending {
+                server: e.server,
+                rpc,
+                query: id,
+                kind,
+                pos,
+                text: e.text.clone(),
+            }),
+            Err(err) => self.answer(id, LspAnswer::Failed(err.to_string())),
+        }
+    }
+
+    /// ファイルの本文 (開いている文書なら係が持つもの、なければファイルを読む)。
+    fn text_of(&self, path: &Path) -> Option<(Text, Option<(DocId, u64)>)> {
+        let u = uri::path_to_uri(path);
+        if let Some((d, e)) = self.docs.iter().find(|(_, e)| e.uri == u) {
+            return Some((e.text.clone(), Some((*d, e.version))));
+        }
+        crate::load::load_simple(self.fs.as_ref(), path, None)
+            .ok()
+            .filter(|l| l.roundtrip_error.is_none())
+            .map(|l| (l.text, None))
+    }
+
+    /// 答えを Core の形にする。
+    fn convert(&self, p: &Pending, result: &Value) -> LspAnswer {
+        let enc = self
+            .servers
+            .get(&p.server)
+            .and_then(|s| s.caps.as_ref())
+            .map_or(evo_lsp::PosEncoding::Utf16, |c| c.encoding);
+        let byte = |t: &Text, r: &evo_lsp::Range| {
+            let s = evo_lsp::pos::from_lsp(t, r.start, enc);
+            let e = evo_lsp::pos::from_lsp(t, r.end, enc).max(s);
+            s..e
+        };
+        let line_text =
+            |t: &Text, line: usize| t.slice_to_string(t.line_start(line)..t.line_end(line));
+        match &p.kind {
+            LspQuery::Completion { .. } => {
+                let (entries, incomplete) = protocol::parse_completion(result);
+                let head = word_start(&p.text, p.pos);
+                let items = entries
+                    .into_iter()
+                    .map(|c| CompletionItem {
+                        range: match &c.edit.0 {
+                            Some(r) => byte(&p.text, r),
+                            None => head.clone(),
+                        },
+                        insert: c.edit.1,
+                        extra: c
+                            .additional
+                            .iter()
+                            .map(|(r, s)| (byte(&p.text, r), s.clone()))
+                            .collect(),
+                        label: c.label,
+                        detail: c.detail,
+                        filter: c.filter,
+                    })
+                    .collect();
+                LspAnswer::Completion { items, incomplete }
+            }
+            LspQuery::Hover => LspAnswer::Hover(protocol::parse_hover(result)),
+            LspQuery::Definition | LspQuery::References => {
+                let mut out = Vec::new();
+                let mut cache: HashMap<PathBuf, Option<Text>> = HashMap::new();
+                for (u, r) in protocol::parse_locations(result) {
+                    let Some(path) = uri::uri_to_path(&u) else {
+                        continue;
+                    };
+                    let t = cache
+                        .entry(path.clone())
+                        .or_insert_with(|| self.text_of(&path).map(|x| x.0))
+                        .clone();
+                    let (line, column, preview) = match &t {
+                        Some(t) => {
+                            let b = evo_lsp::pos::from_lsp(t, r.start, enc);
+                            let line = t.line_of(b);
+                            (line, b - t.line_start(line), line_text(t, line))
+                        }
+                        None => (r.start.line as usize, 0, String::new()),
+                    };
+                    out.push(LspLocation {
+                        path,
+                        line,
+                        column,
+                        preview,
+                    });
+                }
+                LspAnswer::Locations(out)
+            }
+            LspQuery::Rename(_) => match protocol::parse_workspace_edit(result) {
+                Err(protocol::EditError::FileOperation) => {
+                    LspAnswer::Failed("file operations are not supported".into())
+                }
+                Err(protocol::EditError::Invalid) => {
+                    LspAnswer::Failed("invalid workspace edit".into())
+                }
+                Ok(files) => {
+                    let mut out = Vec::new();
+                    for (u, edits) in files {
+                        let Some(path) = uri::uri_to_path(&u) else {
+                            continue;
+                        };
+                        let Some((t, doc)) = self.text_of(&path) else {
+                            return LspAnswer::Failed(format!("cannot read {}", path.display()));
+                        };
+                        let mut list: Vec<LspTextEdit> = edits
+                            .iter()
+                            .map(|(r, s)| {
+                                let range = byte(&t, r);
+                                let line = t.line_of(range.start);
+                                LspTextEdit {
+                                    column: range.start - t.line_start(line),
+                                    old: t.slice_to_string(range.clone()),
+                                    range,
+                                    text: s.clone(),
+                                    line,
+                                    before: line_text(&t, line),
+                                    after: String::new(),
+                                }
+                            })
+                            .collect();
+                        list.sort_by_key(|e| e.range.start);
+                        if list.windows(2).any(|w| w[0].range.end > w[1].range.start) {
+                            return LspAnswer::Failed("overlapping edits".into());
+                        }
+                        fill_after(&t, &mut list);
+                        out.push(LspFileEdit {
+                            path,
+                            doc,
+                            edits: list,
+                        });
+                    }
+                    LspAnswer::Rename(out)
+                }
+            },
+        }
+    }
+
+    fn server_ids(&self, doc: Option<DocId>) -> Vec<u64> {
+        match doc {
+            Some(d) => self.docs.get(&d).map(|e| e.server).into_iter().collect(),
+            None => self.servers.keys().copied().collect(),
+        }
+    }
+
+    /// 根を決める (開いたフォルダ、なければファイルから上へ根の印を探す。04 §11.1)。
+    fn root_of(&self, o: &LspOpen) -> PathBuf {
+        if let Some(f) = &o.folder {
+            return f.clone();
+        }
+        let start = o.path.parent().unwrap_or(Path::new(""));
+        let mut dir = Some(start);
+        while let Some(d) = dir {
+            if servers::ROOT_MARKERS
+                .iter()
+                .any(|m| self.fs.exists(&d.join(m)))
+            {
+                return d.to_path_buf();
+            }
+            dir = d.parent();
+        }
+        start.to_path_buf()
+    }
+
+    fn open(&mut self, o: LspOpen) {
+        // 起動のしかた: 設定があればそれ、なければ組み込みの表の前から
+        let candidates: Vec<(String, Vec<String>)> = match &o.command {
+            Some((c, a)) => vec![(c.clone(), a.clone())],
+            None => servers::builtin(o.language)
+                .into_iter()
+                .map(|c| (c.program, c.args))
+                .collect(),
+        };
+        if candidates.is_empty() {
+            self.emit(LspEvent::Detached(o.doc));
+            return;
+        }
+        let found = candidates
+            .iter()
+            .find_map(|(p, a)| (self.resolve)(p).map(|path| (path, a.clone())));
+        let Some((program, args)) = found else {
+            self.emit(LspEvent::Missing {
+                language: o.language.to_string(),
+                program: candidates[0].0.clone(),
+            });
+            self.emit(LspEvent::Detached(o.doc));
+            return;
+        };
+        let root = self.root_of(&o);
+        let init_options = o
+            .init_options
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let existing = self
+            .servers
+            .iter()
+            .find(|(_, s)| s.language == o.language && s.root == root)
+            .map(|(id, _)| *id);
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                let id = self.next_server;
+                self.next_server += 1;
+                self.servers.insert(
+                    id,
+                    Server {
+                        language: o.language.to_string(),
+                        root,
+                        program,
+                        args,
+                        init_options,
+                        conn: None,
+                        init_id: None,
+                        caps: None,
+                        state: LspServerState::Starting,
+                        crashes: Vec::new(),
+                        crash_count: 0,
+                        stopping: false,
+                        generation: 0,
+                    },
+                );
+                id
+            }
+        };
+        self.docs.insert(
+            o.doc,
+            DocEntry {
+                server: id,
+                uri: uri::path_to_uri(&o.path),
+                language: o.language,
+                version: o.version,
+                text: o.text,
+                opened: false,
+            },
+        );
+        match self.servers.get(&id).map(|s| (s.conn.is_some(), s.state)) {
+            Some((false, LspServerState::Starting)) => self.start(id),
+            Some((true, LspServerState::Running)) => {
+                self.did_open(o.doc);
+                self.emit_state(id);
+            }
+            Some((_, state)) => self.emit(LspEvent::State {
+                docs: vec![o.doc],
+                state,
+            }),
+            None => {}
+        }
+    }
+
+    /// 言語サーバーを起こして `initialize` を送る。
+    fn start(&mut self, id: u64) {
+        let me = self.me.clone();
+        let Some(s) = self.servers.get_mut(&id) else {
+            return;
+        };
+        s.generation += 1;
+        let generation = s.generation;
+        let mut cmd = ProcessCommand::new(&s.program).cwd(&s.root);
+        for a in &s.args {
+            cmd = cmd.arg(a);
+        }
+        s.state = LspServerState::Starting;
+        s.caps = None;
+        s.stopping = false;
+        let on_message = Box::new(move |m: Incoming| {
+            let _ = me.send(Msg::Incoming(id, generation, m));
+        });
+        match Connection::start(self.spawner.as_ref(), &cmd, on_message) {
+            Ok(conn) => {
+                let params = protocol::initialize_params(&s.root, s.init_options.clone());
+                s.init_id = conn.request("initialize", params).ok();
+                s.conn = Some(conn);
+            }
+            Err(e) => {
+                s.state = LspServerState::Stopped;
+                let language = s.language.clone();
+                self.emit(LspEvent::Failed {
+                    language,
+                    reason: e.to_string(),
+                });
+            }
+        }
+        for e in self.docs.values_mut().filter(|e| e.server == id) {
+            e.opened = false;
+        }
+        self.emit_state(id);
+    }
+
+    fn emit_state(&self, id: u64) {
+        let Some(s) = self.servers.get(&id) else {
+            return;
+        };
+        let docs: Vec<DocId> = self
+            .docs
+            .iter()
+            .filter(|(_, e)| e.server == id)
+            .map(|(d, _)| *d)
+            .collect();
+        if docs.is_empty() {
+            return;
+        }
+        if s.state == LspServerState::Running
+            && let Some(c) = &s.caps
+        {
+            let chars: Vec<char> = c
+                .triggers
+                .iter()
+                .filter_map(|t| {
+                    let mut it = t.chars();
+                    let ch = it.next()?;
+                    it.next().is_none().then_some(ch)
+                })
+                .collect();
+            self.emit(LspEvent::Triggers {
+                docs: docs.clone(),
+                chars,
+            });
+        }
+        self.emit(LspEvent::State {
+            docs,
+            state: s.state,
+        });
+    }
+
+    fn did_open(&mut self, doc: DocId) {
+        let Some(e) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        let Some(conn) = self.servers.get(&e.server).and_then(|s| s.conn.as_ref()) else {
+            return;
+        };
+        let v = i64::try_from(e.version).unwrap_or(i64::MAX);
+        let params = protocol::did_open(&e.uri, servers::language_id(e.language), v, &e.text);
+        if conn.notify("textDocument/didOpen", params).is_ok() {
+            e.opened = true;
+        }
+    }
+
+    fn incoming(&mut self, id: u64, m: Incoming) {
+        match m {
+            Incoming::Response { id: rid, result } => {
+                if let Some(i) = self
+                    .pending
+                    .iter()
+                    .position(|p| p.server == id && p.rpc == rid)
+                {
+                    let p = self.pending.remove(i);
+                    let answer = match &result {
+                        Ok(v) => self.convert(&p, v),
+                        // 取り消した問い合わせ
+                        Err(e) if e.code == -32800 => return,
+                        Err(e) => LspAnswer::Failed(e.message.clone()),
+                    };
+                    self.answer(p.query, answer);
+                    return;
+                }
+                let Some(s) = self.servers.get_mut(&id) else {
+                    return;
+                };
+                if s.init_id == Some(rid) {
+                    s.init_id = None;
+                    match result {
+                        Ok(r) => {
+                            s.caps = Some(protocol::parse_capabilities(&r));
+                            s.state = LspServerState::Running;
+                            if let Some(c) = &s.conn {
+                                let _ = c.notify("initialized", json!({}));
+                            }
+                            let docs: Vec<DocId> = self
+                                .docs
+                                .iter()
+                                .filter(|(_, e)| e.server == id)
+                                .map(|(d, _)| *d)
+                                .collect();
+                            for d in docs {
+                                self.did_open(d);
+                            }
+                            self.emit_state(id);
+                        }
+                        Err(e) => {
+                            let language = s.language.clone();
+                            stop_server(s);
+                            s.state = LspServerState::Stopped;
+                            self.emit(LspEvent::Failed {
+                                language,
+                                reason: e.message,
+                            });
+                            self.emit_state(id);
+                        }
+                    }
+                }
+            }
+            Incoming::Notification { method, params } => {
+                if method == "textDocument/publishDiagnostics" {
+                    self.diagnostics(id, &params);
+                }
+            }
+            Incoming::Exited => self.exited(id),
+        }
+    }
+
+    fn diagnostics(&mut self, id: u64, params: &Value) {
+        let Some((u, _version, items)) = protocol::parse_diagnostics(params) else {
+            return;
+        };
+        let Some(enc) = self
+            .servers
+            .get(&id)
+            .and_then(|s| s.caps.as_ref())
+            .map(|c| c.encoding)
+        else {
+            return;
+        };
+        let target = uri::uri_to_path(&u);
+        for (doc, e) in &self.docs {
+            if e.server != id {
+                continue;
+            }
+            let same = e.uri == u
+                || target
+                    .as_deref()
+                    .zip(uri::uri_to_path(&e.uri))
+                    .is_some_and(|(a, b)| a == b);
+            if !same {
+                continue;
+            }
+            let mut out: Vec<Diag> = items
+                .iter()
+                .map(|d| {
+                    let s = evo_lsp::pos::from_lsp(&e.text, d.range.start, enc);
+                    let t = evo_lsp::pos::from_lsp(&e.text, d.range.end, enc).max(s);
+                    let message = match &d.source {
+                        Some(src) if !src.is_empty() => format!("{src}: {}", d.message),
+                        _ => d.message.clone(),
+                    };
+                    Diag {
+                        range: s..t,
+                        severity: severity(d.severity),
+                        message,
+                    }
+                })
+                .collect();
+            out.sort_by_key(|d| d.range.start);
+            self.emit(LspEvent::Diagnostics {
+                doc: *doc,
+                version: e.version,
+                items: out,
+            });
+        }
+    }
+
+    fn exited(&mut self, id: u64) {
+        let Some(s) = self.servers.get_mut(&id) else {
+            return;
+        };
+        if s.stopping || s.conn.is_none() {
+            return;
+        }
+        s.conn = None;
+        s.caps = None;
+        s.crash_count += 1;
+        let now = Instant::now();
+        s.crashes.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
+        s.crashes.push(now);
+        let language = s.language.clone();
+        if s.crashes.len() > CRASH_LIMIT {
+            s.state = LspServerState::Stopped;
+            self.emit(LspEvent::Crashed {
+                language,
+                gave_up: true,
+            });
+            for e in self.docs.values_mut().filter(|e| e.server == id) {
+                e.opened = false;
+            }
+            self.emit_state(id);
+            return;
+        }
+        self.emit(LspEvent::Crashed {
+            language,
+            gave_up: false,
+        });
+        self.start(id);
+    }
+
+    /// すべての言語サーバーを終える (`shutdown` と `exit`、1秒で終わらなければ止める)。
+    fn shutdown_all(&mut self) {
+        let deadline = Instant::now() + SHUTDOWN_WAIT;
+        let mut conns = Vec::new();
+        for s in self.servers.values_mut() {
+            s.stopping = true;
+            if let Some(c) = s.conn.take() {
+                let _ = c.request("shutdown", Value::Null);
+                let _ = c.notify("exit", Value::Null);
+                conns.push(c);
+            }
+        }
+        while Instant::now() < deadline && conns.iter().any(|c| !c.exited()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // 残っているものは Connection を捨てるときに止まる
+        drop(conns);
+        self.servers.clear();
+    }
+}
+
+/// カーソルの前の単語の範囲 (補完の候補に範囲がないとき)。
+fn word_start(t: &Text, pos: usize) -> std::ops::Range<usize> {
+    let pos = pos.min(t.len_bytes());
+    let line_start = t.line_start(t.line_of(pos));
+    let before = t.slice_to_string(line_start..pos);
+    let n: usize = before
+        .chars()
+        .rev()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .map(char::len_utf8)
+        .sum();
+    pos - n..pos
+}
+
+/// 置き換えた後の行の中身を求める (同じ行の編集はまとめて当てる)。
+fn fill_after(t: &Text, list: &mut [LspTextEdit]) {
+    let mut i = 0;
+    while i < list.len() {
+        let line = list[i].line;
+        let start = t.line_start(line);
+        let end = t.line_end(line);
+        let mut j = i;
+        while j < list.len() && list[j].line == line {
+            j += 1;
+        }
+        let mut after = String::new();
+        let mut at = start;
+        for e in &list[i..j] {
+            let s = e.range.start.max(at);
+            after.push_str(&t.slice_to_string(at..s));
+            after.push_str(&e.text);
+            at = e.range.end.max(s);
+        }
+        if at < end {
+            after.push_str(&t.slice_to_string(at..end));
+        }
+        // 改行を含む置き換えは1行目だけ見せる
+        let after = after.lines().next().unwrap_or_default().to_string();
+        for e in &mut list[i..j] {
+            e.after = after.clone();
+        }
+        i = j;
+    }
+}
+
+/// 1つの言語サーバーを終える (待たずに `exit` まで送り、つながりを捨てる)。
+fn stop_server(s: &mut Server) {
+    s.stopping = true;
+    s.caps = None;
+    s.init_id = None;
+    if let Some(c) = s.conn.take() {
+        let _ = c.request("shutdown", Value::Null);
+        let _ = c.notify("exit", Value::Null);
+        // 少しだけ待ち、終わらなければ止める
+        let deadline = Instant::now() + Duration::from_millis(200);
+        while Instant::now() < deadline && !c.exited() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

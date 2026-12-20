@@ -7,6 +7,7 @@ pub(crate) mod job;
 pub(crate) mod process;
 #[cfg(feature = "pty")]
 pub mod pty;
+pub(crate) mod secret;
 pub(crate) mod volume;
 
 use std::ffi::OsStr;

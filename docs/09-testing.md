@@ -172,7 +172,7 @@
 | clippy | Linux | push と PR ごと | `cargo clippy -D warnings` |
 | test-windows | Windows (x86_64、MSVC) | push と PR ごと | ビルド、全試験、実ファイルの試験 |
 | ~~check-linux~~ (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
-| test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054) |
+| test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054)。v0.5 から rust-analyzer を入れ、本物の言語サーバーで診断、定義へ移動、名前の変更を1回ずつ試す (04 §11.4。入っていない環境の試験では飛ばす) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |

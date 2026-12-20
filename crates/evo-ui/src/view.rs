@@ -39,6 +39,9 @@ pub struct ViewModel {
     /// 片側にない行は、本文の範囲を持たない空の行 (`line` が `u64::MAX`) で埋める。
     /// 空でなければ `lines` は使わない
     pub columns: Vec<Vec<DisplayLine>>,
+    /// 行番号の左に診断の印の1桁を取るか (言語サーバーが付いている文書。v0.5)。
+    /// 真なら `gutter_digits` はその1桁を含み、印は欄の一番左に描く
+    pub diag_column: bool,
 }
 
 /// 表示行。
@@ -85,6 +88,31 @@ pub struct Gutter {
     pub number: Option<u64>,
     /// 差分の印
     pub diff: Option<DiffKind>,
+    /// その行の一番重い診断 (v0.5。05 §2.9)。`ViewModel::diag_column` のときだけ
+    pub diag: Option<DiagSeverity>,
+}
+
+/// 診断の重さ (v0.5。05 §2.9)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DiagSeverity {
+    /// 情報とヒント
+    Info,
+    /// 警告
+    Warning,
+    /// エラー
+    Error,
+}
+
+impl DiagSeverity {
+    /// スタイルの名前の後ろ (`diagnostic.<名前>`)。
+    pub fn name(self) -> &'static str {
+        match self {
+            DiagSeverity::Info => "info",
+            DiagSeverity::Warning => "warning",
+            DiagSeverity::Error => "error",
+        }
+    }
 }
 
 /// カーソル。

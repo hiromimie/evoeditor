@@ -123,6 +123,12 @@ pub(crate) enum JobPurpose {
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
     Git(crate::git::GitJob),
+    /// 更新 (v0.5。06 §6.9)
+    Update,
+    /// GitHub のサインイン (v0.5。06 §6.10)
+    Github,
+    /// 名前の変更 (開いている文書の分の結果。v0.5。04 §11.3)
+    LspRename(Box<crate::jobs::ReplaceSummary>),
 }
 
 /// 保存に成功したときの続き。
@@ -151,6 +157,10 @@ pub(crate) enum TimerPurpose {
     GitMarks(DocId),
     /// Git の監視の通知をまとめてから読み直す (04 §10.1)
     GitChanged,
+    /// 起動のときに更新を調べる (v0.5。06 §6.9)
+    UpdateCheck,
+    /// 名前の途中の入力の後に補完を求める (v0.5。04 §11.3)
+    LspComplete,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -221,10 +231,20 @@ pub struct Core {
     pub(crate) tree: Option<crate::tree::TreeState>,
     /// 信頼しているフォルダの一覧 (v0.4。06 §6.6)
     pub(crate) trust: Vec<PathBuf>,
+    /// 信頼の確認画面の状態 (v0.5。ADR-0068)
+    pub(crate) trust_run: crate::trust::TrustRun,
     /// プロジェクト全体の検索 (v0.4。04 §7.2)
     pub(crate) project: crate::project::ProjectState,
     /// Git (v0.4。04 §10)
     pub(crate) git: crate::git::GitState,
+    /// 更新 (v0.5。06 §6.9)
+    pub(crate) update: crate::update::UpdateState,
+    /// GitHub のサインイン (v0.5)
+    pub(crate) github: crate::github::GithubState,
+    /// 言語サーバー (v0.5)
+    pub(crate) lsp: crate::lsp::LspCoreState,
+    /// 言語サーバーへの問い合わせ (v0.5)
+    pub(crate) q: crate::lspquery::QueryState,
 }
 
 impl Core {
@@ -256,8 +276,13 @@ impl Core {
             watched: Vec::new(),
             tree: None,
             trust: Vec::new(),
+            trust_run: Default::default(),
             project: Default::default(),
             git: Default::default(),
+            update: Default::default(),
+            github: Default::default(),
+            lsp: Default::default(),
+            q: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -344,6 +369,20 @@ impl Core {
     /// ビューを読む。
     pub fn view_state(&self, id: ViewId) -> Option<&View> {
         self.views.get(&id)
+    }
+
+    /// 試験用: 前に出ているビューの選択を決める (本文の長さと文字の境目に収める)。
+    #[doc(hidden)]
+    pub fn set_selection_for_test(&mut self, sel: Selection) {
+        let text = self.cur_doc().text.clone();
+        let len = text.len_bytes();
+        let fix = |p: usize| snap(&text, p.min(len));
+        let ranges = sel
+            .ranges()
+            .iter()
+            .map(|r| Range::new(fix(r.anchor), fix(r.head)))
+            .collect();
+        self.cur_view_mut().selection = Selection::new(ranges, sel.primary_index());
     }
 
     /// 設定の場所を知らせる (`settings.open` で使う。06 §6.5)。
@@ -637,11 +676,19 @@ impl Core {
                 let git_ctx = (ctx == Context::Editor)
                     .then(|| self.git_context())
                     .flatten();
+                // 補完の一覧とホバーの文脈 (v0.5。05 §2.9)
+                let popup_ctx = (ctx == Context::Editor)
+                    .then(|| self.popup_context())
+                    .flatten();
                 // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
                 let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
-                let bound = in_diff
-                    .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
-                    .flatten()
+                let bound = popup_ctx
+                    .and_then(|p| self.keymap.resolve(p, &chord).cloned())
+                    .or_else(|| {
+                        in_diff
+                            .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
+                            .flatten()
+                    })
                     .or_else(|| {
                         in_results
                             .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
@@ -706,13 +753,16 @@ impl Core {
             | Context::Diff
             | Context::Results
             | Context::Changes
-            | Context::Commit => {
+            | Context::Commit
+            | Context::Completion
+            | Context::Hover => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
                     self.diff_edit(env, false, |c| c.insert_typed(&s, env));
                 } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
+                    self.lsp_typed(c, env);
                 } else {
                     self.read_only_notice();
                 }
@@ -800,7 +850,7 @@ impl Core {
                 }
                 // 改行は文書の改行に合わせる (ADR-0022 の補足)。貼り付けは1回分
                 let text = self.main().eol.normalize(&text);
-                self.replace_selection(&text, GroupKind::Other, Origin::User, env);
+                self.paste_text(&text, env);
             }
             Context::Input => {
                 let one_line = self.input.as_ref().is_some_and(|i| !i.allows_newline());
@@ -832,6 +882,11 @@ impl Core {
         } else {
             evo_text::prev_grapheme_boundary(&text, pos)
         };
+        if p.kind == PointerKind::Press && p.mods.alt && !p.mods.shift && !p.mods.ctrl {
+            // Alt+クリック: カーソルを足す、外す (04 §2.2)
+            self.toggle_cursor_at(pos, env);
+            return;
+        }
         let view = self.cur_view_mut();
         match p.kind {
             PointerKind::Press => {
@@ -929,7 +984,10 @@ impl Core {
             }
             Some(h) => {
                 let enabled = self.command_enabled(id);
-                if !enabled && req.invoker != Invoker::Key {
+                // Git のリポジトリがないときは、理由 (git がない、信頼していない) を Git の
+                // コマンドの側で知らせる (v0.5。05 §2.8)
+                let git_reason = id.starts_with("git.") && self.git.repo.is_none();
+                if !enabled && req.invoker != Invoker::Key && !git_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
                     self.notice_info(Message::new("notice-command-disabled"));
@@ -1006,10 +1064,23 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 主選択を置き換える (入力、貼り付け、IME の確定)。
+    /// すべての選択を同じ文字列で置き換える (入力、貼り付け、IME の確定)。
     pub(crate) fn replace_selection(
         &mut self,
         s: &str,
+        kind: GroupKind,
+        origin: Origin,
+        env: &Env<'_>,
+    ) {
+        let n = self.cur_view().selection.ranges().len();
+        self.replace_each(&vec![s; n], kind, origin, env);
+    }
+
+    /// 選択をそれぞれの文字列で置き換える (`texts` は選択の数だけ。複数カーソルの貼り付け)。
+    /// 新しいカーソルは各挿入の後ろに置く。
+    pub(crate) fn replace_each(
+        &mut self,
+        texts: &[&str],
         kind: GroupKind,
         origin: Origin,
         env: &Env<'_>,
@@ -1019,20 +1090,34 @@ impl Core {
         let edits: Vec<Edit> = sel
             .ranges()
             .iter()
-            .map(|r| Edit::new(r.start()..r.end(), s))
+            .zip(texts)
+            .map(|(r, s)| Edit::new(r.start()..r.end(), *s))
             .collect();
         let cs = ChangeSet::from_edits(text, origin, edits);
-        // 新しいカーソルは各挿入の後ろ
         let mut delta: isize = 0;
         let mut ranges = Vec::new();
-        for r in sel.ranges() {
+        for (r, s) in sel.ranges().iter().zip(texts) {
             let start = (r.start() as isize + delta) as usize;
-            let end = start + s.len();
-            ranges.push(Range::point(end));
+            ranges.push(Range::point(start + s.len()));
             delta += s.len() as isize - (r.end() - r.start()) as isize;
         }
         let after = Selection::new(ranges, sel.primary_index());
         self.apply_change(cs, after, kind, env);
+    }
+
+    /// 貼り付け。行の数とカーソルの数が同じなら1行ずつ配る (04 §2.2)。
+    pub(crate) fn paste_text(&mut self, text: &str, env: &Env<'_>) {
+        let n = self.cur_view().selection.ranges().len();
+        if n > 1 {
+            let eol = self.main().eol.as_str();
+            let body = text.strip_suffix(eol).unwrap_or(text);
+            let lines: Vec<&str> = body.split(eol).collect();
+            if lines.len() == n {
+                self.replace_each(&lines, GroupKind::Other, Origin::User, env);
+                return;
+            }
+        }
+        self.replace_selection(text, GroupKind::Other, Origin::User, env);
     }
 
     fn insert_typed(&mut self, s: &str, env: &Env<'_>) {
@@ -1188,6 +1273,8 @@ impl Core {
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
             TimerPurpose::GitChanged => self.git_changed(),
+            TimerPurpose::UpdateCheck => self.update_check(true),
+            TimerPurpose::LspComplete => self.lsp_auto_timer(),
         }
     }
 
@@ -1209,6 +1296,7 @@ impl Core {
 
     fn handle_service(&mut self, e: ServiceEvent, env: &Env<'_>) {
         match e {
+            ServiceEvent::Lsp(e) => self.lsp_event(e, env),
             ServiceEvent::JobDone {
                 id,
                 doc,
@@ -1224,6 +1312,14 @@ impl Core {
                 }
                 if let JobPurpose::Git(job) = purpose {
                     self.git_job_done(id, job, version, outcome);
+                    return;
+                }
+                if let JobPurpose::Update = purpose {
+                    self.update_done(id, outcome);
+                    return;
+                }
+                if let JobPurpose::Github = purpose {
+                    self.github_done(id, outcome);
                     return;
                 }
                 if let JobPurpose::Project = purpose {
@@ -1267,6 +1363,17 @@ impl Core {
             ServiceEvent::Partial { id, outcome } => match self.jobs.get(&id) {
                 Some(JobPurpose::Project) => self.project_outcome(id, outcome),
                 Some(JobPurpose::Finder) => self.finder_outcome(id, outcome),
+                Some(JobPurpose::Git(_)) => {
+                    if let crate::jobs::JobOutcome::GitProgress(line) = outcome {
+                        self.git_progress(id, line);
+                    }
+                }
+                Some(JobPurpose::Update) => {
+                    if let crate::jobs::JobOutcome::UpdateProgress(done, total) = outcome {
+                        self.update_progress(id, done, total);
+                    }
+                }
+                Some(JobPurpose::Github) => self.github_partial(id, outcome),
                 _ => {}
             },
             ServiceEvent::Progress {

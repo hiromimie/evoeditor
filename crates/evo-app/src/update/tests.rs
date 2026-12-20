@@ -1,0 +1,337 @@
+//! 更新の試験。偽の HTTP の窓口と一時のフォルダで行う (06 §6.9)。CI から GitHub に通信しない。
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use evo_platform::HttpResponse;
+
+/// URL ごとに決めた応答を返す偽の窓口。
+#[derive(Default)]
+struct FakeHttp {
+    pages: Mutex<HashMap<String, (u16, Vec<u8>)>>,
+}
+
+impl FakeHttp {
+    fn put(&self, url: &str, status: u16, body: impl Into<Vec<u8>>) {
+        self.pages
+            .lock()
+            .unwrap()
+            .insert(url.to_string(), (status, body.into()));
+    }
+
+    fn page(&self, url: &str) -> (u16, Vec<u8>) {
+        self.pages
+            .lock()
+            .unwrap()
+            .get(url)
+            .cloned()
+            .unwrap_or((404, Vec::new()))
+    }
+}
+
+impl HttpClient for FakeHttp {
+    fn get(&self, url: &str, _: &[(&str, &str)]) -> std::io::Result<HttpResponse> {
+        let (status, body) = self.page(url);
+        Ok(HttpResponse { status, body })
+    }
+
+    fn post_form(
+        &self,
+        url: &str,
+        _: &[(&str, &str)],
+        _: &[(&str, &str)],
+    ) -> std::io::Result<HttpResponse> {
+        self.get(url, &[])
+    }
+
+    fn download(
+        &self,
+        url: &str,
+        _: &[(&str, &str)],
+        out: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+        _: &AtomicBool,
+    ) -> std::io::Result<u16> {
+        let (status, body) = self.page(url);
+        if status == 200 {
+            out.write_all(&body)?;
+            progress(body.len() as u64, Some(body.len() as u64));
+        }
+        Ok(status)
+    }
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::var_os("EVO_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-update-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// この OS 向けの配布物を作る。
+fn package(tag: &str, exe: &[u8]) -> (String, Vec<u8>) {
+    let top = format!("evoeditor-{tag}{}", archive_suffix());
+    let top = top.trim_end_matches(".zip").trim_end_matches(".tar.gz");
+    let name = format!("evoeditor-{tag}{}", archive_suffix());
+    let files: Vec<(String, Vec<u8>)> = vec![
+        (format!("{top}/{}", exe_name()), exe.to_vec()),
+        (format!("{top}/LICENSE-MIT"), b"mit".to_vec()),
+        (format!("{top}/evoeditor-config/.keep"), Vec::new()),
+    ];
+    let data = if cfg!(windows) {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (p, d) in &files {
+            w.start_file(p.as_str(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(d).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    } else {
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::default(),
+        ));
+        for (p, d) in &files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(d.len() as u64);
+            h.set_mode(0o755);
+            h.set_cksum();
+            b.append_data(&mut h, p, d.as_slice()).unwrap();
+        }
+        b.into_inner().unwrap().finish().unwrap()
+    };
+    (name, data)
+}
+
+fn sha_hex(d: &[u8]) -> String {
+    sha2::Sha256::digest(d)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// 偽のリリース (署名つき) を置く。返すのは公開鍵。
+fn publish(http: &FakeHttp, tag: &str, exe: &[u8], break_hash: bool) -> String {
+    let kp =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+    let (name, data) = package(tag, exe);
+    let hash = if break_hash {
+        "0".repeat(64)
+    } else {
+        sha_hex(&data)
+    };
+    let sums = format!("{hash}  {name}\n");
+    let sig = minisign::sign(
+        Some(&kp.pk),
+        &kp.sk,
+        std::io::Cursor::new(sums.as_bytes()),
+        None,
+        None,
+    )
+    .unwrap()
+    .to_string();
+    let base = "https://example.invalid/dl";
+    http.put(&format!("{base}/{name}"), 200, data);
+    http.put(&format!("{base}/SHA256SUMS"), 200, sums);
+    http.put(&format!("{base}/SHA256SUMS.minisig"), 200, sig);
+    let json = serde_json::json!({
+        "tag_name": tag,
+        "html_url": "https://github.com/hiromimie/evoeditor/releases/tag/x",
+        "body": "## 変更\n- いろいろ",
+        "assets": [
+            {"name": name, "browser_download_url": format!("{base}/{name}")},
+            {"name": "SHA256SUMS", "browser_download_url": format!("{base}/SHA256SUMS")},
+            {"name": "SHA256SUMS.minisig", "browser_download_url": format!("{base}/SHA256SUMS.minisig")},
+            {"name": "evil", "browser_download_url": "http://example.invalid/evil"},
+        ],
+    });
+    http.put(LATEST_URL, 200, json.to_string());
+    kp.pk.to_base64()
+}
+
+#[test]
+fn versions() {
+    assert_eq!(parse_version("v0.5.0"), Some((0, 5, 0)));
+    assert_eq!(parse_version("0.4.10"), Some((0, 4, 10)));
+    assert_eq!(parse_version("v0.5.0-rc1"), None);
+    assert_eq!(parse_version("v1.2"), None);
+    assert!(parse_version("v0.4.10") > parse_version("v0.4.9"));
+}
+
+#[test]
+fn check_finds_only_newer_versions() {
+    let http = FakeHttp::default();
+    assert_eq!(check(&http, "0.5.0"), Ok(None)); // まだリリースがない
+    publish(&http, "v0.5.1", b"new", false);
+    let r = check(&http, "0.5.0").unwrap().expect("新しい版");
+    assert_eq!(r.version, (0, 5, 1));
+    assert!(r.archive.is_some() && r.sums.is_some() && r.signature.is_some());
+    assert!(r.notes.contains("変更"));
+    assert_eq!(check(&http, "0.5.1"), Ok(None));
+    assert_eq!(check(&http, "0.6.0"), Ok(None)); // 古い版へは戻さない
+    http.put(LATEST_URL, 500, "x");
+    assert!(matches!(
+        check(&http, "0.5.0"),
+        Err(UpdateError::BadResponse(_))
+    ));
+}
+
+#[test]
+fn install_replaces_exe_and_keeps_config() {
+    let dir = tmp("ok");
+    let exe = dir.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    std::fs::create_dir_all(dir.join("evoeditor-config")).unwrap();
+    std::fs::write(dir.join("evoeditor-config").join("config.toml"), b"mine").unwrap();
+    let http = FakeHttp::default();
+    let key = publish(&http, "v9.0.0", b"new-exe", false);
+    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut seen = 0;
+    install(&http, &rel, &exe, Some(&key), &mut |d, _| seen = d, &cancel).unwrap();
+    assert!(seen > 0);
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new-exe");
+    assert_eq!(std::fs::read(dir.join("LICENSE-MIT")).unwrap(), b"mit");
+    assert_eq!(
+        std::fs::read(dir.join("evoeditor-config").join("config.toml")).unwrap(),
+        b"mine"
+    );
+    assert!(!with_ext(&exe, ".new").exists());
+    // 次の起動で前の exe を消す
+    cleanup(&exe);
+    assert!(!with_ext(&exe, ".old").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn install_refuses_bad_hash_signature_or_key() {
+    let dir = tmp("bad");
+    let exe = dir.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut quiet = |_: u64, _: Option<u64>| {};
+    // ハッシュが合わない
+    let http = FakeHttp::default();
+    let key = publish(&http, "v9.0.0", b"new", true);
+    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    assert_eq!(
+        install(&http, &rel, &exe, Some(&key), &mut quiet, &cancel),
+        Err(UpdateError::BadHash)
+    );
+    // 別の鍵で署名した
+    let other = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+        .unwrap()
+        .pk
+        .to_base64();
+    let key = publish(&http, "v9.0.0", b"new", false);
+    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    assert_eq!(
+        install(&http, &rel, &exe, Some(&other), &mut quiet, &cancel),
+        Err(UpdateError::BadSignature)
+    );
+    // 鍵がまだない
+    assert_eq!(
+        install(&http, &rel, &exe, None, &mut quiet, &cancel),
+        Err(UpdateError::NotSigned)
+    );
+    // 署名がない
+    let mut unsigned = rel.clone();
+    unsigned.signature = None;
+    assert_eq!(
+        install(&http, &unsigned, &exe, Some(&key), &mut quiet, &cancel),
+        Err(UpdateError::NotSigned)
+    );
+    // どれでも exe は変えない
+    assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn archive_paths_are_checked() {
+    assert_eq!(
+        inner_name("top/evoeditor.exe"),
+        Ok(Some("evoeditor.exe".into()))
+    );
+    assert_eq!(inner_name("top/sub/x"), Ok(None));
+    assert!(inner_name("top/../x").is_err());
+    assert!(inner_name("/abs/x").is_err());
+    assert!(inner_name("C:/x/y").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn not_writable_folder_is_refused_before_download() {
+    use std::os::unix::fs::PermissionsExt;
+    // root で動かしているときは書けてしまうので、確かめられない
+    if std::fs::File::create("/root/.evo-probe").is_ok() {
+        let _ = std::fs::remove_file("/root/.evo-probe");
+        return;
+    }
+    let dir = tmp("ro");
+    let exe = dir.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    assert!(matches!(
+        check_writable(&exe),
+        Err(UpdateError::NotWritable(_))
+    ));
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn service_checks_once_a_day_on_start_and_installs_the_checked_version() {
+    use std::time::{Duration, SystemTime};
+    let dir = tmp("service");
+    let exe = dir.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    let http = std::sync::Arc::new(FakeHttp::default());
+    let key = publish(&http, "v9.0.0", b"new-exe", false);
+    let state = dir.join("local").join("update-checked");
+    let s = UpdateService::for_test(
+        http.clone(),
+        Some(exe.clone()),
+        state.clone(),
+        Some(key),
+        "0.5.0",
+    );
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    // 起動のとき: 1回目は調べ、24 時間の間は調べない
+    assert_eq!(
+        s.run_check(true, t0).unwrap().map(|f| f.tag).as_deref(),
+        Some("v9.0.0")
+    );
+    assert!(state.exists());
+    assert_eq!(s.run_check(true, t0 + Duration::from_secs(3600)), Ok(None));
+    assert!(
+        s.run_check(true, t0 + Duration::from_secs(25 * 3600))
+            .unwrap()
+            .is_some()
+    );
+    // コマンドからは、いつでも調べる
+    assert!(s.run_check(false, t0).unwrap().is_some());
+    // 調べた版に更新する
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        s.run_install("v9.0.0", &mut |_, _| {}, &cancel),
+        Ok("v9.0.0".to_string())
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new-exe");
+    // なくなった版
+    let e = s
+        .run_install("v8.0.0", &mut |_, _| {}, &cancel)
+        .unwrap_err();
+    assert_eq!(e.id, "notice-update-gone");
+    // 鍵がなければ断る
+    let s2 = UpdateService::for_test(http, Some(exe.clone()), state, None, "0.5.0");
+    s2.run_check(false, t0).unwrap();
+    let e = s2
+        .run_install("v9.0.0", &mut |_, _| {}, &cancel)
+        .unwrap_err();
+    assert_eq!(e.id, "notice-update-not-signed");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -255,6 +255,23 @@ impl Screen {
             .get(y as usize * self.width as usize + x as usize)
     }
 
+    /// セルの見た目を置き換える (文字はそのまま。幅の広い文字の右半分なら左半分も)。
+    pub fn restyle(&mut self, x: u16, y: u16, style: Style) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let w = self.width as usize;
+        let i = y as usize * w + x as usize;
+        let mut i = i;
+        if self.cells[i].text.is_empty() && x > 0 {
+            i -= 1;
+        }
+        self.cells[i].style = style;
+        if i + 1 < (y as usize + 1) * w && self.cells[i + 1].text.is_empty() {
+            self.cells[i + 1].style = style;
+        }
+    }
+
     /// 1行の文字列 (試験用。右の空白は除く)。
     pub fn row_text(&self, y: u16) -> String {
         let mut s = String::new();

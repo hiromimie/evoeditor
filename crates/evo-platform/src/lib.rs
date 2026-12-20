@@ -4,7 +4,10 @@
 //! `unsafe` もここだけに置く (ADR-0035)。
 
 pub mod fs;
+pub mod http;
+pub mod open;
 pub mod process;
+pub mod secret;
 pub mod terminal;
 pub mod volume;
 pub mod vt;
@@ -27,7 +30,10 @@ pub use fs::{
     DirEntry, FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle,
     now_file_time,
 };
+pub use http::{HttpClient, HttpResponse, UreqClient};
+pub use open::open_url;
 pub use process::{ChildProcess, OsProcessSpawner, ProcessCommand, ProcessSpawner, find_program};
+pub use secret::{MemorySecretStore, SecretStore, os_secret_store};
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
 };

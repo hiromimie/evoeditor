@@ -6,15 +6,18 @@
 pub mod config;
 pub mod convert;
 pub mod git;
+pub mod github;
 pub mod history;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod lsp;
 pub mod project;
 pub mod recovery;
 pub mod save;
 pub mod session;
 pub mod swap;
+pub mod update;
 pub mod util;
 
 use std::cmp::Reverse;
@@ -36,6 +39,7 @@ use evo_ui::{
 
 pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
+pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
@@ -102,6 +106,19 @@ pub struct App {
     syntax: Option<evo_syntax::SyntaxHandle>,
     /// 試験 (`disable_job_threads`) では、色付けをその場で行う
     syntax_inline: Option<Box<evo_syntax::Engine>>,
+    /// PC の git (v0.5。ADR-0069)
+    git: Arc<jobs::GitSlot>,
+    /// 更新 (v0.5。ADR-0070)
+    update: Arc<update::UpdateService>,
+    /// GitHub のサインイン (v0.5。ADR-0071)
+    github: Arc<github::GithubService>,
+    /// 言語サーバーの係 (v0.5。最初の依頼で起こす)
+    lsp: Option<lsp::LspHandle>,
+    /// 言語サーバーを起こす手段と、実行ファイルを探す関数 (試験では差し替える)
+    lsp_spawner: Arc<dyn evo_platform::ProcessSpawner>,
+    lsp_resolve: lsp::Resolver,
+    /// 試験でブラウザーで開こうとした URL
+    opened_urls: Vec<String>,
 }
 
 impl std::fmt::Debug for App {
@@ -122,7 +139,24 @@ impl App {
         let layout = CellLayout(evo_text::layout::CellMeasure {
             ambiguous_wide: opts.settings.ambiguous_width == AmbiguousWidth::Wide,
         });
+        let git = Arc::new(jobs::GitSlot::new(
+            opts.settings.git_path.clone(),
+            Arc::new(evo_platform::OsProcessSpawner::new()),
+        ));
+        let update = Arc::new(update::UpdateService::new(
+            std::env::current_exe().ok(),
+            opts.dirs.local.join("update-checked"),
+        ));
+        let github = Arc::new(github::GithubService::new(
+            evo_platform::os_secret_store(),
+            std::env::current_exe().ok(),
+        ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        core.schedule_update_check((opts.clock)());
+        core.set_home_dir(
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(std::path::PathBuf::from),
+        );
         core.set_config_dir(opts.dirs.config.clone());
         // 信頼の一覧 (06 §6.6)
         let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
@@ -160,6 +194,13 @@ impl App {
             watcher_tried: false,
             syntax: None,
             syntax_inline: None,
+            git,
+            update,
+            github,
+            lsp: None,
+            lsp_spawner: Arc::new(evo_platform::OsProcessSpawner::new()),
+            lsp_resolve: lsp::path_resolver(),
+            opened_urls: Vec::new(),
         }
     }
 
@@ -272,6 +313,36 @@ impl App {
         self.cancels.len()
     }
 
+    /// 試験用: 更新の窓口を差し替える。
+    #[doc(hidden)]
+    pub fn set_update_service(&mut self, s: update::UpdateService) {
+        self.update = Arc::new(s);
+    }
+
+    /// 試験用: GitHub のサインインの窓口を差し替える。
+    #[doc(hidden)]
+    pub fn set_github_service(&mut self, s: github::GithubService) {
+        self.github = Arc::new(s);
+    }
+
+    /// 試験用: 言語サーバーを起こす手段と、実行ファイルを探す関数を差し替える。
+    #[doc(hidden)]
+    pub fn set_lsp_spawner(
+        &mut self,
+        spawner: Arc<dyn evo_platform::ProcessSpawner>,
+        resolve: lsp::Resolver,
+    ) {
+        self.lsp = None;
+        self.lsp_spawner = spawner;
+        self.lsp_resolve = resolve;
+    }
+
+    /// 試験用: ブラウザーで開こうとした URL。
+    #[doc(hidden)]
+    pub fn opened_urls(&self) -> &[String] {
+        &self.opened_urls
+    }
+
     /// 試験用: ジョブをスレッドで走らせずに、`take_jobs` で取り出せるようにする。
     #[doc(hidden)]
     pub fn disable_job_threads(&mut self) {
@@ -287,6 +358,9 @@ impl App {
             history: self.dirs.local.join("history"),
             config: self.dirs.config.clone(),
             global_ignores: self.jobs_enabled,
+            git: self.git.clone(),
+            update: self.update.clone(),
+            github: self.github.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),
@@ -397,6 +471,35 @@ impl App {
             }
             ServiceEffect::Watch(dirs) => self.watch(&dirs),
             ServiceEffect::Syntax(req) => self.syntax(req),
+            ServiceEffect::Lsp(req) => {
+                if self.lsp.is_none() {
+                    if matches!(req, evo_core::jobs::LspRequest::Shutdown) {
+                        return;
+                    }
+                    let w = self.waker.clone();
+                    self.lsp = Some(lsp::LspHandle::spawn(
+                        self.lsp_spawner.clone(),
+                        self.lsp_resolve.clone(),
+                        self.fs.clone(),
+                        self.tx.clone(),
+                        Arc::new(move || w.wake()),
+                    ));
+                }
+                if let Some(h) = &self.lsp {
+                    h.send(req);
+                }
+            }
+            ServiceEffect::OpenUrl(url) => {
+                if !self.jobs_enabled {
+                    self.opened_urls.push(url);
+                } else if let Err(e) = evo_platform::open_url(&url) {
+                    self.notify(Notice::error(
+                        Message::new("notice-open-url-failed")
+                            .arg("url", evo_core::sanitize::sanitize(&url))
+                            .arg("reason", e.to_string()),
+                    ));
+                }
+            }
             ServiceEffect::SaveSession(s) => {
                 // 終了の直前なので、その場で書く (04 §8.7)。書けなくても終了は止めない
                 if let Err(e) = session::write_session(self.fs.as_ref(), &self.dirs.local, &s) {

@@ -60,6 +60,8 @@ pub(crate) enum InputPurpose {
     ProjectReplace,
     /// フォルダの一括変換 (対象のフォルダ。v0.4.10)
     ConvertFolder(PathBuf),
+    /// 名前の変更の新しい名前 (v0.5)
+    LspRename,
 }
 
 /// 入力欄の状態。
@@ -168,6 +170,20 @@ pub(crate) enum ConfirmAction {
     TreeTrash(PathBuf),
     /// ツリーの項目を完全に消す (v0.4)
     TreeRemove(PathBuf),
+    /// 信頼の確認の答え (v0.5)
+    Trust(crate::trust::TrustAnswer),
+    /// upstream を設定して push する (v0.5)
+    GitPushUpstream,
+    /// この版に更新する (タグ。v0.5)
+    UpdateInstall(String),
+    /// リリースのページを開く (URL。v0.5)
+    UpdatePage(String),
+    /// 落としている更新を止める (v0.5)
+    UpdateStop,
+    /// サインインのページを開く (URL。v0.5)
+    GithubOpen(String),
+    /// サインインをやめる (v0.5)
+    GithubStop,
 }
 
 /// 確認の状態。
@@ -409,28 +425,28 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.request_open(PathBuf::from(text.trim()), None, false, env);
+                self.request_open(self.input_path(&text), None, false, env);
             }
             InputPurpose::SaveAs(then) => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.save_to(PathBuf::from(text.trim()), then, false);
+                self.save_to(self.input_path(&text), then, false);
             }
             InputPurpose::DiffFile => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.start_diff_file(PathBuf::from(text.trim()));
+                self.start_diff_file(self.input_path(&text));
             }
             InputPurpose::OpenFolder => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.open_folder(PathBuf::from(text.trim()));
+                self.open_folder(self.input_path(&text));
             }
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
@@ -441,6 +457,7 @@ impl Core {
                 self.input = None;
                 self.project_replace_plan(text);
             }
+            InputPurpose::LspRename => self.lsp_rename_accept(text),
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {
                     input
@@ -543,6 +560,13 @@ impl Core {
                         | ConfirmAction::RestoreSwap(_)
                         | ConfirmAction::TreeTrash(_)
                         | ConfirmAction::TreeRemove(_)
+                        | ConfirmAction::Trust(_)
+                        | ConfirmAction::GitPushUpstream
+                        | ConfirmAction::UpdateInstall(_)
+                        | ConfirmAction::UpdatePage(_)
+                        | ConfirmAction::UpdateStop
+                        | ConfirmAction::GithubOpen(_)
+                        | ConfirmAction::GithubStop
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -557,6 +581,13 @@ impl Core {
             ConfirmAction::Later => self.next_recovery(env),
             ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
             ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
+            ConfirmAction::Trust(a) => self.trust_answered(a),
+            ConfirmAction::GitPushUpstream => self.git_push(true),
+            ConfirmAction::UpdateInstall(tag) => self.update_install(tag),
+            ConfirmAction::UpdatePage(url) => self.update_open_page(url),
+            ConfirmAction::UpdateStop => self.update_stop(),
+            ConfirmAction::GithubOpen(url) => self.github_open(url),
+            ConfirmAction::GithubStop => self.github_stop(),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,
@@ -705,6 +736,10 @@ impl Core {
     pub(crate) fn view_cancel(&mut self, env: &Env<'_>) {
         if self.cur_doc().is_diff() {
             self.close_diff(env);
+            return;
+        }
+        // カーソルが2つ以上なら、主のカーソルだけを残す (04 §2.2)
+        if self.keep_primary_only() {
             return;
         }
         if self.cur_view().search_highlight {

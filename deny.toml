@@ -2,6 +2,14 @@
 
 [graph]
 all-features = true
+# 配布する OS だけを見る。rustls-platform-verifier は wasm32 のときだけ webpki-root-certs
+# (CDLA-Permissive-2.0) を使うので、wasm32 を対象から外す (ADR-0071)
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+]
 
 [advisories]
 version = 2

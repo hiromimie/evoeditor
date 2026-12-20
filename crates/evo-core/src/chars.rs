@@ -80,50 +80,63 @@ impl Core {
         );
     }
 
-    /// `edit.to_halfwidth` などの文字の変換。選んだ範囲だけを変える。
+    /// `edit.to_halfwidth` などの文字の変換。選んだ範囲だけを変える (選択ごと。04 §2.2)。
     pub(crate) fn convert_selection(&mut self, kind: Convert, env: &Env<'_>) {
-        let p = self.cur_view().selection.primary();
-        if p.is_empty() {
+        if self
+            .cur_view()
+            .selection
+            .ranges()
+            .iter()
+            .all(|r| r.is_empty())
+        {
             self.notice_info(Message::new("notice-convert-no-selection"));
             return;
         }
         if self.cur_view().source.is_some() {
             // 差分のビュー: 元の文書へ写して変える
-            self.diff_edit(env, false, |c| {
-                let text = c.main().text.clone();
-                let p = c.cur_view().selection.primary();
-                let s = text.slice_to_string(p.start()..p.end());
-                let to = crate::fold::convert(&s, kind);
-                if to != s {
-                    c.replace_selection(&to, GroupKind::Other, Origin::User, env);
-                }
-            });
+            self.diff_edit(env, false, |c| c.convert_ranges(kind, env));
             return;
         }
         if !self.cur_doc().is_editable() {
             self.read_only_notice();
             return;
         }
+        self.convert_ranges(kind, env);
+    }
+
+    fn convert_ranges(&mut self, kind: Convert, env: &Env<'_>) {
         let text = self.main().text.clone();
-        let s = text.slice_to_string(p.start()..p.end());
-        let to = crate::fold::convert(&s, kind);
-        if to == s {
+        let sel = self.cur_view().selection.clone();
+        let mut edits = Vec::new();
+        let mut ranges = Vec::new();
+        let mut delta: isize = 0;
+        for r in sel.ranges() {
+            let start = (r.start() as isize + delta) as usize;
+            if r.is_empty() {
+                ranges.push(Range::point(start));
+                continue;
+            }
+            let s = text.slice_to_string(r.start()..r.end());
+            let to = crate::fold::convert(&s, kind);
+            let len = to.len();
+            delta += len as isize - s.len() as isize;
+            if to != s {
+                edits.push(Edit::new(r.start()..r.end(), to));
+            }
+            // 変えた範囲を選んだままにする (向きも保つ)
+            ranges.push(if r.anchor <= r.head {
+                Range::new(start, start + len)
+            } else {
+                Range::new(start + len, start)
+            });
+        }
+        if edits.is_empty() {
             return;
         }
-        let (start, len) = (p.start(), to.len());
-        let cs = ChangeSet::from_edits(
-            &text,
-            Origin::User,
-            vec![Edit::new(p.start()..p.end(), to.as_str())],
-        );
-        // 変えた範囲を選んだままにする (向きも保つ)
-        let after = if p.anchor <= p.head {
-            Range::new(start, start + len)
-        } else {
-            Range::new(start + len, start)
-        };
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let after = Selection::new(ranges, sel.primary_index());
         self.main_mut().history.seal();
-        self.apply_change(cs, Selection::single(after), GroupKind::Other, env);
+        self.apply_change(cs, after, GroupKind::Other, env);
     }
 
     /// `search.next_unencodable`。カーソルの後ろの次の表せない文字を、ジョブで探す。

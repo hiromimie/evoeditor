@@ -1,10 +1,10 @@
 //! 表示モデルとシェルのモデルを画面に描く (05 §4、§7)。
 
 use evo_ui::{
-    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, DriveKind,
-    GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId, PaneModel,
-    ScrollInfo, Segment, Severity, ShellModel, SplitDir, SplitModel, StatusItem, TabModel,
-    TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
+    DriveKind, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId,
+    PaneModel, PopupKind, PopupModel, ScrollInfo, Segment, Severity, ShellModel, SplitDir,
+    SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -388,6 +388,15 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
                 s.fg = Color::Red;
                 s.underline = true;
             }
+            // 言語サーバーの診断 (05 §2.9)。下線を描けない端末では色で分かる
+            Decoration::Diagnostic(n) => {
+                s.underline = true;
+                s.fg = match n.as_str() {
+                    "error" => Color::Red,
+                    "warning" => Color::Yellow,
+                    _ => s.fg,
+                };
+            }
             _ => {}
         }
         if !matches!(d, Decoration::Syntax(_)) {
@@ -449,7 +458,14 @@ fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
 }
 
 /// 1行を描く。
-fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digits: u32) {
+fn draw_line(
+    scr: &mut Screen,
+    y: u16,
+    lay: &PaneRect,
+    line: &DisplayLine,
+    digits: u32,
+    diag_column: bool,
+) {
     let gstyle = ui(scr, "ui.gutter", fg(Color::Gray));
     let num = line
         .gutter
@@ -477,6 +493,26 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, digit
     };
     let gend = lay.x + lay.gutter;
     let x = scr.put_str(lay.x, y, &num, gstyle, gend);
+    // 診断の印 (05 §2.9)。行番号の欄の一番左の1桁
+    if diag_column && let Some(sev) = line.gutter.diag {
+        let (m, color) = match sev {
+            DiagSeverity::Error => ("E", Color::Red),
+            DiagSeverity::Warning => ("W", Color::Yellow),
+            _ => ("i", Color::Gray),
+        };
+        let mut st = Style {
+            fg: color,
+            bold: true,
+            ..Style::default()
+        };
+        if let Some(t) = scr
+            .theme()
+            .lookup(&format!("diagnostic.gutter.{}", sev.name()))
+        {
+            t.apply(&mut st);
+        }
+        scr.put_str(lay.x, y, m, st, gend);
+    }
     let x = scr.put_str(x, y, mark, mstyle, gend);
     scr.fill(y, x, gend, Style::default());
     let max = gend + lay.text_width;
@@ -633,7 +669,7 @@ fn draw_lines(
     for row in 0..lay.rows {
         let y = lay.y + row;
         match lines.get(row as usize) {
-            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits),
+            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits, vm.diag_column),
             None => {
                 scr.fill(y, lay.x, end, Style::default());
                 let st = ui(scr, "ui.nontext", fg(Color::Gray));
@@ -643,6 +679,20 @@ fn draw_lines(
     }
     if !cursor {
         return;
+    }
+    // 主でないカーソルは、その文字の見た目を変えて示す (04 §2.2)
+    if vm.cursors.len() > 1 {
+        let st = ui(scr, "ui.cursor.secondary", Style::reversed());
+        for c in vm.cursors.iter().filter(|c| !c.primary) {
+            if let Some(row) = lines
+                .iter()
+                .rposition(|l| l.range.start <= c.pos && c.pos <= l.range.end)
+                && let Some(col) = column_of(scr, &lines[row], c.pos)
+                && col < lay.text_width
+            {
+                scr.restyle(lay.x + lay.gutter + col, lay.y + row as u16, st);
+            }
+        }
     }
     if let Some(c) = vm.cursors.iter().find(|c| c.primary) {
         // 折り返しの境目の位置は、後ろの表示行に出す
@@ -892,9 +942,44 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             StatusItem::Branch(b) => {
                 right.push(tr.tr(&Message::new("tui-status-branch").arg("name", b.as_str())));
             }
+            StatusItem::GitAheadBehind { ahead, behind } => {
+                let mut s = String::new();
+                if *ahead > 0 {
+                    s.push_str(&format!("↑{ahead}"));
+                }
+                if *behind > 0 {
+                    if !s.is_empty() {
+                        s.push(' ');
+                    }
+                    s.push_str(&format!("↓{behind}"));
+                }
+                right.push(s);
+            }
+            StatusItem::GitUnavailable => right.push(tr.id("tui-status-git-unavailable")),
+            StatusItem::GitRestricted => right.push(tr.id("tui-status-git-restricted")),
+            StatusItem::Job(m) => left.push(tr.tr(m)),
             StatusItem::SwapUnavailable => {
                 left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
             }
+            StatusItem::LanguageServer { starting } => {
+                // 言語の名前 (直前の項目) の横に印を付ける (05 §2.9)
+                let mark = if *starting { "…" } else { "!" };
+                match right.last_mut() {
+                    Some(l) => l.push_str(mark),
+                    None => right.push(mark.to_string()),
+                }
+            }
+            StatusItem::Diagnostics { errors, warnings } => {
+                let mut s = Vec::new();
+                if *errors > 0 {
+                    s.push(format!("E{errors}"));
+                }
+                if *warnings > 0 {
+                    s.push(format!("W{warnings}"));
+                }
+                right.push(s.join(" "));
+            }
+            StatusItem::DiagnosticHere(_, text) => left.push(text.clone()),
             StatusItem::Language { name, stopped } => {
                 if *stopped {
                     right.push(tr.tr(
@@ -919,6 +1004,9 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
                     Message::new("tui-status-search-total").arg("total", *total)
                 };
                 right.push(tr.tr(&m));
+            }
+            StatusItem::Cursors(n) => {
+                right.push(tr.tr(&Message::new("tui-status-cursors").arg("count", *n)));
             }
             StatusItem::Position { line, column } => right.push(
                 tr.tr(&Message::new("tui-status-position")
@@ -1347,12 +1435,22 @@ pub fn draw(
 ) {
     // ツリーにフォーカスがあるときは、編集の区画のカーソルを出さない
     let in_tree = shell.tree.as_ref().is_some_and(|t| t.focused);
+    let mut popup_at = None;
     for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
         let focused = i == lay.focus && !in_tree;
         draw_view(scr, rect, vm, focused);
+        if focused && shell.popup.as_ref().is_some_and(|p| p.view == vm.view) {
+            popup_at = match scr.cursor {
+                CursorState::Bar(x, y) | CursorState::Block(x, y) => Some((rect.clone(), x, y)),
+                CursorState::Hidden => None,
+            };
+        }
         if let Some(p) = shell.panes.iter().find(|p| p.id == rect.pane) {
             draw_tabs(scr, tr, rect, p, focused);
         }
+    }
+    if let (Some(p), Some((rect, x, y))) = (&shell.popup, popup_at) {
+        draw_popup(scr, &rect, x, y, p);
     }
     if let (Some(t), Some((w, rows))) = (&shell.tree, lay.tree) {
         draw_tree(scr, tr, t, w, rows);
@@ -1382,6 +1480,110 @@ pub fn draw(
         draw_menu(scr, tr, m, lay.editor_rows);
     } else if let Some(p) = &shell.palette {
         draw_palette(scr, tr, p, lay.editor_rows);
+    }
+}
+
+/// 浮かぶ要素 (補完の一覧、ホバー。05 §2.9)。カーソルの下に、入らなければ上に出す。
+fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupModel) {
+    let base = ui(scr, "ui.popup", Style::reversed());
+    let picked = ui(scr, "ui.popup.selected", Style::default());
+    let detail = ui(scr, "ui.popup.detail", fg(Color::Gray));
+    let code = ui(scr, "ui.popup.code", fg(Color::Cyan));
+    // 中身の幅と行
+    let rows: Vec<(String, Option<String>, bool, bool)> = match &p.kind {
+        PopupKind::List {
+            items,
+            selected,
+            first,
+            ..
+        } => items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                (
+                    it.label.clone(),
+                    it.detail.clone(),
+                    first + i == *selected,
+                    false,
+                )
+            })
+            .collect(),
+        PopupKind::Text { lines, .. } => lines
+            .iter()
+            .map(|l| (l.text.clone(), None, false, l.code))
+            .collect(),
+    };
+    if rows.is_empty() {
+        return;
+    }
+    let max_w = match p.kind {
+        PopupKind::List { .. } => 60,
+        PopupKind::Text { .. } => 80,
+    }
+    .min(scr.width.saturating_sub(2))
+    .max(1);
+    let want = rows
+        .iter()
+        .map(|(l, d, _, _)| {
+            scr.text_width(l) + d.as_deref().map_or(0, |d| 2 + scr.text_width(d)) + 2
+        })
+        .max()
+        .unwrap_or(1);
+    // 下に続きがあることを示す印の分
+    let more = match &p.kind {
+        PopupKind::List { first, total, .. } | PopupKind::Text { first, total, .. } => {
+            first + rows.len() < *total || *first > 0
+        }
+    };
+    let w = (want + u16::from(more)).clamp(8.min(max_w), max_w);
+    let h = rows.len() as u16;
+    let top = rect.y;
+    let bottom = rect.y + rect.rows;
+    let y0 = if cy + 1 + h <= bottom {
+        cy + 1
+    } else if cy >= top + h {
+        cy - h
+    } else {
+        (cy + 1).min(bottom.saturating_sub(1))
+    };
+    let x0 = cx.min(scr.width.saturating_sub(w));
+    let x1 = x0 + w;
+    for (i, (label, det, sel, is_code)) in rows.iter().enumerate() {
+        let y = y0 + i as u16;
+        if y >= bottom || y >= scr.height {
+            break;
+        }
+        let st = if *sel {
+            picked
+        } else if *is_code {
+            code
+        } else {
+            base
+        };
+        scr.fill(y, x0, x1, if *sel { picked } else { base });
+        let end = scr.put_str(x0 + 1, y, label, st, x1.saturating_sub(1));
+        if let Some(d) = det {
+            let dw = scr.text_width(d);
+            let dx = x1.saturating_sub(1 + dw).max(end + 2);
+            if dx < x1.saturating_sub(1) {
+                let ds = if *sel { picked } else { detail };
+                scr.put_str(dx, y, d, ds, x1.saturating_sub(1));
+            }
+        }
+    }
+    if more {
+        let (first, total) = match &p.kind {
+            PopupKind::List { first, total, .. } | PopupKind::Text { first, total, .. } => {
+                (*first, *total)
+            }
+        };
+        if first > 0 {
+            scr.put_str(x1 - 1, y0, "▲", detail, x1);
+        }
+        if first + rows.len() < total {
+            let y = (y0 + h - 1).min(bottom.saturating_sub(1));
+            scr.put_str(x1 - 1, y, "▼", detail, x1);
+        }
     }
 }
 

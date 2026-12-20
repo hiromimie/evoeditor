@@ -222,6 +222,19 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             .hash(&mut hasher);
         s.name.hash(&mut hasher);
     }
+    // 診断 (05 §2.9)。表示行に重なるものだけ
+    let line_diags: &[crate::jobs::Diag] = match &c.doc.lsp {
+        Some(l) => &l.diags[..l.diags.partition_point(|x| x.range.start <= end)],
+        None => &[],
+    };
+    for x in line_diags.iter().filter(|x| x.range.end >= from) {
+        (
+            x.range.start.saturating_sub(from),
+            x.range.len(),
+            x.severity,
+        )
+            .hash(&mut hasher);
+    }
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
@@ -245,6 +258,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             && s.range.start <= range.start
         {
             decos.push(Decoration::Syntax(s.name.to_string()));
+        }
+        if let Some(sev) = crate::lsp::range_severity(line_diags, &range) {
+            decos.push(Decoration::Diagnostic(sev.name().to_owned()));
         }
         if sel
             .ranges()
@@ -359,6 +375,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 Gutter {
                     number: number.map(|n| n as u64),
                     diff: dk,
+                    diag: None,
                 },
             )
         }
@@ -370,6 +387,12 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 diff: c.doc.git.as_deref().and_then(|g| {
                     crate::git::mark_at(g, c.doc.text.line_start(line), c.doc.text.line_end(line))
                 }),
+                // 診断の印 (05 §2.9)
+                diag: crate::lsp::line_severity(
+                    c.doc,
+                    c.doc.text.line_start(line),
+                    c.doc.text.line_end(line),
+                ),
             },
         ),
     };
@@ -574,8 +597,10 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             total_lines: total_rows as u64,
             first_line: first as u64,
         },
-        gutter_digits: digits(total),
+        // 言語サーバーが付いていれば、行番号の左に診断の印の1桁を取る
+        gutter_digits: digits(total) + u32::from(doc.lsp.is_some()),
         columns,
+        diag_column: doc.lsp.is_some(),
     }
 }
 
@@ -600,6 +625,10 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     {
         items.push(StatusItem::Language { name, stopped });
     }
+    if doc.title.is_none() {
+        let head = view.selection.primary().head;
+        items.extend(core.lsp_status_items(main, head));
+    }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),
         bom: main.bom,
@@ -622,9 +651,9 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if core.workspace_trusted() == Some(false) {
         items.push(StatusItem::Restricted);
     }
-    if let Some(b) = core.git_branch() {
-        items.push(StatusItem::Branch(crate::sanitize::sanitize(&b)));
-    }
+    items.extend(core.git_status_items());
+    items.extend(core.update_status_items());
+    items.extend(core.github_status_items());
     if core.cur_view().search_highlight
         && let Some((current, total, capped)) = core.match_position()
     {
@@ -640,6 +669,10 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         .cols(&core.display_options_of(doc))
         .graphemes_mut(&doc.text, head)
         + 1;
+    let cursors = view.selection.ranges().len();
+    if cursors > 1 {
+        items.push(StatusItem::Cursors(cursors as u64));
+    }
     items.push(StatusItem::Position { line, column });
     items
 }
@@ -930,5 +963,6 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         menu: menu_model(core),
         help: help_model(core),
         tree: core.tree_model(),
+        popup: core.lsp_popup(),
     }
 }

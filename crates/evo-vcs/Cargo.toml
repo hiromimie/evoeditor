@@ -1,6 +1,6 @@
 [package]
 name = "evo-vcs"
-description = "evoeditor の Git (gix だけを使い、外部の git は呼ばない。04 §10)"
+description = "evoeditor の Git (PC の git を子プロセスで呼ぶ。04 §10.6、ADR-0069)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-# 状態、index、オブジェクトの読み書き (ADR-0014、ADR-0056)。通信と外部の git は使わない
-gix = { version = "0.91.0", default-features = false, features = ["sha1", "status", "index"] }
-# index を書くときの権限の型だけに使う (gix と同じ版)
-gix-fs = "1.0.0"
+evo-platform.workspace = true
 
 [dev-dependencies]
 

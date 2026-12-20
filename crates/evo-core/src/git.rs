@@ -18,11 +18,12 @@ use crate::commands::Context;
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::document::{DocRole, ReadOnly};
 use crate::jobs::{
-    DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitRepo, JobId, JobKind, JobOutcome,
-    LineMark,
+    DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitMissing, GitRepo, JobId, JobKind,
+    JobOutcome, LineMark,
 };
 use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
+use crate::trust::TrustWait;
 
 /// 編集が止まってから変更行を比べ直すまで (04 §10.2)。
 const MARKS_DELAY: Duration = Duration::from_millis(300);
@@ -32,6 +33,8 @@ pub const MARKS_MAX: usize = 2 * 1024 * 1024;
 /// Git のジョブの目的。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GitJob {
+    /// `.git` があるかを見る (見たフォルダ。v0.5)
+    Probe(PathBuf),
     /// リポジトリを探す (探したフォルダ)
     Discover(PathBuf),
     /// 状態を求める
@@ -42,6 +45,31 @@ pub(crate) enum GitJob {
     Marks(DocId),
     /// ステージ、取り消し、コミット
     Op(GitOp),
+    /// fetch と push (v0.5)
+    Remote(RemoteOp),
+}
+
+/// 遠くと通信する操作 (v0.5。04 §10.6)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoteOp {
+    /// fetch
+    Fetch,
+    /// push
+    Push,
+}
+
+/// git が使えるか (v0.5。05 §2.8)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum GitAvail {
+    /// まだ分からない (探していない、探している)
+    #[default]
+    Unknown,
+    /// 使える
+    Ready,
+    /// git が使えない
+    Missing(GitMissing),
+    /// 信頼していないので動かさない
+    Restricted,
 }
 
 /// Git の操作の続き。
@@ -72,6 +100,12 @@ pub(crate) struct GitState {
     status_again: bool,
     /// 変更の一覧のタブの文書
     changes_doc: Option<DocId>,
+    /// git が使えるか (v0.5)
+    pub avail: GitAvail,
+    /// 動いている fetch か push (v0.5)
+    remote: Option<(JobId, RemoteOp)>,
+    /// fetch と push の途中経過 (git の出力の最後の行)
+    pub progress: Option<String>,
 }
 
 /// 文書ごとの変更行。
@@ -181,7 +215,28 @@ pub(crate) fn mark_at(git: &DocGit, line_start: usize, line_end: usize) -> Optio
 
 impl Core {
     /// 開いたフォルダのリポジトリを探す (04 §10.1)。
+    /// まず git を動かさずに `.git` があるかを見る (Git のリポジトリのときだけ信頼を尋ねる。v0.5)。
     pub(crate) fn git_discover(&mut self, dir: PathBuf) {
+        if self.jobs.values().any(
+            |p| matches!(p, JobPurpose::Git(GitJob::Probe(d) | GitJob::Discover(d)) if *d == dir),
+        ) {
+            return;
+        }
+        let doc = self.main_id();
+        self.start_job(
+            doc,
+            JobKind::GitProbe(dir.clone()),
+            JobPurpose::Git(GitJob::Probe(dir)),
+        );
+    }
+
+    /// git でリポジトリを探す。信頼していないフォルダでは git を動かさない
+    /// (v0.5。ADR-0069、NFR-302)。
+    pub(crate) fn git_discover_trusted(&mut self, dir: PathBuf) {
+        if !self.require_trust(&dir, TrustWait::Git(dir.clone())) {
+            self.git_restrict();
+            return;
+        }
         if self
             .jobs
             .values()
@@ -195,6 +250,17 @@ impl Core {
             JobKind::GitDiscover(dir.clone()),
             JobPurpose::Git(GitJob::Discover(dir)),
         );
+    }
+
+    /// 信頼していないので、Git の状態を捨てる (v0.5)。
+    pub(crate) fn git_restrict(&mut self) {
+        self.git.repo = None;
+        self.git.info = None;
+        self.git.avail = GitAvail::Restricted;
+        for d in self.docs.values_mut() {
+            d.git = None;
+        }
+        self.redraw = true;
     }
 
     /// 状態を求め直す。求めている途中なら、終わってからもう一度求める。
@@ -315,11 +381,37 @@ impl Core {
         outcome: JobOutcome,
     ) {
         match (job, outcome) {
+            (GitJob::Probe(dir), JobOutcome::GitProbe(found)) => {
+                if self.tree_root() != Some(dir.as_path()) {
+                    return;
+                }
+                if found {
+                    self.git_discover_trusted(dir);
+                } else {
+                    self.git.repo = None;
+                    self.git.info = None;
+                    self.git.avail = GitAvail::Unknown;
+                    for d in self.docs.values_mut() {
+                        d.git = None;
+                    }
+                    self.redraw = true;
+                }
+            }
             (GitJob::Discover(dir), JobOutcome::GitRepo(repo)) => {
                 // 探している間に別のフォルダを開いた
                 if self.tree_root() != Some(dir.as_path()) {
                     return;
                 }
+                let repo = match repo {
+                    Ok(r) => {
+                        self.git.avail = GitAvail::Ready;
+                        r
+                    }
+                    Err(m) => {
+                        self.git.avail = GitAvail::Missing(m);
+                        None
+                    }
+                };
                 if self.git.repo == repo {
                     return;
                 }
@@ -367,6 +459,7 @@ impl Core {
                 }
             }
             (GitJob::Op(op), JobOutcome::GitDone(r)) => self.git_op_done(op, r),
+            (GitJob::Remote(op), JobOutcome::GitDone(r)) => self.git_remote_done(id, op, r),
             (GitJob::Marks(doc), JobOutcome::GitMarks(marks)) => {
                 let Some(d) = self.docs.get_mut(&doc) else {
                     return;
@@ -474,6 +567,44 @@ impl Core {
         Some(TreeMarks { files, dirs })
     }
 
+    /// 状態表示の Git の項目 (v0.5。05 §2.8)。
+    pub(crate) fn git_status_items(&self) -> Vec<evo_ui::StatusItem> {
+        use evo_ui::StatusItem;
+        let mut v = Vec::new();
+        match &self.git.avail {
+            GitAvail::Missing(_) => v.push(StatusItem::GitUnavailable),
+            // 「制限モード」を出しているときは重ねて出さない
+            GitAvail::Restricted
+                if self.tree.is_some() && self.workspace_trusted() != Some(false) =>
+            {
+                v.push(StatusItem::GitRestricted)
+            }
+            _ => {}
+        }
+        if let Some(b) = self.git_branch() {
+            v.push(StatusItem::Branch(sanitize(&b)));
+            if let Some((a, b)) = self.git.info.as_ref().and_then(|i| i.ahead_behind)
+                && (a > 0 || b > 0)
+            {
+                v.push(StatusItem::GitAheadBehind {
+                    ahead: a,
+                    behind: b,
+                });
+            }
+        }
+        if let Some((_, op)) = self.git.remote {
+            let id = match op {
+                RemoteOp::Fetch => "status-git-fetching",
+                RemoteOp::Push => "status-git-pushing",
+            };
+            let line = self.git.progress.clone().unwrap_or_default();
+            v.push(StatusItem::Job(
+                Message::new(id).arg("progress", sanitize(&line)),
+            ));
+        }
+        v
+    }
+
     /// 状態表示のブランチ名。
     pub(crate) fn git_branch(&self) -> Option<String> {
         use crate::jobs::GitHead;
@@ -517,9 +648,26 @@ impl TreeMarks {
 
 impl Core {
     /// Git のコマンド (`git.*`。05 §2.8)。
-    pub(crate) fn git_command(&mut self, id: &str, env: &Env<'_>) {
+    pub(crate) fn git_command(&mut self, id: &str, _args: &evo_ui::Value, env: &Env<'_>) {
         if self.git.repo.is_none() {
-            self.info("notice-git-no-repo");
+            match &self.git.avail {
+                GitAvail::Missing(GitMissing::TooOld(v)) => self.notify(Notice::warning(
+                    Message::new("notice-git-too-old").arg("version", sanitize(v)),
+                )),
+                GitAvail::Missing(_) => {
+                    self.notify(Notice::warning(Message::new("notice-git-missing")))
+                }
+                GitAvail::Restricted => {
+                    // もう一度尋ねる (断った後でも、コマンドを選んだら尋ね直す)
+                    if let Some(root) = self.tree_root().map(Path::to_path_buf) {
+                        self.trust_run_forget_decline(&root);
+                        self.git_discover_trusted(root);
+                    } else {
+                        self.info("notice-git-no-repo");
+                    }
+                }
+                _ => self.info("notice-git-no-repo"),
+            }
             return;
         }
         match id {
@@ -530,7 +678,11 @@ impl Core {
             "git.stage_hunk" => self.git_hunk(true),
             "git.unstage_hunk" => self.git_hunk(false),
             "git.commit" => self.cmd_git_commit(),
-            "git.commit_confirm" => self.git_commit_confirm(),
+            "git.commit_confirm" => self.git_commit_confirm(true),
+            "git.commit_no_verify" => self.git_commit_confirm(false),
+            "git.fetch" => self.git_fetch(),
+            "git.push" => self.git_push(false),
+            "git.cancel" => self.git_cancel(),
             _ => {}
         }
     }
@@ -856,7 +1008,7 @@ impl Core {
             .labels
             .get("git-commit-guide")
             .cloned()
-            .unwrap_or_else(|| "Ctrl+Enter / Ctrl+D: commit. Hooks do not run.".into());
+            .unwrap_or_else(|| "Ctrl+Enter / Ctrl+D: commit. Hooks run.".into());
         if let Some(d) = self.docs.get_mut(&doc) {
             d.role = DocRole::CommitMessage;
             d.title = Some(title);
@@ -875,7 +1027,7 @@ impl Core {
     }
 
     /// `git.commit_confirm`。メッセージの文書の本文でコミットする。
-    fn git_commit_confirm(&mut self) {
+    fn git_commit_confirm(&mut self, verify: bool) {
         let doc = self.cur_view().doc;
         let Some(d) = self.docs.get(&doc) else {
             return;
@@ -913,9 +1065,105 @@ impl Core {
             JobKind::GitCommit {
                 workdir: repo.workdir,
                 message,
+                verify,
             },
             JobPurpose::Git(GitJob::Op(GitOp::Commit(doc))),
         );
+    }
+
+    /// `git.fetch` (v0.5。04 §10.6)。
+    fn git_fetch(&mut self) {
+        self.git_remote(RemoteOp::Fetch, false);
+    }
+
+    /// `git.push`。`set_upstream` なら `origin` に同じ名前で push して追跡を設定する。
+    pub(crate) fn git_push(&mut self, set_upstream: bool) {
+        self.git_remote(RemoteOp::Push, set_upstream);
+    }
+
+    fn git_remote(&mut self, op: RemoteOp, set_upstream: bool) {
+        let Some(repo) = self.git.repo.clone() else {
+            return;
+        };
+        if self.git.remote.is_some() {
+            self.info("notice-git-remote-busy");
+            return;
+        }
+        let kind = match op {
+            RemoteOp::Fetch => JobKind::GitFetch {
+                workdir: repo.workdir,
+            },
+            RemoteOp::Push => JobKind::GitPush {
+                workdir: repo.workdir,
+                set_upstream,
+            },
+        };
+        let doc = self.main_id();
+        let id = self.start_job(doc, kind, JobPurpose::Git(GitJob::Remote(op)));
+        self.git.remote = Some((id, op));
+        self.git.progress = None;
+        self.redraw = true;
+    }
+
+    /// `git.cancel`。動いている fetch か push を止める。
+    fn git_cancel(&mut self) {
+        match self.git.remote.take() {
+            Some((id, _)) => {
+                self.cancel_job(id);
+                self.git.progress = None;
+                self.info("notice-git-cancelled");
+                self.redraw = true;
+            }
+            None => self.info("notice-git-nothing-to-cancel"),
+        }
+    }
+
+    /// fetch と push の途中経過。
+    pub(crate) fn git_progress(&mut self, id: JobId, line: String) {
+        if self.git.remote.is_some_and(|(j, _)| j == id) {
+            self.git.progress = Some(line);
+            self.redraw = true;
+        }
+    }
+
+    /// fetch と push の結果。
+    fn git_remote_done(&mut self, id: JobId, op: RemoteOp, r: Result<Option<String>, GitError>) {
+        if self.git.remote.is_some_and(|(j, _)| j == id) {
+            self.git.remote = None;
+        }
+        self.git.progress = None;
+        self.redraw = true;
+        match r {
+            Ok(_) => self.info(match op {
+                RemoteOp::Fetch => "notice-git-fetched",
+                RemoteOp::Push => "notice-git-pushed",
+            }),
+            Err(GitError::NoUpstream(branch)) => {
+                let mut c = crate::ui::ConfirmState::new(
+                    Message::new("confirm-git-set-upstream").arg("branch", sanitize(&branch)),
+                    vec![
+                        (
+                            "choice-git-set-upstream",
+                            crate::ui::ConfirmAction::GitPushUpstream,
+                        ),
+                        ("choice-cancel", crate::ui::ConfirmAction::Cancel),
+                    ],
+                );
+                c.doc = None;
+                self.push_confirm(c);
+            }
+            Err(GitError::NoBranch) => self.info("notice-git-no-branch"),
+            Err(GitError::Cancelled) => {}
+            Err(GitError::Other(s)) => self.notify(Notice::error(
+                Message::new(match op {
+                    RemoteOp::Fetch => "notice-git-fetch-failed",
+                    RemoteOp::Push => "notice-git-push-failed",
+                })
+                .arg("reason", sanitize(&s)),
+            )),
+            Err(e) => self.git_op_done(GitOp::Stage, Err(e)),
+        }
+        self.git_refresh_status();
     }
 
     /// ステージ、取り消し、コミットの結果。
@@ -941,8 +1189,10 @@ impl Core {
                 let m = match e {
                     GitError::Locked => Message::new("notice-git-locked"),
                     GitError::NoIdentity => Message::new("notice-git-no-identity"),
-                    GitError::Signing => Message::new("notice-git-signing"),
                     GitError::NothingStaged => Message::new("notice-git-nothing-staged"),
+                    GitError::NoUpstream(_) | GitError::NoBranch | GitError::Cancelled => {
+                        Message::new("notice-git-failed").arg("reason", "")
+                    }
                     GitError::Unencodable => Message::new("notice-git-unencodable"),
                     GitError::Other(s) => {
                         Message::new("notice-git-failed").arg("reason", sanitize(&s))

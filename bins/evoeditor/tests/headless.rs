@@ -22,6 +22,13 @@ impl Harness {
         let dyn_fs: Arc<dyn FileSystem> = Arc::new(evo_platform::OsFs::new());
         let dirs = Dirs::at(base.join("config"), base.join("local"));
         evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
+        // Git の試験は、信頼したフォルダで行う (v0.5。信頼しなければ git を動かさない)
+        let base_abs = std::path::absolute(base).unwrap();
+        std::fs::write(
+            base.join("config").join(evo_app::config::TRUST_FILE),
+            evo_app::config::trust_toml(&[base_abs]),
+        )
+        .unwrap();
         let mut app = App::new(AppOptions {
             fs: dyn_fs,
             dirs,
@@ -467,6 +474,21 @@ impl Harness {
         }
     }
 
+    /// 信頼の確認が出ていれば「信頼しない」(Esc) を選ぶ (v0.5。`.git` のあるフォルダを開いたとき)。
+    fn decline_trust(&mut self) -> bool {
+        let asked = self
+            .app
+            .core()
+            .shell()
+            .confirm
+            .is_some_and(|c| c.message.id == "confirm-trust");
+        if asked {
+            self.key(Key::Esc, KeyMods::default());
+            self.pump();
+        }
+        asked
+    }
+
     fn command(&mut self, id: &str, args: evo_app::ui::Value) {
         use evo_app::ui::{CommandRequest, Event, Invoker};
         let _ = self.app.handle(vec![Event::Command(
@@ -510,6 +532,7 @@ fn file_tree_opens_folder_and_files() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\proj").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     let all = h.all();
     assert!(h.row(0).contains("proj"), "{all}");
     // フォルダが先、数字は数の大きさで並ぶ。.git は隠す
@@ -730,6 +753,7 @@ fn project_search_lists_and_opens_results() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     // 開いている文書は保存前の本文で探す
     h.key(Key::Down, KeyMods::default());
     h.key(Key::Down, KeyMods::default());
@@ -831,6 +855,7 @@ fn go_to_file_finds_and_opens() {
         "file.open_folder",
         Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
     );
+    assert!(h.decline_trust(), "信頼の確認が出る: {}", h.all());
     h.key(Key::Char('p'), ctrl);
     h.pump();
     let all = h.all();
@@ -1631,4 +1656,165 @@ fn convert_folder_after_review() {
         h.all()
     );
     assert_eq!(h.fs.get(&b).unwrap(), "emoji 😀\n".as_bytes());
+}
+
+#[test]
+fn secondary_cursors_are_drawn_and_counted() {
+    let mut h = Harness::new(Lang::En, 60, 10);
+    h.typ("ab ab");
+    h.key(Key::Home, KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.render();
+    let row0 = h.row(0);
+    let x0 = row0.find("ab ab").unwrap() as u16;
+    let scr = h.fe.screen().unwrap();
+    // 足した一致が主になる。主でないカーソル (1つ目の ab の後ろ) は見た目を変える
+    assert!(scr.cell(x0 + 2, 0).unwrap().style.reverse, "{}", h.all());
+    assert!(!scr.cell(x0 + 5, 0).unwrap().style.reverse);
+    assert!(h.all().contains("2 cursors"), "{}", h.all());
+    h.typ("c");
+    assert!(h.row(0).contains("c c"), "{}", h.all());
+}
+
+#[test]
+fn language_server_diagnostics_are_drawn() {
+    use evo_app::ui::Value;
+    use serde_json::json;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-lsp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(dir.join("main.rs"), "fn main() {\n    let x = 1;\n}\n").unwrap();
+    let mut h = Harness::os(&base, 60, 10);
+    // 開いたら、2行目の x に警告、1行目にエラーを返す偽の言語サーバー
+    let server = evo_testkit::FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(|v| v.as_str()) == Some("textDocument/didOpen") {
+            let uri = m["params"]["textDocument"]["uri"].clone();
+            return Some(vec![json!({"jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "diagnostics": [
+                    {"range": {"start": {"line": 1, "character": 8},
+                               "end": {"line": 1, "character": 9}},
+                     "severity": 2, "message": "unused variable"},
+                    {"range": {"start": {"line": 0, "character": 3},
+                               "end": {"line": 0, "character": 7}},
+                     "severity": 1, "message": "bad name"}]}})]);
+        }
+        Some(Vec::new())
+    });
+    h.app.set_lsp_spawner(
+        Arc::new(server.clone()),
+        Arc::new(|name: &str| Some(std::path::PathBuf::from("/bin").join(name))),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(dir.join("main.rs").to_string_lossy().as_ref()),
+        )]),
+    );
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.all().contains("E1 W1") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    assert!(all.contains("E1 W1"), "{all}");
+    // 行番号の左の印と下線
+    assert!(h.row(0).starts_with("E1 "), "{all}");
+    assert!(h.row(1).starts_with("W2 "), "{all}");
+    assert!(h.row(2).starts_with(" 3 "), "{all}");
+    let scr = h.fe.screen().unwrap();
+    let x = h.row(1).find('x').unwrap() as u16;
+    assert!(scr.cell(x, 1).unwrap().style.underline, "{all}");
+    // カーソルを診断に動かすと、その文を出す
+    h.key(Key::F(8), KeyMods::default());
+    assert!(h.all().contains("bad name"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn completion_popup_is_drawn_and_accepted() {
+    use evo_app::ui::Value;
+    use serde_json::json;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-complete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(dir.join("main.rs"), "fn main() {\n    pr\n}\n").unwrap();
+    let mut h = Harness::os(&base, 60, 12);
+    let server = evo_testkit::FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(|v| v.as_str()) == Some("textDocument/completion") {
+            return Some(vec![
+                json!({"jsonrpc": "2.0", "id": m["id"].clone(), "result": [
+                {"label": "println!", "detail": "macro", "insertText": "println!()"},
+                {"label": "print!", "detail": "macro"}]}),
+            ]);
+        }
+        Some(Vec::new())
+    });
+    h.app.set_lsp_spawner(
+        Arc::new(server.clone()),
+        Arc::new(|name: &str| Some(std::path::PathBuf::from("/bin").join(name))),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(dir.join("main.rs").to_string_lossy().as_ref()),
+        )]),
+    );
+    // 言語サーバーが動くまで待つ
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if server
+            .received()
+            .iter()
+            .any(|m| m["method"] == "textDocument/didOpen")
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::End, KeyMods::default());
+    let ctrl = KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    };
+    h.key(Key::Char(' '), ctrl);
+    for _ in 0..200 {
+        let _ = h.app.handle(Vec::new());
+        h.render();
+        if h.all().contains("println!") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let all = h.all();
+    // カーソルの下の行に一覧を出す。補足は右に寄せる
+    assert!(h.row(2).contains("print!"), "{all}");
+    assert!(h.row(3).contains("println!"), "{all}");
+    assert!(h.row(2).contains("macro"), "{all}");
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.render();
+    assert!(h.row(1).contains("println!()"), "{}", h.all());
+    assert!(!h.row(2).contains("print!"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
 }

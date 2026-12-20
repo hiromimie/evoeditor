@@ -15,7 +15,13 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 
 /// ID ごとの実行の関数 (ID の順。二分探索で引く)。
 const HANDLERS: &[(&str, Handler)] = &[
+    ("app.check_update", |c, _, _| c.update_check(false)),
     ("app.quit", |c, _, e| c.quit(e)),
+    ("cursor.add_above", |c, _, e| {
+        c.add_cursor_vertical(false, e)
+    }),
+    ("cursor.add_below", |c, _, e| c.add_cursor_vertical(true, e)),
+    ("cursor.back", |c, _, e| c.cursor_back(e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
@@ -99,6 +105,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.set_save_encoding", |c, r, e| {
         c.cmd_set_save_encoding(&r.args, e)
     }),
+    ("github.sign_in", |c, _, _| {
+        c.github_command(crate::github::GithubJob::SignIn)
+    }),
+    ("github.sign_out", |c, _, _| {
+        c.github_command(crate::github::GithubJob::SignOut)
+    }),
+    ("github.status", |c, _, _| {
+        c.github_command(crate::github::GithubJob::Status)
+    }),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
@@ -137,6 +152,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_word", |c, _, e| {
         c.toggle_search(|q| q.whole_word ^= true, e)
     }),
+    ("selection.add_next_match", |c, _, e| c.add_next_match(e)),
+    ("selection.select_all_matches", |c, _, e| {
+        c.select_all_matches(e)
+    }),
     ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
     ("tab.next", |c, _, _| c.tab_step(true)),
@@ -164,8 +183,9 @@ const HANDLERS: &[(&str, Handler)] = &[
 const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("confirm.", |c, r, e| c.confirm_command(&r.id, &r.args, e)),
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
-    ("git.", |c, r, e| c.git_command(&r.id, e)),
+    ("git.", |c, r, e| c.git_command(&r.id, &r.args, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
+    ("lsp.", |c, r, e| c.lsp_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),

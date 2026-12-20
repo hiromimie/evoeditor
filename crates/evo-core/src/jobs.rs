@@ -72,6 +72,276 @@ pub enum ServiceEffect {
     Watch(Vec<PathBuf>),
     /// 構文の色付けのスレッドへの依頼 (届いた順に処理する。04 §9.2)
     Syntax(SyntaxRequest),
+    /// ブラウザーで開く (https の URL だけ。v0.5)
+    OpenUrl(String),
+    /// 言語サーバーの係への依頼 (届いた順に処理する。v0.5。04 §11)
+    Lsp(LspRequest),
+}
+
+/// 言語サーバーの係への依頼 (v0.5。04 §11)。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum LspRequest {
+    /// 文書を渡す (言語サーバーがなければ起こす)
+    Open(Box<LspOpen>),
+    /// 本文が変わった (`changes` は前に渡した版からの変更)
+    Change {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 本文の写し (変更の後)
+        text: Text,
+        /// 変更
+        changes: evo_text::ChangeSet,
+    },
+    /// 保存した
+    Save(DocId),
+    /// 閉じた (渡すのをやめる)
+    Close(DocId),
+    /// 動いている言語サーバーを知らせる (`LspEvent::Status` で返す)
+    Status,
+    /// 言語サーバーを起こし直す (`None` はすべて)
+    Restart(Option<DocId>),
+    /// 言語サーバーを止める (`None` はすべて)
+    Stop(Option<DocId>),
+    /// 終える (`shutdown` と `exit` を送り、1秒で終わらなければ止める)
+    Shutdown,
+    /// 位置について尋ねる (補完、ホバー、定義、参照、名前の変更。04 §11.3)。
+    /// 答えは `LspEvent::Answer` で返す
+    Query {
+        /// 問い合わせの番号 (Core が決める)
+        id: u64,
+        /// 文書
+        doc: DocId,
+        /// 版番号 (この版の本文の位置)
+        version: u64,
+        /// 位置 (本文のバイト)
+        pos: usize,
+        /// 何を尋ねるか
+        kind: LspQuery,
+    },
+    /// 問い合わせを取り消す (`$/cancelRequest`)
+    Cancel(u64),
+}
+
+/// 位置について尋ねること (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LspQuery {
+    /// 補完 (`trigger` は区切りの文字で求めたとき)
+    Completion {
+        /// 区切りの文字
+        trigger: Option<char>,
+    },
+    /// ホバー
+    Hover,
+    /// 定義へ移動
+    Definition,
+    /// 参照
+    References,
+    /// 名前の変更 (新しい名前)
+    Rename(String),
+}
+
+/// 補完の候補 (v0.5。位置は本文のバイト)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// 見出し
+    pub label: String,
+    /// 補足 (型など)
+    pub detail: Option<String>,
+    /// 絞り込みに使う文字列
+    pub filter: String,
+    /// 置き換える範囲 (問い合わせた版の本文)
+    pub range: std::ops::Range<usize>,
+    /// 入れる文字列
+    pub insert: String,
+    /// ほかの所の編集 (use 文の追加など)
+    pub extra: Vec<(std::ops::Range<usize>, String)>,
+}
+
+/// 定義と参照の行き先 (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspLocation {
+    /// パス
+    pub path: PathBuf,
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 行の中身 (読めなければ空)
+    pub preview: String,
+}
+
+/// 名前の変更の、1つのファイルの編集 (v0.5。位置は本文のバイト)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspFileEdit {
+    /// パス
+    pub path: PathBuf,
+    /// 開いている文書 (その版の本文の位置)。`None` ならファイルの中身の位置
+    pub doc: Option<(DocId, u64)>,
+    /// 編集 (位置の順、重ならない)。行の番号と、置き換える前の行の中身も持つ
+    pub edits: Vec<LspTextEdit>,
+}
+
+/// 1つの置き換え (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspTextEdit {
+    /// 範囲
+    pub range: std::ops::Range<usize>,
+    /// 新しい文字列
+    pub text: String,
+    /// 行 (0 から)
+    pub line: usize,
+    /// 行の中のバイトの位置
+    pub column: usize,
+    /// 置き換える前の範囲の中身 (当てる前に確かめる)
+    pub old: String,
+    /// 置き換える前の行の中身
+    pub before: String,
+    /// 置き換えた後の行の中身
+    pub after: String,
+}
+
+/// 問い合わせの答え (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LspAnswer {
+    /// 補完の候補 (`incomplete` なら入力を続けたら尋ね直す)
+    Completion {
+        /// 候補
+        items: Vec<CompletionItem>,
+        /// 一覧が途中か
+        incomplete: bool,
+    },
+    /// ホバーの文 (なければ `None`)
+    Hover(Option<String>),
+    /// 行き先
+    Locations(Vec<LspLocation>),
+    /// 名前の変更の編集
+    Rename(Vec<LspFileEdit>),
+    /// 言語サーバーができない、つながっていない
+    Unsupported,
+    /// 失敗した (言語サーバーの文)
+    Failed(String),
+}
+
+/// 文書を言語サーバーに渡す依頼 (v0.5。04 §11.1)。
+#[derive(Debug, Clone)]
+pub struct LspOpen {
+    /// 文書
+    pub doc: DocId,
+    /// パス
+    pub path: PathBuf,
+    /// 言語の ID (04 §9.1)
+    pub language: &'static str,
+    /// 開いているフォルダ (ファイルがその下にあるとき)。`None` なら根の印から探す
+    pub folder: Option<PathBuf>,
+    /// 版番号
+    pub version: u64,
+    /// 本文の写し
+    pub text: Text,
+    /// ユーザーの設定 `[lsp.<言語>]` の `command` と `args`
+    pub command: Option<(String, Vec<String>)>,
+    /// `initialization_options` (JSON の文字列)
+    pub init_options: Option<String>,
+}
+
+/// 診断 (本文のバイト範囲。v0.5。05 §2.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diag {
+    /// 範囲
+    pub range: std::ops::Range<usize>,
+    /// 重さ
+    pub severity: evo_ui::DiagSeverity,
+    /// 文 (出どころを前に付けたもの。制御文字を除く前)
+    pub message: String,
+}
+
+/// 言語サーバーの状態 (v0.5)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LspServerState {
+    /// 起動中 (初期化を待っている)
+    Starting,
+    /// 動いている
+    Running,
+    /// 止まった (落ちて起こし直しをやめた、止めた)
+    Stopped,
+}
+
+/// 動いている言語サーバーの一覧の1行 (`lsp.status`)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspServerInfo {
+    /// 言語の ID
+    pub language: String,
+    /// 実行ファイル
+    pub program: String,
+    /// 根
+    pub root: PathBuf,
+    /// 状態
+    pub state: LspServerState,
+    /// 落ちた回数
+    pub crashes: u32,
+}
+
+/// 言語サーバーの係からの知らせ (v0.5。04 §11)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LspEvent {
+    /// 診断 (`version` は位置を求めた本文の版)
+    Diagnostics {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 診断 (位置の順)
+        items: Vec<Diag>,
+    },
+    /// 文書の言語サーバーの状態が変わった
+    State {
+        /// 文書
+        docs: Vec<DocId>,
+        /// 状態
+        state: LspServerState,
+    },
+    /// 言語サーバーが見つからない (言語ごとに1回だけ知らせる)
+    Missing {
+        /// 言語の ID
+        language: String,
+        /// 探した実行ファイル
+        program: String,
+    },
+    /// 落ちた (`gave_up` なら3分に3回を超えたので起こし直さない)
+    Crashed {
+        /// 言語の ID
+        language: String,
+        /// 起こし直しをやめたか
+        gave_up: bool,
+    },
+    /// 起動に失敗した
+    Failed {
+        /// 言語の ID
+        language: String,
+        /// 理由
+        reason: String,
+    },
+    /// `LspRequest::Status` の答え
+    Status(Vec<LspServerInfo>),
+    /// この文書の言語の言語サーバーがない (組み込みの表にも設定にもない)。渡すのをやめる
+    Detached(DocId),
+    /// 問い合わせの答え
+    Answer {
+        /// 問い合わせの番号
+        id: u64,
+        /// 答え
+        answer: LspAnswer,
+    },
+    /// 補完を求める区切りの文字 (言語サーバーが動き始めたとき)
+    Triggers {
+        /// 文書
+        docs: Vec<DocId>,
+        /// 区切りの文字
+        chars: Vec<char>,
+    },
 }
 
 /// 構文の色付けのスレッドへの依頼 (04 §9.2)。
@@ -238,6 +508,8 @@ pub enum JobKind {
         /// 探し始める位置
         from: usize,
     },
+    /// フォルダから上へたどって `.git` があるかだけを見る (git を動かさない。v0.5)
+    GitProbe(PathBuf),
     /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
     GitDiscover(PathBuf),
     /// Git の状態 (ブランチと変更の一覧) を求める
@@ -278,13 +550,45 @@ pub enum JobKind {
         /// BOM を付けるか
         bom: bool,
     },
-    /// index の内容でコミットする (フックは動かさない)
+    /// index の内容でコミットする (v0.5 からフックが動く。ADR-0069)
     GitCommit {
         /// 作業ツリーの一番上
         workdir: PathBuf,
         /// メッセージ
         message: String,
+        /// フックを動かすか (偽なら `--no-verify`)
+        verify: bool,
     },
+    /// 今のブランチの remote から取ってくる (v0.5。04 §10.6)
+    GitFetch {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+    },
+    /// push する (v0.5。04 §10.6)
+    GitPush {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// `origin` に同じ名前で push して追跡を設定するか
+        set_upstream: bool,
+    },
+    /// 新しい版があるかを調べる (v0.5。06 §6.9、ADR-0070)。
+    /// `auto` は起動のときの確認 (前に調べてから 24 時間たっていなければ調べない)
+    UpdateCheck {
+        /// 起動のときの確認か
+        auto: bool,
+    },
+    /// 調べた版に更新する (落として、確かめて、exe を入れ替える)。途中は `ServiceEvent::Partial`
+    UpdateInstall {
+        /// タグ (`v0.5.1`)
+        tag: String,
+    },
+    /// GitHub にサインインする (device flow。v0.5。06 §6.10、ADR-0071)。
+    /// コードは `ServiceEvent::Partial` の `JobOutcome::GithubCode` で返す
+    GithubSignIn,
+    /// GitHub からサインアウトする (保存したトークンを消す)
+    GithubSignOut,
+    /// サインインしているアカウントを調べる (保存したものを読むだけで、通信しない)
+    GithubStatus,
     /// 変更行を求める (index の内容と本文を行単位で比べる。改行の違いは比べない)
     GitMarks {
         /// index の内容。`None` は未追跡 (全体が追加)
@@ -343,6 +647,8 @@ pub struct GitChange {
 pub struct GitInfo {
     /// HEAD
     pub head: GitHead,
+    /// upstream より進んでいる数と遅れている数 (upstream がなければ `None`。v0.5)
+    pub ahead_behind: Option<(u32, u32)>,
     /// ステージした変更 (パスの順)
     pub staged: Vec<GitChange>,
     /// ステージしていない変更 (未追跡を含む。パスの順)
@@ -356,14 +662,29 @@ pub enum GitError {
     Locked,
     /// `user.name` か `user.email` がない
     NoIdentity,
-    /// 署名が有効 (v0.4 は署名できない)
-    Signing,
     /// ステージした変更がない
     NothingStaged,
+    /// 今のブランチに upstream がない (ブランチの名前。v0.5)
+    NoUpstream(String),
+    /// ブランチにいない (切り離した HEAD など。v0.5)
+    NoBranch,
+    /// 止めた (v0.5)
+    Cancelled,
     /// 文字コードで表せない文字がある
     Unencodable,
     /// その他
     Other(String),
+}
+
+/// git が使えない理由 (v0.5。04 §10.6)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitMissing {
+    /// 見つからない
+    NotFound,
+    /// 古い (`git --version` の文)
+    TooOld(String),
+    /// 起動できない、版が読めない (理由)
+    Broken(String),
 }
 
 /// 変更行の印 (本文の行の範囲。削除は範囲が空で、その行の前で消えたことを表す)。
@@ -390,6 +711,17 @@ pub struct ProjectReplace {
     pub default_eol: Eol,
     /// ローカルの履歴に写す上限 (写さないなら `None`)
     pub history: Option<HistoryLimits>,
+    /// 範囲を決めた置き換え (名前の変更。v0.5)。ファイルごとに、範囲、元の中身、新しい文字列
+    pub exact: Vec<ExactEdits>,
+}
+
+/// 1つのファイルの、範囲を決めた置き換え (名前の変更。v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactEdits {
+    /// パス
+    pub path: PathBuf,
+    /// 置き換え (範囲はファイルの中身のバイト、元の中身、新しい文字列。位置の順、重ならない)
+    pub edits: Vec<(std::ops::Range<usize>, String, String)>,
 }
 
 /// プロジェクト全体の置換で飛ばした理由。
@@ -870,6 +1202,8 @@ pub enum RecoveryAction {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum ServiceEvent {
+    /// 言語サーバーの係からの知らせ (v0.5)
+    Lsp(LspEvent),
     /// 前回のセッションを戻す (04 §8.7)。数は見つからなかったファイルの数
     RestoreSession(Box<crate::session::Session>, usize),
     /// ジョブの結果
@@ -991,18 +1325,62 @@ pub enum JobOutcome {
     FolderScanned(Vec<ConvertItem>, ScanSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
-    /// リポジトリを探した結果 (`None` はリポジトリでない)
-    GitRepo(Option<GitRepo>),
+    /// 上のフォルダに `.git` があるか (v0.5)
+    GitProbe(bool),
+    /// リポジトリを探した結果 (`Ok(None)` はリポジトリでない。`Err` は git が使えない)
+    GitRepo(Result<Option<GitRepo>, GitMissing>),
+    /// fetch と push の途中経過 (git の出力の最後の行。v0.5)
+    GitProgress(String),
     /// Git の状態
     GitStatus(Result<GitInfo, String>),
     /// index の内容 (`Ok(None)` は index にない)
     GitBase(Result<Option<Text>, String>),
     /// 変更行
     GitMarks(Vec<LineMark>),
-    /// ステージ、取り消し、コミットの結果 (コミットなら短いハッシュ)
+    /// ステージ、取り消し、コミット、fetch、push の結果 (コミットなら短いハッシュ、
+    /// fetch と push なら git の出力の最後の行)
     GitDone(Result<Option<String>, GitError>),
+    /// 更新を調べた結果 (`Ok(None)` は最新か、起動のときの確認を飛ばした。v0.5)
+    UpdateChecked(Result<Option<UpdateFound>, Message>),
+    /// 更新の進み具合 (落とした量、全体の量)
+    UpdateProgress(u64, Option<u64>),
+    /// 更新の結果 (`Ok` は入れ替えたタグ)
+    UpdateInstalled(Result<String, Message>),
+    /// サインインのコード (v0.5。06 §6.10)
+    GithubCode(GithubCode),
+    /// サインイン、サインアウト、状態の結果 (`Ok(None)` はサインインしていない)
+    GithubAccount(Result<Option<GithubAccount>, Message>),
     /// 取り消された
     Cancelled,
+}
+
+/// GitHub のサインインのコード (v0.5。05 §2.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GithubCode {
+    /// 利用者がブラウザーで入れるコード (`ABCD-1234`)
+    pub user_code: String,
+    /// コードを入れるページ
+    pub uri: String,
+}
+
+/// サインインしている GitHub のアカウント (v0.5)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GithubAccount {
+    /// ログイン名
+    pub login: String,
+    /// OS の資格情報ストアに保存したか (偽ならこの起動の間だけ)
+    pub stored: bool,
+}
+
+/// 見つけた新しい版 (v0.5。06 §6.9)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateFound {
+    /// タグ (`v0.5.1`)
+    pub tag: String,
+    /// リリースノート
+    pub notes: String,
+    /// リリースのページ
+    pub page: String,
 }
 
 /// すべて置換ができなかった理由。

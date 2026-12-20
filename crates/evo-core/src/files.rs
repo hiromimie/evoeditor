@@ -42,7 +42,7 @@ impl Core {
                 .get("background")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            self.request_open(PathBuf::from(p), enc, background, env);
+            self.request_open(self.input_path(p), enc, background, env);
             return;
         }
         let start = self
@@ -358,7 +358,7 @@ impl Core {
             return;
         }
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.save_to(PathBuf::from(p), then, false);
+            self.save_to(self.input_path(p), then, false);
             return;
         }
         let start = self
@@ -978,6 +978,7 @@ impl Core {
             }
         }
         self.sync_syntax();
+        self.lsp_check_popups();
     }
 
     fn external_checked(&mut self, s: ExternalState) {
@@ -1068,7 +1069,7 @@ impl Core {
 
     pub(crate) fn cmd_diff_file(&mut self, args: &Value) {
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.start_diff_file(PathBuf::from(p));
+            self.start_diff_file(self.input_path(p));
             return;
         }
         self.open_input(InputState::new(
@@ -1310,6 +1311,9 @@ impl Core {
             (JobPurpose::History(d), JobOutcome::History(v)) => self.history_listed(d, v),
             (JobPurpose::ProjectReplace(open), JobOutcome::Replaced(closed)) => {
                 self.project_replaced(*open, closed);
+            }
+            (JobPurpose::LspRename(open), JobOutcome::Replaced(closed)) => {
+                self.lsp_renamed(*open, closed);
             }
             (JobPurpose::FolderConvert(open), JobOutcome::Replaced(closed)) => {
                 self.folder_converted(*open, closed);

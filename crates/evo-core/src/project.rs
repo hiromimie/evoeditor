@@ -61,6 +61,10 @@ pub struct Results {
     convert: Option<Box<crate::convert::ConvertList>>,
     /// 一括変換の一覧の、行ごとのファイルの番号
     rows: Vec<Option<usize>>,
+    /// 決まった見出し (診断の一覧など。v0.5)
+    fixed_title: Option<Message>,
+    /// 名前の変更の編集 (v0.5。`files` と同じ順)
+    rename: Option<Vec<crate::jobs::LspFileEdit>>,
 }
 
 /// プロジェクト全体の置換の案。
@@ -82,6 +86,55 @@ impl Results {
             convert: Some(Box::new(list)),
             ..Default::default()
         }
+    }
+
+    /// 決まった見出しの一覧 (診断の一覧。v0.5)。
+    pub(crate) fn for_list(root: PathBuf, title: Message, files: Vec<FileHits>) -> Self {
+        let count = files.iter().map(|f| f.hits.len()).sum();
+        Self {
+            root,
+            files,
+            count,
+            summary: Some(ProjectSummary::default()),
+            fixed_title: Some(title),
+            ..Default::default()
+        }
+    }
+
+    /// 名前の変更の確認の一覧 (v0.5。04 §11.3)。置換の確認と同じ形で出す。
+    pub(crate) fn for_rename(
+        root: PathBuf,
+        title: Message,
+        name: String,
+        edits: Vec<crate::jobs::LspFileEdit>,
+    ) -> Self {
+        let files: Vec<FileHits> = edits
+            .iter()
+            .map(|f| FileHits {
+                path: f.path.clone(),
+                hits: f
+                    .edits
+                    .iter()
+                    .map(|e| crate::jobs::Hit {
+                        line: e.line,
+                        column: e.column,
+                        preview: e.before.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let after = edits
+            .iter()
+            .map(|f| f.edits.iter().map(|e| e.after.clone()).collect())
+            .collect();
+        let mut r = Self::for_list(root, title, files);
+        r.replace = Some(ReplacePlan {
+            replacement: name,
+            excluded: Default::default(),
+            after,
+        });
+        r.rename = Some(edits);
+        r
     }
 
     /// 一括変換の一覧か。
@@ -152,6 +205,9 @@ impl Results {
 
     /// 見出し (タブと状態の表示)。
     fn title(&self) -> Message {
+        if let Some(t) = &self.fixed_title {
+            return t.clone();
+        }
         if let Some(list) = &self.convert {
             return list.title(Some(&self.root));
         }
@@ -445,7 +501,8 @@ impl Core {
 
     /// `search.replace_in_project`。置き換える文字列を尋ねる。
     pub(crate) fn cmd_replace_in_project(&mut self) {
-        let ready = matches!(&self.cur_doc().role, DocRole::Results(r) if r.summary.is_some());
+        let ready = matches!(&self.cur_doc().role,
+            DocRole::Results(r) if r.summary.is_some() && r.fixed_title.is_none());
         if !ready || self.project.job.is_some() {
             self.info("notice-project-replace-not-ready");
             return;
@@ -561,6 +618,37 @@ impl Core {
             self.info("notice-project-replace-not-ready");
             return;
         };
+        if let Some(edits) = &r.rename {
+            // 名前の変更 (v0.5)。外した行を除く
+            let files: Vec<crate::jobs::LspFileEdit> = edits
+                .iter()
+                .enumerate()
+                .map(|(fi, f)| crate::jobs::LspFileEdit {
+                    path: f.path.clone(),
+                    doc: f.doc,
+                    edits: f
+                        .edits
+                        .iter()
+                        .enumerate()
+                        .filter(|(hi, _)| !plan.excluded.contains(&(fi, *hi)))
+                        .map(|(_, e)| e.clone())
+                        .collect(),
+                })
+                .collect();
+            if let Some(d) = self.docs.get_mut(&doc)
+                && let DocRole::Results(r) = &mut d.role
+            {
+                r.replace = None;
+                r.rename = None;
+            }
+            if let Some(DocRole::Results(r)) =
+                self.docs.get_mut(&doc).map(|d| std::mem::take(&mut d.role))
+            {
+                self.set_results(doc, *r);
+            }
+            self.apply_lsp_rename(files, env);
+            return;
+        }
         // ファイルごとに、置き換える行
         let mut files: Vec<(PathBuf, Vec<usize>)> = Vec::new();
         for (fi, f) in r.files.iter().enumerate() {
@@ -647,6 +735,7 @@ impl Core {
                     max_versions: self.settings.history_max_versions,
                     max_total: self.settings.history_max_total,
                 }),
+            exact: Vec::new(),
         };
         self.start_job(
             doc,

@@ -1488,22 +1488,26 @@ fn git_marks_branch_and_watch() {
     use evo_core::jobs::{GitHead, GitInfo, GitRepo};
     use evo_ui::DiffKind;
     let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root.clone()]);
     let out = h.cmd_args(
         "file.open_folder",
         Value::object([("path", Value::from(&*wpath("")))]),
     );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out = h.done(&probe, JobOutcome::GitProbe(true));
     let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("リポジトリを探す");
-    let root = PathBuf::from(wpath(""));
     let repo = GitRepo {
         workdir: root.clone(),
         git_dir: root.join(".git"),
     };
-    let out = h.done(&disc, JobOutcome::GitRepo(Some(repo.clone())));
+    let out = h.done(&disc, JobOutcome::GitRepo(Ok(Some(repo.clone()))));
     let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態を求める");
     h.done(
         &st,
         JobOutcome::GitStatus(Ok(GitInfo {
             head: GitHead::Branch("main".into()),
+            ahead_behind: Some((2, 0)),
             staged: vec![],
             unstaged: vec![],
         })),
@@ -1511,6 +1515,13 @@ fn git_marks_branch_and_watch() {
     let status = h.core.shell().status;
     assert!(
         status.contains(&StatusItem::Branch("main".into())),
+        "{status:?}"
+    );
+    assert!(
+        status.contains(&StatusItem::GitAheadBehind {
+            ahead: 2,
+            behind: 0
+        }),
         "{status:?}"
     );
     // .git の中も監視する
@@ -1664,4 +1675,857 @@ fn lite_label_follows_ui_language() {
     let load = open(&mut h, &wp("C:\\data\\big.json"), false);
     h.done(&load, loaded(&big));
     assert_eq!(language_status(&h).as_deref(), Some("JSON (basic)"));
+}
+
+/// 信頼していないフォルダでは git を動かさず、確認画面で信頼したら始める (v0.5。ADR-0068、ADR-0069)。
+#[test]
+fn git_waits_for_trust_and_asks_once() {
+    use evo_core::jobs::GitMissing;
+    let mut h = H::new();
+    let root = PathBuf::from(wpath("w"));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    // `.git` がなければ尋ねない
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out2 = h.done(&probe, JobOutcome::GitProbe(false));
+    assert_eq!(h.confirm_message(), None);
+    assert!(job_of(&out2, |k| matches!(k, JobKind::GitDiscover(_))).is_none());
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    let out = h.done(&probe, JobOutcome::GitProbe(true));
+    assert!(
+        job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).is_none(),
+        "信頼する前に git を動かした"
+    );
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    assert!(
+        h.core.shell().status.contains(&StatusItem::Restricted),
+        "{:?}",
+        h.core.shell().status
+    );
+    let c = h.core.shell().confirm.expect("確認");
+    let ids: Vec<String> = c.choices.iter().map(|(m, _)| m.id.clone()).collect();
+    assert_eq!(
+        ids,
+        [
+            "choice-trust-folder",
+            "choice-trust-parent",
+            "choice-trust-once",
+            "choice-trust-no"
+        ]
+    );
+    // 「信頼しない」: その起動の間は尋ねない
+    let out = h.choose(3);
+    assert!(job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).is_none());
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    h.done(&probe, JobOutcome::GitProbe(true));
+    assert_eq!(h.confirm_message(), None);
+    // コマンドを選ぶと尋ね直す。「今回だけ」で始まり、trust.toml には書かない
+    h.cmd("git.changes");
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    let out = h.choose(2);
+    assert!(job_of(&out, |k| matches!(k, JobKind::WriteTrust(_))).is_none());
+    let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("探す");
+    assert_eq!(h.core.workspace_trusted(), Some(true));
+    // git がないときは「未対応」
+    h.done(&disc, JobOutcome::GitRepo(Err(GitMissing::NotFound)));
+    assert!(
+        h.core.shell().status.contains(&StatusItem::GitUnavailable),
+        "{:?}",
+        h.core.shell().status
+    );
+    assert!(h.core.trust_list().is_empty());
+    let _ = root;
+}
+
+#[test]
+fn update_check_asks_and_installs() {
+    use evo_core::jobs::UpdateFound;
+    let mut h = H::new();
+    // 最新のとき
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { auto: false })).expect("調べる");
+    assert!(
+        h.core
+            .shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Job(m) if m.id == "status-update-checking"))
+    );
+    h.done(&j, JobOutcome::UpdateChecked(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-latest")
+    );
+    // 新しい版があるとき: 確認の枠にノートの最初の 10 行
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    let notes: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: format!("\n{notes}"),
+            page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+        }))),
+    );
+    let c = h.core.shell().confirm.expect("確認");
+    assert_eq!(c.message.id, "confirm-update");
+    assert_eq!(c.details.len(), 10);
+    assert_eq!(c.details[0], "line 1");
+    // リリースのページを開く
+    let out = h.choose(1);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenUrl(u)) if u.ends_with("/v9.0.0")
+    )));
+    // もう一度調べて「更新する」
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+        }))),
+    );
+    let out = h.choose(0);
+    let inst = job_of(
+        &out,
+        |k| matches!(k, JobKind::UpdateInstall { tag } if tag == "v9.0.0"),
+    )
+    .expect("更新する");
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-update-downloading")
+    );
+    h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: inst.id,
+        outcome: JobOutcome::UpdateProgress(1_048_576, Some(2_097_152)),
+    }));
+    let c = h.core.shell().confirm.expect("進み具合");
+    assert_eq!(
+        c.message.get("progress"),
+        Some(&evo_ui::MessageArg::from("1.0 / 2.0 MB".to_string()))
+    );
+    h.done(&inst, JobOutcome::UpdateInstalled(Ok("v9.0.0".into())));
+    assert_eq!(h.confirm_message(), None);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-done")
+    );
+    // 落としている途中で Esc: 止める
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases".into(),
+        }))),
+    );
+    h.choose(0);
+    let out = h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(_))))
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-update-cancelled")
+    );
+}
+
+#[test]
+fn github_sign_in_shows_the_code_and_reports_the_account() {
+    use evo_core::jobs::{GithubAccount, GithubCode};
+    let mut h = H::new();
+    let out = h.cmd("github.sign_in");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignIn)).expect("サインイン");
+    // 動いている間は重ねない
+    h.cmd("github.status");
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-busy")
+    );
+    let out = h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: j.id,
+        outcome: JobOutcome::GithubCode(GithubCode {
+            user_code: "ABCD-1234".into(),
+            uri: "https://github.com/login/device".into(),
+        }),
+    }));
+    // コードはクリップボードにも写す
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t == "ABCD-1234"
+    )));
+    let c = h.core.shell().confirm.expect("コード");
+    assert_eq!(c.message.id, "confirm-github-code");
+    // ブラウザーで開いても待ち続ける
+    let out = h.choose(0);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenUrl(u)) if u == "https://github.com/login/device"
+    )));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-github-code"));
+    h.done(
+        &j,
+        JobOutcome::GithubAccount(Ok(Some(GithubAccount {
+            login: "octo".into(),
+            stored: true,
+        }))),
+    );
+    assert_eq!(h.confirm_message(), None);
+    let n = h.core.shell().notice.expect("知らせ");
+    assert_eq!(n.message.id, "notice-github-signed-in");
+    // Esc でやめる
+    let out = h.cmd("github.sign_in");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignIn)).expect("サインイン");
+    h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: j.id,
+        outcome: JobOutcome::GithubCode(GithubCode {
+            user_code: "WXYZ-0000".into(),
+            uri: "https://github.com/login/device".into(),
+        }),
+    }));
+    let out = h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(_))))
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-cancelled")
+    );
+    // 状態とサインアウト
+    let out = h.cmd("github.status");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubStatus)).expect("状態");
+    h.done(&j, JobOutcome::GithubAccount(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-not-signed-in")
+    );
+    let out = h.cmd("github.sign_out");
+    let j = job_of(&out, |k| matches!(k, JobKind::GithubSignOut)).expect("サインアウト");
+    h.done(&j, JobOutcome::GithubAccount(Ok(None)));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-github-signed-out")
+    );
+}
+
+#[test]
+fn update_check_on_start_only_shows_status() {
+    use evo_core::jobs::UpdateFound;
+    let mut h = H::with(Settings {
+        update_check_on_start: true,
+        ..Default::default()
+    });
+    let now = h.now;
+    h.core.schedule_update_check(now);
+    let out = h.cmd("app.no_such_command_to_flush");
+    let timer = out
+        .iter()
+        .find_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Timer { id, at }) => Some((*id, *at)),
+            _ => None,
+        })
+        .expect("タイマー");
+    assert_eq!(timer.1, now + Duration::from_secs(5));
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timer.0)));
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { auto: true })).expect("調べる");
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: String::new(),
+            page: "https://github.com/hiromimie/evoeditor/releases".into(),
+        }))),
+    );
+    assert_eq!(h.confirm_message(), None, "起動のときは確認の枠を出さない");
+    assert!(
+        h.core
+            .shell()
+            .status
+            .iter()
+            .any(|s| matches!(s, StatusItem::Job(m) if m.id == "status-update-available"))
+    );
+}
+
+#[test]
+fn multi_cursor_add_type_paste_and_escape() {
+    let mut h = H::with(Settings {
+        eol_default: Eol::Lf,
+        ..Default::default()
+    });
+    h.ui(Event::Paste {
+        text: "foo x foo\nfoo y\nbar\n".into(),
+        source: evo_ui::PasteSource::Bracketed,
+    });
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    // Ctrl+D: 空ならカーソルの単語を選び、次からは同じ文字列の次の一致を足す
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 3);
+    assert!(h.core.shell().status.contains(&StatusItem::Cursors(3)));
+    // 入力はすべての選択に効き、undo 1回で戻る
+    h.typ("Q");
+    assert_eq!(h.text(), "Q x Q\nQ y\nbar\n");
+    h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    assert_eq!(h.text(), "foo x foo\nfoo y\nbar\n");
+    // Esc で主のカーソルだけ
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 1);
+    // Ctrl+Shift+L: 一致をすべて選ぶ
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.key(KeyCode::Char('l'), Modifiers::CTRL_SHIFT);
+    let sel = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .clone();
+    assert_eq!(sel.ranges().len(), 3);
+    // 行の数とカーソルの数が同じなら、1行ずつ配る
+    h.ui(Event::Paste {
+        text: "1\n2\n3\n".into(),
+        source: evo_ui::PasteSource::Clipboard,
+    });
+    assert_eq!(h.text(), "1 x 2\n3 y\nbar\n");
+    // Ctrl+Alt+↓: 下の行の同じ桁にカーソルを足す
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    let ctrl_alt = Modifiers {
+        ctrl: true,
+        alt: true,
+        shift: false,
+    };
+    h.key(KeyCode::Down, ctrl_alt);
+    h.key(KeyCode::Down, ctrl_alt);
+    h.typ("> ");
+    assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n");
+    // 行の操作は、まとめた行に1回だけ
+    h.cmd("edit.duplicate_lines_down");
+    assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n> 1 x 2\n> 3 y\n> bar\n");
+}
+
+fn lsp_reqs(out: &[CoreEffect]) -> Vec<evo_core::jobs::LspRequest> {
+    out.iter()
+        .filter_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Lsp(r)) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn language_server_gets_documents_and_shows_diagnostics() {
+    use evo_core::jobs::{Diag, LspEvent, LspRequest, LspServerState};
+    use evo_ui::{DiagSeverity, ViewRequest};
+    let mut h = H::new();
+    // 信頼していないフォルダでは渡さない
+    let a = open(&mut h, &wpath("a.rs"), false);
+    let out = h.done(&a, loaded("fn main() {\n    let x = 1;\n}\n"));
+    assert!(lsp_reqs(&out).is_empty());
+    // 信頼したら、開いている文書を渡す
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root.clone()]);
+    let b = open(&mut h, &wpath("b.rs"), false);
+    let out = h.done(&b, loaded("fn b() {}\n"));
+    let reqs = lsp_reqs(&out);
+    let [LspRequest::Open(o)] = &reqs[..] else {
+        panic!("{reqs:?}")
+    };
+    assert_eq!(o.language, "rust");
+    assert_eq!(o.version, h.core.document(o.doc).unwrap().version);
+    let doc = o.doc;
+    // 起動中は印を出す
+    let status = h.core.shell().status;
+    assert!(status.contains(&StatusItem::LanguageServer { starting: true }));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
+        docs: vec![doc],
+        state: LspServerState::Running,
+    })));
+    // 入力は変更として送る
+    h.key(KeyCode::End, Modifiers::NONE);
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('x'),
+        Modifiers::NONE,
+    )));
+    let reqs = lsp_reqs(&out);
+    assert!(
+        matches!(&reqs[..], [LspRequest::Change { doc: d, .. }] if *d == doc),
+        "{reqs:?}"
+    );
+    let version = h.core.document(doc).unwrap().version;
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(
+        LspEvent::Diagnostics {
+            doc,
+            version,
+            items: vec![
+                Diag {
+                    range: 3..4,
+                    severity: DiagSeverity::Error,
+                    message: "rustc: expected item\nmore".into(),
+                },
+                Diag {
+                    range: 0..2,
+                    severity: DiagSeverity::Warning,
+                    message: "unused".into(),
+                },
+            ],
+        },
+    )));
+    let status = h.core.shell().status;
+    assert!(status.contains(&StatusItem::Diagnostics {
+        errors: 1,
+        warnings: 1
+    }));
+    // 行番号の左に印、範囲に下線
+    let vm = h.core.view(
+        &ViewRequest {
+            view: h.core.shell().editor,
+            rows: 5,
+        },
+        &Env {
+            layout: &h.layout,
+            now: h.now,
+        },
+    );
+    assert!(vm.diag_column);
+    assert_eq!(vm.lines[0].gutter.diag, Some(DiagSeverity::Error));
+    assert!(vm.lines[0].segments.iter().any(|s| {
+        s.decorations
+            .contains(&evo_ui::Decoration::Diagnostic("error".into()))
+    }));
+    // F8 で次の診断へ。カーソルの診断を状態表示に出す
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.cmd("lsp.next_diagnostic");
+    let status = h.core.shell().status;
+    assert!(
+        status.contains(&StatusItem::DiagnosticHere(
+            DiagSeverity::Error,
+            "rustc: expected item".into()
+        )),
+        "{status:?}"
+    );
+    // 診断は編集に合わせて動く
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.typ("//");
+    let d = h.core.document(doc).unwrap();
+    let diags = &d.text.to_string_lossless();
+    assert!(diags.starts_with("//fn"));
+    h.cmd("lsp.diagnostics");
+    assert!(h.text().contains("b.rs (2)"), "{}", h.text());
+    // 閉じたら渡すのをやめる (未保存なので捨てる)
+    for _ in 0..4 {
+        if h.core.document(doc).is_none() {
+            break;
+        }
+        h.cmd("tab.close");
+        if h.confirm_message().as_deref() == Some("confirm-unsaved") {
+            h.choose(1);
+        }
+    }
+    assert!(h.core.document(doc).is_none());
+    let all = lsp_reqs(&h.effects);
+    assert!(
+        all.iter()
+            .any(|r| matches!(r, LspRequest::Close(d) if *d == doc)),
+        "{all:?}"
+    );
+    let _ = root;
+}
+
+/// 言語サーバーにつないだ Rust の文書を開く (動いている状態)。
+fn lsp_doc(h: &mut H, name: &str, text: &str) -> evo_core::jobs::DocId {
+    use evo_core::jobs::{LspEvent, LspRequest, LspServerState};
+    h.core.set_trust_list(vec![PathBuf::from(wpath(""))]);
+    let j = open(h, &wpath(name), false);
+    let out = h.done(&j, loaded(text));
+    let reqs = lsp_reqs(&out);
+    let [LspRequest::Open(o)] = &reqs[..] else {
+        panic!("{reqs:?}")
+    };
+    let doc = o.doc;
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Triggers {
+        docs: vec![doc],
+        chars: vec!['.'],
+    })));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
+        docs: vec![doc],
+        state: LspServerState::Running,
+    })));
+    doc
+}
+
+/// 最後に送った問い合わせ (番号、位置、種類)。
+fn last_query(out: &[CoreEffect]) -> Option<(u64, usize, evo_core::jobs::LspQuery)> {
+    use evo_core::jobs::LspRequest;
+    lsp_reqs(out).into_iter().rev().find_map(|r| match r {
+        LspRequest::Query { id, pos, kind, .. } => Some((id, pos, kind)),
+        _ => None,
+    })
+}
+
+fn lsp_answer(h: &mut H, id: u64, answer: evo_core::jobs::LspAnswer) -> Vec<CoreEffect> {
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(
+        evo_core::jobs::LspEvent::Answer { id, answer },
+    )))
+}
+
+#[test]
+fn completion_popup_filters_and_inserts_with_extra_edits() {
+    use evo_core::jobs::{CompletionItem, LspAnswer, LspQuery, LspRequest};
+    use evo_ui::PopupKind;
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "c.rs", "fn main() {\n    s.\n}\n");
+    // 区切りの文字で求める
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::End, Modifiers::NONE);
+    h.key(KeyCode::Backspace, Modifiers::NONE);
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('.'),
+        Modifiers::NONE,
+    )));
+    let (id, pos, kind) = last_query(&out).expect("補完を求める");
+    assert_eq!(kind, LspQuery::Completion { trigger: Some('.') });
+    assert_eq!(pos, 18);
+    let item = |label: &str, extra: Vec<(std::ops::Range<usize>, String)>| CompletionItem {
+        label: label.into(),
+        detail: Some("fn()".into()),
+        filter: label.into(),
+        range: 18..18,
+        insert: format!("{label}()"),
+        extra,
+    };
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![
+                item("len", Vec::new()),
+                item("lines", vec![(0..0, "use x;\n".into())]),
+                item("push", Vec::new()),
+            ],
+            incomplete: false,
+        },
+    );
+    let Some(PopupKind::List { items, total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("一覧が出る")
+    };
+    assert_eq!(total, 3);
+    assert_eq!(items[0].label, "len");
+    // 入力を続けると手元で絞り込む (尋ね直さない)
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('l'),
+        Modifiers::NONE,
+    )));
+    assert!(last_query(&out).is_none());
+    let Some(PopupKind::List { total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("一覧が出る")
+    };
+    assert_eq!(total, 2);
+    // ↓ で選び、Enter で入れる。ほかの所の編集も同じ1回の undo
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.text(), "use x;\nfn main() {\n    s.lines()\n}\n");
+    assert!(h.core.shell().popup.is_none());
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "fn main() {\n    s.l\n}\n");
+    // Ctrl+Space で求め、候補がなければ知らせる
+    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    let (id, _, kind) = last_query(&out).expect("補完を求める");
+    assert_eq!(kind, LspQuery::Completion { trigger: None });
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: Vec::new(),
+            incomplete: false,
+        },
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-no-completion")
+    );
+    // 名前の途中の入力は 150ms 待ってから求める。Esc で閉じる
+    let out = h.ui(Event::Key(KeyEvent::new(
+        KeyCode::Char('i'),
+        Modifiers::NONE,
+    )));
+    assert!(last_query(&out).is_none());
+    let t = *timers(&out).last().expect("タイマー");
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    let (id, _, _) = last_query(&out).expect("補完を求める");
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![item("lines", Vec::new())],
+            incomplete: false,
+        },
+    );
+    assert!(h.core.shell().popup.is_some());
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(h.core.shell().popup.is_none());
+    // 古い答えは捨てる
+    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    let (id, _, _) = last_query(&out).expect("補完を求める");
+    h.typ("n");
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Completion {
+            items: vec![item("lines", Vec::new())],
+            incomplete: false,
+        },
+    );
+    let reqs = lsp_reqs(&h.effects);
+    assert!(
+        reqs.iter().any(|r| matches!(r, LspRequest::Cancel(_))) || h.core.shell().popup.is_none()
+    );
+}
+
+#[test]
+fn hover_definition_references_and_back() {
+    use evo_core::jobs::{LspAnswer, LspLocation, LspQuery};
+    use evo_ui::PopupKind;
+    let mut h = H::new();
+    let doc = lsp_doc(&mut h, "h.rs", "fn a() {}\nfn b() { a(); }\n");
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    // ホバー (Ctrl+K)
+    let out = h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let (id, pos, kind) = last_query(&out).expect("ホバー");
+    assert_eq!(kind, LspQuery::Hover);
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Hover(Some("```rust\nfn a()\n```\n\nDoc".into())),
+    );
+    let Some(PopupKind::Text { lines, total, .. }) = h.core.shell().popup.map(|p| p.kind) else {
+        panic!("ホバーが出る")
+    };
+    assert_eq!(total, 3);
+    assert!(lines[0].code);
+    // カーソルを動かすと閉じる
+    h.key(KeyCode::Right, Modifiers::NONE);
+    assert!(h.core.shell().popup.is_none());
+    h.key(KeyCode::Left, Modifiers::NONE);
+    // 定義 (F12)。1つなら開いて移り、Alt+← で戻る
+    let out = h.key(KeyCode::F(12), Modifiers::NONE);
+    let (id, _, kind) = last_query(&out).expect("定義");
+    assert_eq!(kind, LspQuery::Definition);
+    let other = wpath("lib.rs");
+    let out = lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![LspLocation {
+            path: PathBuf::from(&other),
+            line: 1,
+            column: 3,
+            preview: "fn x() {}".into(),
+        }]),
+    );
+    let j = H::jobs(&out).pop().expect("開く");
+    h.done(&j, loaded("a\nfn x() {}\n"));
+    assert_eq!(h.text(), "a\nfn x() {}\n");
+    h.key(KeyCode::Left, Modifiers::ALT);
+    assert_eq!(h.core.main_document(), doc);
+    let head = h
+        .core
+        .view_state(h.core.active_view())
+        .unwrap()
+        .selection
+        .primary()
+        .head;
+    assert_eq!(head, pos);
+    // 定義がなければ知らせる
+    let out = h.key(KeyCode::F(12), Modifiers::NONE);
+    let (id, _, _) = last_query(&out).expect("定義");
+    lsp_answer(&mut h, id, LspAnswer::Locations(Vec::new()));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-no-definition")
+    );
+    // 参照 (Shift+F12) は結果のタブに並べる
+    let out = h.key(KeyCode::F(12), Modifiers::SHIFT);
+    let (id, _, kind) = last_query(&out).expect("参照");
+    assert_eq!(kind, LspQuery::References);
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![
+            LspLocation {
+                path: PathBuf::from(wpath("h.rs")),
+                line: 0,
+                column: 3,
+                preview: "fn a() {}".into(),
+            },
+            LspLocation {
+                path: PathBuf::from(wpath("h.rs")),
+                line: 1,
+                column: 9,
+                preview: "fn b() { a(); }".into(),
+            },
+        ]),
+    );
+    assert!(h.text().contains("h.rs (2)"), "{}", h.text());
+}
+
+#[test]
+fn rename_reviews_then_applies_to_open_and_closed_files() {
+    use evo_core::jobs::{LspAnswer, LspFileEdit, LspQuery, LspTextEdit, ReplaceSummary};
+    let mut h = H::new();
+    let doc = lsp_doc(&mut h, "r.rs", "fn old() {}\nfn b() { old(); }\n");
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::NONE);
+    // F2 で新しい名前を尋ねる (今の名前を入れておく)
+    h.key(KeyCode::F(2), Modifiers::NONE);
+    let input = h.core.shell().input.expect("入力欄");
+    assert_eq!(input.fields[0].text, "old");
+    for _ in 0..3 {
+        h.key(KeyCode::Backspace, Modifiers::NONE);
+    }
+    h.typ("new");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (id, _, kind) = last_query(&out).expect("名前の変更");
+    assert_eq!(kind, LspQuery::Rename("new".into()));
+    let version = h.core.document(doc).unwrap().version;
+    let te =
+        |range: std::ops::Range<usize>, line: usize, column: usize, before: &str, after: &str| {
+            LspTextEdit {
+                range,
+                text: "new".into(),
+                line,
+                column,
+                old: "old".into(),
+                before: before.into(),
+                after: after.into(),
+            }
+        };
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Rename(vec![
+            LspFileEdit {
+                path: PathBuf::from(wpath("r.rs")),
+                doc: Some((doc, version)),
+                edits: vec![
+                    te(3..6, 0, 3, "fn old() {}", "fn new() {}"),
+                    te(21..24, 1, 9, "fn b() { old(); }", "fn b() { new(); }"),
+                ],
+            },
+            LspFileEdit {
+                path: PathBuf::from(wpath("s.rs")),
+                doc: None,
+                edits: vec![te(0..3, 0, 0, "old();", "new();")],
+            },
+        ]),
+    );
+    // 置換の確認と同じ形
+    let t = h.text();
+    assert!(t.contains("[x]     1: fn old() {}"), "{t}");
+    assert!(t.contains("-> fn new() {}"), "{t}");
+    // Space で2行目を外す
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    assert!(h.text().contains("[ ]     2:"), "{}", h.text());
+    let out = h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    // 開いている文書は本文を変える (保存しない)。開いていないファイルは保存の手順のジョブで書く
+    assert_eq!(
+        h.core.document(doc).unwrap().text.to_string_lossless(),
+        "fn new() {}\nfn b() { old(); }\n"
+    );
+    let j = job_of(&out, |k| matches!(k, JobKind::ReplaceInFiles(_))).expect("書くジョブ");
+    let JobKind::ReplaceInFiles(p) = &j.kind else {
+        unreachable!()
+    };
+    assert!(p.files.is_empty());
+    assert_eq!(p.exact.len(), 1);
+    assert_eq!(p.exact[0].edits, vec![(0..3, "old".into(), "new".into())]);
+    h.done(
+        &j,
+        JobOutcome::Replaced(ReplaceSummary {
+            files: 1,
+            replaced: 1,
+            skipped: Vec::new(),
+        }),
+    );
+    let n = h.core.shell().notice.expect("知らせ").message;
+    assert_eq!(n.id, "notice-lsp-renamed");
+}
+
+#[test]
+fn language_server_commands_say_why_not_attached() {
+    use evo_core::jobs::{LspEvent, LspRequest};
+    let mut h = H::new();
+    // 信頼していないフォルダ: わけを知らせ、信頼するかを尋ねる
+    let a = open(&mut h, &wpath("a.rs"), false);
+    h.done(&a, loaded("fn a() {}\n"));
+    h.key(KeyCode::F(12), Modifiers::NONE);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-off-untrusted")
+    );
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    // 信頼したら渡す
+    let out = h.choose(0);
+    let reqs = lsp_reqs(&out);
+    let Some(LspRequest::Open(o)) = reqs.first() else {
+        panic!("{reqs:?}")
+    };
+    let doc = o.doc;
+    // 言語サーバーが見つからない
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Missing {
+        language: "rust".into(),
+        program: "rust-analyzer".into(),
+    })));
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Detached(
+        doc,
+    ))));
+    h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-missing")
+    );
+    // 言語が分からない文書
+    let b = open(&mut h, &wpath("b.unknownext"), false);
+    h.done(&b, loaded("x\n"));
+    h.key(KeyCode::F(12), Modifiers::NONE);
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-off-language")
+    );
 }

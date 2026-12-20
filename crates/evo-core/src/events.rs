@@ -44,6 +44,8 @@ impl Core {
         if long {
             self.start_marks(doc, env);
         }
+        // 言語サーバー (04 §11)。読み直したときは渡し直す
+        self.lsp_reloaded(doc);
         if self
             .views
             .values()
@@ -58,6 +60,7 @@ impl Core {
         self.map_matches(cs, env);
         self.schedule_diff_refresh(doc, env);
         self.git_after_change(doc, cs, env);
+        self.lsp_after_change(doc, cs);
         self.schedule_swap(env);
     }
 
@@ -73,6 +76,7 @@ impl Core {
         }
         // 作業ツリーが変わったので Git の状態を求め直す (04 §10.1)
         self.git_refresh_status();
+        self.lsp_after_save(doc, renamed);
     }
 
     /// 閉じた (文書を捨てた後)。走っているジョブと時機を止める。
@@ -84,6 +88,7 @@ impl Core {
         if let Some(j) = d.count_job {
             self.cancel_job(j);
         }
+        self.lsp_closed(&d);
         if d.syntax.is_sent() {
             self.emit(ServiceEffect::Syntax(SyntaxRequest::Close(doc)));
         }

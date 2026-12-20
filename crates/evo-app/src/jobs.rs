@@ -33,6 +33,12 @@ pub struct JobEnv {
     pub config: PathBuf,
     /// Git のグローバルの除外を読む (試験では外す)
     pub global_ignores: bool,
+    /// PC の git (最初に使うときに探す。v0.5。ADR-0069)
+    pub git: Arc<GitSlot>,
+    /// 更新 (v0.5。ADR-0070)
+    pub update: Arc<crate::update::UpdateService>,
+    /// GitHub のサインイン (v0.5。ADR-0071)
+    pub github: Arc<crate::github::GithubService>,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -46,6 +52,44 @@ impl std::fmt::Debug for JobEnv {
         f.debug_struct("JobEnv")
             .field("markers", &self.markers)
             .finish()
+    }
+}
+
+/// PC の git を最初に使うときに探して覚える (起動の時間に響かないよう、ジョブの中で探す)。
+pub struct GitSlot {
+    path: String,
+    spawner: Arc<dyn evo_platform::ProcessSpawner>,
+    found: std::sync::OnceLock<Result<evo_vcs::Git, evo_vcs::Missing>>,
+}
+
+impl std::fmt::Debug for GitSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitSlot").field("path", &self.path).finish()
+    }
+}
+
+impl GitSlot {
+    /// 作る。`path` は設定の `git.path` (空なら PATH から探す)。
+    pub fn new(path: String, spawner: Arc<dyn evo_platform::ProcessSpawner>) -> Self {
+        Self {
+            path,
+            spawner,
+            found: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// git を探す (2回目からは覚えたもの)。
+    pub fn get(&self) -> Result<&evo_vcs::Git, &evo_vcs::Missing> {
+        self.found
+            .get_or_init(|| {
+                let setting = (!self.path.is_empty()).then(|| Path::new(&self.path));
+                evo_vcs::Git::locate(
+                    setting,
+                    std::env::var_os("PATH").as_deref(),
+                    self.spawner.clone(),
+                )
+            })
+            .as_ref()
     }
 }
 
@@ -221,33 +265,89 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::ScanFolder(p) => crate::convert::scan(env, p, cancel),
         JobKind::ConvertFiles(p) => crate::convert::convert(env, p, cancel),
         JobKind::ListFiles(l) => crate::project::list_files(env, req, l, cancel),
-        JobKind::GitDiscover(dir) => JobOutcome::GitRepo(crate::git::discover(dir)),
-        JobKind::GitStatus(workdir) => JobOutcome::GitStatus(crate::git::status(workdir)),
+        JobKind::GitProbe(dir) => {
+            JobOutcome::GitProbe(dir.ancestors().any(|d| fs.exists(&d.join(".git"))))
+        }
+        JobKind::GitDiscover(dir) => JobOutcome::GitRepo(match env.git.get() {
+            Ok(g) => Ok(crate::git::discover(g, dir)),
+            Err(m) => Err(crate::git::missing(m)),
+        }),
+        JobKind::GitStatus(workdir) => JobOutcome::GitStatus(match env.git.get() {
+            Ok(g) => crate::git::status(g, workdir),
+            Err(_) => Err("git is not available".into()),
+        }),
         JobKind::GitBase {
             workdir,
             path,
             encoding,
-        } => JobOutcome::GitBase(crate::git::base(workdir, path, *encoding)),
+        } => JobOutcome::GitBase(match env.git.get() {
+            Ok(g) => crate::git::base(g, workdir, path, *encoding),
+            Err(_) => Err("git is not available".into()),
+        }),
         JobKind::GitMarks { base, text } => {
             JobOutcome::GitMarks(evo_core::git::line_marks(base.as_ref(), text))
         }
-        JobKind::GitStage { workdir, path } => {
-            JobOutcome::GitDone(crate::git::stage(workdir, path).map(|()| None))
-        }
-        JobKind::GitUnstage { workdir, path } => {
-            JobOutcome::GitDone(crate::git::unstage(workdir, path).map(|()| None))
-        }
+        JobKind::GitStage { workdir, path } => JobOutcome::GitDone(
+            git_or_fail(env).and_then(|g| crate::git::stage(g, workdir, path).map(|()| None)),
+        ),
+        JobKind::GitUnstage { workdir, path } => JobOutcome::GitDone(
+            git_or_fail(env).and_then(|g| crate::git::unstage(g, workdir, path).map(|()| None)),
+        ),
         JobKind::GitStageText {
             workdir,
             path,
             text,
             encoding,
             bom,
+        } => JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
+            crate::git::stage_text(g, workdir, path, text, *encoding, *bom).map(|()| None)
+        })),
+        JobKind::GitCommit {
+            workdir,
+            message,
+            verify,
         } => JobOutcome::GitDone(
-            crate::git::stage_text(workdir, path, text, *encoding, *bom).map(|()| None),
+            git_or_fail(env)
+                .and_then(|g| crate::git::commit(g, workdir, message, *verify).map(Some)),
         ),
-        JobKind::GitCommit { workdir, message } => {
-            JobOutcome::GitDone(crate::git::commit(workdir, message).map(Some))
+        JobKind::GitFetch { workdir } => {
+            let mut progress = remote_progress(env, req);
+            JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
+                let g = g.clone().with_remote_auth(env.github.git_auth());
+                crate::git::fetch(&g, workdir, &mut progress, cancel).map(Some)
+            }))
+        }
+        JobKind::GitPush {
+            workdir,
+            set_upstream,
+        } => {
+            let mut progress = remote_progress(env, req);
+            JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
+                let g = g.clone().with_remote_auth(env.github.git_auth());
+                crate::git::push(&g, workdir, *set_upstream, &mut progress, cancel).map(Some)
+            }))
+        }
+        JobKind::GithubSignIn => {
+            let mut on_code = |code| {
+                let _ = env.tx.send(ServiceEvent::Partial {
+                    id: req.id,
+                    outcome: JobOutcome::GithubCode(code),
+                });
+                (env.wake)();
+            };
+            match env.github.sign_in(&mut on_code, cancel) {
+                _ if cancel.load(std::sync::atomic::Ordering::Relaxed) => JobOutcome::Cancelled,
+                r => JobOutcome::GithubAccount(r.map(Some)),
+            }
+        }
+        JobKind::GithubSignOut => JobOutcome::GithubAccount(env.github.sign_out()),
+        JobKind::GithubStatus => JobOutcome::GithubAccount(env.github.status()),
+        JobKind::UpdateCheck { auto } => {
+            JobOutcome::UpdateChecked(env.update.run_check(*auto, std::time::SystemTime::now()))
+        }
+        JobKind::UpdateInstall { tag } => {
+            let mut progress = update_progress(env, req);
+            JobOutcome::UpdateInstalled(env.update.run_install(tag, &mut progress, cancel))
         }
         JobKind::FindUnencodable {
             text,
@@ -268,7 +368,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     encoding,
                     staged,
                 },
-        } => crate::git::diff(workdir, path, *encoding, *staged, text),
+        } => match env.git.get() {
+            Ok(g) => crate::git::diff(g, workdir, path, *encoding, *staged, text),
+            Err(_) => JobOutcome::DiffFailed(Message::new("notice-git-missing")),
+        },
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {
@@ -345,4 +448,41 @@ pub fn check(fs: &dyn FileSystem, path: &Path, record: &FileRecord) -> ExternalS
         return ExternalState::Changed(now);
     }
     ExternalState::Unchanged
+}
+
+/// git が使えなければ失敗にする。
+fn git_or_fail(env: &JobEnv) -> Result<&evo_vcs::Git, evo_core::jobs::GitError> {
+    env.git
+        .get()
+        .map_err(|_| evo_core::jobs::GitError::Other("git is not available".into()))
+}
+
+/// fetch と push の途中経過を Core に渡す。
+fn remote_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(String) + 'a {
+    move |line: String| {
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::GitProgress(line),
+        });
+        (env.wake)();
+    }
+}
+
+/// 更新の進み具合を送る (多すぎないよう 0.2 秒に1回まで)。
+fn update_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(u64, Option<u64>) + 'a {
+    let mut last: Option<std::time::Instant> = None;
+    move |done: u64, total: Option<u64>| {
+        let now = std::time::Instant::now();
+        if last.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(200))
+            && total != Some(done)
+        {
+            return;
+        }
+        last = Some(now);
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::UpdateProgress(done, total),
+        });
+        (env.wake)();
+    }
 }

@@ -17,12 +17,21 @@ evo-platform.workspace = true
 evo-syntax.workspace = true
 evo-workspace.workspace = true
 evo-vcs.workspace = true
+evo-lsp.workspace = true
 log = { version = "0.4.35", features = ["std"] }
 toml = "1.2.3"
 jiff = "1.1.1"
+# 更新 (v0.5。ADR-0070、06 §6.9)
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+minisign-verify = "0.3.2"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1.1.11"
+tar = { version = "0.4.47", default-features = false }
 
 [dev-dependencies]
 evo-testkit.workspace = true
+minisign = "0.11.0"
 
 [lints]
 workspace = true

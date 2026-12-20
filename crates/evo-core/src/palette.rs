@@ -42,6 +42,10 @@ impl Core {
         ids.push("git-changes-staged".into());
         ids.push("git-changes-unstaged".into());
         ids.push("git-commit-guide".into());
+        ids.push("confirm-trust-detail".into());
+        for s in ["starting", "running", "stopped"] {
+            ids.push(format!("lsp-state-{s}"));
+        }
         ids
     }
 

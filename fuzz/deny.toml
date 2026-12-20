@@ -2,6 +2,8 @@
 # 開発用の道具で配布しない libfuzzer-sys だけに NCSA を認める (ADR-0049)。
 [graph]
 all-features = false
+# 配る OS だけを見る (wasm 向けだけに入る依存を外す。本体の deny.toml と同じ)
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [licenses]
 version = 2
