@@ -291,7 +291,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 | Version split and scope | ADR-0074 |
 | Rules for operations that rewrite the working tree and history (unsaved documents, confirmation, copying to local history, operations in progress) | ADR-0075, 04 §10.7.1 |
 | Resolving conflicts (the free edition resolves with markers) | ADR-0076, 04 §10.7.3 |
-| git commands for each operation | 04 §10.7.2–§10.7.6 |
+| git commands for each operation | 04 §10.7.2–§10.7.6, §10.7.8 (additional everyday operations) |
 | Screens, commands, keys | 05 §2.8.1, §3.3 |
 
 ### 6.10 Contents and order of v0.6
@@ -300,9 +300,9 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 | Version | Contents | Requirements |
 |---|---|---|
-| v0.6.0 | Common rules (unsaved documents, confirmation boxes, copying to local history, recognizing operations in progress), the "Git" menu, the branch list (create, switch, delete, rename), pull, merge, resolving conflicts, continue/abort/skip, stash, discarding changes, amend, force push, the commit contents tab | FR-605, FR-606 |
-| v0.6.1 | History list (with a graph), file history, comparing with past versions, blame, switching to a past commit | FR-607 |
-| v0.6.2 | Tags, remotes, clone, init, submodules | FR-608 |
+| v0.6.0 | Common rules (unsaved documents, confirmation boxes, copying to local history, recognizing operations in progress), the "Git" menu, the branch list (create, switch, delete, rename), pull, merge, resolving conflicts, continue/abort/skip, stash, discarding changes, amend, force push, the commit contents tab, stage all and unstage all, clean, adding to `.gitignore`, merge method, deleting remote branches | FR-605, FR-606 |
+| v0.6.1 | History list (with a graph), file history, comparing with past versions, blame, switching to a past commit, range comparison, history filtering, ignoring whitespace, line-level staging | FR-607 |
+| v0.6.2 | Tags, remotes, clone, init, submodules, prune, setting the name and email | FR-608 |
 | v0.6.3 | rebase (including interactive rebase), cherry-pick, revert, reset | FR-609 |
 
 **Exit criteria** (every version): The tests of the added operations (04 §10.7.7) pass with temporary repositories and a bare remote (no network). Arguments, environment variables, and confirmation cases are tested with `FakeSpawner`. The existing Git tests pass unchanged. Windows and Linux CI pass. The speed and memory targets (NFR-2xx) are met with a Git repository open. On a real machine (Windows), the operations of that version are checked on a real repository (the steps are added to manual-checks during implementation). For v0.6.0, check that operations rewriting the working tree always ask when there are unsaved documents, and that a conflict can be resolved to the end with markers. For v0.6.1, check that the history list does not freeze on a repository with 100,000 commits. For v0.6.3, check that a confirmation always appears when rewriting pushed commits.

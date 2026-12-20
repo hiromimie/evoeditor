@@ -761,6 +761,32 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - Test that the original contents can be restored from what was copied to the local history before a discard.
 - Test reading blame and the history graph with sample git output (made in a temporary repository).
 
+#### 10.7.8 Additional everyday operations (addendum to ADR-0074)
+
+**Proposed** (2026-12-20. The user decided to add them. Details are proposals).
+
+| Operation | git command | Version |
+|---|---|---|
+| Stage all | `git add -A` | v0.6.0 |
+| Unstage all | `git restore --staged -- .` (before the first commit, `git rm --cached -r -q -- .`) | v0.6.0 |
+| Remove untracked files at once | Read the list of targets with `git clean -n`, and show the count and the first few files in a confirmation box. When allowed, send each file to the recycle bin (git does not delete them). Ignored files (`-x`) and other repositories inside folders are not targets | v0.6.0 |
+| Add to `.gitignore` | Add one line at the end of `.gitignore` at the repository root. Choose the form from "This file" (`/path`), "Same extension" (`*.ext`), and "This folder" (`/path/`). If it is open, edit the document (undo reverts it); otherwise write it with the save procedure (04 §5.1). If the file is already tracked, also ask whether to stop tracking it with `git rm --cached` | v0.6.0 |
+| Merge method | `git merge --no-ff --no-edit <branch>`, `git merge --squash <branch>`. After squash, open a commit document filled with `.git/SQUASH_MSG` | v0.6.0 |
+| Delete a remote branch | `git push <remote> --delete <branch>` (shows a confirmation box) | v0.6.0 |
+| Compare ranges | `git diff --name-status -z <A>..<B>` (comparison from the fork point with `<A>...<B>` can also be chosen). The result has the same form as the commit contents tab; Enter on a file row opens a diff view of the two versions (both sides read-only) | v0.6.1 |
+| Filter the history | `git log --grep=<word> --author=<word> --regexp-ignore-case [-- <path>]`. Words are fixed strings, not regular expressions (`--fixed-strings`) | v0.6.1 |
+| Ignore whitespace | git is not used. Before comparing, the diff job normalizes whitespace differences in lines (trailing whitespace, the number of spaces, tabs vs. spaces). Display and taking changes use the original lines | v0.6.1 |
+| Line-level staging | Written the same way as hunk staging (§10.6): only the changes of the selected lines are applied to the index content | v0.6.1 |
+| prune | `git fetch --prune` (when the setting `git.fetch_prune` is true. Even when it is false, git does so if git's `fetch.prune` is true) | v0.6.2 |
+| Name and email | `git config [--global] user.name <name>`, `git config [--global] user.email <email>` | v0.6.2 |
+
+- **Unstage all**: Removes all staged changes from the index. The working tree contents do not change.
+- **clean**: For files in places that cannot use the recycle bin (06 §6.7), the confirmation box says so, and asks separately whether to delete them completely.
+- **Ignore whitespace**: `diff.toggle_ignore_whitespace` switches it per diff view. The default is the setting `diff.ignore_whitespace` (false by default). While ignoring, lines that differ only in whitespace are not shown as changes. While ignoring in a Git diff view, hunk and line staging are disabled and using them is reported (because whitespace differences that are not visible would be staged too).
+- **Line-level staging**: In a Git diff view (index vs. working tree), the targets are the aligned rows (rows of §2.6) touched by the selection. Only selected added lines are added, and only selected removed lines are removed. Removed lines that were not selected stay. If the selection does not touch any changed row, report it. In the diff view of HEAD vs. index, by the same rule, only the selected lines are returned to the HEAD contents (unstaging by line).
+- **Name and email**: Ask for the name and email in the input box, and choose "This repository only" or "All repositories (global)". When a commit is refused because the name or email is missing (§10.3), suggest this command.
+- **Tests**: Test stage all and unstage all (also before the first commit), that clean sends files to the recycle bin and keeps ignored files, the three forms of `.gitignore` and the case of stopping tracking, `--no-ff` and `--squash`, deleting a branch and prune with a bare remote, the two forms of range comparison, combinations of filters, comparison ignoring whitespace (proptest: text changed only in whitespace shows no changed rows), line-level staging (proptest: selecting all lines gives the same result as hunk staging, and selecting nothing leaves the index unchanged), and setting the name and email.
+
 ## 11. LSP (v0.5)
 
 **Confirmed** (ADR-0068, FR-402). The screens are in 05 §2.9. Communication with language servers is confined to the new crate evo-lsp (layer 3 in 02).

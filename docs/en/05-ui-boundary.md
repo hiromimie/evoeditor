@@ -290,6 +290,16 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Submodules | Tree mark `S`, change list kind `S`. `git.submodule_update`, `git.submodule_add`. If the current document is inside a submodule, the status bar shows `git:<submodule name>:<branch>` | v0.6.2 |
 | rebase | `git.rebase` (choose the target branch in a box). `git.rebase_interactive` opens the todo list document (context `rebase_todo`; confirm with Ctrl+Enter or Ctrl+D). `#` lines at the top list the words that can be used | v0.6.3 |
 | cherry-pick, revert, reset | On a row of the history list, `git.cherry_pick`, `git.revert`, `git.reset` (choose `soft`, `mixed`, or `hard` in a confirmation box). `git.undo_last_commit` undoes the last commit and keeps its changes staged | v0.6.3 |
+| Stage all, unstage all | `git.stage_all`, `git.unstage_all`. Pressing Space on a heading row of the change list also stages (unstages) everything under that heading (addendum to ADR-0074) | v0.6.0 |
+| Remove untracked files at once | `git.clean`. The confirmation box shows the count and the first few files, which are sent to the recycle bin | v0.6.0 |
+| Add to `.gitignore` | `git.ignore`. Works on a row of the change list, a row of the tree, or the current document. Choose "This file", "Same extension", or "This folder" in a box | v0.6.0 |
+| Merge method | `git.merge_no_ff`, `git.merge_squash` (chosen the same way as `git.merge`) | v0.6.0 |
+| Delete a remote branch | Delete on a remote row of the branch list (`git.branch_delete`; shows a confirmation box) | v0.6.0 |
+| Compare ranges | `git.compare_revisions`. Asks for two versions (branch, tag, `HEAD~3`, and so on). Used on a row of the branch list, it compares that row with the current branch. The result is a tab in the same form as the commit contents | v0.6.1 |
+| Filter the history | `git.log_filter` in the history list tab. Asks for words for message, author, and path in the input box (empty fields are not used). While filtered, the conditions are shown in the tab title | v0.6.1 |
+| Ignore whitespace | `diff.toggle_ignore_whitespace` in a diff view. While ignoring, the view title shows "Ignoring whitespace" | v0.6.1 |
+| Line-level staging | Select lines in a Git diff view and use `git.stage_lines` (diff of index vs. working tree) or `git.unstage_lines` (diff of HEAD vs. index) | v0.6.1 |
+| prune, name and email | Setting `git.fetch_prune`. `git.set_identity` sets the name and email | v0.6.2 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
@@ -607,6 +617,13 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. The only de
 | clone, init, submodules | None | `git.clone`, `git.init`, `git.submodule_update`, `git.submodule_add` | |
 | rebase, interactive rebase | None | `git.rebase`, `git.rebase_interactive` | The todo list document uses context `rebase_todo` (confirm with Ctrl+Enter, Ctrl+D). v0.6.3 |
 | cherry-pick, revert, reset, undo the last commit | None | `git.cherry_pick`, `git.revert`, `git.reset`, `git.undo_last_commit` | |
+| Stage all, unstage all | None (Space on a heading row of the change list) | `git.stage_all`, `git.unstage_all` | Addendum to ADR-0074. v0.6.0 |
+| Remove untracked files at once, add to `.gitignore` | None | `git.clean`, `git.ignore` | |
+| Choose the merge method | None | `git.merge_no_ff`, `git.merge_squash` | |
+| Compare ranges, filter the history | None | `git.compare_revisions`, `git.log_filter` | v0.6.1 |
+| Ignore whitespace | None | `diff.toggle_ignore_whitespace` | Context `diff` |
+| Line-level staging, unstaging | None | `git.stage_lines`, `git.unstage_lines` | Git diff views |
+| Set the name and email | None | `git.set_identity` | v0.6.2 |
 
 Some key combinations cannot be distinguished on some terminals (such as Ctrl+H and Backspace in VT input), so they are checked on real hardware in M1, and the default bindings are reviewed if they cannot be distinguished (ADR-0034, 09 §6.1).
 

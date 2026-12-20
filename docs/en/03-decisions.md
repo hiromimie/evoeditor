@@ -1031,6 +1031,11 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Impact**: The blame column, the decorations for conflict blocks, and the history graph add frontend-facing boundary types, so the minor part of `CONTRACT_VERSION` goes up (only additions, so the paid edition does not break. ADR-0002). No dependencies are added (everything is done with git commands on the PC. ADR-0069). MSRV stays at 1.95.
 - **Reason**: pull, switching, merge, and applying a stash all share how unsaved documents and conflicts are handled. If the first version decides that, later versions build on the same rules. Operations that rewrite history are hard to undo, so they come last, after the handling of conflicts and operations in progress has been checked on a real machine. Splitting the versions keeps the range to check on a real machine small for each version.
 - Rejected options: putting all 15 items in v0.6.0 (the range to check is large and release takes longer). Splitting into v0.6 and v0.7 (two minor versions for Git alone).
+- **Addendum** (2026-12-20. After reviewing gaps in everyday features, the user decided to add the following. Details are proposals. 04 §10.7.8):
+  - v0.6.0: stage all and unstage all, removing untracked files at once (clean), adding to `.gitignore`, choosing the merge method (`--no-ff`, `--squash`), deleting remote branches.
+  - v0.6.1: comparing the list of changed files between branches or commits, filtering the history (message, author, path), ignoring whitespace differences in diff views, line-level staging (some lines inside a hunk).
+  - v0.6.2: cleaning up remote branches that disappeared on fetch (prune), setting the name and email (`user.name`, `user.email`).
+  - Line-level staging is put in v0.6.1 so that how selected lines are handled in diff views is decided together with the ignore-whitespace display.
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1048,6 +1053,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Decision (jobs)**: As in ADR-0069, write operations in one repository run one at a time in order. Operations that use the network (pull, clone, `git.fetch_all`, pushing tags, force push) show progress in the status bar and can be stopped with `git.cancel`.
 - **Reason**: Not letting files rewritten by git differ from open documents continues the safe saving of NFR-1xx. Making discard operations restorable from the local history protects them with the same safety net used outside Git. Following git's settings gives the same results as git outside (same reason as ADR-0069).
 - Rejected options: running the operation and leaving unsaved documents as they are (on reload they differ from the unsaved contents, and one of them is lost). Making a stash before discarding (the stash list gets cluttered, and users rarely notice).
+- **Addendum** (2026-12-20. Follows the addendum to ADR-0074. Proposed): Removing untracked files at once (clean) and deleting remote branches are also operations that show a confirmation box. clean sends the files to the recycle bin.
 
 ## ADR-0076 Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid)
 

@@ -288,6 +288,16 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。`git.submodule_update`、`git.submodule_add`。状態表示は、今の文書がサブモジュールの中なら `git:<サブモジュールの名前>:<ブランチ>` | v0.6.2 |
 | rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧の文書を開く (文脈 `rebase_todo`。確定は Ctrl+Enter か Ctrl+D)。先頭の `#` の行に使える言葉を書く | v0.6.3 |
 | cherry-pick、revert、reset | 履歴の一覧の行で `git.cherry_pick`、`git.revert`、`git.reset` (確認の枠で `soft`、`mixed`、`hard` を選ぶ)。`git.undo_last_commit` は直前のコミットを取り消し、変更はステージしたまま残す | v0.6.3 |
+| 全部ステージ、全部外す | `git.stage_all`、`git.unstage_all`。変更の一覧の見出しの行で Space を押しても、その見出しの下を全部ステージする (外す) (ADR-0074 の追記) | v0.6.0 |
+| 未追跡をまとめて消す | `git.clean`。確認の枠に件数と先頭の数件を出し、ごみ箱へ送る | v0.6.0 |
+| `.gitignore` に足す | `git.ignore`。変更の一覧の行、ツリーの行、今の文書に効く。枠で「このファイル」「同じ拡張子」「このフォルダ」を選ぶ | v0.6.0 |
+| マージのやり方 | `git.merge_no_ff`、`git.merge_squash` (選び方は `git.merge` と同じ) | v0.6.0 |
+| remote のブランチを消す | ブランチの一覧の remote の行で Delete (`git.branch_delete`。確認の枠を出す) | v0.6.0 |
+| 範囲の比較 | `git.compare_revisions`。2つの版 (ブランチ、タグ、`HEAD~3` など) を尋ねる。ブランチの一覧の行で使うと、その行と今のブランチを比べる。結果はコミットの中身と同じ形のタブ | v0.6.1 |
+| 履歴の絞り込み | 履歴の一覧のタブで `git.log_filter`。入力欄でメッセージ、作者、パスの語を尋ねる (空の欄は使わない)。絞り込んでいる間は、タブの見出しに条件を出す | v0.6.1 |
+| 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す | v0.6.1 |
+| 行単位のステージ | Git の差分のビューで行を選び、`git.stage_lines` (index と作業ツリーの差分) か `git.unstage_lines` (HEAD と index の差分) | v0.6.1 |
+| prune、名前とメール | 設定 `git.fetch_prune`。`git.set_identity` で名前とメールを設定する | v0.6.2 |
 
 - 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
 - 確認の枠の既定のボタンは「やめる」にする (ADR-0075)。
@@ -605,6 +615,13 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。既定�
 | clone、init、サブモジュール | なし | `git.clone`、`git.init`、`git.submodule_update`、`git.submodule_add` | |
 | rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧の文書は文脈 `rebase_todo` (Ctrl+Enter、Ctrl+D で確定)。v0.6.3 |
 | cherry-pick、revert、reset、直前のコミットを取り消す | なし | `git.cherry_pick`、`git.revert`、`git.reset`、`git.undo_last_commit` | |
+| 全部ステージ、全部外す | なし (変更の一覧の見出しの行で Space) | `git.stage_all`、`git.unstage_all` | ADR-0074 の追記。v0.6.0 |
+| 未追跡をまとめて消す、`.gitignore` に足す | なし | `git.clean`、`git.ignore` | |
+| マージのやり方を選ぶ | なし | `git.merge_no_ff`、`git.merge_squash` | |
+| 範囲の比較、履歴の絞り込み | なし | `git.compare_revisions`、`git.log_filter` | v0.6.1 |
+| 空白を無視 | なし | `diff.toggle_ignore_whitespace` | 文脈 `diff` |
+| 行単位のステージ、外す | なし | `git.stage_lines`、`git.unstage_lines` | Git の差分のビュー |
+| 名前とメールを設定する | なし | `git.set_identity` | v0.6.2 |
 
 端末によっては区別できないキーの組 (VT の入力では Ctrl+H と Backspace など) があるので、M1 で実機を確かめ、区別できなければ既定の割り当てを見直す (ADR-0034、09 §6.1)。
 
