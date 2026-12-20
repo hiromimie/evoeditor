@@ -925,7 +925,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Reason**: Features that connect outside (git, language servers, HTTP) share decisions about trust, child processes and communication, so deciding them together in one version means less rework. Building the trust confirmation screen first lets git and LSP use the same entry point.
 - Options not chosen: Split v0.5 into two (Git and updates in v0.5, LSP and multiple cursors in v0.6). More releases, and the decisions on trust and child processes would span two versions. Include pull (conflict handling would need to be decided, and the version would grow).
 - **Addendum** (2026-12-20): The user checked it on real hardware and decided to release it as v0.5.0.
-- **Addendum** (2026-12-20): The user decided to add the Git part of "not included" (pull, switching branches, merge, stash, resolving conflicts) in v0.6. The version split and details are in ADR-0074–ADR-0076 (proposed).
+- **Addendum** (2026-12-20): The user decided to add the Git part of "not included" (pull, switching branches, merge, stash, resolving conflicts) in v0.6. The version split and details are in ADR-0074–ADR-0076.
 
 ## ADR-0069 Replace Git with the git on the PC
 
@@ -1003,7 +1003,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 
 ## ADR-0074 Scope and version split of v0.6 (the rest of Git)
 
-**Proposed** (2026-12-20. The user decided the scope: all Git features that ADR-0068 put off, and the Git features that were not yet in the specification, become targets for implementation. The version split and the details are proposals). This revises the Git part of the "not included" list of ADR-0068 (pull, switching branches, merge, stash, resolving conflicts). Details are in 04 §10.7, 05 §2.8.1, and 08 §6.9–§6.11.
+**Confirmed** (2026-12-20. The user decided the scope: all Git features that ADR-0068 put off, and the Git features that were not yet in the specification, become targets for implementation. The user also confirmed the version split and the details as recommended on the same day). This revises the Git part of the "not included" list of ADR-0068 (pull, switching branches, merge, stash, resolving conflicts). Details are in 04 §10.7, 05 §2.8.1, and 08 §6.9–§6.11.
 
 - **Decision (scope)**: v0.6 completes the set of Git features. The targets are these 15 items.
   1. pull
@@ -1020,21 +1020,21 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
   12. Managing remotes, clone, init
   13. rebase (including interactive rebase), cherry-pick, revert
   14. Submodules
-  15. reset (such as undoing the last commit. A proposal added after the survey)
-- **Decision (version split. Proposal)**: Split into four versions. Each version is the base for the next.
+  15. reset (such as undoing the last commit. Added after the survey)
+- **Decision (version split)**: Split into four versions. Each version is the base for the next.
   - v0.6.0 Branches and integration: the common rules (ADR-0075), the branch list (create, switch, delete, rename), pull, merge, resolving conflicts, continuing and aborting an operation in progress, stash, discarding changes, amend, force push (`--force-with-lease`), and the commit contents tab (used to view the contents of a stash).
   - v0.6.1 Viewing history: the history list (with a graph), file history, comparing with past versions, blame, switching to a past commit (detached HEAD).
   - v0.6.2 Managing repositories: tags, remotes, clone, init, submodules.
   - v0.6.3 Rewriting history: rebase (including interactive rebase), cherry-pick, revert, reset.
 - **Decision (version numbers)**: v0.6.0 is a minor version. v0.6.1–v0.6.3 are patch versions that add features (the addendum to ADR-0047. Same treatment as v0.4.4–v0.4.10).
-- **Decision (still not included. Proposal)**: Git LFS operations (lock and so on), worktree, bisect, a reflog screen, creating and applying patches (format-patch, am), partial clone and sparse checkout. LSP code actions and formatting, and rectangular selection, are not Git, so they stay after v0.6.
+- **Decision (still not included)**: Git LFS operations (lock and so on), worktree, bisect, a reflog screen, creating and applying patches (format-patch, am), partial clone and sparse checkout. LSP code actions and formatting, and rectangular selection, are not Git, so they stay after v0.6.
 - **Impact**: The blame column, the decorations for conflict blocks, and the history graph add frontend-facing boundary types, so the minor part of `CONTRACT_VERSION` goes up (only additions, so the paid edition does not break. ADR-0002). No dependencies are added (everything is done with git commands on the PC. ADR-0069). MSRV stays at 1.95.
 - **Reason**: pull, switching, merge, and applying a stash all share how unsaved documents and conflicts are handled. If the first version decides that, later versions build on the same rules. Operations that rewrite history are hard to undo, so they come last, after the handling of conflicts and operations in progress has been checked on a real machine. Splitting the versions keeps the range to check on a real machine small for each version.
 - Rejected options: putting all 15 items in v0.6.0 (the range to check is large and release takes longer). Splitting into v0.6 and v0.7 (two minor versions for Git alone).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
-**Proposed** (2026-12-20). Rules shared by the operations of ADR-0074. Added on top of ADR-0069 (the PC's git, trust, no terminal prompts). Details are in 04 §10.7 and 05 §2.8.1.
+**Confirmed** (2026-12-20, confirmed by the user as recommended). Rules shared by the operations of ADR-0074. Added on top of ADR-0069 (the PC's git, trust, no terminal prompts). Details are in 04 §10.7 and 05 §2.8.1.
 
 - **Decision (trust)**: Every operation runs only in trusted folders (ADR-0069). clone does not yet read any repository settings, so it does not ask for trust, but the confirmation screen (ADR-0068) is shown when the new folder is opened. init also shows the confirmation screen when reading the status after it is made.
 - **Decision (unsaved documents)**: Before an operation that rewrites files in the working tree (switching, pull, merge, stash and applying it, discarding changes, rebase, cherry-pick, revert, reset), if there are unsaved documents inside that repository, ask "Save and continue" or "Cancel". There is no option to continue without saving (the files git writes and the unsaved contents would differ).
@@ -1051,7 +1051,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 
 ## ADR-0076 Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid)
 
-**Proposed** (2026-12-20). FR-504 (the three-way merge screen) stays paid and does not change. The free edition resolves conflicts by handling, inside the document, the conflict markers that git writes (`<<<<<<<`, `=======`, `>>>>>>>`, and `|||||||` in the diff3 style). Details are in 04 §10.7.3 and 05 §2.8.1.
+**Confirmed** (2026-12-20, confirmed by the user as recommended). FR-504 (the three-way merge screen) stays paid and does not change. The free edition resolves conflicts by handling, inside the document, the conflict markers that git writes (`<<<<<<<`, `=======`, `>>>>>>>`, and `|||||||` in the diff3 style). Details are in 04 §10.7.3 and 05 §2.8.1.
 
 - **Decision (conflict blocks)**: In the document of a file with a conflict (`U` in the Git status), Core holds each set of markers as a "conflict block". A block holds the ranges of the current side (ours), the base (diff3 only), and the incoming side (theirs). Decorations are put on the marker lines and on each side (styles `conflict.marker`, `conflict.ours`, `conflict.base`, `conflict.theirs`). Edits map the block positions, and a block whose markers are broken is dropped. Blocks are searched even in documents over 2MB (only marker lines are examined, so it is light).
 - **Decision (operations)**: `conflict.take_ours` (keep the current side), `conflict.take_theirs` (keep the incoming side), `conflict.take_both` (both, current side first, then the incoming side), `conflict.take_base` (go back to the base. diff3 only). They act on the block under the cursor, as one edit that undo reverts. F7 and Shift+F7 move to the next and previous block (`conflict.next`, `conflict.previous`. Only in documents with conflict blocks. Same feel as F7 in diff views).

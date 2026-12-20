@@ -208,8 +208,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `history.max_versions` | 20 | 1ファイルに残す版の数 |
 | `history.max_total` | `"200MB"` | ローカルの履歴の全体の大きさ。超えたら古い版から消す |
 | `git.path` | `""` | git の場所 (v0.5。空なら PATH から探す。ユーザーの設定だけ。ADR-0069) |
-| `git.pull_divergent` | `"ask"` | pull で手元と remote が分かれ、git の設定 (`pull.rebase`、`pull.ff`) がないときの扱い。`"ask"`、`"merge"`、`"rebase"` (v0.6.0 の提案。04 §10.7.2) |
-| `git.blame_width` | 28 | blame の欄の幅 (桁。v0.6.1 の提案。05 §2.8.1) |
+| `git.pull_divergent` | `"ask"` | pull で手元と remote が分かれ、git の設定 (`pull.rebase`、`pull.ff`) がないときの扱い。`"ask"`、`"merge"`、`"rebase"` (v0.6.0。04 §10.7.2) |
+| `git.blame_width` | 28 | blame の欄の幅 (桁。v0.6.1。05 §2.8.1) |
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |
 | `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5。ワークスペースの設定でも書ける) |
 | `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5。04 §11.3) |
@@ -329,7 +329,7 @@ v0.5 で足すこと (**確定**。ADR-0068):
 - **device flow**: `https://github.com/login/device/code` にクライアント ID と権限 `repo` を送り、示された間隔で `https://github.com/login/oauth/access_token` を問い合わせる。期限が切れたらやめて知らせる。
 - **クライアント ID**: `Ov23liPN5jq7ipSRXhDa` (hiromimie が登録した OAuth アプリ。device flow はクライアントの秘密を使わないので、ソースに書いてよい)。示すページは応答の URL ではなく、決まった `https://github.com/login/device` にする。
 - **git に渡す**: サインインしているとき、fetch と push の git の引数に `-c credential.helper="!'<evoeditor の絶対パス>' --git-credential"` を足す (Windows ではパスの区切りを `/` にする)。github.com 以外の remote には helper が何も答えない。引数の `-c` は、git の設定にある資格情報の仕組みの後に試される。evoeditor は `--git-credential get` で呼ばれたら、github.com のときだけ `username=x-access-token` と `password=<トークン>` を返す。`store` と `erase` は何もしない。資格情報ストアに置けなかったとき (起動の間だけ持つとき) は、fetch と push の git にだけ環境変数 `EVOEDITOR_GITHUB_TOKEN` でトークンを渡し、helper はそれを先に使う。
-- **v0.6 で足す通信** (**提案**、ADR-0075): pull、強制の push、すべての remote からの fetch、clone、タグの push と削除にも、fetch と push と同じく helper を渡す (04 §10.7.1)。
+- **v0.6 で足す通信** (**確定**、ADR-0075): pull、強制の push、すべての remote からの fetch、clone、タグの push と削除にも、fetch と push と同じく helper を渡す (04 §10.7.1)。
 - **サインアウト**: `github.sign_out` で資格情報ストアから消す。GitHub の側の許可の取り消しは、GitHub の設定の画面を案内する。
 
 ## 7. 配布

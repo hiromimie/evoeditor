@@ -656,7 +656,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ### 10.7 Adding Git operations (v0.6)
 
-**Proposed** (ADR-0074–ADR-0076). The screens are in 05 §2.8.1. Every operation follows the common rules of §10.6 (`ProcessSpawner`, `GIT_TERMINAL_PROMPT=0`, the repository root as the working folder, jobs one at a time). In addition, `GIT_EDITOR=:` is passed so that git does not open an editor (ADR-0075).
+**Confirmed** (ADR-0074–ADR-0076). The screens are in 05 §2.8.1. Every operation follows the common rules of §10.6 (`ProcessSpawner`, `GIT_TERMINAL_PROMPT=0`, the repository root as the working folder, jobs one at a time). In addition, `GIT_EDITOR=:` is passed so that git does not open an editor (ADR-0075).
 
 #### 10.7.1 Additions to how state is held
 

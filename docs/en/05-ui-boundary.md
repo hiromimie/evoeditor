@@ -258,12 +258,12 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 - **Changes in v0.5** (**Confirmed**, ADR-0069): Git status is obtained with the git on the PC (04 §10.6). The table and details above do not change, except for the following.
   - Hooks: they run. The guide at the top of the commit document says "hooks will run". To skip hooks, use `git.commit_no_verify`.
   - Signing (`commit.gpgsign`) follows the git settings.
-  - Not included: pull, switching branches, merge, stash. fetch (`git.fetch`) and push (`git.push`) are added (no default keys; from the menu and palette). There is a proposal to add pull and the other items left out in v0.6 (§2.8.1, ADR-0074. Proposed).
+  - Not included: pull, switching branches, merge, stash. fetch (`git.fetch`) and push (`git.push`) are added (no default keys; from the menu and palette). pull and the other items left out are added in v0.6 (§2.8.1, ADR-0074).
   - Status display: `git:<name> ↑2 ↓1`. Without git, `git:unsupported`; when not trusted, `git:restricted mode`.
 
 ### 2.8.1 Adding Git operations (v0.6)
 
-**Proposed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. There are no default keys; they are used from the "Git" menu and the palette (ADR-0075). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. There are no default keys; they are used from the "Git" menu and the palette (ADR-0075). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
 
 | Item | Content | Version |
 |---|---|---|
@@ -585,7 +585,7 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
 
-Commands and keys added in v0.6 (**Proposed**, ADR-0074–ADR-0076. The only default keys are F7 and Shift+F7 and those inside list tabs. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
+Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. The only default keys are F7 and Shift+F7 and those inside list tabs. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|

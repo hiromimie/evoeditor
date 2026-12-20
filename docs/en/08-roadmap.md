@@ -6,7 +6,7 @@
 
 This document summarizes what each version reaches and the open questions to decide before it. Development is done by one person, so there are no dates; progress is judged by the "exit criteria" of each stage.
 
-The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. The split between v0.4 and v0.5 was confirmed in ADR-0056. The split and order of the other stages are **Proposed**.
+The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. The split between v0.4 and v0.5 was confirmed in ADR-0056. The split of v0.6 was confirmed in ADR-0074. The split and order of the other stages are **Proposed**.
 
 ## 1. Overall flow
 
@@ -21,6 +21,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.4 | Workspace settings and trust, delete and move in the tree, project-wide search, editing in the diff view, local Git operations (ADR-0056) | §6 | Confirmed |
 | v0.4.1 | Internal rework as the base for v0.5. No change in behavior (ADR-0057) | §6.6.1 | Confirmed |
 | v0.5 | LSP, sign-in to GitHub, push and fetch, multiple cursors (ADR-0056) | §6 | Confirmed |
+| v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -283,7 +284,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.9 Specifications to decide before v0.6
 
-**Proposed** (ADR-0074–ADR-0076). The following specifications needed for the scope of v0.6 were written before implementation.
+**Confirmed** (ADR-0074–ADR-0076). The following specifications needed for the scope of v0.6 were written before implementation.
 
 | Item | Where it is written |
 |---|---|
@@ -295,7 +296,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10 Contents and order of v0.6
 
-**Proposed** (ADR-0074). Each version is the base for the next.
+**Confirmed** (ADR-0074). Each version is the base for the next.
 
 | Version | Contents | Requirements |
 |---|---|---|
