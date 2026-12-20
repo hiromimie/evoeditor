@@ -105,10 +105,20 @@ impl Run {
     }
 
     fn with(settings: Settings) -> Self {
+        Self::trusting(settings, &[])
+    }
+
+    /// `trusted` のフォルダを信頼してから起こす (v0.5 から Git と言語サーバーは信頼の後。ADR-0069)。
+    fn trusting(settings: Settings, trusted: &[PathBuf]) -> Self {
         let dir = work_dir().join("dirs");
         let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
         let dirs = Dirs::at(dir.join("evoeditor-config"), dir.join("local"));
         evo_app::prepare_dirs(fs.as_ref(), &dirs);
+        std::fs::write(
+            dirs.config.join(evo_app::config::TRUST_FILE),
+            evo_app::config::trust_toml(trusted),
+        )
+        .expect("信頼の一覧を書ける");
         let app = App::new(AppOptions {
             fs,
             dirs,
@@ -220,8 +230,8 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// フォルダを開いて、ツリーと Git の状態が出そろうまで回す。
-fn open_repo(r: &mut Run) {
+/// フォルダを開いて、ツリーと Git の状態が出そろうまで回す。30 秒で出そろわなければ偽。
+fn open_repo(r: &mut Run) -> bool {
     let root = repo_root();
     let _ = r.app.handle(vec![command(
         "file.open_folder",
@@ -238,8 +248,11 @@ fn open_repo(r: &mut Run) {
             .status
             .iter()
             .any(|s| matches!(s, StatusItem::Branch(_)));
-        if (branch && r.app.running_jobs() == 0) || Instant::now() > limit {
-            return;
+        if branch && r.app.running_jobs() == 0 {
+            return true;
+        }
+        if Instant::now() > limit {
+            return false;
         }
         let _ = r.rx.recv_timeout(Duration::from_millis(50));
     }
@@ -272,6 +285,87 @@ fn edit_middle(r: &mut Run, size: usize) -> (Duration, Duration) {
         worst = worst.max(t.elapsed());
     }
     (jump, worst)
+}
+
+/// 変化のない1画面と、1文字の入力から画面までの平均。
+fn frame_and_typing(r: &mut Run, n: u32) -> (Duration, Duration) {
+    r.frame();
+    let t = Instant::now();
+    for _ in 0..n {
+        r.frame();
+    }
+    let idle = t.elapsed() / n;
+    let t = Instant::now();
+    for _ in 0..n {
+        let _ = r.app.handle(vec![key('y')]);
+        r.frame();
+    }
+    (idle, t.elapsed() / n)
+}
+
+/// 試験用の偽の言語サーバーが診断を 1,000 件出す文書の終わりで、入力から画面まで (v0.5.1)。
+fn lsp_diags(dir: &Path) {
+    use serde_json::{Value as Json, json};
+    const DIAGS: usize = 1000;
+    let proj = std::path::absolute(dir.join("lsp-proj")).expect("絶対のパス");
+    std::fs::create_dir_all(&proj).expect("作れる");
+    std::fs::write(proj.join("Cargo.toml"), "").expect("書ける");
+    let mut src = String::new();
+    for i in 0..DIAGS * 2 {
+        src.push_str(&format!("fn f{i}() {{ let unused_{i} = 1; }}\n"));
+    }
+    let file = proj.join("main.rs");
+    std::fs::write(&file, &src).expect("書ける");
+    let diags = move || -> Vec<Json> {
+        (0..DIAGS)
+            .map(|i| {
+                let l = i * 2;
+                json!({"range": {"start": {"line": l, "character": 15},
+                                 "end": {"line": l, "character": 30}},
+                       "severity": 2, "message": "unused variable"})
+            })
+            .collect()
+    };
+    let server = evo_testkit::FakeLanguageServer::standard(move |m| {
+        let method = m.get("method").and_then(Json::as_str);
+        if matches!(
+            method,
+            Some("textDocument/didOpen" | "textDocument/didChange")
+        ) {
+            let uri = m["params"]["textDocument"]["uri"].clone();
+            return Some(vec![json!({"jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "diagnostics": diags()}})]);
+        }
+        Some(Vec::new())
+    });
+    let mut r = Run::trusting(Settings::default(), std::slice::from_ref(&proj));
+    r.app.set_lsp_spawner(
+        Arc::new(server),
+        Arc::new(|name: &str| Some(PathBuf::from("/bin").join(name))),
+    );
+    let _ = r.app.handle(vec![open(&file)]);
+    r.until_loaded();
+    let limit = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _ = r.app.handle(Vec::new());
+        let shown = r.view().lines.iter().any(|l| l.gutter.diag.is_some());
+        if shown {
+            break;
+        }
+        assert!(Instant::now() < limit, "診断が 30 秒で出ない");
+        let _ = r.rx.recv_timeout(Duration::from_millis(20));
+    }
+    let _ = r
+        .app
+        .handle(vec![command("cursor.doc_end", evo_app::ui::Value::Null)]);
+    let (idle, typing) = frame_and_typing(&mut r, 20);
+    println!(
+        "| 診断 {DIAGS} 件の文書の終わり (偽の言語サーバー) | 変化のない1画面 {} / 1文字から画面まで {} | {} |",
+        ms(idle),
+        ms(typing),
+        mem()
+    );
 }
 
 fn scenario(name: &str) {
@@ -438,8 +532,8 @@ fn scenario(name: &str) {
         }
         "folder-git" => {
             let t = Instant::now();
-            let mut r = Run::new();
-            open_repo(&mut r);
+            let mut r = Run::trusting(Settings::default(), &[repo_root()]);
+            assert!(open_repo(&mut r), "30 秒で出そろわない");
             let ready = t.elapsed();
             r.frame();
             println!(
@@ -531,8 +625,8 @@ fn scenario(name: &str) {
             );
         }
         "project-search" => {
-            let mut r = Run::new();
-            open_repo(&mut r);
+            let mut r = Run::trusting(Settings::default(), &[repo_root()]);
+            assert!(open_repo(&mut r), "30 秒で出そろわない");
             let t = Instant::now();
             let _ = r.app.handle(vec![command(
                 "search.in_project",
@@ -547,6 +641,56 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        "frame-1mb" => {
+            let p = dir.join("1mb.txt");
+            generate(&p, MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let (idle, typing) = frame_and_typing(&mut r, 50);
+            println!(
+                "| 1MB の画面 | 変化のない1画面 {} / 1文字から画面まで {} | {} |",
+                ms(idle),
+                ms(typing),
+                mem()
+            );
+        }
+        "multicursor-10k" => {
+            let p = dir.join("1mb.txt");
+            generate(&p, MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            // 先頭の「日本語」を選び、一致をすべて選ぶ (上限の1万個になる。04 §2.2)
+            let shift = Modifiers {
+                shift: true,
+                ..Modifiers::NONE
+            };
+            let mut evs = vec![command("cursor.doc_start", evo_app::ui::Value::Null)];
+            for _ in 0..3 {
+                evs.push(Event::Key(KeyEvent::new(KeyCode::Right, shift)));
+            }
+            let _ = r.app.handle(evs);
+            let t = Instant::now();
+            let _ = r.app.handle(vec![command(
+                "selection.select_all_matches",
+                evo_app::ui::Value::Null,
+            )]);
+            let _ = r.view();
+            let select = t.elapsed();
+            let n = r.view().cursors.len();
+            let (idle, typing) = frame_and_typing(&mut r, 10);
+            println!(
+                "| カーソル {n} 個 (1MB) | 全部選ぶ {} / 変化のない1画面 {} / 1文字から画面まで {} | {} |",
+                ms(select),
+                ms(idle),
+                ms(typing),
+                mem()
+            );
+        }
+        "lsp-diags" => lsp_diags(&dir),
         other => panic!("知らない場面: {other}"),
     }
 }
@@ -567,6 +711,9 @@ fn main() {
         "folder-git",
         "syntax-1mb",
         "project-search",
+        "frame-1mb",
+        "multicursor-10k",
+        "lsp-diags",
         "lite-10mb-rs",
         "lite-10mb-rs-off",
         "lite-10mb-json",
