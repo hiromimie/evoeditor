@@ -34,6 +34,12 @@
 - ツリーで選んだフォルダを Alt+↓ で根にできます。プロジェクト全体の検索と置換の対象を、ツリーから選べます (v0.4.8)。
 - プロジェクト全体の検索の結果から開くと、その一致を選び、ファイルの中のほかの一致にも色を付けます (v0.4.8)。
 - フォルダ単位の文字コードと改行の一括変換: ツリーで選んだフォルダの下のファイルを、決めた文字コードと改行にそろえます。変えるファイルと、表せない文字があって変えられないファイル (`[!]`) を一覧で確かめてから、Ctrl+Enter か Ctrl+D で変えます。前の版はローカルの履歴に残します。メニューの「ファイル」とコマンドパレットから使えます (v0.4.10)。
+- フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
+- Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
+- GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー) に置きます (v0.5)。
+- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K)、定義へ移動 (F12、Alt+← で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer など) を使います。設定の `[lsp.<言語>]` で変えられます (v0.5)。
+- 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+Alt+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
+- 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
 
 ## 動く環境
 
@@ -55,19 +61,20 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 | `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます)。フォルダを渡すと、ファイルツリーで開きます |
 | `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
 | `--log` | ログを書きます (本文は書きません) |
+| `--update` | 画面を開かずに新しい版を確かめ、尋ねてから更新します (v0.5) |
 | `--version`、`--help` | 版、使い方、設定の場所を出します |
 
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.4.10-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.5.0-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.4.10-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.4.10-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.5.0-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.5.0-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
