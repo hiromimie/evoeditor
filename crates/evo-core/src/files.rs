@@ -32,6 +32,27 @@ impl Core {
         self.request_open(dir.join("config.toml"), None, false, env);
     }
 
+    /// `keymap.toml` をタブで開く (`settings.open_keymap`。ADR-0078)。
+    pub(crate) fn cmd_open_keymap(&mut self, env: &Env<'_>) {
+        let Some(dir) = self.config_dir.clone() else {
+            return;
+        };
+        self.request_open(dir.join("keymap.toml"), None, false, env);
+    }
+
+    /// 今効いているキーを、`keymap.toml` に貼れる形で新しいタブに出す (`help.keys`。ADR-0078)。
+    pub(crate) fn cmd_help_keys(&mut self, env: &Env<'_>) {
+        let text = self.keymap.to_toml();
+        self.cmd_new(env);
+        let doc = self.cur_view().doc;
+        if let Some(d) = self.docs.get_mut(&doc) {
+            d.set_text(evo_text::Text::from_str(&text));
+            d.title = Some(Message::new("title-keys"));
+        }
+        self.set_language(doc, crate::language::by_id("toml"));
+        self.redraw = true;
+    }
+
     pub(crate) fn cmd_open(&mut self, args: &Value, env: &Env<'_>) {
         let enc = args
             .get("encoding")

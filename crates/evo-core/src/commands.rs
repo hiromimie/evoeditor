@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use evo_ui::Value;
 
-use crate::keys::KeyChord;
+use crate::keys::{KeyChord, KeySeq};
 
 /// キー割り当てが効く先 (05 §3.5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -395,6 +395,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.enable_editing", Some(MF), None, true),
     ("file.open_folder", Some(MF), Some(PATH_ARGS), true),
     ("settings.open", Some(MF), None, true),
+    ("settings.open_keymap", Some(MF), None, true),
     ("workspace.trust", Some(MF), None, true),
     ("workspace.untrust", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
@@ -581,6 +582,7 @@ const BUILTINS: &[Builtin] = &[
     ("palette.delete_backward", None, None, false),
     // ヘルプ
     ("help.show", Some(MH), None, true),
+    ("help.keys", Some(MH), None, true),
     ("app.check_update", Some(MH), None, true),
     ("menu.open", None, None, true),
     ("menu.open_file", None, None, true),
@@ -737,7 +739,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "f8", "lsp.next_diagnostic"),
     (Context::Editor, "shift+f8", "lsp.previous_diagnostic"),
     (Context::Editor, "ctrl+space", "lsp.complete"),
-    (Context::Editor, "ctrl+k", "lsp.hover"),
+    (Context::Editor, "ctrl+k i", "lsp.hover"),
     (Context::Editor, "f12", "lsp.goto_definition"),
     (Context::Editor, "shift+f12", "lsp.references"),
     (Context::Editor, "f2", "lsp.rename"),
@@ -757,7 +759,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+v", "edit.paste"),
     (Context::Editor, "f10", "menu.open"),
     (Context::Editor, "alt", "menu.open"),
-    (Context::Editor, "f1", "help.show"),
+    (Context::Editor, "f1", "palette.open"),
     (Context::Editor, "ctrl+n", "file.new"),
     (Context::Editor, "ctrl+w", "tab.close"),
     (Context::Editor, "ctrl+f4", "tab.close"),
@@ -897,7 +899,73 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Menu, "esc", "menu.close"),
     (Context::Menu, "f10", "menu.close"),
     (Context::Menu, "alt", "menu.close"),
-    (Context::Menu, "f1", "menu.close"),
+    (Context::Menu, "f1", "palette.open"),
+    // どの OS と端末でも届くキー (v0.6.0。ADR-0078)。上の今のキーは別名として残す
+    (Context::Editor, "ctrl+k p", "palette.open"),
+    (Context::Editor, "ctrl+k h", "help.show"),
+    (Context::Editor, "ctrl+k k", "help.keys"),
+    (Context::Editor, "ctrl+k m", "menu.open"),
+    (Context::Editor, "ctrl+k s", "file.save_as"),
+    (Context::Editor, "ctrl+k f", "search.in_project"),
+    (Context::Editor, "ctrl+k g", "git.changes"),
+    (Context::Editor, "ctrl+k tab", "tab.next"),
+    (Context::Editor, "ctrl+k shift+tab", "tab.previous"),
+    (Context::Editor, "ctrl+k t", "tree.toggle"),
+    (Context::Editor, "ctrl+k z", "view.toggle_wrap"),
+    (Context::Editor, "ctrl+k left", "cursor.word_left"),
+    (Context::Editor, "ctrl+k right", "cursor.word_right"),
+    (Context::Editor, "ctrl+k shift+left", "select.word_left"),
+    (Context::Editor, "ctrl+k shift+right", "select.word_right"),
+    (Context::Editor, "ctrl+k home", "cursor.doc_start"),
+    (Context::Editor, "ctrl+k end", "cursor.doc_end"),
+    (Context::Editor, "ctrl+k shift+home", "select.doc_start"),
+    (Context::Editor, "ctrl+k shift+end", "select.doc_end"),
+    (
+        Context::Editor,
+        "ctrl+k backspace",
+        "edit.delete_word_backward",
+    ),
+    (Context::Editor, "ctrl+k delete", "edit.delete_word_forward"),
+    (Context::Editor, "ctrl+k b", "cursor.back"),
+    (Context::Editor, "ctrl+k up", "edit.move_lines_up"),
+    (Context::Editor, "ctrl+k down", "edit.move_lines_down"),
+    (Context::Editor, "ctrl+k d", "edit.duplicate_lines_down"),
+    (Context::Editor, "ctrl+k shift+d", "edit.duplicate_lines_up"),
+    (Context::Editor, "ctrl+k /", "edit.toggle_comment"),
+    (Context::Editor, "ctrl+k l", "selection.select_all_matches"),
+    (Context::Editor, "ctrl+k shift+up", "cursor.add_above"),
+    (Context::Editor, "ctrl+k shift+down", "cursor.add_below"),
+    (Context::Editor, "ctrl+k space", "lsp.complete"),
+    (Context::Conflict, "ctrl+k 1", "conflict.take_ours"),
+    (Context::Conflict, "ctrl+k 2", "conflict.take_theirs"),
+    (Context::Conflict, "ctrl+k 3", "conflict.take_both"),
+    (Context::Conflict, "ctrl+k 4", "conflict.take_base"),
+    (Context::Input, "f1", "palette.open"),
+    (Context::Input, "ctrl+k p", "palette.open"),
+    (Context::Input, "ctrl+k c", "search.toggle_case"),
+    (Context::Input, "ctrl+k w", "search.toggle_word"),
+    (
+        Context::Input,
+        "ctrl+k k",
+        "search.toggle_width_insensitive",
+    ),
+    (Context::Input, "ctrl+k r", "search.toggle_regex"),
+    (Context::Input, "ctrl+k i", "search.toggle_include_ignored"),
+    (Context::Input, "ctrl+k a", "search.replace_all"),
+    (Context::Palette, "f1", "palette.cancel"),
+    (Context::Palette, "ctrl+k p", "palette.cancel"),
+    (Context::Tree, "ctrl+k up", "tree.parent"),
+    (Context::Tree, "ctrl+k down", "tree.set_root"),
+    (Context::Tree, "ctrl+k t", "tree.toggle"),
+    (Context::Menu, "ctrl+k m", "menu.close"),
+    (Context::Menu, "ctrl+k h", "help.show"),
+    // メニューを開いた後は、見出しの頭文字で見出しへ移る (ADR-0078)
+    (Context::Menu, "f", "menu.open_file"),
+    (Context::Menu, "e", "menu.open_edit"),
+    (Context::Menu, "s", "menu.open_search"),
+    (Context::Menu, "v", "menu.open_view"),
+    (Context::Menu, "g", "menu.open_git"),
+    (Context::Menu, "h", "menu.open_help"),
     (Context::Menu, "alt+f", "menu.open_file"),
     (Context::Menu, "alt+e", "menu.open_edit"),
     (Context::Menu, "alt+s", "menu.open_search"),
@@ -976,12 +1044,25 @@ pub struct UserBinding {
     pub when: Option<String>,
     /// `args`
     pub args: Value,
+    /// `os` (省略はどの OS でも。ADR-0078)
+    pub os: Vec<String>,
+}
+
+/// 今の OS の名前 (`keymap.toml` の `os`。ADR-0078)。
+pub fn current_os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
 }
 
 /// キー割り当て。
 #[derive(Debug, Clone, Default)]
 pub struct Keymap {
-    map: BTreeMap<(Context, KeyChord), Binding>,
+    map: BTreeMap<(Context, KeySeq), Binding>,
 }
 
 impl Keymap {
@@ -989,7 +1070,7 @@ impl Keymap {
     pub fn defaults() -> Self {
         let mut map = BTreeMap::new();
         for (ctx, key, cmd) in DEFAULT_KEYS {
-            let chord = KeyChord::parse(key).expect("既定のキーは読める");
+            let chord = KeySeq::parse(key).expect("既定のキーは読める");
             map.insert(
                 (*ctx, chord),
                 Binding {
@@ -1005,7 +1086,17 @@ impl Keymap {
     pub fn apply_user(&mut self, registry: &Registry, binds: &[UserBinding]) -> Vec<String> {
         let mut warnings = Vec::new();
         for b in binds {
-            let Some(chord) = KeyChord::parse(&b.key) else {
+            if let Some(bad) =
+                b.os.iter()
+                    .find(|o| !matches!(o.as_str(), "windows" | "linux" | "macos"))
+            {
+                warnings.push(format!("os={bad}"));
+                continue;
+            }
+            if !b.os.is_empty() && !b.os.iter().any(|o| o == current_os()) {
+                continue;
+            }
+            let Some(chord) = KeySeq::parse(&b.key) else {
                 warnings.push(format!("key={}", b.key));
                 continue;
             };
@@ -1040,16 +1131,117 @@ impl Keymap {
 
     /// キーを解決する。
     pub fn resolve(&self, ctx: Context, chord: &KeyChord) -> Option<&Binding> {
-        self.map.get(&(ctx, *chord))
+        self.map.get(&(ctx, KeySeq::from(*chord)))
+    }
+
+    /// 前置きのキーと続けて押したキーを解決する (ADR-0078)。
+    pub fn resolve_seq(
+        &self,
+        ctx: Context,
+        first: &KeyChord,
+        second: &KeyChord,
+    ) -> Option<&Binding> {
+        self.map.get(&(
+            ctx,
+            KeySeq {
+                first: *first,
+                second: Some(*second),
+            },
+        ))
+    }
+
+    /// このキーで始まる2つ続きの割り当てがあるか (前置きのキーか)。
+    pub fn is_prefix(&self, ctx: Context, chord: &KeyChord) -> bool {
+        let lo = KeySeq {
+            first: *chord,
+            second: None,
+        };
+        self.map
+            .range((ctx, lo)..)
+            .take_while(|((c, k), _)| *c == ctx && k.first == *chord)
+            .any(|((_, k), _)| k.second.is_some())
     }
 
     /// コマンドに割り当てたキー (表示用)。引数つきの割り当ては含めない。
-    pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeyChord> {
-        self.map
+    /// どの OS と端末でも届くキーを先に、短いものを先に並べる (ADR-0078)。
+    pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeySeq> {
+        let mut keys: Vec<KeySeq> = self
+            .map
             .iter()
             .filter(|((c, _), b)| *c == ctx && b.command == command && b.args.is_null())
             .map(|((_, k), _)| *k)
-            .collect()
+            .collect();
+        keys.sort_by_key(|k| (!k.portable(), k.second.is_some()));
+        keys
+    }
+
+    /// すべての割り当て (文脈、キー、割り当て)。
+    pub fn all(&self) -> impl Iterator<Item = (Context, KeySeq, &Binding)> {
+        self.map.iter().map(|((c, k), b)| (*c, *k, b))
+    }
+
+    /// 今の割り当てを `keymap.toml` にそのまま貼れる形で書く (`help.keys`、`--keys`。ADR-0078)。
+    pub fn to_toml(&self) -> String {
+        let mut out = String::from(
+            "# 今効いているキーの割り当て (既定と keymap.toml を重ねたもの)\n\
+             # Key bindings in effect (defaults plus keymap.toml)\n\
+             # 変えたい行を keymap.toml の bind = [ ... ] に写して直す。command = \"\" で外す。\n\
+             # Copy a line into bind = [ ... ] in keymap.toml and edit it. command = \"\" removes it.\n\
+             # (*) 届かない端末や OS があるキー / may not reach some terminals or OSes\n\
+             bind = [\n",
+        );
+        let mut rows: Vec<(Context, KeySeq, &Binding)> = self.all().collect();
+        rows.sort_by(|a, b| {
+            (a.0, &a.2.command, !a.1.portable(), a.1).cmp(&(
+                b.0,
+                &b.2.command,
+                !b.1.portable(),
+                b.1,
+            ))
+        });
+        let mut last = None;
+        for (ctx, key, b) in rows {
+            if last != Some(ctx) {
+                out.push_str(&format!("  # when = \"{}\"\n", ctx.name()));
+                last = Some(ctx);
+            }
+            let args = if b.args.is_null() {
+                String::new()
+            } else {
+                format!(", args = {}", value_to_toml(&b.args))
+            };
+            let mark = if key.portable() { "" } else { "  # (*)" };
+            out.push_str(&format!(
+                "  {{ key = \"{}\", command = \"{}\", when = \"{}\"{args} }},{mark}\n",
+                key.to_config(),
+                b.command,
+                ctx.name()
+            ));
+        }
+        out.push_str("]\n");
+        out
+    }
+}
+
+/// 引数を TOML の値の形で書く (`to_toml` 用)。
+fn value_to_toml(v: &Value) -> String {
+    match v {
+        Value::Null => "\"\"".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => f.to_string(),
+        Value::String(s) => format!("{s:?}"),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter().map(value_to_toml).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(o) => format!(
+            "{{ {} }}",
+            o.iter()
+                .map(|(k, v)| format!("{k} = {}", value_to_toml(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -1084,24 +1276,28 @@ mod tests {
                     command: String::new(),
                     when: None,
                     args: Value::Null,
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "ctrl+shift+e".into(),
                     command: "file.reopen_with_encoding".into(),
                     when: None,
                     args: Value::object([("encoding", Value::from("shift_jis"))]),
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "ctrl+k".into(),
                     command: "no.such".into(),
                     when: None,
                     args: Value::Null,
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "bad+key".into(),
                     command: "edit.undo".into(),
                     when: Some("menu".into()),
                     args: Value::Null,
+                    os: Vec::new(),
                 },
             ],
         );

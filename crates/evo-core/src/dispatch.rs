@@ -114,6 +114,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("github.status", |c, _, _| {
         c.github_command(crate::github::GithubJob::Status)
     }),
+    ("help.keys", |c, _, e| c.cmd_help_keys(e)),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
@@ -157,6 +158,7 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.select_all_matches(e)
     }),
     ("settings.open", |c, _, e| c.cmd_open_settings(e)),
+    ("settings.open_keymap", |c, _, e| c.cmd_open_keymap(e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),

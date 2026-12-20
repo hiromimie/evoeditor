@@ -1,12 +1,12 @@
 # evoeditor messages (English). Keep the IDs in sync with ja/main.ftl (checked in CI).
 
 ## Menu
-menu-file = File
-menu-edit = Edit
-menu-search = Search
-menu-view = View
-menu-git = Git
-menu-help = Help
+menu-file = File (F)
+menu-edit = Edit (E)
+menu-search = Search (S)
+menu-view = View (V)
+menu-git = Git (G)
+menu-help = Help (H)
 
 ## Commands
 cmd-file-open = Open
@@ -851,3 +851,9 @@ hint-git-stash-show = Show
 hint-git-stash-apply = Apply
 hint-git-stash-pop = Pop
 hint-git-stash-drop = Delete
+cmd-settings-open-keymap = Open Key Settings
+cmd-help-keys = Export Key Bindings
+title-keys = Key bindings
+status-key-prefix = { $key } … press the next key (Esc to cancel)
+notice-key-unbound = Nothing is bound to { $key }
+notice-key-prefix-ime = The next key went to the input method. Turn the input method off and press it again

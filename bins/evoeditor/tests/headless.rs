@@ -199,7 +199,9 @@ fn menu_and_help_are_drawn_from_registry() {
     );
     assert!(h.all().contains("保存"), "{}", h.all());
     h.key(Key::Esc, KeyMods::default());
-    h.key(Key::F(1), KeyMods::default());
+    // ヘルプは Ctrl+K H (F1 はパレット。ADR-0078)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('h'), KeyMods::default());
     let all = h.all();
     assert!(all.contains("キーの一覧"), "{all}");
     assert!(all.contains("ctrl+s") || all.contains("Ctrl+S"), "{all}");
@@ -1550,9 +1552,9 @@ fn git_merge_conflict_resolve_in_document_and_continue() {
     h.pump();
     // 競合のキーの案内は、カーソルが塊の中にあるときだけ出す
     h.command("cursor.doc_start", Value::Null);
-    assert!(!h.all().contains("競合: Alt+1 今の側"), "{}", h.all());
+    assert!(!h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
     h.key(Key::F(7), KeyMods::default());
-    assert!(h.all().contains("競合: Alt+1 今の側"), "{}", h.all());
+    assert!(h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
     // Alt+2: 取り込む側を残す (ADR-0077)
     h.key(
         Key::Char('2'),

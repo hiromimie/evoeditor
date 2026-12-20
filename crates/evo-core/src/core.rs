@@ -183,6 +183,8 @@ pub struct Core {
     pub(crate) caps: Capabilities,
     pub(crate) registry: Registry,
     pub(crate) keymap: Keymap,
+    /// 押した前置きのキー (Ctrl+K など。続けて押すキーを待っている。ADR-0078)
+    pub(crate) key_prefix: Option<KeyChord>,
     pub(crate) docs: BTreeMap<DocId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
     /// 区画 (05 §2.5)
@@ -256,6 +258,7 @@ impl Core {
             caps: capabilities,
             registry: Registry::new(),
             keymap,
+            key_prefix: None,
             docs: BTreeMap::new(),
             views: BTreeMap::new(),
             panes: BTreeMap::new(),
@@ -721,7 +724,18 @@ impl Core {
                     }
                 }
                 let chord = KeyChord::from_event(&k);
+                // 前置きのキーの後 (ADR-0078)
+                if let Some(first) = self.key_prefix.take() {
+                    self.redraw = true;
+                    self.key_after_prefix(ctx, first, k, env);
+                    return;
+                }
                 let contexts = self.key_contexts(ctx, &k);
+                if contexts.iter().any(|c| self.keymap.is_prefix(*c, &chord)) {
+                    self.key_prefix = Some(chord);
+                    self.redraw = true;
+                    return;
+                }
                 let mut bound = contexts
                     .iter()
                     .find_map(|c| self.keymap.resolve(*c, &chord).cloned());
@@ -753,6 +767,16 @@ impl Core {
                     }
                 }
             }
+            Event::Ime(_) if self.key_prefix.is_some() => {
+                // 前置きの後の文字が日本語入力に取られた (ADR-0078)
+                self.key_prefix = None;
+                self.redraw = true;
+                self.info("notice-key-prefix-ime");
+            }
+            Event::Pointer(_) | Event::Paste { .. } if self.key_prefix.is_some() => {
+                self.key_prefix = None;
+                self.redraw = true;
+            }
             Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
@@ -780,6 +804,66 @@ impl Core {
                 self.redraw = true;
             }
             _ => {}
+        }
+    }
+
+    /// 前置きのキーに続けて押したキーを解決する (ADR-0078)。
+    fn key_after_prefix(
+        &mut self,
+        ctx: Context,
+        first: KeyChord,
+        mut k: evo_ui::KeyEvent,
+        env: &Env<'_>,
+    ) {
+        if k.code == evo_ui::KeyCode::Esc && k.mods == evo_ui::Modifiers::NONE {
+            return;
+        }
+        // 全角の英数字 (日本語入力の全角英数) は半角と同じにする
+        if let evo_ui::KeyCode::Char(c) = k.code
+            && ('\u{ff01}'..='\u{ff5e}').contains(&c)
+            && let Some(h) = char::from_u32(c as u32 - 0xfee0)
+        {
+            k.code = evo_ui::KeyCode::Char(h);
+        }
+        let contexts = self.key_contexts(ctx, &evo_ui::KeyEvent::new(first.code, first.mods));
+        let second = KeyChord::from_event(&k);
+        let mut tries = vec![second];
+        // Ctrl を押したままでもよい (Ctrl+K Ctrl+G は Ctrl+K G)
+        if second.mods.ctrl {
+            let mut t = second;
+            t.mods.ctrl = false;
+            tries.push(t);
+        }
+        // Caps Lock で大文字になった文字は、割り当てがなければ小文字のキーとして扱う
+        for t in tries.clone() {
+            if t.mods.shift
+                && !t.mods.alt
+                && matches!(t.code, evo_ui::KeyCode::Char(c) if c.is_ascii_alphabetic())
+            {
+                let mut l = t;
+                l.mods.shift = false;
+                tries.push(l);
+            }
+        }
+        let bound = tries.iter().find_map(|t| {
+            contexts
+                .iter()
+                .find_map(|c| self.keymap.resolve_seq(*c, &first, t).cloned())
+        });
+        match bound {
+            Some(b) => {
+                let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
+                self.command(req, env);
+            }
+            None => {
+                let seq = crate::keys::KeySeq {
+                    first,
+                    second: Some(second),
+                };
+                self.notify(Notice::info(
+                    Message::new("notice-key-unbound").arg("key", seq.to_string()),
+                ));
+            }
         }
     }
 

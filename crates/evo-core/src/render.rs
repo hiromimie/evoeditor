@@ -731,6 +731,12 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if core.workspace_trusted() == Some(false) {
         items.push(StatusItem::Restricted);
     }
+    // 前置きのキーの後は、続けて押すキーを待っていることを出す (ADR-0078)
+    if let Some(k) = core.key_prefix {
+        items.push(StatusItem::Job(
+            Message::new("status-key-prefix").arg("key", k.to_string()),
+        ));
+    }
     items.extend(core.git_status_items());
     items.extend(core.update_status_items());
     items.extend(core.github_status_items());

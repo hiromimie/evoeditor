@@ -1,12 +1,12 @@
 # evoeditor の文言 (日本語)。ID は en/main.ftl と同じにする (CI で確かめる)。
 
 ## メニュー
-menu-file = ファイル
-menu-edit = 編集
-menu-search = 検索
-menu-view = 表示
-menu-git = Git
-menu-help = ヘルプ
+menu-file = ファイル(F)
+menu-edit = 編集(E)
+menu-search = 検索(S)
+menu-view = 表示(V)
+menu-git = Git(G)
+menu-help = ヘルプ(H)
 
 ## コマンド
 cmd-file-open = 開く
@@ -851,3 +851,9 @@ hint-git-stash-show = 中身
 hint-git-stash-apply = 適用
 hint-git-stash-pop = 取り出す
 hint-git-stash-drop = 削除
+cmd-settings-open-keymap = キーの設定を開く
+cmd-help-keys = キーの割り当てを書き出す
+title-keys = キーの割り当て
+status-key-prefix = { $key } … 続けてキーを押す (Esc でやめる)
+notice-key-unbound = { $key } には何も割り当てていません
+notice-key-prefix-ime = 日本語入力がオンなので、続けて押したキーが届きませんでした。日本語入力をオフにして押し直してください

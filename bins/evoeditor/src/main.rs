@@ -23,6 +23,8 @@ struct Args {
     help: bool,
     log: bool,
     update: bool,
+    /// 今効いているキーの割り当てを出す (ADR-0078)
+    keys: bool,
     /// git から資格情報の仕組みとして呼ばれた (操作の名前。06 §6.10)
     git_credential: Option<String>,
 }
@@ -37,6 +39,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             Long("help") | Short('h') => a.help = true,
             Long("log") => a.log = true,
             Long("update") => a.update = true,
+            Long("keys") => a.keys = true,
             Long("git-credential") => {
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.git_credential = Some(v.to_string_lossy().into_owned());
@@ -65,7 +68,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
         format!(
             "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル]\n\n\
              オプション:\n  --encoding <名前>  判定をせず、この文字コードで開く (shift_jis、euc-jp、utf-16le など)\n  \
-             --log              PC ごとの場所にログを書く\n  --update           新しい版を確かめて更新する\n  --version          版と設定の場所を出す\n  \
+             --log              PC ごとの場所にログを書く\n  --update           新しい版を確かめて更新する\n  --keys             今効いているキーの割り当てを出す\n  --version          版と設定の場所を出す\n  \
              --help             この説明を出す\n\n設定の場所: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
         )
@@ -73,7 +76,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
         format!(
             "evoeditor {ver}\n\nUsage: evoeditor [options] [file]\n\n\
              Options:\n  --encoding <name>  Open with this encoding without detection (shift_jis, euc-jp, utf-16le, ...)\n  \
-             --log              Write a log to the per-PC folder\n  --update           Check for a new version and update\n  --version          Print the version and the settings folder\n  \
+             --log              Write a log to the per-PC folder\n  --update           Check for a new version and update\n  --keys             Print the key bindings in effect\n  --version          Print the version and the settings folder\n  \
              --help             Print this help\n\nSettings folder: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
         )
@@ -121,6 +124,14 @@ fn main() -> ExitCode {
     }
     if args.update {
         return update_cli(lang, dirs.as_ref());
+    }
+    if args.keys {
+        let listing = match &dirs {
+            Some(d) => evo_app::config::keymap_listing(&OsFs::new(), &d.config),
+            None => evo_app::config::keymap_listing(&OsFs::new(), std::path::Path::new("")),
+        };
+        print!("{listing}");
+        return ExitCode::SUCCESS;
     }
     if let Some(name) = &args.encoding
         && TextEncoding::from_label(name).is_none()
@@ -429,6 +440,7 @@ mod tests {
         assert!(parse(&["--nope"]).is_err());
         assert!(parse(&["--encoding"]).is_err());
         assert!(parse(&["--version"]).unwrap().version);
+        assert!(parse(&["--keys"]).unwrap().keys);
         assert_eq!(
             parse(&["--git-credential", "get"])
                 .unwrap()

@@ -20,6 +20,42 @@ pub const CONFIG_FILE: &str = "config.toml";
 pub const KEYMAP_FILE: &str = "keymap.toml";
 
 /// 初回に書く雛形。値はすべてコメントにして、既定のままにする。
+/// 最初の起動で書く `keymap.toml` の雛形 (説明だけで、割り当ては書かない。ADR-0078)。
+pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (再起動で反映)。既定の割り当てに重ねる。
+# Key bindings for evoeditor (applied on restart). These are layered over the defaults.
+#
+# 今効いているキーの一覧は、Ctrl+K K (ヘルプの「キーの割り当てを書き出す」) か、
+# 端末から evoeditor --keys で出せる。そこから行を写して直す。
+# To see the bindings in effect, press Ctrl+K K ("Export Key Bindings" in Help)
+# or run evoeditor --keys, then copy lines from there.
+#
+# key     = キー。"ctrl+s"、"alt+shift+f"、"f5" など。2つ続けて押すキーは空白で区切る ("ctrl+k g")
+#           Key. "ctrl+s", "alt+shift+f", "f5". Separate a two-key sequence with a space ("ctrl+k g")
+# command = コマンドの ID。"" にすると、そのキーの既定の割り当てを外す
+#           Command ID. "" removes the default binding of that key
+# when    = 効く場所 (省くと "editor"): editor, input, confirm, menu, palette, diff, tree,
+#           results, changes, commit, completion, hover, branches, stashes, commit_view, conflict
+# os      = 使う OS (省くとすべて): "windows", "linux", "macos" か、その配列
+#           OS to use it on (all if omitted): "windows", "linux", "macos", or an array of them
+# args    = コマンドの引数 (なくてよい) / command arguments (optional)
+#
+# 例 / Examples:
+#
+# [[bind]]
+# key = "ctrl+t"
+# command = "tab.next"
+#
+# [[bind]]
+# key = "ctrl+k e"
+# command = "file.reopen_with_encoding"
+# args = { encoding = "shift_jis" }
+#
+# [[bind]]
+# key = "ctrl+shift+z"
+# command = ""
+# os = "linux"
+"#;
+
 pub const CONFIG_TEMPLATE: &str = r#"# evoeditor の設定 (再起動で反映)。行の先頭の # を外すと有効になる。
 # evoeditor settings (applied on restart). Remove the leading # to enable a line.
 version = 1
@@ -707,10 +743,34 @@ pub fn parse_keymap(src: &str) -> (Vec<UserBinding>, Vec<Message>) {
                 command: command.to_owned(),
                 when: t.get("when").and_then(Toml::as_str).map(str::to_owned),
                 args: t.get("args").map(to_value).unwrap_or(Value::Null),
+                os: match t.get("os") {
+                    None => Vec::new(),
+                    Some(Toml::String(o)) => vec![o.clone()],
+                    Some(Toml::Array(a)) if a.iter().all(Toml::is_str) => a
+                        .iter()
+                        .filter_map(Toml::as_str)
+                        .map(str::to_owned)
+                        .collect(),
+                    Some(_) => {
+                        warnings.push(warn_bad("os"));
+                        continue;
+                    }
+                },
             });
         }
     }
     (out, warnings)
+}
+
+/// 今効いているキーの割り当てを `keymap.toml` に貼れる形で返す (`evoeditor --keys`。ADR-0078)。
+/// 設定の場所には何も書かない。
+pub fn keymap_listing(fs: &dyn FileSystem, dir: &Path) -> String {
+    let mut km = evo_core::commands::Keymap::defaults();
+    if let Some(src) = read_text(fs, &dir.join(KEYMAP_FILE)) {
+        let (b, _) = parse_keymap(&src);
+        km.apply_user(&evo_core::commands::Registry::new(), &b);
+    }
+    km.to_toml()
 }
 
 /// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
@@ -966,7 +1026,18 @@ pub fn load_from(
             warnings.extend(w);
             b
         }
-        None => Vec::new(),
+        None => {
+            if writable && !fs.exists(&dir.join(KEYMAP_FILE)) {
+                let _ = write_atomic(
+                    fs,
+                    &dir.join(KEYMAP_FILE),
+                    KEYMAP_TEMPLATE.as_bytes(),
+                    false,
+                    false,
+                );
+            }
+            Vec::new()
+        }
     };
     (settings, binds, warnings)
 }
@@ -1280,5 +1351,30 @@ when = "editor"
         );
         assert_eq!(b[1].command, "");
         assert_eq!(b[1].when.as_deref(), Some("editor"));
+        // 2つ続けて押すキーと OS (ADR-0078)
+        let src = r#"
+bind = [
+  { key = "ctrl+k e", command = "file.reopen_with_encoding", os = ["linux", "macos"] },
+  { key = "ctrl+t", command = "tab.next", os = "windows" },
+  { key = "ctrl+u", command = "tab.next", os = 3 },
+]
+"#;
+        let (b, w) = parse_keymap(src);
+        assert_eq!(w.len(), 1);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].os, ["linux", "macos"]);
+        assert_eq!(b[1].os, ["windows"]);
+        let (_, w) = parse_keymap(KEYMAP_TEMPLATE);
+        assert!(w.is_empty());
+        // 書き出した一覧はそのまま keymap.toml として読める
+        let listing = evo_core::commands::Keymap::defaults().to_toml();
+        let (b, w) = parse_keymap(&listing);
+        assert!(w.is_empty(), "{w:?}");
+        let mut km = evo_core::commands::Keymap::default();
+        assert!(
+            km.apply_user(&evo_core::commands::Registry::new(), &b)
+                .is_empty()
+        );
+        assert_eq!(km.to_toml(), listing);
     }
 }
