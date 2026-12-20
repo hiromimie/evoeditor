@@ -763,7 +763,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 #### 10.7.8 Additional everyday operations (addendum to ADR-0074)
 
-**Proposed** (2026-12-20. The user decided to add them. Details are proposals).
+**Confirmed** (2026-12-20. The user decided to add them and confirmed the details).
 
 | Operation | git command | Version |
 |---|---|---|
