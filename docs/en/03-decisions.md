@@ -925,6 +925,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Reason**: Features that connect outside (git, language servers, HTTP) share decisions about trust, child processes and communication, so deciding them together in one version means less rework. Building the trust confirmation screen first lets git and LSP use the same entry point.
 - Options not chosen: Split v0.5 into two (Git and updates in v0.5, LSP and multiple cursors in v0.6). More releases, and the decisions on trust and child processes would span two versions. Include pull (conflict handling would need to be decided, and the version would grow).
 - **Addendum** (2026-12-20): The user checked it on real hardware and decided to release it as v0.5.0.
+- **Addendum** (2026-12-20): The user decided to add the Git part of "not included" (pull, switching branches, merge, stash, resolving conflicts) in v0.6. The version split and details are in ADR-0074–ADR-0076 (proposed).
 
 ## ADR-0069 Replace Git with the git on the PC
 
@@ -999,6 +1000,66 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Reason**: As a public repository, an English entry suits people visiting for the first time. The docs are decided and written by the author in Japanese (ADR-0017), and making English authoritative would put every decision through translation. Placing the translations in a separate folder does not break links to the Japanese documents or references from code.
 - Options not chosen: Write both languages in one file (docs are long and would be hard to read). Split into `docs/ja/` and `docs/en/` (current links and test references would break). Make English authoritative for docs (decisions would be slower). Translate only some docs (01, 02, etc.) (the user asked for all of docs).
 - **Details (Proposed)**: `TRADEMARKS.md` is not covered this time and stays Japanese. English translations are written in plain short sentences, like the Japanese. The entry documents say that issues, pull requests and vulnerability reports are accepted in English or Japanese.
+
+## ADR-0074 Scope and version split of v0.6 (the rest of Git)
+
+**Proposed** (2026-12-20. The user decided the scope: all Git features that ADR-0068 put off, and the Git features that were not yet in the specification, become targets for implementation. The version split and the details are proposals). This revises the Git part of the "not included" list of ADR-0068 (pull, switching branches, merge, stash, resolving conflicts). Details are in 04 §10.7, 05 §2.8.1, and 08 §6.9–§6.11.
+
+- **Decision (scope)**: v0.6 completes the set of Git features. The targets are these 15 items.
+  1. pull
+  2. Switching branches
+  3. Merge
+  4. stash
+  5. Resolving conflicts (ADR-0076)
+  6. Creating, deleting, and renaming branches
+  7. Discarding changes in the working tree
+  8. Amending the last commit (amend)
+  9. Showing the history (log) and comparing with past commits
+  10. blame (the last commit for each line)
+  11. Creating, deleting, and pushing tags
+  12. Managing remotes, clone, init
+  13. rebase (including interactive rebase), cherry-pick, revert
+  14. Submodules
+  15. reset (such as undoing the last commit. A proposal added after the survey)
+- **Decision (version split. Proposal)**: Split into four versions. Each version is the base for the next.
+  - v0.6.0 Branches and integration: the common rules (ADR-0075), the branch list (create, switch, delete, rename), pull, merge, resolving conflicts, continuing and aborting an operation in progress, stash, discarding changes, amend, force push (`--force-with-lease`), and the commit contents tab (used to view the contents of a stash).
+  - v0.6.1 Viewing history: the history list (with a graph), file history, comparing with past versions, blame, switching to a past commit (detached HEAD).
+  - v0.6.2 Managing repositories: tags, remotes, clone, init, submodules.
+  - v0.6.3 Rewriting history: rebase (including interactive rebase), cherry-pick, revert, reset.
+- **Decision (version numbers)**: v0.6.0 is a minor version. v0.6.1–v0.6.3 are patch versions that add features (the addendum to ADR-0047. Same treatment as v0.4.4–v0.4.10).
+- **Decision (still not included. Proposal)**: Git LFS operations (lock and so on), worktree, bisect, a reflog screen, creating and applying patches (format-patch, am), partial clone and sparse checkout. LSP code actions and formatting, and rectangular selection, are not Git, so they stay after v0.6.
+- **Impact**: The blame column, the decorations for conflict blocks, and the history graph add frontend-facing boundary types, so the minor part of `CONTRACT_VERSION` goes up (only additions, so the paid edition does not break. ADR-0002). No dependencies are added (everything is done with git commands on the PC. ADR-0069). MSRV stays at 1.95.
+- **Reason**: pull, switching, merge, and applying a stash all share how unsaved documents and conflicts are handled. If the first version decides that, later versions build on the same rules. Operations that rewrite history are hard to undo, so they come last, after the handling of conflicts and operations in progress has been checked on a real machine. Splitting the versions keeps the range to check on a real machine small for each version.
+- Rejected options: putting all 15 items in v0.6.0 (the range to check is large and release takes longer). Splitting into v0.6 and v0.7 (two minor versions for Git alone).
+
+## ADR-0075 Rules for Git operations that rewrite the working tree and history
+
+**Proposed** (2026-12-20). Rules shared by the operations of ADR-0074. Added on top of ADR-0069 (the PC's git, trust, no terminal prompts). Details are in 04 §10.7 and 05 §2.8.1.
+
+- **Decision (trust)**: Every operation runs only in trusted folders (ADR-0069). clone does not yet read any repository settings, so it does not ask for trust, but the confirmation screen (ADR-0068) is shown when the new folder is opened. init also shows the confirmation screen when reading the status after it is made.
+- **Decision (unsaved documents)**: Before an operation that rewrites files in the working tree (switching, pull, merge, stash and applying it, discarding changes, rebase, cherry-pick, revert, reset), if there are unsaved documents inside that repository, ask "Save and continue" or "Cancel". There is no option to continue without saving (the files git writes and the unsaved contents would differ).
+- **Decision (after rewriting)**: Open documents are reloaded with the same rule as external changes (ADR-0053: reload automatically if there are no unsaved changes). A document whose file disappeared is handled like the loss of the original file (04 §5.1).
+- **Decision (follow git settings)**: The method follows git's settings, and evoeditor does not make its own defaults (`pull.rebase`, `pull.ff`, `merge.ff`, `merge.conflictStyle`, `rebase.autoStash`, `commit.gpgsign`, `tag.gpgSign`, and so on). The exception is pull: only when there is no git setting and the local and remote branches have diverged, it asks (04 §10.7.2).
+- **Decision (confirming operations that are hard to undo)**: Show a confirmation box whose default button is "Cancel". This covers discarding changes, deleting an unmerged branch, force push, deleting a stash, deleting a tag (local and remote), deleting a remote, operations that rewrite pushed commits (amend, rebase, reset), and `reset --hard`.
+- **Decision (copy to local history before discarding)**: Operations that discard changes (discarding changes, `reset --hard`, taking one side for a whole file in a conflict) first copy the current contents of the files to be rewritten into the local history (ADR-0065). They can be restored with `file.history`. Untracked files being discarded are sent to the recycle bin (same as `tree.delete`). If some file cannot be copied to the history, such as one over 10MB, the confirmation box says so.
+- **Decision (operations in progress)**: When a merge, rebase, cherry-pick, or revert stops on a conflict or on a rebase `edit`, the status bar shows `|MERGING`, `|REBASING 2/5`, `|CHERRY-PICKING`, or `|REVERTING` after the branch name. Continue `git.continue`, abort `git.abort`, and skip the current commit `git.skip` (rebase and cherry-pick only) choose the git command for the current operation. Operations started with git outside are also recognized from files inside `.git` (`MERGE_HEAD`, `rebase-merge/`, and so on).
+- **Decision (messages)**: git is not allowed to open an editor (`GIT_EDITOR=:`; git's default message is used as is). Where a message is written (a merge after resolving conflicts, amend, `reword` in interactive rebase), evoeditor's commit document is opened first, and the confirmed contents are passed with `-F`.
+- **Decision (keys)**: No default keys are added. The operations are used from a new menu heading "Git" and the palette. Only the keys inside list tabs (branches, stashes, history, tags, remotes) are defined for those contexts. Clicking the branch name in the status bar opens the branch list. The exception is moving between conflict blocks (ADR-0076).
+- **Decision (jobs)**: As in ADR-0069, write operations in one repository run one at a time in order. Operations that use the network (pull, clone, `git.fetch_all`, pushing tags, force push) show progress in the status bar and can be stopped with `git.cancel`.
+- **Reason**: Not letting files rewritten by git differ from open documents continues the safe saving of NFR-1xx. Making discard operations restorable from the local history protects them with the same safety net used outside Git. Following git's settings gives the same results as git outside (same reason as ADR-0069).
+- Rejected options: running the operation and leaving unsaved documents as they are (on reload they differ from the unsaved contents, and one of them is lost). Making a stash before discarding (the stash list gets cluttered, and users rarely notice).
+
+## ADR-0076 Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid)
+
+**Proposed** (2026-12-20). FR-504 (the three-way merge screen) stays paid and does not change. The free edition resolves conflicts by handling, inside the document, the conflict markers that git writes (`<<<<<<<`, `=======`, `>>>>>>>`, and `|||||||` in the diff3 style). Details are in 04 §10.7.3 and 05 §2.8.1.
+
+- **Decision (conflict blocks)**: In the document of a file with a conflict (`U` in the Git status), Core holds each set of markers as a "conflict block". A block holds the ranges of the current side (ours), the base (diff3 only), and the incoming side (theirs). Decorations are put on the marker lines and on each side (styles `conflict.marker`, `conflict.ours`, `conflict.base`, `conflict.theirs`). Edits map the block positions, and a block whose markers are broken is dropped. Blocks are searched even in documents over 2MB (only marker lines are examined, so it is light).
+- **Decision (operations)**: `conflict.take_ours` (keep the current side), `conflict.take_theirs` (keep the incoming side), `conflict.take_both` (both, current side first, then the incoming side), `conflict.take_base` (go back to the base. diff3 only). They act on the block under the cursor, as one edit that undo reverts. F7 and Shift+F7 move to the next and previous block (`conflict.next`, `conflict.previous`. Only in documents with conflict blocks. Same feel as F7 in diff views).
+- **Decision (per file)**: On a conflict row of the change list, the whole file can be set to one side (`git.take_ours_file`, `git.take_theirs_file`. `git checkout --ours` or `--theirs`. The previous contents are copied to the local history). Non-text files are resolved only this way. The current side and the incoming side can be compared in a side-by-side diff view (two-way, read-only) (`git.compare_conflict`).
+- **Decision (marking resolved)**: Pressing Space (`git.stage`) on a conflict row marks it resolved (`git add`). If markers remain in the document, a confirmation is shown. For a conflict where one side deleted the file, ask "Keep" (`git add`) or "Delete" (`git rm`).
+- **Decision (boundary with the paid edition)**: The conflict block model (ranges and the contents of each side) is exposed as a boundary type. The paid edition's three-way merge screen (FR-504) is built with this type and the composite view (05 §2.6). The contents of the paid screen are not written here (ADR-0002).
+- **Reason**: If the free edition cannot resolve conflicts, pull and merge are not practical. Resolving on marker lines is the basic method widely used with ordinary git, and it can be kept separate from the three-way screen (FR-504).
+- Rejected options: putting all conflict resolution in the paid edition (pull and merge in the free edition would not be practical). Moving the three-way screen to the free edition (changes the decision of FR-504; needs the user's judgment). Not handling markers and leaving it to outside tools (ADR-0068 as is; does not match this request).
 
 ## Open questions
 

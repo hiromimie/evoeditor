@@ -256,8 +256,42 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 - **v0.5 の変更** (**確定**、ADR-0069): Git の状態は PC の git で求める (04 §10.6)。上の表と細部は変えない。ただし次を変える。
   - フック: 動かす。コミットの文書の先頭の案内は「フックが動きます」にする。フックを飛ばすときは `git.commit_no_verify`。
   - 署名 (`commit.gpgsign`) は git の設定どおりに行う。
-  - 入れないもの: pull、ブランチの切り替え、マージ、stash。fetch (`git.fetch`) と push (`git.push`) を足す (既定のキーはなし。メニューとパレットから)。
+  - 入れないもの: pull、ブランチの切り替え、マージ、stash。fetch (`git.fetch`) と push (`git.push`) を足す (既定のキーはなし。メニューとパレットから)。 pull など入れなかったものは、v0.6 で足す案がある (§2.8.1、ADR-0074。提案)。
   - 状態表示: `git:<名前> ↑2 ↓1`。git がなければ `git:未対応`、信頼していなければ `git:制限モード`。
+
+### 2.8.1 Git の操作を足す (v0.6)
+
+**提案** (ADR-0074〜ADR-0076)。git のコマンドは 04 §10.7。どれも信頼したフォルダでだけ動く。既定のキーはなく、メニューの「Git」とパレットから使う (ADR-0075)。一覧のタブは、変更の一覧 (§2.8) と同じく見出しの行とデータの行を並べ、閉じられ、Git の状態の変化で読み直す。
+
+| 項目 | 内容 | 版 |
+|---|---|---|
+| メニュー「Git」 | 新しいメニューの見出し。変更の一覧、コミット、fetch、pull、push、ブランチ、stash、履歴、タグ、remote などを置く。今の Git のコマンドもここへ移す | v0.6.0 |
+| ブランチの一覧 | `git.branches` で一覧のタブを開く。状態表示のブランチ名のクリックでも開く。「手元のブランチ」「remote のブランチ」に分け、各行に `*` (今のブランチ)、名前、upstream との差 `↑2 ↓1`、最後のコミットの時刻と件名を出す。文脈 `branches`: Enter で切り替え、F2 で名前の変更、Delete で削除 | v0.6.0 |
+| ブランチを作る | `git.branch_create`。入力欄で名前を尋ね、作って切り替える。元は、ブランチの一覧や履歴の一覧で選んだ行、なければ HEAD | v0.6.0 |
+| 切り替え | `git.switch` (枠で選ぶ) と、一覧の Enter。remote のブランチなら、同じ名前の手元のブランチを作って追跡させる | v0.6.0 |
+| pull | `git.pull`。手元と remote が分かれていて git の設定がなければ、「マージする」「rebase する」「やめる」を尋ねる (04 §10.7.2) | v0.6.0 |
+| マージ | `git.merge` (枠でブランチを選ぶ) と、ブランチの一覧の行の `git.merge` (選んだブランチを今のブランチへ) | v0.6.0 |
+| 進行中の操作 | 状態表示 `git:main|MERGING` など。変更の一覧の先頭に「競合 (件数)」の見出しを足し、種類 `U` の行を並べる。`git.continue`、`git.abort`、`git.skip` | v0.6.0 |
+| 競合の塊 | 競合のあるファイルの文書で、印の行と各側に色を付ける。`conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base`、F7 と Shift+F7 で次と前の塊 (ADR-0076) | v0.6.0 |
+| 競合の行 | 変更の一覧の競合の行で、Enter で文書を開く、Space で解決済みにする。`git.take_ours_file`、`git.take_theirs_file`、`git.compare_conflict` | v0.6.0 |
+| stash | `git.stash` (入力欄でメッセージを尋ねる。空でよい)、`git.stash_include_untracked` (未追跡のファイルも)。`git.stashes` で一覧のタブ。文脈 `stashes`: Enter で中身 (コミットの中身のタブ)、Delete で削除。`git.stash_apply`、`git.stash_pop` | v0.6.0 |
+| 変更を捨てる | 変更の一覧の行で `git.discard` (確認の枠を出す。ステージした行では「ステージも外して捨てる」)。`git.discard_all` は、ステージしていない変更を全部捨てる | v0.6.0 |
+| amend | `git.commit_amend`。HEAD のメッセージを入れたコミットの文書を開く。確定は今のコミットの文書と同じ | v0.6.0 |
+| 強制の push | `git.push_force` (確認の枠を出す)。普通の push が「先に進んでいる」と断られたら、pull か強制の push を案内する | v0.6.0 |
+| コミットの中身 | 読み取り専用のタブ。上にハッシュ、作者、時刻、親、メッセージ、下に変更したファイルの行 (`M`、`A`、`D`、`R`)。文脈 `commit_view`: ファイルの行で Enter を押すと、親とそのコミットの差分のビュー (両側とも読み取り専用) | v0.6.0 |
+| 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く | v0.6.1 |
+| 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる) | v0.6.1 |
+| blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁) | v0.6.1 |
+| タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Delete で削除。`git.tag_push`、`git.tag_delete_remote` | v0.6.2 |
+| remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url`、文脈 `remotes`: Delete で削除。`git.fetch_all` | v0.6.2 |
+| clone、init | `git.clone` (URL と置く場所を尋ねる)、`git.init` (ツリーの根のフォルダ。リポジトリの中なら断る) | v0.6.2 |
+| サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。`git.submodule_update`、`git.submodule_add`。状態表示は、今の文書がサブモジュールの中なら `git:<サブモジュールの名前>:<ブランチ>` | v0.6.2 |
+| rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧の文書を開く (文脈 `rebase_todo`。確定は Ctrl+Enter か Ctrl+D)。先頭の `#` の行に使える言葉を書く | v0.6.3 |
+| cherry-pick、revert、reset | 履歴の一覧の行で `git.cherry_pick`、`git.revert`、`git.reset` (確認の枠で `soft`、`mixed`、`hard` を選ぶ)。`git.undo_last_commit` は直前のコミットを取り消し、変更はステージしたまま残す | v0.6.3 |
+
+- 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
+- 確認の枠の既定のボタンは「やめる」にする (ADR-0075)。
+- スタイルを足す: `conflict.marker`、`conflict.ours`、`conflict.base`、`conflict.theirs`、`git.blame`、`git.log.graph`、`git.ref.branch`、`git.ref.remote`、`git.ref.tag`、`tree.git.submodule`。
 
 ### 2.9 LSP (v0.5)
 
@@ -548,6 +582,29 @@ v0.5 で足すコマンドとキー (**確定**。ADR-0068〜ADR-0071。キー�
 | フックを飛ばしてコミット | なし | `git.commit_no_verify` | |
 | GitHub にサインイン、サインアウト、状態 | なし | `github.sign_in`、`github.sign_out`、`github.status` | |
 | 更新を確かめる | なし | `app.check_update` | メニューの「ヘルプ」にも出す |
+
+v0.6 で足すコマンドとキー (**提案**。ADR-0074〜ADR-0076。既定のキーは F7 と Shift+F7 と一覧のタブの中だけ。ほかはメニューの「Git」とパレットから使い、`keymap.toml` で割り当てられる):
+
+| 操作 | キー | コマンド ID | 補足 |
+|---|---|---|---|
+| ブランチの一覧、作る、切り替える | なし (一覧で Enter) | `git.branches`、`git.branch_create`、`git.switch` | 文脈 `branches`。v0.6.0 |
+| ブランチの名前の変更、削除 | 一覧で F2、Delete | `git.branch_rename`、`git.branch_delete` | |
+| pull、マージ | なし | `git.pull`、`git.merge` | |
+| 続ける、やめる、飛ばす | なし | `git.continue`、`git.abort`、`git.skip` | |
+| 競合の塊を選ぶ | なし | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
+| 次の競合、前の競合 | F7、Shift+F7 | `conflict.next`、`conflict.previous` | 文脈 `conflict` (競合の塊がある文書だけ。割り当てがなければ `editor` で解決する) |
+| ファイル全体を片側に、比べる | なし | `git.take_ours_file`、`git.take_theirs_file`、`git.compare_conflict` | 変更の一覧の競合の行 |
+| stash、一覧、適用、取り出し | なし (一覧で Enter、Delete) | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes` |
+| 変更を捨てる | なし | `git.discard`、`git.discard_all` | |
+| amend、強制の push | なし | `git.commit_amend`、`git.push_force` | |
+| 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1 |
+| 過去の版と比べる、切り替える | なし | `git.diff_with_revision`、`git.checkout_revision` | |
+| blame | なし | `git.blame`、`git.blame_open_commit` | |
+| タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2 |
+| remote | なし (一覧で Delete) | `git.remotes`、`git.remote_add`、`git.remote_remove`、`git.remote_rename`、`git.remote_set_url`、`git.fetch_all` | 文脈 `remotes` |
+| clone、init、サブモジュール | なし | `git.clone`、`git.init`、`git.submodule_update`、`git.submodule_add` | |
+| rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧の文書は文脈 `rebase_todo` (Ctrl+Enter、Ctrl+D で確定)。v0.6.3 |
+| cherry-pick、revert、reset、直前のコミットを取り消す | なし | `git.cherry_pick`、`git.revert`、`git.reset`、`git.undo_last_commit` | |
 
 端末によっては区別できないキーの組 (VT の入力では Ctrl+H と Backspace など) があるので、M1 で実機を確かめ、区別できなければ既定の割り当てを見直す (ADR-0034、09 §6.1)。
 

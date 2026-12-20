@@ -652,6 +652,113 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 - **信頼していないとき**: git を動かさない。状態表示は `git:制限モード`。
 - **試験**: §10.5 の試験を、外部の git の実装でそのまま通す (CI には git がある)。`FakeSpawner` で、渡す引数と環境変数、失敗のときの知らせ方を試す。fetch と push は、一時のフォルダの bare リポジトリを remote にして試す (通信しない)。
 
+### 10.7 Git の操作を足す (v0.6)
+
+**提案** (ADR-0074〜ADR-0076)。画面は 05 §2.8.1。どの操作も §10.6 の共通の決めごと (`ProcessSpawner`、`GIT_TERMINAL_PROMPT=0`、リポジトリの根を作業フォルダにする、ジョブは1つずつ) に従う。さらに `GIT_EDITOR=:` を渡し、git にエディタを開かせない (ADR-0075)。
+
+#### 10.7.1 持ち方に足すもの
+
+- **進行中の操作**: 状態を求めるときに、`.git` の中の `MERGE_HEAD`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`、`rebase-merge/`、`rebase-apply/` を見て、今の操作 (なし、マージ、rebase、cherry-pick、revert) と、rebase なら何番目かを持つ。`.git` の監視 (§10.1) に、これらと `refs/tags/`、`refs/remotes/`、`refs/stash` を足す。
+- **未保存の文書の確かめ**: 作業ツリーを書き換える操作の前に、Core がリポジトリの中の未保存の文書を集めて尋ねる (ADR-0075)。「保存して続ける」なら保存のジョブが終わってから git を動かす。保存に失敗したら操作をやめる。
+- **書き換えた後**: 操作の後、git が書き換えたファイルは、ファイルの監視 (§5.6) と同じ道で読み直す。監視の通知を待たず、操作の終わりに開いている文書の外部の変更を一度に確かめる。
+- **資格情報**: 通信する操作 (pull、強制の push、`git.fetch_all`、clone、タグの push と削除) にも、fetch と push と同じく GitHub の資格情報を渡す (06 §6.10)。
+- **リポジトリの見つけ方 (v0.6.2)**: サブモジュールに対応するため、文書のリポジトリは、文書のフォルダから上へたどって最初に見つかるリポジトリにする (§10.1 は開いたフォルダから)。ツリーの印と変更の一覧は、開いたフォルダのリポジトリを主にする。
+
+#### 10.7.2 v0.6.0 ブランチと取り込み
+
+| 操作 | git のコマンド |
+|---|---|
+| ブランチの一覧 | `git for-each-ref --format=... refs/heads refs/remotes` (名前、upstream、進んでいる数と遅れている数、最後のコミットの時刻と件名) |
+| 作る | `git branch <名前> [<元>]`。作ってすぐ切り替えるときは `git switch -c <名前> [<元>]` |
+| 切り替える | `git switch <名前>`。remote のブランチなら `git switch -c <名前> --track <remote>/<名前>` (手元に同じ名前があればそれに切り替える) |
+| 名前を変える | `git branch -m <古い> <新しい>` |
+| 消す | `git branch -d <名前>`。マージしていないと断られたら、確認してから `-D` |
+| pull | `git pull --progress` (git の設定に従う)。下の「pull の方式」 |
+| マージ | `git merge --no-edit <ブランチ>` |
+| stash | `git stash push [-u] [-m <メッセージ>]` |
+| stash の一覧 | `git stash list -z --format=...` |
+| 適用、取り出し、消す | `git stash apply <名>`、`git stash pop <名>`、`git stash drop <名>` |
+| 変更を捨てる | `git restore -- <パス>`。ステージした変更も捨てるときは `git restore --staged --worktree -- <パス>`。未追跡のファイルはごみ箱へ (06 §6.7) |
+| amend | `git commit --amend -F <一時のファイル> --cleanup=strip` |
+| 強制の push | `git push --force-with-lease --progress` |
+| 続ける、やめる、飛ばす | `git merge --continue` などを今の操作で選ぶ。競合を解いた後のマージは、コミットの文書で確定した内容を `git commit -F` で渡す |
+| コミットの中身 | `git show --format=... --name-status -z <コミット>`。ファイルの内容は `git cat-file --filters <コミット>:<パス>` |
+
+- **pull の方式**: git の設定 (`pull.rebase`、`pull.ff`) があればそのまま `git pull`。どちらもなければ `git pull --ff-only` で試し、手元と remote が分かれていて断られたら、「マージする」「rebase する」「やめる」を尋ねる。設定 `git.pull_divergent` (`"ask"` が既定、`"merge"`、`"rebase"`) で尋ねずに決められる。upstream がなければ断り、remote のブランチの一覧から upstream を選べるようにする (`git branch --set-upstream-to`)。
+- **切り替えで断られたとき**: 手元の変更が切り替え先とぶつかって git が断ったら、「stash して切り替える」「やめる」を尋ねる。stash したときは、切り替えた後に「stash に残しました」と知らせる (自動では戻さない)。
+- **amend**: コミットの文書に HEAD のメッセージを入れて開く。HEAD が upstream にすでにあるときは、push に強制が要ることを確認の枠で知らせる。
+- **変更を捨てる**: 捨てる前に、今のファイルをローカルの履歴に写す (ADR-0075)。ハンク単位で捨てるのは、今の Git の差分のビューの `diff.revert_hunk` (文書への編集で、undo で戻せる) を使い、新しいコマンドは足さない。
+
+#### 10.7.3 競合の塊 (v0.6.0)
+
+- **見つけ方**: 文書を読み終えたとき、Git の状態で競合 (`U`) のファイルなら、行の頭の `<<<<<<<`、`|||||||`、`=======`、`>>>>>>>` (7文字の後は空白か行末) を探し、組がそろったものを塊とする。印の文字の数は `merge.conflictMarkerSize` (既定 7) に従う。
+- **持ち方**: 塊は、印の4行 (diff3 でなければ3行) の位置と、各側の行の範囲を持つ。編集の変更セットで位置を写す (04 §1.3 の写し方)。印の行が編集で壊れたら、その塊を外す。保存したときと Git の状態の変化のときに探し直す。
+- **操作**: `conflict.take_*` は、塊の全体 (印の行を含む) を選んだ側の行で置き換える1回の編集にする。`take_both` は今の側、取り込む側の順に並べる。
+- **解決済みにする**: `git add -- <パス>`。文書にまだ塊が残っていれば確認を出す。片側が消したファイル (状態の `DU`、`UD` など) は、「残す」(`git add`) か「消す」(`git rm`) を尋ねる。
+- **ファイル単位**: `git checkout --ours -- <パス>`、`git checkout --theirs -- <パス>`。比べるときは `:2:<パス>` と `:3:<パス>` を `git cat-file --filters` で読み、読み取り専用の文書にする。
+
+#### 10.7.4 v0.6.1 履歴を見る
+
+| 操作 | git のコマンド |
+|---|---|
+| 履歴の一覧 | `git log --graph --date-order --format=<区切り付きの形> -n 500 --skip=<n> [<範囲>]` (グラフの文字と、ハッシュ、親、作者、時刻、件名、ref の名前) |
+| ファイルの履歴 | `git log --follow --format=... -- <パス>` |
+| 過去の版と比べる | `git cat-file --filters <コミット>:<パス>` を読み取り専用の文書にし、今の文書と差分のビューで比べる |
+| blame | `git blame --porcelain --contents - -- <パス>` (今の本文を標準入力で渡す) |
+| 過去のコミットへ切り替える | `git switch --detach <コミット>` |
+
+- **履歴の一覧**: 500 件ずつ読む。一番下まで動かしたら次の 500 件を裏で読む。グラフは git が出す文字 (`*`、`|`、`/`、`\`) をそのまま1桁ずつ並べ、色は列ごとに変える。
+- **blame**: 本文を渡すので、まだコミットしていない行は「未コミット」と出る。編集の間は前の結果を変更セットで写し、編集した行は「未コミット」にする。保存したときと、編集が止まって 1 秒後に求め直す。2MB を超える文書では使えない (ADR-0055 と同じ)。
+- **切り離した HEAD**: 確認の枠で、切り離した状態になることを知らせる。状態表示は短いハッシュになる (§2.8 の今の出し方)。
+
+#### 10.7.5 v0.6.2 リポジトリの管理
+
+| 操作 | git のコマンド |
+|---|---|
+| タグの一覧 | `git for-each-ref --format=... refs/tags` |
+| タグを作る | `git tag <名前> [<コミット>]`。メッセージがあれば注釈付き (`git tag -a <名前> -F <一時のファイル>`)。署名は `tag.gpgSign` に従う |
+| タグを消す | `git tag -d <名前>`。remote からは `git push <remote> --delete refs/tags/<名前>` |
+| タグを push | `git push <remote> refs/tags/<名前>` |
+| remote の一覧 | `git remote -v` |
+| 足す、消す、名前を変える、URL を変える | `git remote add`、`git remote remove`、`git remote rename`、`git remote set-url` |
+| すべての remote から fetch | `git fetch --all --progress` |
+| clone | `git clone --progress -- <URL> <フォルダ>` |
+| init | `git init` |
+| サブモジュールの状態 | `git status` の出力のサブモジュールの欄 (`S...`) |
+| サブモジュールを更新 | `git submodule update --init --recursive --progress` |
+| サブモジュールを足す | `git submodule add -- <URL> <パス>` |
+
+- **URL の扱い**: パスワードやトークンを含む URL (`https://user:secret@...`) は、足すときに断り、資格情報の仕組み (ADR-0071) を案内する。表示するときはユーザー名の後を伏せる。
+- **clone の入力**: URL か、GitHub の `owner/repo` の短い形 (`https://github.com/owner/repo.git` にする)。置く場所は入力欄で尋ね、フォルダの名前の既定は URL から作る。clone の後は、そのフォルダをツリーの根にして開き、信頼の確認画面を出す。
+- **サブモジュール**: ツリーではサブモジュールのフォルダに `S` の印を出す (中に変更があれば `*` も)。変更の一覧では、サブモジュールの行の種類を `S` にし、Enter でそのサブモジュールの変更の一覧を開く。サブモジュールの中のファイルのステージとコミットは、そのサブモジュールのリポジトリで行う (§10.7.1)。信頼は、外のリポジトリのフォルダの信頼をそのまま使う (中にあるため)。
+
+#### 10.7.6 v0.6.3 履歴を書き換える
+
+| 操作 | git のコマンド |
+|---|---|
+| rebase | `git rebase <先>` |
+| 対話の rebase | 予定の一覧を evoeditor が作り (`git log --reverse --format=... <元>..HEAD`)、文書で直してから、`GIT_SEQUENCE_EDITOR` に evoeditor 自身 (`--git-sequence-editor <直した一覧のファイル>`) を渡して `git rebase -i <元>` |
+| cherry-pick | `git cherry-pick <コミット>` |
+| revert | `git revert --no-edit <コミット>`。マージのコミットは `-m 1` (1番目の親を主とする) |
+| reset | `git reset --soft`、`--mixed`、`--hard <コミット>` |
+| 直前のコミットを取り消す | `git reset --soft HEAD~1` |
+
+- **対話の rebase の一覧**: 1行に `pick <短いハッシュ> <件名>`。使える言葉は `pick`、`reword`、`edit`、`squash`、`fixup`、`drop`。行の順を変えれば順が変わる。確定は Ctrl+Enter か Ctrl+D (コミットの文書と同じ)。evoeditor 自身の `--git-sequence-editor` の口は、渡されたファイルを git の予定のファイルに写すだけで、画面を出さない (`--git-credential` の口と同じ作り。ADR-0071)。
+- **reword**: evoeditor は予定の一覧の `reword` を `edit` にして渡し、git がそこで止まったら、そのコミットのメッセージを入れたコミットの文書を開く。確定したら amend して自動で続ける。
+- **squash と fixup**: git の既定のメッセージ (squash は両方をつないだもの) をそのまま使う (`GIT_EDITOR=:`)。後で amend で直せる。
+- **push 済みのコミット**: rebase、reset、amend で upstream にあるコミットを書き換えるときは、確認の枠で強制の push が要ることを知らせる。
+- **reset の `--hard`**: 捨てる変更があるファイルを、先にローカルの履歴に写す (ADR-0075)。
+
+#### 10.7.7 試験
+
+- 一時のフォルダのリポジトリと、bare のリポジトリを remote にして、各操作の結果を `git` で読み返して確かめる (通信しない)。CI には git がある。
+- 競合は、マージ、pull、stash の適用、rebase、cherry-pick、revert のそれぞれで作り、塊の見つけ方、`conflict.take_*`、解決済みにする、続ける、やめる、を通す。diff3 の形と、`merge.conflictMarkerSize` を変えた形も試す。
+- 競合の塊の見つけ方は、任意の本文と編集で、塊の位置の写しが探し直した結果と同じになることを確かめる (proptest)。
+- `FakeSpawner` で、渡す引数と環境変数 (`GIT_EDITOR=:`、`GIT_SEQUENCE_EDITOR`)、断られたときの知らせ方、確認の枠を出す場面を試す。
+- 未保存の文書がある場面で、作業ツリーを書き換える操作が尋ねること、「やめる」で何も変えないことを試す。
+- 捨てる操作の前に、ローカルの履歴に写したものから元の内容を戻せることを試す。
+- blame と履歴のグラフの読み取りは、git の出力の見本 (一時のリポジトリで作る) で試す。
+
 ## 11. LSP (v0.5)
 
 **確定** (ADR-0068、FR-402)。画面は 05 §2.9。言語サーバーとのやり取りは新しいクレート evo-lsp に閉じ込める (02 の層3)。

@@ -258,8 +258,42 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 - **Changes in v0.5** (**Confirmed**, ADR-0069): Git status is obtained with the git on the PC (04 §10.6). The table and details above do not change, except for the following.
   - Hooks: they run. The guide at the top of the commit document says "hooks will run". To skip hooks, use `git.commit_no_verify`.
   - Signing (`commit.gpgsign`) follows the git settings.
-  - Not included: pull, switching branches, merge, stash. fetch (`git.fetch`) and push (`git.push`) are added (no default keys; from the menu and palette).
+  - Not included: pull, switching branches, merge, stash. fetch (`git.fetch`) and push (`git.push`) are added (no default keys; from the menu and palette). There is a proposal to add pull and the other items left out in v0.6 (§2.8.1, ADR-0074. Proposed).
   - Status display: `git:<name> ↑2 ↓1`. Without git, `git:unsupported`; when not trusted, `git:restricted mode`.
+
+### 2.8.1 Adding Git operations (v0.6)
+
+**Proposed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. There are no default keys; they are used from the "Git" menu and the palette (ADR-0075). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+
+| Item | Content | Version |
+|---|---|---|
+| "Git" menu | A new menu heading. Holds the change list, commit, fetch, pull, push, branches, stash, history, tags, remotes, and so on. The existing Git commands also move here | v0.6.0 |
+| Branch list | `git.branches` opens a list tab. Clicking the branch name in the status bar also opens it. Split into "Local branches" and "Remote branches"; each row shows `*` (the current branch), the name, the difference from upstream `↑2 ↓1`, and the time and subject of the last commit. Context `branches`: Enter switches, F2 renames, Delete deletes | v0.6.0 |
+| Create a branch | `git.branch_create`. Asks for the name in the input box, creates it, and switches. The start is the row selected in the branch list or the history list, otherwise HEAD | v0.6.0 |
+| Switch | `git.switch` (choose in a box) and Enter in the list. For a remote branch, a local branch of the same name is created to track it | v0.6.0 |
+| pull | `git.pull`. If local and remote have diverged and git has no setting, ask "Merge", "Rebase", or "Cancel" (04 §10.7.2) | v0.6.0 |
+| Merge | `git.merge` (choose a branch in a box), and `git.merge` on a row of the branch list (merges the selected branch into the current branch) | v0.6.0 |
+| Operation in progress | Status bar `git:main|MERGING` and so on. A "Conflicts (count)" heading is added at the top of the change list, listing rows of kind `U`. `git.continue`, `git.abort`, `git.skip` | v0.6.0 |
+| Conflict blocks | In the document of a file with conflicts, the marker lines and each side are colored. `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base`; F7 and Shift+F7 for the next and previous block (ADR-0076) | v0.6.0 |
+| Conflict rows | On a conflict row of the change list, Enter opens the document and Space marks it resolved. `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | v0.6.0 |
+| stash | `git.stash` (asks for a message in the input box; may be empty), `git.stash_include_untracked` (includes untracked files). `git.stashes` opens a list tab. Context `stashes`: Enter shows the contents (the commit contents tab), Delete deletes. `git.stash_apply`, `git.stash_pop` | v0.6.0 |
+| Discard changes | `git.discard` on a row of the change list (shows a confirmation box; on a staged row, "Unstage and discard"). `git.discard_all` discards all unstaged changes | v0.6.0 |
+| amend | `git.commit_amend`. Opens a commit document with the HEAD message. Confirming works like the existing commit document | v0.6.0 |
+| Force push | `git.push_force` (shows a confirmation box). When a normal push is refused because the remote is ahead, suggest pull or force push | v0.6.0 |
+| Commit contents | A read-only tab. At the top, hash, author, time, parents, message; below, rows of changed files (`M`, `A`, `D`, `R`). Context `commit_view`: Enter on a file row opens a diff view between the parent and that commit (both sides read-only) | v0.6.0 |
+| History list | `git.log` (whole repository), `git.log_file` (the current document's file). One row has the graph, short hash, time, author, subject, and ref names (branches and tags, colored). Context `log`: Enter opens the commit contents. On the selected row, `git.branch_create`, `git.tag_create`, `git.checkout_revision`, `git.cherry_pick`, `git.revert`, `git.reset`, and `git.rebase_interactive` (using that row as the base) work | v0.6.1 |
+| Compare with a past version | `git.diff_with_revision`. Compares the current document with the version of the chosen commit (chosen in the file history box, or entered as `HEAD~3`, `main`, and so on in the input box) in a diff view. The left is read-only; the right is the current document (editable) | v0.6.1 |
+| blame | `git.blame` shows or hides a column to the left of the line numbers in the current view. Each row shows the short hash, author, and date (only on the first of consecutive rows from the same commit). Uncommitted rows show "Uncommitted". The subject of the cursor row's commit is shown in the status bar. `git.blame_open_commit` opens that commit's contents. The column width is the setting `git.blame_width` (28 columns by default) | v0.6.1 |
+| Tags | `git.tags` opens a list tab (name, commit, time, annotation message). `git.tag_create` (asks for a name and a message; with a message, an annotated tag); context `tags`: Delete deletes. `git.tag_push`, `git.tag_delete_remote` | v0.6.2 |
+| Remotes | `git.remotes` opens a list tab (name, fetch and push URLs). `git.remote_add`, `git.remote_rename`, `git.remote_set_url`; context `remotes`: Delete deletes. `git.fetch_all` | v0.6.2 |
+| clone, init | `git.clone` (asks for the URL and the location), `git.init` (the tree root folder; refused inside a repository) | v0.6.2 |
+| Submodules | Tree mark `S`, change list kind `S`. `git.submodule_update`, `git.submodule_add`. If the current document is inside a submodule, the status bar shows `git:<submodule name>:<branch>` | v0.6.2 |
+| rebase | `git.rebase` (choose the target branch in a box). `git.rebase_interactive` opens the todo list document (context `rebase_todo`; confirm with Ctrl+Enter or Ctrl+D). `#` lines at the top list the words that can be used | v0.6.3 |
+| cherry-pick, revert, reset | On a row of the history list, `git.cherry_pick`, `git.revert`, `git.reset` (choose `soft`, `mixed`, or `hard` in a confirmation box). `git.undo_last_commit` undoes the last commit and keeps its changes staged | v0.6.3 |
+
+- When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
+- The default button of confirmation boxes is "Cancel" (ADR-0075).
+- Styles added: `conflict.marker`, `conflict.ours`, `conflict.base`, `conflict.theirs`, `git.blame`, `git.log.graph`, `git.ref.branch`, `git.ref.remote`, `git.ref.tag`, `tree.git.submodule`.
 
 ### 2.9 LSP (v0.5)
 
@@ -550,6 +584,29 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Commit skipping hooks | None | `git.commit_no_verify` | |
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
+
+Commands and keys added in v0.6 (**Proposed**, ADR-0074–ADR-0076. The only default keys are F7 and Shift+F7 and those inside list tabs. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
+
+| Operation | Key | Command ID | Notes |
+|---|---|---|---|
+| Branch list, create, switch | None (Enter in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
+| Rename, delete a branch | F2, Delete in the list | `git.branch_rename`, `git.branch_delete` | |
+| pull, merge | None | `git.pull`, `git.merge` | |
+| Continue, abort, skip | None | `git.continue`, `git.abort`, `git.skip` | |
+| Choose in a conflict block | None | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
+| Next conflict, previous conflict | F7, Shift+F7 | `conflict.next`, `conflict.previous` | Context `conflict` (only documents with conflict blocks; falls back to `editor` when unbound) |
+| Whole file to one side, compare | None | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
+| stash, list, apply, pop | None (Enter, Delete in the list) | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes` |
+| Discard changes | None | `git.discard`, `git.discard_all` | |
+| amend, force push | None | `git.commit_amend`, `git.push_force` | |
+| History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1 |
+| Compare with a past version, switch to it | None | `git.diff_with_revision`, `git.checkout_revision` | |
+| blame | None | `git.blame`, `git.blame_open_commit` | |
+| Tags | None (Delete in the list) | `git.tags`, `git.tag_create`, `git.tag_delete`, `git.tag_push`, `git.tag_delete_remote` | Context `tags`. v0.6.2 |
+| Remotes | None (Delete in the list) | `git.remotes`, `git.remote_add`, `git.remote_remove`, `git.remote_rename`, `git.remote_set_url`, `git.fetch_all` | Context `remotes` |
+| clone, init, submodules | None | `git.clone`, `git.init`, `git.submodule_update`, `git.submodule_add` | |
+| rebase, interactive rebase | None | `git.rebase`, `git.rebase_interactive` | The todo list document uses context `rebase_todo` (confirm with Ctrl+Enter, Ctrl+D). v0.6.3 |
+| cherry-pick, revert, reset, undo the last commit | None | `git.cherry_pick`, `git.revert`, `git.reset`, `git.undo_last_commit` | |
 
 Some key combinations cannot be distinguished on some terminals (such as Ctrl+H and Backspace in VT input), so they are checked on real hardware in M1, and the default bindings are reviewed if they cannot be distinguished (ADR-0034, 09 §6.1).
 
