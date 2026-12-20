@@ -13,6 +13,8 @@ use crate::jobs::{DocId, FileRecord, JobId};
 
 /// 位置の写像に使う、最近の変更セットの数。
 const RECENT_CHANGES: usize = 64;
+/// 最近の変更セットの合わせた大きさの上限 (04 §1.4、ADR-0072)。直前の1件は超えても残す。
+const RECENT_BYTES: usize = 16 * 1024 * 1024;
 
 /// 差分の一時ビューの1行: 種類と、(前の本文, 後の本文) の行番号。
 /// 差分の一時ビューの付け足し (05 §2.6)。
@@ -173,6 +175,8 @@ pub struct Document {
     pub saving: Option<(JobId, u64)>,
     /// 最近の変更セット (当てた後の版番号と組で。ジョブの結果の位置を写す)
     pub recent: VecDeque<(u64, ChangeSet)>,
+    /// `recent` の変更セットの合わせた大きさ (`ChangeSet::byte_size`)
+    recent_bytes: usize,
     /// 最後にスワップを書いた版番号
     pub swapped_version: Option<u64>,
     /// 最後に編集した時刻
@@ -243,6 +247,7 @@ impl Document {
             saved_state: Some(0),
             saving: None,
             recent: VecDeque::new(),
+            recent_bytes: 0,
             swapped_version: None,
             last_edit: None,
             swap_unavailable: false,
@@ -331,9 +336,15 @@ impl Document {
         cs.apply(&mut self.text);
         self.syntax.map(cs);
         self.version += 1;
+        self.recent_bytes += cs.byte_size();
         self.recent.push_back((self.version, cs.clone()));
-        while self.recent.len() > RECENT_CHANGES {
-            self.recent.pop_front();
+        // 件数か大きさの上限を超えたら古いものから捨てる。直前の1件は残す (04 §1.4)
+        while self.recent.len() > RECENT_CHANGES
+            || (self.recent_bytes > RECENT_BYTES && self.recent.len() > 1)
+        {
+            if let Some((_, old)) = self.recent.pop_front() {
+                self.recent_bytes -= old.byte_size();
+            }
         }
     }
 
@@ -393,6 +404,7 @@ impl Document {
         self.syntax.timed_out = false;
         self.version += 1;
         self.recent.clear();
+        self.recent_bytes = 0;
         self.history = History::new(max_entries, max_bytes);
         self.saved_state = Some(self.history.state_id());
     }
@@ -461,5 +473,34 @@ impl View {
             search_highlight: false,
             search_origin: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use evo_text::{Edit, Origin};
+
+    /// 最近の変更は、大きさの上限を超えたら古いものから捨て、直前の1件は残す (ADR-0072)。
+    #[test]
+    fn recent_changes_are_capped_by_size() {
+        let mut d = Document::new(DocId(1), Eol::Lf, 100, 1 << 30);
+        let big = "x".repeat(9 * 1024 * 1024);
+        for _ in 0..3 {
+            let cs = ChangeSet::from_edits(&d.text, Origin::User, [Edit::new(0..0, big.clone())]);
+            d.apply(&cs);
+        }
+        assert_eq!(d.recent.len(), 1);
+        assert_eq!(d.recent_bytes, d.recent[0].1.byte_size());
+        assert!(d.changes_since(d.version - 1).is_some());
+        assert!(d.changes_since(d.version - 2).is_none());
+        // 小さい変更は件数の上限まで持つ
+        for _ in 0..(RECENT_CHANGES + 5) {
+            let cs = ChangeSet::from_edits(&d.text, Origin::User, [Edit::new(0..0, "a")]);
+            d.apply(&cs);
+        }
+        assert_eq!(d.recent.len(), RECENT_CHANGES);
+        let sum: usize = d.recent.iter().map(|(_, c)| c.byte_size()).sum();
+        assert_eq!(d.recent_bytes, sum);
     }
 }
