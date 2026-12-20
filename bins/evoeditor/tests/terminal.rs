@@ -137,10 +137,20 @@ fn alt_alone_and_f10_open_menu() {
     t.key(F10);
     assert!(t.row(0).contains("ファイル"), "{}", t.screen());
     t.key(ESC);
-    // Alt と組で押したときは開かない
+    // Alt+F はメニューの「ファイル」を直接開く (ADR-0077)。Alt を離しても閉じない
     t.send(
         (w32(0x12, 0x38, 0, true, LEFT_ALT)
             + &w32_tap(0x46, 0x21, u32::from('f'), LEFT_ALT)
+            + &w32(0x12, 0x38, 0, false, 0))
+            .as_bytes(),
+    );
+    assert!(t.row(0).contains("ファイル"), "{}", t.screen());
+    assert!(t.screen().contains("名前を付けて保存"), "{}", t.screen());
+    t.key(ESC);
+    // ほかのキーと組で押したとき (Alt+Z) は開かない
+    t.send(
+        (w32(0x12, 0x38, 0, true, LEFT_ALT)
+            + &w32_tap(0x5A, 0x2C, u32::from('z'), LEFT_ALT)
             + &w32(0x12, 0x38, 0, false, 0))
             .as_bytes(),
     );
