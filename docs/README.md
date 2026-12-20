@@ -1,5 +1,7 @@
 # evoeditor 仕様書
 
+[English](en/README.md) | 日本語
+
 evoeditor (無償・公開予定) と evoeditor-pro (有償・非公開) の仕様書です。evoeditor-pro の仕様のうち、公開してよい範囲 (境界と拡張点) だけをここに書き、有償版だけの機能の詳細は evoeditor-pro のリポジトリに置きます。
 
 ## 状態

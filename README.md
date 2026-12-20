@@ -1,76 +1,78 @@
 # evoeditor
 
-日本語の編集品質を重視した、Rust 製のテキストエディタです。Windows の端末 (Windows Terminal) で動く端末版 (TUI) を、無償・オープンソースで提供します。GUI 版 (evoeditor-pro) は有償で提供する予定です。
+English | [日本語](README.ja.md)
 
-## 特長
+A text editor written in Rust, with a focus on high-quality Japanese editing. The terminal version (TUI), which runs in Windows terminals (Windows Terminal), is free and open source. A GUI version (evoeditor-pro) is planned as a paid product.
 
-- 日本語の入力と表示: IME での入力、幅の広い文字や結合文字の表示、曖昧幅の設定。
-- 文字コード: UTF-8 (BOM の有無)、UTF-16、Shift_JIS、EUC-JP、ISO-2022-JP などを判定して開き、何も変えずに保存すれば元と同じバイト列に戻します。戻せない文字があるファイルは読み取り専用で開きます。
-- 壊さない保存: 一時ファイルに書いてから置き換えます。保存の途中で失敗しても、元のファイルがどうなったかを知らせます。編集中の内容はスワップに書き、異常終了の後に復元できます。
-- 検索と置換 (正規表現)、保存済みの内容やほかのファイルとの差分の表示。
-- 本文に含まれる制御文字 (ESC、双方向テキストの制御文字など) は記号で見せ、端末にそのまま送りません。
-- 日本語と英語の表示 (OS の言語で選び、設定で変えられます)。
-- タブで複数のファイルを開き、画面を左右や上下に分けて同じ文書を別の位置で見られます (v0.2)。
-- 折り返し (日本語の禁則つき)、空白・全角空白・改行の表示、コマンドパレット (v0.2)。
-- 差分の左右並びの表示、行内の差分、ハンクごとの移動と取り消し (v0.2)。
-- 全角と半角、ひらがなとカタカナを区別しない検索 (v0.2)。
-- 開いているファイルがほかのプログラムで変更されたら知らせます。未保存の変更がなければ自動で読み直します (v0.2)。
-- 構文の色付け (Rust、C、C++、C#、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。
-- ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
-- Linux (x86_64) の端末で動きます (v0.3)。
-- ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
-- プロジェクト全体の検索 (Ctrl+Shift+F、Alt+Shift+F) (v0.4)。
-- 差分のビューの中で直接編集でき、自動で比べ直します。開いている文書同士も比べられます (v0.4)。
-- Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット。外部の git もフックも動かしません (v0.4)。
-- フォルダごとの設定 (`.evoeditor\config.toml`) と、フォルダの信頼 (v0.4)。
-- 2MB を超え 10MB までのファイルにも、軽い方式で構文の色を付けます。状態表示に「(簡易)」と出ます (v0.4.2)。
-- 既定の配色は落ち着いた紫寄りの暗い配色です。端末の16色に従う見た目は `theme = "terminal"` で選べます。編集の区画の右端に縦のスクロールバーを出します (v0.4.3)。
-- ファイル名の一部を打って、フォルダの下のファイルを開けます (Ctrl+P) (v0.4.4)。
-- 行番号で移動 (Ctrl+G)、コメントの切り替え (Ctrl+/)、行の移動 (Alt+↑ / Alt+↓) と複製 (Alt+Shift+↓ / Alt+Shift+↑) (v0.4.5)。
-- ファイルを渡さずに起動すると、前回の終了のときのタブ、分割、カーソルの位置を戻します。未保存の内容は戻しません (終了のときに今までどおり尋ねます)。設定の `[session]` に `restore = false` と書くと戻しません (v0.4.6)。
-- 文字の扱いを強めました (v0.4.7)。Shift_JIS などで表せない文字に下線を引き、「次の保存できない文字へ」で探せます。カーソル位置の文字のコードポイントとバイト列を調べられます。選んだ範囲の全角と半角、ひらがなとカタカナを変えられます。クリップボードの中身と比べられます。どれもメニューとコマンドパレットから使えます。
-- ローカルの履歴: 保存でファイルを置き換える前のファイルを、PC ごとの場所に1ファイル 20 版まで残します。「ローカルの履歴と比べる」で版を選んで差分を見られます (v0.4.8)。
-- プロジェクト全体の置換: 検索の結果のタブで R を押し、置き換える文字列を入れると、置き換えた後の行を並べて見せます。Space で行を外し、Ctrl+Enter か Ctrl+D で置換します。開いていないファイルは文字コードと改行を保って保存し、前の版はローカルの履歴に残します (v0.4.8)。
-- ツリーで選んだフォルダを Alt+↓ で根にできます。プロジェクト全体の検索と置換の対象を、ツリーから選べます (v0.4.8)。
-- プロジェクト全体の検索の結果から開くと、その一致を選び、ファイルの中のほかの一致にも色を付けます (v0.4.8)。
-- フォルダ単位の文字コードと改行の一括変換: ツリーで選んだフォルダの下のファイルを、決めた文字コードと改行にそろえます。変えるファイルと、表せない文字があって変えられないファイル (`[!]`) を一覧で確かめてから、Ctrl+Enter か Ctrl+D で変えます。前の版はローカルの履歴に残します。メニューの「ファイル」とコマンドパレットから使えます (v0.4.10)。
-- フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
-- Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
-- GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー) に置きます (v0.5)。
-- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K)、定義へ移動 (F12、Alt+← で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer など) を使います。設定の `[lsp.<言語>]` で変えられます (v0.5)。
-- 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+Alt+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
-- 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
+## Features
 
-## 動く環境
+- Japanese input and display: IME input, display of wide characters and combining characters, and a setting for ambiguous-width characters.
+- Character encodings: detects and opens UTF-8 (with or without BOM), UTF-16, Shift_JIS, EUC-JP, ISO-2022-JP and more. If you save without changes, you get back the same bytes as the original. Files with characters that cannot be written back are opened read-only.
+- Safe saving: writes to a temporary file first, then replaces the original. If saving fails partway, the editor tells you what happened to the original file. Unsaved edits are written to a swap file, so you can recover them after a crash.
+- Search and replace (regular expressions), and diffs against the saved content or another file.
+- Control characters in the text (ESC, bidirectional control characters, and so on) are shown as symbols and are never sent to the terminal as is.
+- Japanese and English user interface (chosen from the OS language; can be changed in the settings).
+- Open several files in tabs, and split the screen left/right or top/bottom to view the same document at different positions (v0.2).
+- Soft wrap (with Japanese line-breaking rules), visible spaces, full-width spaces and line endings, and a command palette (v0.2).
+- Side-by-side diff, inline (in-line) diff, and moving between and reverting hunks (v0.2).
+- Search that ignores the difference between full-width and half-width, and between hiragana and katakana (v0.2).
+- Notifies you when another program changes an open file. If there are no unsaved changes, the file is reloaded automatically (v0.2).
+- Syntax highlighting (Rust, C, C++, C#, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3).
+- File tree: open a folder to view, open, create and rename files (v0.3).
+- Runs in Linux (x86_64) terminals (v0.3).
+- In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
+- Project-wide search (Ctrl+Shift+F, Alt+Shift+F) (v0.4).
+- Edit directly inside the diff view, with automatic re-comparison. You can also compare two open documents (v0.4).
+- Git: changed-line markers, branch name, tree markers, a list of changes, staging by file and by hunk, and commits. Does not run an external git or hooks (v0.4; see v0.5 below).
+- Per-folder settings (`.evoeditor\config.toml`) and folder trust (v0.4).
+- Lightweight syntax highlighting for files larger than 2 MB, up to 10 MB. The status bar shows "(simple)" (v0.4.2).
+- The default color scheme is a calm, purple-leaning dark scheme. To follow the terminal's 16 colors, choose `theme = "terminal"`. A vertical scroll bar is shown at the right edge of the editing pane (v0.4.3).
+- Open files under a folder by typing part of the file name (Ctrl+P) (v0.4.4).
+- Go to line (Ctrl+G), toggle comment (Ctrl+/), move lines (Alt+↑ / Alt+↓) and duplicate lines (Alt+Shift+↓ / Alt+Shift+↑) (v0.4.5).
+- When started without a file, restores the tabs, splits and cursor positions from the last exit. Unsaved content is not restored (you are asked at exit, as before). Write `restore = false` under `[session]` in the settings to turn this off (v0.4.6).
+- Better character handling (v0.4.7). Characters that cannot be represented in Shift_JIS and similar encodings are underlined, and you can find them with "Next unsavable character". You can inspect the code point and bytes of the character at the cursor. You can convert the selection between full-width and half-width, and between hiragana and katakana. You can compare with the clipboard contents. All of these are available from the menu and the command palette.
+- Local history: before a save replaces a file, the previous file is kept in the per-PC location, up to 20 versions per file. "Compare with local history" lets you pick a version and see the diff (v0.4.8).
+- Project-wide replace: in the search results tab, press R and enter the replacement text to see the lines after replacement. Press Space to exclude a line, and Ctrl+Enter or Ctrl+D to replace. Files that are not open are saved keeping their encoding and line endings, and the previous version is kept in the local history (v0.4.8).
+- Make the folder selected in the tree the root with Alt+↓. You can choose the target of project-wide search and replace from the tree (v0.4.8).
+- Opening a result from project-wide search selects that match and highlights the other matches in the file (v0.4.8).
+- Batch conversion of encoding and line endings per folder: converts the files under the folder selected in the tree to the chosen encoding and line ending. Check the list of files that will change, and of files that cannot be converted because they contain characters that cannot be represented (`[!]`), then press Ctrl+Enter or Ctrl+D. The previous version is kept in the local history. Available from the "File" menu and the command palette (v0.4.10).
+- Folder trust prompt: the first time you open a folder, the editor asks whether you trust it. git and language servers run only in trusted folders (v0.5).
+- Git now uses the git installed on the PC (2.30 or later). Commit hooks run too (use `git.commit_no_verify` to skip them). If git is not installed, Git features show "not supported". Fetch and push are supported (git's own credentials are used as is) (v0.5).
+- Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows) (v0.5).
+- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K), go to definition (F12, Alt+← to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
+- Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+Alt+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
+- Updates: "Check for updates" in the "Help" menu, or `evoeditor --update`, downloads the new version and replaces the current one. The signature and hashes in `SHA256SUMS` are verified before replacing. The editor does not check on its own (set `check_on_start = true` under `[update]` in the settings to check once a day at startup) (v0.5).
 
-- Windows 11 (x86_64) と Windows Terminal。Windows 10 でも動くはずですが、確かめる範囲を絞っています。
-- 従来のコンソール (conhost) では、表示や入力の一部が正しく動かないため、起動時に警告を出します。
-- Linux (x86_64)。静的にリンクした1つの実行ファイルなので、ディストリビューションを選びません。GNOME Terminal、Konsole、WezTerm、kitty、Alacritty などの端末で使えます。
+## Requirements
 
-## 入手と起動
+- Windows 11 (x86_64) and Windows Terminal. Windows 10 should also work, but it is tested less.
+- The legacy console (conhost) does not handle some display and input correctly, so the editor shows a warning at startup.
+- Linux (x86_64). It is a single statically linked executable, so it works on any distribution. You can use it in terminals such as GNOME Terminal, Konsole, WezTerm, kitty and Alacritty.
 
-GitHub Releases から zip を落として、好きな場所に展開します。インストールは要りません。
+## Download and run
+
+Download the zip from GitHub Releases and extract it anywhere you like. No installation is needed.
 
 ```powershell
-.\evoeditor.exe ファイル名.txt
+.\evoeditor.exe file.txt
 ```
 
-| 引数 | 動き |
+| Argument | Behavior |
 |---|---|
-| (なし) | 新しい空の文書で起動します |
-| `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます)。フォルダを渡すと、ファイルツリーで開きます |
-| `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
-| `--log` | ログを書きます (本文は書きません) |
-| `--update` | 画面を開かずに新しい版を確かめ、尋ねてから更新します (v0.5) |
-| `--version`、`--help` | 版、使い方、設定の場所を出します |
+| (none) | Starts with a new empty document |
+| `<file>...` | Opens the files (several files open in tabs). If you pass a folder, it opens in the file tree |
+| `--encoding <name>` | Opens with that encoding without detection (`shift_jis`, `euc-jp`, `utf-16le`, and so on) |
+| `--log` | Writes a log (the text of your files is not written) |
+| `--update` | Checks for a new version without opening the screen, and updates after asking (v0.5) |
+| `--version`, `--help` | Prints the version, usage and the settings location |
 
-zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
+You can check the SHA-256 of the zip against `SHA256SUMS` in the same release.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\evoeditor-v0.5.1-x86_64-pc-windows-msvc.zip
 ```
 
-Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
+On Linux, extract the tar.gz and put the executable in a directory on your PATH, such as `~/.local/bin`.
 
 ```sh
 tar -xzf evoeditor-v0.5.1-x86_64-unknown-linux-musl.tar.gz
@@ -78,59 +80,59 @@ cp evoeditor-v0.5.1-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-### Windows の SmartScreen の警告について
+### About the Windows SmartScreen warning
 
-実行ファイルにはコード署名をしていないため、初めて起動するときに「Windows によって PC が保護されました」と出ることがあります。上の手順でハッシュを確かめたうえで、「詳細情報」から「実行」を選ぶと起動できます。zip のプロパティで「許可する」(ブロックの解除) にチェックを入れてから展開しても、警告を減らせます。
+The executable is not code-signed, so the first time you run it you may see "Windows protected your PC". After checking the hash as shown above, choose "More info" and then "Run anyway" to start it. You can also reduce the warning by checking "Unblock" in the zip's properties before extracting it.
 
-## 使い方
+## Usage
 
-主なキーは次のとおりです。F1 ですべてのキーの一覧を、F10 (または Alt キーを押して離す) でメニューを開けます。
+The main keys are listed below. Press F1 for a list of all keys, and F10 (or press and release Alt) to open the menu.
 
-| キー | 動き |
+| Key | Action |
 |---|---|
-| Ctrl+O / Ctrl+S / Ctrl+Shift+S | 開く / 保存 / 名前を付けて保存 |
-| Ctrl+P | ファイル名で開く (開いたフォルダか、今のファイルのフォルダの下を探します) |
-| Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
-| Ctrl+C / Ctrl+X / Ctrl+V | コピー / 切り取り / 貼り付け |
-| Ctrl+F / Ctrl+H | 検索 / 置換 |
-| Ctrl+G | 行番号で移動 (`行` か `行:桁`) |
-| Ctrl+/ | コメントの切り替え |
-| Alt+↑ / Alt+↓ | 行を上へ / 下へ移す |
-| Alt+Shift+↓ / Alt+Shift+↑ | 行を下へ / 上へ複製する |
-| F3 / Shift+F3 | 次を検索 / 前を検索 |
-| Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
-| Ctrl+F6 / Ctrl+Shift+F6 | 次のタブ / 前のタブ (Ctrl+PageDown / Ctrl+PageUp、Ctrl+Tab / Ctrl+Shift+Tab でも切り替えますが、Windows Terminal やキーボードによっては届きません) |
-| F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
-| Alt+Z | 折り返しの切り替え |
-| Ctrl+Shift+P / Alt+P | コマンドパレット (Windows Terminal は Ctrl+Shift+P を自分で使うため、Alt+P も使えます) |
-| Ctrl+B | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
-| (ツリーの中で) Backspace / Alt+↑、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
-| F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
-| Ctrl+Q | 終了 |
+| Ctrl+O / Ctrl+S / Ctrl+Shift+S | Open / Save / Save as |
+| Ctrl+P | Open by file name (searches under the opened folder or the current file's folder) |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / Cut / Paste |
+| Ctrl+F / Ctrl+H | Find / Replace |
+| Ctrl+G | Go to line (`line` or `line:column`) |
+| Ctrl+/ | Toggle comment |
+| Alt+↑ / Alt+↓ | Move line up / down |
+| Alt+Shift+↓ / Alt+Shift+↑ | Duplicate line down / up |
+| F3 / Shift+F3 | Find next / Find previous |
+| Ctrl+N / Ctrl+W | New tab / Close tab |
+| Ctrl+F6 / Ctrl+Shift+F6 | Next tab / Previous tab (Ctrl+PageDown / Ctrl+PageUp and Ctrl+Tab / Ctrl+Shift+Tab also work, but they may not reach the editor depending on Windows Terminal and your keyboard) |
+| F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
+| Alt+Z | Toggle soft wrap |
+| Ctrl+Shift+P / Alt+P | Command palette (Windows Terminal uses Ctrl+Shift+P itself, so Alt+P also works) |
+| Ctrl+B | Show and focus the file tree (open a folder with "Open folder" in the "File" menu, or pass a folder as a startup argument) |
+| (in the tree) Backspace / Alt+↑, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
+| F7 / Shift+F7 | Next hunk / Previous hunk in the diff view |
+| Ctrl+Q | Quit |
 
-tmux の中では、Ctrl+B は tmux が使うため evoeditor に届きません。メニューの「表示」からファイルツリーを開くか、`keymap.toml` で別のキーを割り当ててください。Linux の多くの端末は Ctrl+Shift+文字 を Ctrl+文字 と区別できません。キーを区別して送る拡張 (kitty の方式) に対応した端末 (kitty、WezTerm など) では区別できます。
+Inside tmux, Ctrl+B is used by tmux and does not reach evoeditor. Open the file tree from the "View" menu, or assign another key in `keymap.toml`. Many Linux terminals cannot tell Ctrl+Shift+letter from Ctrl+letter. Terminals that support the extension that sends keys distinctly (the kitty protocol), such as kitty and WezTerm, can tell them apart.
 
-## 設定
+## Settings
 
-設定は、実行ファイルの隣の `evoeditor-config\` に置きます (`config.toml` と `keymap.toml`)。初めて起動したときに、説明付きの既定の設定を書き出します。書き込めない場所に置いたときは、警告を出して設定を保存せずに動きます。
+Settings are stored in `evoeditor-config\` next to the executable (`config.toml` and `keymap.toml`). On the first start, default settings with comments are written there. If the location is not writable, the editor shows a warning and runs without saving settings.
 
-スワップ (復元用のファイル)、保存中の印、ログは `%LOCALAPPDATA%\evoeditor\` に置きます。
+Swap files (for recovery), save-in-progress markers and logs are stored in `%LOCALAPPDATA%\evoeditor\`.
 
-Linux では、新しいファイルの改行の既定は LF です (Windows は CRLF。設定の `editor.eol_default` で変えられます。v0.4.9)。コミットの確定と全体の置換の実行は、Ctrl+Enter が届かない端末でも Ctrl+D で行えます (v0.4.9)。
+On Linux, the default line ending for new files is LF (CRLF on Windows; change it with `editor.eol_default` in the settings; v0.4.9). On terminals where Ctrl+Enter does not arrive, you can confirm a commit and run a project-wide replace with Ctrl+D (v0.4.9).
 
-Linux では、設定を `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`) に置きます。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、そこを使います (ポータブル)。スワップ、保存中の印、ログは `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`) に、本人だけが読める権限で置きます。
+On Linux, settings are stored in `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`). If there is an `evoeditor-config/` folder next to the executable, that folder is used instead (portable). Swap files, save-in-progress markers and logs are stored in `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`), readable only by you.
 
-## ライセンス
+## License
 
-MIT OR Apache-2.0 のデュアルライセンスです。利用者はどちらかを選べます。
+Dual-licensed under MIT OR Apache-2.0. You may choose either.
 
 - [LICENSE-MIT](LICENSE-MIT)
 - [LICENSE-APACHE](LICENSE-APACHE)
 
-依存するクレートのライセンスは、配布物の `THIRD-PARTY-NOTICES` にまとめています。
+The licenses of the crates we depend on are collected in `THIRD-PARTY-NOTICES` in the distribution.
 
 Copyright (c) 2026 hiromimie
 
-## 開発
+## Development
 
-仕様と設計の記録は [docs/](docs/README.md) にあります。寄稿の方法は [CONTRIBUTING.md](CONTRIBUTING.md)、脆弱性の報告は [SECURITY.md](SECURITY.md)、名前とロゴの扱いは [TRADEMARKS.md](TRADEMARKS.md) を見てください。
+The specifications and design records are in [docs/](docs/en/README.md) (English translation; the Japanese originals are in [docs/](docs/README.md)). See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, and [TRADEMARKS.md](TRADEMARKS.md) (Japanese) for the use of the name and logo.

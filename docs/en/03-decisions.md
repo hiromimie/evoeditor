@@ -1,0 +1,1027 @@
+# 03. Decision records (ADR) and open questions
+
+[English](03-decisions.md) | [日本語](../03-decisions.md)
+
+> This is an English translation of the Japanese document [../03-decisions.md](../03-decisions.md). If the two differ, the Japanese version is correct (ADR-0073).
+
+Decisions are recorded here one by one, and other documents refer to them by number (ADR-xxxx). When a decision changes, the original record is not deleted; a new number is created as a "replacement".
+
+Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** (decided by the user, but reviewed with prototype measurements), **Proposed** (not decided yet), **Not started**.
+
+## Index
+
+| ADR | Subject | Status | Date |
+|---|---|---|---|
+| [ADR-0001](#adr-0001-build-from-scratch-in-a-new-repository) | Build from scratch in a new repository | Confirmed | 2026-12-13 |
+| [ADR-0002](#adr-0002-one-public-and-one-private-repository) | One public and one private repository | Confirmed | 2026-12-13 |
+| [ADR-0003](#adr-0003-license) | License | Confirmed | 2026-12-13 |
+| [ADR-0004](#adr-0004-contributions-use-dco) | Contributions use DCO | Confirmed | 2026-12-13 |
+| [ADR-0005](#adr-0005-names) | Names | Confirmed | 2026-12-13 |
+| [ADR-0006](#adr-0006-boundary-between-the-core-and-the-screen) | Boundary between the core and the screen | Confirmed | 2026-12-13 |
+| [ADR-0007](#adr-0007-dependencies-limited-to-permissive-licenses) | Dependencies limited to permissive licenses | Confirmed | 2026-12-13 |
+| [ADR-0008](#adr-0008-trademark-and-name-usage-rules) | Trademark and name usage rules | Confirmed | 2026-12-13 |
+| [ADR-0009](#adr-0009-develop-from-windows) | Develop from Windows | Confirmed | 2026-12-14 |
+| [ADR-0010](#adr-0010-gui-framework) | GUI framework | Confirmed | 2026-12-14 |
+| [ADR-0011](#adr-0011-diff) | diff | Confirmed | 2026-12-13 |
+| [ADR-0012](#adr-0012-multilingual-menus) | Multilingual menus | Confirmed | 2026-12-14 |
+| [ADR-0013](#adr-0013-regular-expressions) | Regular expressions | Confirmed | 2026-12-14 |
+| [ADR-0014](#adr-0014-git-and-github) | Git and GitHub | Confirmed | 2026-12-14 |
+| [ADR-0015](#adr-0015-handling-of-ai-generated-code) | Handling of AI-generated code | Confirmed | 2026-12-13 |
+| [ADR-0016](#adr-0016-distribution-of-the-paid-edition) | Distribution of the paid edition | Confirmed | 2026-12-13 |
+| [ADR-0017](#adr-0017-documentation-first-and-when-to-publish) | Documentation first, and when to publish | Confirmed | 2026-12-14 |
+| [ADR-0018](#adr-0018-parsing-with-tree-sitter) | Parsing with tree-sitter | Confirmed | 2026-12-13 |
+| [ADR-0019](#adr-0019-tui-parts) | TUI parts | Confirmed | 2026-12-14 |
+| [ADR-0020](#adr-0020-scope-of-v01) | Scope of v0.1 | Confirmed | 2026-12-14 |
+| [ADR-0021](#adr-0021-copyright-holder-notation) | Copyright holder notation | Confirmed | 2026-12-14 |
+| [ADR-0022](#adr-0022-default-line-break-for-new-files-is-crlf) | Default line break for new files is CRLF | Confirmed | 2026-12-14 |
+| [ADR-0023](#adr-0023-the-v01-undo-history-is-linear) | The v0.1 undo history is linear | Confirmed | 2026-12-14 |
+| [ADR-0024](#adr-0024-windows-10-is-best-effort) | Windows 10 is best effort | Confirmed | 2026-12-14 |
+| [ADR-0025](#adr-0025-the-legacy-console-conhost-is-not-supported) | The legacy console (conhost) is not supported | Confirmed | 2026-12-14 |
+| [ADR-0026](#adr-0026-speed-targets-are-provisionally-confirmed-and-reviewed-after-the-prototype) | Speed targets are provisionally confirmed and reviewed after the prototype | Confirmed | 2026-12-17 |
+| [ADR-0027](#adr-0027-swap-writes-the-whole-text) | Swap writes the whole text | Confirmed | 2026-12-14 |
+| [ADR-0028](#adr-0028-layoutquery-is-passed-as-an-argument-of-handle) | LayoutQuery is passed as an argument of handle | Confirmed | 2026-12-14 |
+| [ADR-0029](#adr-0029-save-procedure-and-detection-of-external-changes) | Save procedure and detection of external changes | Confirmed | 2026-12-15 |
+| [ADR-0030](#adr-0030-how-swap-is-written-and-confidentiality) | How swap is written, and confidentiality | Confirmed | 2026-12-15 |
+| [ADR-0031](#adr-0031-do-not-send-control-characters-to-the-terminal) | Do not send control characters to the terminal | Confirmed | 2026-12-15 |
+| [ADR-0032](#adr-0032-loading-is-streamed-in-chunks) | Loading is streamed in chunks | Confirmed | 2026-12-15 |
+| [ADR-0033](#adr-0033-limits-for-very-long-lines-and-large-files) | Limits for very long lines and large files | Confirmed | 2026-12-15 |
+| [ADR-0034](#adr-0034-paste-input-on-windows) | Paste input on Windows | Confirmed | 2026-12-15 |
+| [ADR-0035](#adr-0035-structure-and-data-flow) | Structure and data flow | Confirmed | 2026-12-15 |
+| [ADR-0036](#adr-0036-specification-of-v01-operations) | Specification of v0.1 operations | Confirmed | 2026-12-15 |
+| [ADR-0037](#adr-0037-version-numbers-and-branch-operation) | Version numbers and branch operation | Confirmed | 2026-12-15 |
+| [ADR-0038](#adr-0038-installer-and-portable-editions) | Installer and portable editions | Partly replaced (ADR-0041) | 2026-12-15 |
+| [ADR-0039](#adr-0039-minimize-memory) | Minimize memory | Confirmed | 2026-12-15 |
+| [ADR-0040](#adr-0040-policy-in-preparation-for-extensions) | Policy in preparation for extensions | Confirmed | 2026-12-15 |
+| [ADR-0041](#adr-0041-release-only-the-portable-edition-for-now) | Release only the portable edition for now | Confirmed | 2026-12-15 |
+| [ADR-0042](#adr-0042-keep-working-data-and-build-output-outside-the-repository) | Keep working data and build output outside the repository | Confirmed | 2026-12-15 |
+| [ADR-0043](#adr-0043-prepare-for-ai-integration-and-operation-from-external-agents) | Prepare for AI integration and operation from external agents | Confirmed | 2026-12-15 |
+| [ADR-0044](#adr-0044-safety-reinforcements-consistency-re-review-g1) | Safety reinforcements (consistency re-review G1) | Confirmed | 2026-12-15 |
+| [ADR-0045](#adr-0045-structural-reinforcements-for-extensions-and-ai-integration-consistency-re-review-g2) | Structural reinforcements for extensions and AI integration (consistency re-review G2) | Confirmed | 2026-12-15 |
+| [ADR-0046](#adr-0046-fill-in-specifications-missing-for-v01-consistency-re-review-g3) | Fill in specifications missing for v0.1 (consistency re-review G3) | Confirmed | 2026-12-15 |
+| [ADR-0047](#adr-0047-branch-and-release-flow) | Branch and release flow | Confirmed | 2026-12-15 |
+| [ADR-0048](#adr-0048-four-points-decided-before-implementation) | Four points decided before implementation | Confirmed | 2026-12-16 |
+| [ADR-0049](#adr-0049-allow-ncsa-only-for-the-fuzzing-tools) | Allow NCSA only for the fuzzing tools | Confirmed | 2026-12-17 |
+| [ADR-0050](#adr-0050-turn-some-manual-checks-into-pseudo-console-tests) | Turn some manual checks into pseudo console tests | Confirmed | 2026-12-17 |
+| [ADR-0051](#adr-0051-five-points-decided-before-publishing-v010) | Five points decided before publishing v0.1.0 | Confirmed | 2026-12-17 |
+| [ADR-0052](#adr-0052-scope-of-v02-and-specifications-to-decide-first) | Scope of v0.2 and specifications to decide first | Confirmed | 2026-12-17 |
+| [ADR-0053](#adr-0053-multi-document-views-command-registry-and-file-watching-in-v02) | Multi-document views, command registry and file watching in v0.2 | Confirmed | 2026-12-17 |
+| [ADR-0054](#adr-0054-scope-of-v03-and-specifications-to-decide-first) | Scope of v0.3 and specifications to decide first | Confirmed | 2026-12-18 |
+| [ADR-0055](#adr-0055-memory-for-syntax-highlighting) | Memory for syntax highlighting | Confirmed | 2026-12-18 |
+| [ADR-0056](#adr-0056-scope-of-v04-and-v05-and-specifications-to-decide-first) | Scope of v0.4 and v0.5 and specifications to decide first | Confirmed | 2026-12-18 |
+| [ADR-0057](#adr-0057-v041-rework-foundation-for-v05) | v0.4.1 rework (foundation for v0.5) | Confirmed | 2026-12-18 |
+| [ADR-0058](#adr-0058-basic-highlighting-for-large-files-v042) | Basic highlighting for large files (v0.4.2) | Confirmed | 2026-12-18 |
+| [ADR-0059](#adr-0059-make-the-default-color-scheme-calm) | Make the default color scheme calm | Confirmed | 2026-12-19 |
+| [ADR-0060](#adr-0060-show-a-vertical-scrollbar-in-the-tui) | Show a vertical scrollbar in the TUI | Confirmed | 2026-12-19 |
+| [ADR-0061](#adr-0061-open-by-file-name-v044) | Open by file name (v0.4.4) | Confirmed | 2026-12-19 |
+| [ADR-0062](#adr-0062-go-to-line-and-line-operations-v045) | Go to line and line operations (v0.4.5) | Confirmed | 2026-12-19 |
+| [ADR-0063](#adr-0063-session-restore-v046) | Session restore (v0.4.6) | Confirmed | 2026-12-19 |
+| [ADR-0064](#adr-0064-inspect-characters-convert-them-and-show-unsavable-characters-v047) | Inspect characters, convert them, and show unsavable characters (v0.4.7) | Confirmed | 2026-12-19 |
+| [ADR-0065](#adr-0065-local-history-and-project-wide-replace-v048) | Local history and project-wide replace (v0.4.8) | Confirmed | 2026-12-19 |
+| [ADR-0066](#adr-0066-keys-that-arrive-on-linux-terminals-and-per-os-line-breaks-for-new-documents-v049) | Keys that arrive on Linux terminals, and per-OS line breaks for new documents (v0.4.9) | Confirmed | 2026-12-19 |
+| [ADR-0067](#adr-0067-folder-wide-batch-conversion-of-encodings-and-line-breaks-v0410) | Folder-wide batch conversion of encodings and line breaks (v0.4.10) | Confirmed | 2026-12-19 |
+| [ADR-0068](#adr-0068-scope-and-order-of-v05) | Scope and order of v0.5 | Confirmed | 2026-12-19 |
+| [ADR-0069](#adr-0069-replace-git-with-the-git-on-the-pc) | Replace Git with the git on the PC | Confirmed | 2026-12-19 |
+| [ADR-0070](#adr-0070-checking-for-and-installing-updates) | Checking for and installing updates | Confirmed | 2026-12-19 |
+| [ADR-0071](#adr-0071-github-sign-in-and-http-communication) | GitHub sign-in and HTTP communication | Confirmed | 2026-12-19 |
+| [ADR-0072](#adr-0072-v051-rework-speed-and-memory) | v0.5.1 rework (speed and memory) | Confirmed | 2026-12-20 |
+| [ADR-0073](#adr-0073-make-the-readme-and-docs-japanese-and-english) | Make the README and docs Japanese and English | Confirmed | 2026-12-20 |
+
+## ADR-0001 Build from scratch in a new repository
+
+- **Decision**: Do not modify the existing old repository; build from scratch in a new repository. The history of the old repository is only a reference and not a constraint.
+- **Reason**: To change the boundary between the core and the screen from cell units to a logical display model, and to treat the GUI as an equal frontend from the start (ADR-0006).
+- **Impact**: The old repository will be closed later (by the user). All code in the old repository is by the same author, so it may be ported.
+
+## ADR-0002 One public and one private repository
+
+- **Decision**: Two repositories: hiromimie/evoeditor (core + TUI, to be public) and hiromimie/evoeditor-pro (GUI and paid-only features, private). The paid edition does not fork; it depends on the public crates with versions pinned by git tags.
+- **Reason**: With the core and TUI in the same repository, a change to boundary types can fix the core, TUI and tests in one PR. A fork takes effort to pull in upstream fixes every time, and on GitHub a public fork cannot be made private.
+- **Impact**: When developing both at the same time, replace with local paths using `[patch]` in an uncommitted `.cargo/config.toml`. The paid edition's CI runs nightly builds against the tip of the public side's development branch to find boundary breakage early.
+- **Addendum** (2026-12-15): The local `[patch]` is written in `.cargo\config.toml` outside the repository (ADR-0042).
+- **Addendum** (2026-12-15): The "development branch" is main. The version number and tag format are in ADR-0037.
+
+## ADR-0003 License
+
+- **Decision**: The public side is dual-licensed MIT OR Apache-2.0. The paid edition has its own EULA.
+- **Reason**: It is the most common form in Rust, and parts can also be used in GPL-2.0 projects. The difference in patent clauses is small for individual development without patents. The impact on selling the paid edition is the same either way.
+- **Impact**: The paid edition's distribution and About screen include the public side's LICENSE-MIT and LICENSE-APACHE and the list of third-party licenses. The license is fixed before accepting external contributions (changing it later requires the consent of all contributors).
+
+## ADR-0004 Contributions use DCO
+
+- **Decision**: External contributions are accepted only on the public side, and DCO (`Signed-off-by:`) is required. No CLA is used. The paid edition does not accept contributions.
+- **Reason**: The public side's license allows derived works to be kept private, so a CLA is unnecessary unless relicensing is planned.
+
+## ADR-0005 Names
+
+- **Decision**: The crate prefix is `evo-`. The executables are `evoeditor` (TUI) and `evoeditor-pro` (GUI).
+- **Check**: The needed `evo-*` names were free on crates.io (2026-12-13). `evo` without a prefix is used by another library.
+
+## ADR-0006 Boundary between the core and the screen
+
+- **Decision**:
+  1. The core is a state machine without a loop (`handle(event) -> Vec<Effect>`) and has no I/O or threads.
+  2. The boundary is not cells but a logical display model (display lines, text spans, styles, decorations, logical positions).
+  3. Wrapping and display columns are computed in evo-layout, which takes a measurement trait.
+  4. IME uncommitted text is included in the boundary types from the start.
+  5. Boundary types can be serialized with serde and carry a contract version number.
+- **Reason**: The TUI and GUI can drive the same core from their own event loops. The GUI can use proportional fonts and pixel scrolling. Tests become deterministic.
+- **Details**: [02-architecture.md](02-architecture.md).
+
+## ADR-0007 Dependencies limited to permissive licenses
+
+- **Decision**: Dependencies are limited to permissive licenses such as MIT, Apache-2.0, BSD variants, ISC, Zlib, Unicode, CC0 and BSL-1.0 (Boost Software License, not the Business Source License). GPL, LGPL and AGPL are not used. MPL-2.0 and the like are approved individually.
+- **Checks**: Both repositories have cargo-deny and cargo-about. The paid edition has a separate "license boundary" check that includes git dependencies.
+- **Notes**:
+  - GPUI is used only in its crates.io version. Git dependencies pull in GPL parts, so they are forbidden.
+  - GPL, LGPL and AGPL code is not copied. Code under licenses on the allow list may be reused if the source and changes are indicated (07 §4).
+  - Highlight queries are limited to those under allow-listed licenses or self-written ones. MPL-2.0 is approved individually; GPL is forbidden.
+  - Fonts bundled with the paid edition (OFL-1.1) are added only to the paid edition's allow list.
+
+## ADR-0008 Trademark and name usage rules
+
+- **Decision**: No trademark application is filed for the name and logo. Usage rules are published in TRADEMARKS.md.
+- **Usage rules**: Unmodified redistribution may use the name. Modified versions and forks use a different name. Descriptions such as "based on evoeditor" are allowed. evoeditor Pro and evoeditor-pro are used only by the author. The logo is not covered by the code license.
+- **Note**: Without a registered trademark, the legal means to stop forks that do not follow the rules are limited. An application will be considered if needed.
+- **Domain**: Acquired. evoeditor.com is not used.
+
+## ADR-0009 Develop from Windows
+
+- **Decision**: Develop on Windows only at first, and support Linux and macOS later.
+- **Impact**: OS-dependent processing is confined to evo-platform. CI runs tests on Windows and `cargo check` for Linux from the start; the latter keeps Windows-only assumptions from leaking into other crates. Windows distributions do not depend on VCRUNTIME.
+
+## ADR-0010 GUI framework
+
+- **Decision**: The first candidate is GPUI (crates.io version, Apache-2.0), and the alternative is iced (MIT).
+- **Reason**: GPUI has the best track record in rendering performance and IME for editors. Its young version and frequently changing API, and that its Windows support lags the most, are checked in a prototype.
+- **Candidates not chosen**: egui (redraws every frame, unsuitable for an editor), xilem and Freya (experimental), Slint (license), floem and Makepad (updates stopped), Tauri (heavy, does not fit the native policy).
+
+## ADR-0011 diff
+
+- **Decision**: Diffs are computed with imara-diff (Apache-2.0) in evo-diff, which has no I/O. The basic comparison screen is in the free edition; three-way merge and folder comparison are in the paid edition.
+- **Details**: FR-5xx in [01-requirements.md](01-requirements.md). The core handles the comparison screen as a "diff document", and taking hunks is done as normal edits (undo / redo work).
+
+## ADR-0012 Multilingual menus
+
+- **Decision**: Use Fluent (fluent, Apache-2.0 OR MIT), with messages in `locales/ja.ftl` and `locales/en.ftl`. The core passes menus as a tree of message IDs, and the TUI and GUI use the same translations. The default language follows the OS setting (sys-locale).
+
+## ADR-0013 Regular expressions
+
+- **Decision**: regex is the default engine, and regex-cursor searches the rope without copying. If backreferences or lookahead are needed, fancy-regex is added as a separate mode with a time limit.
+- **Reason**: regex runs in linear time and does not hang on malicious patterns (NFR-303).
+
+## ADR-0014 Git and GitHub
+
+- **Decision**:
+  - Git operations are done with gix (MIT OR Apache-2.0). git2 is not used because the libgit2 inside it is C and GPL-2.0 + linking exception.
+  - Communication with GitHub is a thin self-made layer on ureq and rustls. octocrab is not used because it requires tokio.
+  - Sign-in uses the OAuth device flow. Tokens are stored in the OS credential store (keyring). No communication happens by default.
+  - Git operations and sign-in are in the free edition; the PR review screen and Issue screen are in the paid edition.
+- **Note**: rustls's default root certificates (webpki-roots) are CDLA-Permissive-2.0, so whether to use the OS certificate store (rustls-platform-verifier) or add it to the allow list is decided at implementation.
+
+- **Addendum** (2026-12-19): Git operations are replaced from gix to the git on the PC (ADR-0069). Root certificates use the OS certificate store (ADR-0071).
+
+## ADR-0015 Handling of AI-generated code
+
+- **Decision**:
+  - Confirm in the terms of the AI tool plans used that the rights to output belong to the user and commercial use is allowed, and keep a copy of that version.
+  - The paid edition is protected not by copyright but by being private, the EULA and license keys. Specifications, designs, and records of reviews and fixes are kept.
+  - GPL code is not pasted into AI prompts. Before releases of the paid edition, a similar-code check (ScanCode or the like) is run.
+  - CONTRIBUTING.md states "You may use AI assistance, but the contributor understands and checks the content and takes responsibility under the DCO", and contributors are asked to add a line indicating AI use (such as `Assisted-by:`).
+- **Note**: This is not legal advice. A professional review is obtained once before sales start.
+
+## ADR-0016 Distribution of the paid edition
+
+- **Decision**: The paid edition is distributed from a separately prepared sales site. The signing key is separate from the free edition's.
+
+## ADR-0017 Documentation first, and when to publish
+
+- **Decision**: Write specifications before code. hiromimie/evoeditor is developed as private and made public when the first public version is released or when external feedback is wanted. The authoritative specification is `docs/` in this repository.
+- **Before making it public**: Check that the history contains no secrets or email addresses, and prepare LICENSE-MIT, LICENSE-APACHE, README, CONTRIBUTING.md, TRADEMARKS.md and SECURITY.md.
+
+## ADR-0018 Parsing with tree-sitter
+
+- **Decision**: Syntax highlighting and structural parsing are done with tree-sitter (MIT), confined to evo-syntax.
+- **Reason**: Needed for features close to advanced editors, such as folding, structural selection and incremental parsing.
+- **Note**: It contains C code, so the bundled grammars are limited and protected with fuzzing and parse timeouts. Licenses per grammar are managed in a ledger.
+
+## ADR-0019 TUI parts
+
+- **Decision** (2026-12-14, OQ-01): Use only crossterm (MIT), not ratatui. crossterm is used inside the implementation of the `Terminal` trait of evo-platform. The cell buffer and differential output are owned by evo-tui.
+- **Reason**: The core produces a display model, so ratatui's widgets are not needed. crossterm updates slowly (0.29, April 2025), so it is put behind our own terminal trait so that only the missing parts can be replaced with our own implementation.
+- **Addendum** (2026-12-15): Paste input on Windows follows ADR-0034.
+
+## ADR-0020 Scope of v0.1
+
+- **Decision**: The first public version (v0.1) is a Windows TUI focused on opening, editing, searching, saving and Japanese. The target requirements are FR-101, FR-102, FR-201, FR-202, FR-301–304 and NFR-1xx ([01-requirements.md](01-requirements.md) §4). What is confirmed is the scope; the content of each requirement follows its own status (mostly Proposed).
+- **Reason**: As a solo developer, finish the core of Japanese editing quality and safe saving first. Tabs and splits, syntax highlighting, file tree, diff, Git and LSP are added from v0.2 (of diff, only line-level comparison was put into v0.1 by ADR-0046).
+- **Related open questions**: OQ-02 (closed by this ADR).
+- **Addendum** (2026-12-15): NFR-501 and NFR-502 (settings) are added to the v0.1 scope (ADR-0036). Both installer and portable editions are released from v0.1 (ADR-0038). → Changed the same day to release only the portable edition for now (ADR-0041). Not sending control characters to the terminal (NFR-306, ADR-0031) is also in the v0.1 scope. Speed and memory (NFR-2xx) and linear-time regular expressions (NFR-303) are also in the v0.1 scope (reconfirmed 2026-12-15).
+
+## ADR-0021 Copyright holder notation
+
+- **Decision**: The copyright holder in LICENSE files and the like is the individual "hiromimie" (`Copyright (c) 2026 hiromimie`).
+- **Impact**: LICENSE-MIT and LICENSE-APACHE are placed at the repository root. Once external contributions start, contributors keep their copyright (DCO), so the notation is reviewed.
+- **Related open questions**: OQ-06 (closed by this ADR).
+
+## ADR-0022 Default line break for new files is CRLF
+
+- **Decision**: New files use CRLF by default. It can be changed to LF in the settings. Existing files use the line break that is most common in that file ([04-core-design.md](04-core-design.md) §1.1).
+- **Reason**: Development is from Windows, and the first users are also on Windows (ADR-0009). Per-OS defaults are reviewed when Linux / macOS are supported.
+- **Related open questions**: OQ-10 (closed by this ADR).
+- **Addendum** (2026-12-15): The rules for files without line breaks and for ties between kinds, and the encoding of new files, are in ADR-0036.
+- **Addendum** (2026-12-19): The default on other OSes such as Linux is LF (ADR-0066). Windows stays CRLF.
+
+## ADR-0023 The v0.1 undo history is linear
+
+- **Decision**: The v0.1 undo history is linear. Making a new edit after undo discards what could be redone.
+- **Reason**: It behaves the same as common editors and is easy to understand, and implementation and tests stay small. A tree-shaped history is reconsidered from v0.2.
+- **Related open questions**: OQ-08 (closed by this ADR).
+
+## ADR-0024 Windows 10 is best effort
+
+- **Decision**: The target is Windows 11 (x86_64). Windows 10 support ended in October 2025, so it is best effort. Whether to fix bugs that occur only on Windows 10 is decided case by case.
+- **Details**: [06-platform.md](06-platform.md) §1.
+- **Related open questions**: OQ-14 (closed by this ADR).
+
+## ADR-0025 The legacy console (conhost) is not supported
+
+- **Decision**: The TUI targets Windows Terminal. The legacy console (conhost) is not supported; when startup in conhost is detected, a warning recommends Windows Terminal. Startup is not stopped, but operation is not guaranteed.
+- **Reason**: The default terminal on Windows 11 is Windows Terminal, and conhost lacks bracketed paste and has limits on character widths and drawing speed. No effort is spent on detection or adjustments for conhost.
+- **Impact**: No heuristic paste detection is built. conhost is not tested.
+- **Related open questions**: OQ-16 (closed by this ADR).
+
+## ADR-0026 Speed targets are provisionally confirmed and reviewed after the prototype
+
+- **Decision**: The values of NFR-201–205 are provisionally confirmed as targets (OQ-03). They are measured in the M1 prototype, and values that are not reached or are too loose are reviewed before M2 and added to this ADR.
+- **Judgment**: Pass/fail is judged on the local reference machine, and CI only warns about large regressions (09 §5).
+- **Addendum** (2026-12-15): NFR-204 (memory) is replaced by the targets of ADR-0039. The limit values of NFR-205 are in ADR-0033.
+- **Addendum** (2026-12-16, M1 measurements): On the local reference machine (Ryzen AI 9 HX PRO 375, 64GB memory, NVMe, Windows 11), the release build was measured with `cargo bench -p evoeditor --bench measure`. Terminal output is measured up to building the string, not including the time the terminal takes to draw.
+
+| Scene | Result | Target |
+|---|---|---|
+| Start with an empty document (NFR-201) | 2.4ms to the first screen. Peak memory 7.1MB | 100ms, 20MB |
+| Open 1MB | 9.0ms to the first screen. Peak 14.4MB | 100ms |
+| Open 100MB (with lines) (NFR-203) | 12.6ms to the first screen, 0.27 s to finish reading. Peak 142MB | 1.5× + 20MB = 170MB |
+| Typing in the middle of 100MB (NFR-202) | 0.4ms to the display model (worst of 20). 1.6ms to build the terminal output string | 16ms |
+| 100MB in one line (NFR-205) | 10.8ms to the first screen. First move to the middle of the line 1.0 s, subsequent typing 0.3ms. Peak 142MB | 16ms |
+| 1GB (with lines) | 18ms to the first screen, 2.7 s to finish reading. Peak 1214MB | 1.5× + 20MB = 1556MB |
+| Long editing (repeated typing, pasting, undo) | Commit size 5–6MB, does not keep growing | Does not keep growing |
+
+  - Conclusion: The target values are not changed. Only the first move to the middle of a very long line exceeds 16ms (because it counts once from the start of the line; addendum to ADR-0033). v0.1 stays as it is, and v0.2's wrap markers shorten it. On 2026-12-17 the user confirmed this as proposed. NFR-201–203 change from "Provisionally confirmed" to "Confirmed".
+  - Speed values are results on the local reference machine and are not measured in CI (09 §5).
+
+## ADR-0027 Swap writes the whole text
+
+- **Decision**: The whole text is written to swap atomically (OQ-09). A method that appends a log of changes is not used.
+- **Reason**: The recovery procedure is simple; even if part of the swap itself is corrupted, only the whole is lost; and it is easy to test.
+- **Impact**: For large files, each write takes time. Whether to lengthen the interval above a certain size or to add a change-log method is considered from v0.2.
+- **Addendum** (2026-12-15): How it is written and confidentiality follow ADR-0030.
+
+## ADR-0028 LayoutQuery is passed as an argument of handle
+
+- **Decision**: `LayoutQuery` is not registered with the core; it is passed each time in the arguments (`Env`) of `handle` and `view` (OQ-12).
+- **Reason**: The core does not own a measurement implementation, so it stays a state machine. Tests become deterministic just by passing fixed-width measurement, and no lifetime or sharing problems arise.
+
+## ADR-0029 Save procedure and detection of external changes
+
+A1–A3 of the re-review (2026-12-15). The specifics of 04 §5 and 06 §3.3 follow this ADR.
+
+- **Decision (replacement procedure)**:
+  - Always pass a backup name (lpBackupFileName) to ReplaceFileW. Delete the backup on success. If it fails with `ERROR_UNABLE_TO_MOVE_REPLACEMENT` without a backup name, the original file is left gone.
+  - For each error code (`ERROR_UNABLE_TO_REMOVE_REPLACED`, `ERROR_UNABLE_TO_MOVE_REPLACEMENT`, `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`, etc.), tabulate where and how the original file, temporary file and backup remain, and the message to tell the user (04 §5.3).
+  - Do not rely on `REPLACEFILE_WRITE_THROUGH` (Microsoft's documentation says it is "not supported"). After replacing, reopen the resulting file and call FlushFileBuffers.
+  - Replacing changes the file's owner to the person who saved it and also changes the file ID. This is stated in the specification.
+- **Decision (detection of external changes)**:
+  - The values recorded when opening and compared before saving are modification time, size, hash (xxh3) and file ID (NFR-106). FAT32 has only 2-second time precision, and atomic saves by other editors change the ID.
+  - Check again through the handle right before replacing. If the old version moved aside by the replacement differs from the record, report that external changes may have been overwritten, and keep the old version without deleting it.
+  - The original file having been deleted externally is also treated as an external change.
+  - After a successful save, retake the comparison values from the written file. Otherwise the next save wrongly judges "changed externally".
+  - The specification states that a small gap still remains between the check and the replacement.
+- **Decision (direct writing when replacement is not possible)**:
+  - Before writing directly, write a "saving" marker (target path, backup path, hash of the old version, hash of the content to be written) to the per-PC location (ADR-0038), and delete it when done.
+  - If the marker remains at the next start, show the difference from the backup and let the user choose whether to restore from the backup.
+  - The backup is placed on the same volume. The original file is not truncated first; its length is adjusted after writing.
+- **Tests**: Failure injection is done per error code. A test crashes in the middle of direct writing and restores at the next start (09 §2.3).
+
+## ADR-0030 How swap is written, and confidentiality
+
+A4 and A5 of the re-review. Addendum to ADR-0027 (write the whole text).
+
+- **Decision (how it is written)**:
+  - The text (ropey) can be cloned in O(1), so when editing pauses, a clone is passed to the swap thread and written. If nothing changed since the last written version, it is not written.
+  - On panic or when the console is closed, only the clone already handed over is finished. The half-broken state is not read. The previous good swap is not overwritten; a new one is written under another name and then replaces it.
+  - For large files (over the NFR-205 limit), the write interval is lengthened, and writing on abnormal termination is not guaranteed.
+- **Decision (confidentiality)**:
+  - Swap files and their folder are created with an explicit DACL readable only by the user (inheritance is cut). If the original file is encrypted with EFS, the swap is also encrypted with DPAPI (replaced by ADR-0044: created as an EFS-encrypted file).
+  - File patterns for which no swap is written can be specified in the settings. Defaults are `.env`, `*.pem`, `*.key`, `*.kdbx` and so on.
+  - The swap file name is a hash of the original path (the path is not exposed in plain text).
+  - When recovery is declined, the swap is deleted immediately. Old swaps past their expiry (draft: 30 days) are reported and deleted at startup.
+  - Whether another process is editing is judged by the pair of process ID and process creation time (IDs are reused).
+  - Swaps are not carried along (ADR-0038).
+
+## ADR-0031 Do not send control characters to the terminal
+
+A6 of the re-review.
+
+- **Decision**:
+  - Strings in the display model (text spans, virtual characters, shell messages) contain no control characters (C0, C1, DEL). Control characters in the text are shown as virtual characters of the form `^[` or `<U+001B>` with a dedicated decoration (`ControlChar`).
+  - evo-tui checks every character again right before writing to the terminal (defense in depth). File names, OS error messages, search field strings, and future LSP and Git messages go through the same path.
+  - Bidirectional text control characters (Trojan Source, CVE-2021-42574) and zero-width characters are made visible by default.
+  - Display rules for tab width, control characters and zero-width characters are defined in the table in 05 §4.
+- **Reason**: Sending ESC and the like from the text straight to the terminal allows display spoofing, rewriting the clipboard via OSC 52, fake links and so on.
+
+## ADR-0032 Loading is streamed in chunks
+
+A7 of the re-review. The specifics of 04 §4 follow this ADR.
+
+- **Decision**:
+  - Loading is done in chunks (1–4MB). The text is assembled with ropey's RopeBuilder while converting with encoding_rs's Decoder, and the round-trip check (convert back and compare) and hash calculation are also done per chunk. No copy of the original bytes or the whole text is kept.
+  - Until loading and the round-trip check finish, save, save as and swap are forbidden (to prevent accidents that overwrite and truncate with partial content). If the original file's size or time changes during loading, it is aborted and a reload is recommended.
+  - Order of encoding detection: BOM → infer BOM-less UTF-16 from the arrangement of NULs → whether it is valid UTF-8 → chardetng (judged from part of the start; confirm if it returns something other than a Japanese encoding). The conditions for judging that it is not text are written in 04 §4.
+  - "Reopen the original bytes with another encoding" and "change the encoding of the next save" are separate operations. When reopening with unsaved edits, confirm. Warn when detection confidence is low.
+  - The "file size" that is the basis for memory criteria such as NFR-204 is the size after conversion to UTF-8.
+
+## ADR-0033 Limits for very long lines and large files
+
+A8 of the re-review.
+
+- **Decision**:
+  - The display model can handle part of a logical line (a byte range). The scroll anchor can also hold a position within a line. evo-layout has markers (pairs of display line number and byte position at fixed byte intervals) from which wrapping can be computed partway.
+  - The NFR-205 limits are a 10MB file and 100,000 bytes per line (reviewed after measuring in M1, the same treatment as ADR-0026). For files and lines over the limits, decorations are reduced, wrap computation is limited to the visible range, and the swap interval is lengthened (ADR-0030). From v0.2, parsing and LSP are also stopped.
+  - "A 100MB file in one line" is added to the benchmarks of 09 §5.
+- **Addendum** (2026-12-16, M1 implementation): v0.1 does not wrap, so the markers were implemented as "display column" markers. For lines of 32KB or more, (byte position, display column, grapheme count) is kept every 8KB, and the cursor column, up/down movement, the start of drawing when scrolled horizontally, and the status display column are counted from the nearest marker. On edits, only the markers after the changed position are discarded. Grapheme segmentation is done on 64KB strings. For a 100MB single-line file, the first move to the middle of the line took about 1 second (building markers), and subsequent typing was under 1ms (addendum to ADR-0026).
+- **Addendum** (2026-12-17, record of the v0.2 implementation): Wrapping keeps no display line markers; very long lines are cut every 16KB, and display lines are computed only within each cut (05 §4.5). Display column markers are built in advance by a job after loading for lines of 256KB or more (up to the first 4 lines; only with fixed-width measurement; stopped when the document is closed). If edited while building, they are discarded. Measured in the working container (4 cores): for a 100MB single-line file, about 4 seconds after loading until the markers are ready (built in the background, so operation does not stop). After that, the first move to the middle takes 0.5ms without wrapping and 18–21ms with wrapping. Page Up takes 18ms. Moving to the middle before the markers are ready takes about 2 seconds, as in v0.1. Remeasure on real hardware (Windows), and the part that does not reach 16ms is tightened in v0.3 (draft).
+- **Addendum** (2026-12-18): Not highlighting documents over 10MB does not change with v0.4.2's basic highlighting (ADR-0058). Lines over 100,000 bytes are not highlighted, only those lines, even with basic highlighting.
+
+## ADR-0034 Paste input on Windows
+
+A9 of the re-review. Addendum to ADR-0019.
+
+- **Decision**: crossterm reads input with the console API on Windows, so it very likely does not support bracketed paste. Check on real hardware at the start of M1. If it cannot be used, receive VT input with `ENABLE_VIRTUAL_TERMINAL_INPUT` and have the `Terminal` implementation in evo-platform interpret it, including bracketed paste, by itself (the concrete form of ADR-0019's "replace missing parts with our own").
+- **Note**: Switching to VT input creates key combinations that cannot be distinguished, such as Ctrl+H and Backspace. This is included in the M1 checks, and the default key bindings are reviewed if needed.
+- **Reason**: If a paste arrives as keystrokes one character at a time, a 1MB paste becomes about a million operations, and undo is split finely.
+- **Addendum** (2026-12-16): crossterm 0.29 does not emit `Paste` on Windows (checked in the source). So the Windows `Terminal` does not use crossterm; it reads the sequences received with `ENABLE_VIRTUAL_TERMINAL_INPUT` with evo-platform's own interpreter (`vt`). To support pressing and releasing Alt alone (the menu in 05 §3.3) and distinguishing Ctrl+H from Backspace, win32-input-mode (`CSI ? 9001 h`) is also requested, and if it arrives those sequences are interpreted too. On terminals where it does not arrive, Ctrl+H cannot be distinguished from Backspace, and F10 replaces the Alt-only operation. Which one arrives is included in the real-hardware checks (docs/manual-checks.md). Other than Windows, crossterm is used for now (type checks only).
+
+## ADR-0035 Structure and data flow
+
+A10 of the re-review. The specifics of 02 §1, §3, §4 and 05 §2, §6 follow this ADR.
+
+- **Decision (loop and assembly)**: evo-ui has the trait `Host` (`handle`, `view`, `shell`), the entry point seen from the frontend. evo-app implements it. evo-tui and evo-gui depend on `Host` (and evo-layout, evo-platform, and evo-i18n for translation), not on evo-core or evo-app. evo-app does not depend on evo-tui. Assembly is done in bins.
+- **Decision (unit of the core)**: The core holds one whole workspace. `Document` (text, undo, save state, version number) and `View` (selections, scroll anchor, sticky column) are separate, each held by ID. The core also holds input focus. When the same document is shown split, each view can have its own cursor. Undo is per document.
+- **Decision (where Env lives)**: The traits `Env` and `LayoutQuery` live in evo-core (measurement types in evo-layout) and are not serialized as boundary types (ADR-0028).
+- **Decision (splitting effects)**: Effects for the frontend (redraw, clipboard, notices, quit) live in evo-ui. Effects for services (jobs and their results, carrying copies of the text) live in evo-core and are executed by evo-app. The boundary version number protects only those for the frontend.
+- **Decision (data flow)**:
+  - Documents have a monotonically increasing version number. Jobs receive an immutable copy of the text (an O(1) clone of ropey).
+  - Job results carry the version number they are based on. If it is old, the core maps positions with the change set or discards the result.
+  - The change set of "replace all" is built by the search job, and the core only applies it once.
+  - The loop processes all accumulated input and then draws once. Redraw effects are combined into once per frame.
+- **Decision (first crates)**: evo-platform is added to the crates built first, making six (evo-text, evo-ui, evo-core, evo-tui, evo-platform, evo-testkit). ADR-0045 also made evo-app independent from the start, making seven. This is to follow the rule of confining crossterm and windows-sys to evo-platform from day one.
+
+## ADR-0036 Specification of v0.1 operations
+
+A11 of the re-review. The specifics are defined in the default key binding table of 05 §3 and the sections on startup and opening in 04.
+
+- **Default key bindings** (following common Windows editors. Opening the menu with Alt alone was revised by ADR-0046 to "check in M1; if it does not work, F10 only"): Save Ctrl+S, Save as Ctrl+Shift+S, Open Ctrl+O, undo Ctrl+Z, redo Ctrl+Y and Ctrl+Shift+Z, Find Ctrl+F, Replace Ctrl+H, next and previous match F3 and Shift+F3, Select all Ctrl+A, Copy Ctrl+C (does nothing without a selection), Cut Ctrl+X, Paste Ctrl+V, Menu F10 and Alt, Help F1, Quit Ctrl+Q. Key bindings can be changed in the settings.
+- **Command line**: Files passed as arguments are opened (v0.1 has no tabs, so only the first is opened and the rest are reported). `--version`, `--help`, `--encoding <name>`, `--log`. Without arguments, it starts with a new empty document.
+- **Open**: A path that does not exist is opened as a new file and created when saved. For folders, missing permissions or locks by another process, the reason is reported and it is not opened.
+- **Encoding of new files**: UTF-8 without BOM (line break CRLF per ADR-0022).
+- **Line break rules**: Existing files without any line break use the same default as new files (CRLF). When the counts per kind are equal, choose in the order CRLF, LF, CR. Line breaks in pasted strings are also adapted to the document's line break by the same rules (supplement to ADR-0022).
+- **Quit**: If there are unsaved documents, the user chooses "Save / Don't save / Cancel". If saving fails, it does not quit.
+- **Settings**: NFR-501 and NFR-502 are put in the v0.1 scope (addendum to ADR-0020). The v0.1 setting keys are (the full list is in ADR-0046 and 06 §6.4) the default line break, East Asian ambiguous width, tab width, the undo limit, the swap interval and patterns for which no swap is written, the display language, and key bindings. The location is ADR-0041 (the per-PC location is ADR-0038).
+- **Editing keys**: The defaults for cursor movement, selection, deletion, new line and indent are as in the table of 05 §3.3 (added 2026-12-15).
+- **Log**: Not written by default. Written to the per-PC location (ADR-0038) only with `--log`. Text, tokens and HTTP headers are not written (tokens are wrapped in a type that cannot be written).
+- **Display language**: Japanese and English from v0.1. Chosen by the OS language and changeable in the settings (ADR-0012).
+
+## ADR-0037 Version numbers and branch operation
+
+A12 of the re-review. The specifics of the "development branch" in ADR-0002.
+
+- **Decision**:
+  - The development branch is main. Until v0.1 is published, commit directly to main; after it is made public, go through PRs.
+  - Version numbers are SemVer, and the versions of the workspace crates are aligned together. Tags are `vX.Y.Z`. The paid edition references the public side by these tags (ADR-0002).
+  - The boundary version number (CONTRACT_VERSION) is split into major and minor. Raise major for incompatible changes and minor for additions.
+- **Addendum** (2026-12-15): The concrete branch and release flow is ADR-0047.
+
+## ADR-0038 Installer and portable editions
+
+D1 of the re-review, and the user's instruction of 2026-12-15.
+
+- **Note**: The parts related to the installer edition were replaced by ADR-0041 (portable edition only for now).
+- **Decision**: There are two kinds of distribution, installer and portable, and both are released from v0.1. There is one executable, and the mode is decided at startup. If `evoeditor-config\` exists next to the executable, it runs as the portable edition; otherwise as the installer edition.
+
+| Item | Installer edition | Portable edition |
+|---|---|---|
+| Settings, key bindings, themes, list of trusted workspaces | `%APPDATA%\evoeditor\` | `evoeditor-config\` next to the executable |
+| Swap, saving markers, logs, caches | `%LOCALAPPDATA%\evoeditor\` | Same (not carried along) |
+| GitHub token | OS credential store | Same |
+| Location of the executable | Per-user installation (`%LOCALAPPDATA%\Programs\evoeditor\`; no administrator rights needed) | Extract the zip anywhere |
+
+- **Details**:
+  - The portable zip contains an empty `evoeditor-config\`.
+  - `--version` and help show the mode and the settings location.
+  - When the portable edition is placed where it cannot write, a warning is shown and it runs reading settings only. It does not silently switch to the installer edition's location.
+  - The settings format is the same for both, and copying the folder contents moves between them. Settings files are written atomically (the same procedure as ADR-0029).
+  - The paid edition uses `evoeditor-pro-config\` and `%APPDATA%\evoeditor-pro\`, and the per-PC location is `%LOCALAPPDATA%\evoeditor-pro\`.
+- **Reason**: The portable edition lets settings be carried to another PC. Swaps and logs contain text being edited and records of operations, so carrying them on a USB stick would leak them, and they could not be restored when it is unplugged. Tokens must not leak along with a copied folder.
+- **Impact**: Building an installer, uninstalling, keeping settings across upgrades, and handling the SmartScreen warning for unsigned installers (OQ-15) are added to the v0.1 work. The tool for building the installer is OQ-19. Locations on Linux and macOS are OQ-20.
+
+## ADR-0039 Minimize memory
+
+D2 of the re-review, and the user's instruction of 2026-12-15.
+
+- **Decision (principle)**: Memory is minimized as far as the speed targets (NFR-2xx) can be met. Caches kept for speed always have a limit, and the limit can be changed in the settings.
+- **Decision (specifics)**:
+  - The text is held in ropey, with no copy of the original bytes or the whole text (ADR-0032). Jobs and swap receive clones sharing the tree (ADR-0030, ADR-0035).
+  - The internal encoding is UTF-8. Japanese-heavy Shift_JIS becomes about 1.5 times larger in UTF-8, but search, regular expressions and tree-sitter all assume UTF-8, so keeping the original encoding is not adopted.
+  - Undo is held as change sets, and the oldest history is discarded when the count or byte limit is exceeded.
+  - The display model and wrapping are built only for the visible range. Caches such as wrapping hold at most a few screens.
+  - The regular expression engine's caches have a limit. Copies for searches that ignore full-width/half-width differences are built and discarded per chunk.
+  - Memory of closed documents is returned immediately. Tests check that it does not keep growing during long use.
+  - The standard memory allocator is used. Allocators focused on speed (mimalloc, etc.) increase usage, so they are used only when measurements show they are needed.
+- **Decision (targets)**: The TUI started with an empty document uses 20MB or less. Right after opening a file, about 1.5 times the UTF-8 size + 20MB or less (replaces NFR-204). Both are measured and reviewed in M1 (the same treatment as ADR-0026).
+
+## ADR-0040 Policy in preparation for extensions
+
+B1–B9 of the re-review. Only the policy is decided; details are worked out before v0.2.
+
+- **Commands and key bindings**: There is a command registry. IDs are namespaced (e.g. `edit.undo`; the paid edition uses `pro.*`). The registry holds the name shown in the palette (message ID), category and enable conditions. Key bindings are in TOML and can have context conditions. The paid edition registers commands and key bindings through extension points. IDs unknown to the core are passed to evo-app's extensions (replaced by ADR-0045: there is one registry in the core, and only running IDs registered by extensions is left to evo-app).
+- **Extension points**: evo-app's extension points are defined as a list of traits (commands, views, jobs, shell panes). The paid edition's screens are expressed only with the public side's generic elements (named decorations, panels, floating elements, blocks between lines), and the paid edition's concepts are not put into the public side's types.
+- **Views showing multiple documents**: Side-by-side diff and three-way merge are expressed as composite views with multiple source documents, and scrolling is held in aligned lines.
+- **Unrequested notifications** (called "shell notifications" from ADR-0045): there are events passing LSP diagnostics, file watching, Git status changes and job progress to the core.
+- **Layering of settings**: Layered in the order default, user, workspace, per language. `pro.*` keys do not cause warnings in the free edition. Among workspace settings, keys that require trust are shown separately (NFR-302).
+- **Public API the paid edition may use**: Limited to evo-ui, evo-app's extension points, and explicitly designated types in evo-core. Boundary enumerations have `#[non_exhaustive]`, and the public side's CI runs cargo-semver-checks.
+- **Speed design**: The breakdown of 16ms (draft: core 4ms, wrapping 3ms, diff and output 5ms), caching wrap results (invalidated by line version numbers), terminal output (once per frame, synchronized output to prevent flicker), startup time measured until the first screen is drawn, and reload change sets as minimal line-level diffs.
+- **Security**: External executables are resolved to absolute paths before launching. In untrusted repositories, Git settings (hooks, fsmonitor, etc.) are not executed. Modelines are not interpreted. Original files are kept before migrating settings. GitHub tokens are requested with minimal permissions, not embedded in remote URLs, and deleted on sign-out.
+- **Plugins**: Not added until v1.0. However, extension points keep the form of exchanging serializable boundary types and command IDs, so they can be opened up later with WASM or similar.
+- **Addendum** (2026-12-17): What is worked out before v0.2 is narrowed to three: multi-document views, the command registry, and shell notifications (the file watching part). Extension points, public API and layering of settings are deferred (ADR-0052).
+
+## ADR-0041 Release only the portable edition for now
+
+- **Decision** (2026-12-15, user instruction): The installer edition is on hold until the user instructs otherwise. For now, only the portable edition (zip) is released. This ADR replaces the parts of ADR-0038 related to the installer edition (settings in `%APPDATA%\evoeditor\`, the installer, releasing both from v0.1).
+- **Behavior**:
+  - Settings are always in `evoeditor-config\` next to the executable. The handling of the per-PC location (`%LOCALAPPDATA%\evoeditor\`) stays as in ADR-0038 (swap, saving markers, logs and caches are not carried along).
+  - If `evoeditor-config\` does not exist, it is created at startup (the zip contains an empty folder). Where it cannot be created or written, a warning is shown and it runs with the default settings and whatever settings can be read, without saving settings. It does not silently switch to another location.
+  - `--version` and help show the settings location.
+- **Preparing for the future**: Locations are decided only by `Dirs` in evo-platform. When the installer edition is added, it should be enough to add the mode detection to `Dirs`.
+- **Impact**: Building an installer is removed from the v0.1 work. OQ-19 (installer tool) is put on hold.
+
+## ADR-0042 Keep working data and build output outside the repository
+
+- **Decision** (2026-12-15, user instruction): Only the minimum necessary files are placed in the project folder. Files managed by Git are also kept to the minimum. Test data, working data and build output (`target`) are placed in `tmp\` at the same level as the project folder.
+- **Layout** (example on the local PC):
+
+| Location | Content |
+|---|---|
+| `E:\sources\evoeditor\` | The public repository (minimum necessary) |
+| `E:\sources\evoeditor-pro\` | The paid edition's repository (minimum necessary) |
+| `E:\sources\.cargo\config.toml` | Local-only Cargo settings that apply to both repositories. Not managed by Git |
+| `E:\sources\tmp\target\` | Build output. Shared by both repositories (the same dependencies are not built twice) |
+| `E:\sources\tmp\evoeditor\` | The public side's working data: fuzz corpora and found inputs, large files generated by benchmarks, files tests create on the real file system |
+| `E:\sources\tmp\evoeditor-pro\` | The paid edition's working data |
+
+- **Mechanism**: Cargo also reads `.cargo\config.toml` in parent folders, so the following is written in `E:\sources\.cargo\config.toml` outside the repositories. No Cargo settings file is placed in the repositories.
+  - `[build] target-dir = "tmp/target"` (a path relative to `E:\sources\`, where this settings file is)
+  - `[env] EVO_TMP = { value = "tmp/evoeditor", relative = true }`. Tests and benchmarks create working files under `EVO_TMP`. Without this setting (CI, etc.), they are created under the OS temporary folder.
+  - The `[patch]` with which the paid edition replaces the public side with local paths is also written here (ADR-0002's "uncommitted settings" become settings outside the repository).
+- **What goes in the repository**: Sources, `Cargo.toml`, `Cargo.lock` (so the executable can be reproduced), `rust-toolchain.toml`, docs, licenses and README, CI definitions, `deny.toml`, what tests need as expected values (insta snapshots, small reproduction inputs found by fuzzing), `.gitignore`. CONTRIBUTING.md, TRADEMARKS.md and SECURITY.md are added before publishing (07 §7).
+- **What does not go in the repository**: `target`, fuzz corpora and artifacts, generated test data, benchmark results, working records of manual checks, files created by editors and the OS. `.gitignore` has only the minimum lines to catch anything missed (`/target`, `/fuzz/corpus`, `/fuzz/artifacts`, etc.).
+- **CI**: CI is self-contained within the repository and uses the OS temporary folder when `EVO_TMP` is not set.
+- **Addendum** (2026-12-16, user instruction): The key rules to follow every time in AI work are placed in `CLAUDE.md` and managed in the repository (both repositories). Personal settings (choice of models, how discussions proceed, local layout) are placed in `CLAUDE.local.md` and excluded with `.gitignore`.
+- **Addendum** (2026-12-20, ADR-0073): The Japanese entry documents (`README.ja.md`, `CONTRIBUTING.ja.md`, `SECURITY.ja.md`) and the English translations of docs (`docs/en/`) are placed in the repository.
+
+## ADR-0043 Prepare for AI integration and operation from external agents
+
+The user's request of 2026-12-15 (AI code completion and code generation, and operation from external agents, are planned for the future).
+
+- **Decision (only the types from v0.1)**: The following four, which would be breaking (major) changes to the boundary types if added later, are put into the v0.1 core and boundary as types. The features are not built.
+  1. **Origin of edits**: Change sets carry their origin (user, AI, external agent, LSP, external file change). Used for undo grouping, marking ranges changed by AI, and operation logs.
+  2. **Showing suggestions**: Completion candidates are expressed with virtual characters and the `Suggestion` decoration (the same mechanism as IME uncommitted text). Candidates carry the version number they are based on and are discarded if old. Multi-file or large generations do not rewrite the text directly; they are shown in a diff view (ADR-0011) and accepted hunk by hunk.
+  3. **Semantic queries**: Separate from the display model, the core has read-only queries (text range, selection, open documents, diagnostics, symbols, project files). Results carry the version number.
+  4. **Self-describing commands**: The command registry (ADR-0040) holds descriptions and argument schemas (JSON Schema), in a form that can be listed and run from outside. Key operations and external operations go through the same command path.
+- **Decision (features added later)**:
+  - Entry point for external operation: Disabled by default. JSON-RPC is received over a local-only channel (stdio, or a named pipe usable only by the user), so that external agents can operate it as an MCP server. ACP lets agents be driven from the editor. The official MCP Rust SDK (rmcp) requires tokio, so it is not used; JSON-RPC is built thinly by ourselves, using types from the official schema. If a conversion that needs tokio becomes necessary, it is split into a small bridge in a separate process (keeping the allow list of ADR-0007 and the policy of not using tokio).
+  - Permissions: Split into levels: read only / suggest only / apply edits / save / run commands, linked to workspace trust (NFR-302). Confidential files matching the patterns for which no swap is written (ADR-0030) are not passed to AI or outside. External agents do not write files directly; they save through the editor (always going through the procedure of ADR-0029). Save, replace all and external commands are confirmed with the user. An operation log (without text) is kept. When editing at the same time as the user, conflicts are detected by version numbers.
+  - Connection to AI services: The connection target can be swapped via a trait (cloud APIs, local LLMs). No communication by default (NFR-301). API keys are kept in the OS credential store. The user can check what is sent, and anything matching confidential patterns is not sent. Streaming responses are handled with ureq and threads (no tokio).
+  - Headless start: `--headless` starts without a screen and opens only the entry point (easy to build since there is a Host).
+- **Decision (a structure that can go to either the free or paid edition)**: How to split is on hold until implementation (OQ-21). To avoid rebuilding whichever is chosen, the following is kept.
+  - Only the four generic types above go into the core and boundary. They are needed by either edition, so they are on the public side.
+  - AI and external operation features are independent crates (candidates: evo-ai = connection targets and mediation of completion and generation, evo-automation = entry point, permissions, JSON-RPC), built in through evo-app's extension points (ADR-0040).
+  - These crates depend only on the public API the paid edition may use (ADR-0040). Then the crates can be placed in either the public or the paid repository without changing their contents, and inclusion is decided only by whether bins registers them.
+  - Screens are expressed with generic elements (named decorations, panels, floating elements, blocks between lines), and AI concepts are not put into the public side's types.
+
+## ADR-0044 Safety reinforcements (consistency re-review G1)
+
+G1 (10 items) of the consistency re-review of 2026-12-15. Approved by the user as recommended. Adds to ADR-0023 (undo limit), 0029, 0030, 0032, 0033 and 0039.
+
+- **Decision (conditions for deleting swap)**: A swap is deleted only when the saved version is the same as or newer than the version written to the swap. Deletion is requested from the swap thread and ordered with writes (not deleted while being written, and no old version written after deletion).
+- **Decision (multiple processes)**: Swaps of live processes are excluded from recovery candidates at startup. Swap names include a per-process identifier (process ID and creation time). If the same file is opened in two processes, a warning is shown and the one opened later opens read-only (editable if the user says so explicitly).
+- **Decision (leftover temporary files)**: Before reading settings and when opening the user's files, temporary files (`.tmp`) and backups (`.bak`) left in the middle of the procedure are looked for, and together with the "saving" marker of ADR-0029, the user chooses whether to restore. It is stated that replacement is not guaranteed to be atomic on FAT and exFAT.
+- **Decision (undo limit)**: Even when the limit is exceeded, the last single operation is always kept (to avoid being unable to undo right after a large paste).
+- **Decision (save order)**: Only one save job runs per document, and a second one waits. "The point of saving" is recorded as a position in the undo history (step 10 of 04 §5.1). Even if editing continues during a save, the modified judgment does not drift.
+- **Decision (writing settings and swap)**: A version of the write procedure that does not ask the user is prepared and used for settings and swap (if replacement fails, the original is kept and only a record is made). Settings are re-read right before writing and changes are merged before writing (so edits by other processes or by hand are not lost).
+- **Decision (swap encryption)**: If the original file is encrypted with EFS, the swap is also created as an EFS-encrypted file (not DPAPI; replaces ADR-0030). When swap cannot be written, this is reported in the status display.
+- **Decision (unnamed documents)**: Swaps of unnamed documents get random names. After save as, the old swap is deleted. If the given name matches a confidential pattern (ADR-0030), the swap is deleted immediately and not written afterward.
+- **Decision (when to take hashes)**: Hashes are compared in external change detection only on file systems with coarse times (FAT, etc.) and right before saving. They are not taken when returning to the screen (Focus). On file systems where file IDs cannot be trusted (network drives, etc.), IDs are not compared.
+- **Decision (memory estimate)**: In addition to the target right after opening (ADR-0039), an estimate for continued editing is given (text × 1.5 + 20MB + undo limit + cache limits). The limit values are reviewed with every version bump.
+- **Addendum (2026-12-16, implementation)**: So that "the same file opened in two processes" can be detected even without a swap, an empty "open marker" (`<path prefix>-<process ID>-<creation time>.open`) is placed in the swap location when opening, and used for the judgment. The marker is deleted at exit and at the next startup (for processes that ended). This is a fix made after terminal tests (ADR-0050) showed it could not be detected before editing.
+
+## ADR-0045 Structural reinforcements for extensions and AI integration (consistency re-review G2)
+
+G2 (6 items) of the consistency re-review of 2026-12-15. Approved by the user as recommended. Adds to ADR-0035, 0040 and 0043.
+
+- **Decision (command callers)**: Commands carry their origin (ADR-0043) and caller (key, palette, external, extension). The ID and type of `edit.apply`, the command that applies a change set from outside (it receives a change set and the version number it is based on, and refuses if the version is old), are reserved in v0.1.
+- **Decision (entry crate)**: The public API that the paid edition, evo-ai and evo-automation may use is re-exported from one crate (tentative name evo-api). Its content includes evo-ui's boundary types, evo-app's extension points, evo-text's change sets, evo-diff, evo-vcs, evo-platform's traits, and evo-layout and evo-i18n used by frontends. These crates depend only on evo-api. The paid edition's GUI (evo-gui) is a frontend, so among the crates evo-api re-exports, it uses only those for frontends (evo-ui, evo-layout, evo-i18n, evo-platform) and not evo-app's extension points (ADR-0035). cargo-semver-checks targets evo-api (making ADR-0040's "public API the paid edition may use" concrete).
+- **Decision (added extension points)**: The following two are added to the extension points (ADR-0040).
+  - External input source: passes input (commands) to the core and receives results (command results, query results). Wakes the core with a Waker.
+  - Decoration provider: passes named decorations, virtual characters and blocks between lines.
+  - Extensions can call semantic queries (05 §3.2.1).
+- **Decision (one command registry)**: There is only one command registry, in the core. Extensions register names and argument schemas in the registry. Only execution is left to evo-app (limiting ADR-0040's "IDs unknown to the core are passed to evo-app's extensions" to running registered IDs).
+- **Decision (evo-app independent from M1)**: evo-app is an independent crate from the start (seven crates at first). The GUI prototype is placed outside the public workspace.
+- **Decision (details)**:
+  - evo-ai and evo-automation are added to the layer table (02 §4) (above evo-api, below bins).
+  - The loop for `--headless` is in bins and does not use evo-tui.
+  - For command arguments, a JSON-like value type is placed in evo-ui (not depending on serde_json).
+  - A trait for listening for external connections (named pipes, stdio) is placed in evo-platform.
+  - The word "notification" is split: displays to the user are Notice, the signal that wakes the core is Waker's notify, and unrequested external changes are called shell notifications (ADR-0040's "unrequested notifications").
+
+## ADR-0046 Fill in specifications missing for v0.1 (consistency re-review G3)
+
+G3 (10 items) of the consistency re-review of 2026-12-15. Approved by the user as recommended. Partly revises ADR-0020 (exclusion of diff) and ADR-0036 (Alt default, setting keys).
+
+- **Settings file**: `evoeditor-config\config.toml`. Keys and defaults follow the table in 06 (`version`=1, `editor.eol_default`="crlf", `editor.tab_width`=4, `editor.insert_spaces`=false, `display.ambiguous_width`="narrow", `display.show_bidi_controls`=true, `display.show_zero_width`=true, `undo.max_entries`=10000, `undo.max_bytes`="64MB", `swap.delay_ms`=2000, `swap.exclude`, `swap.expire_days`=30, `swap.large_interval_s`=30, `cache.layout_screens`=4, `cache.regex_bytes`="8MB", `ui.language`="auto"). It is written only for the initial template and format migration. v0.1 does not re-read while running; changes apply on restart. Unknown keys are warned about and ignored (except `pro.*`).
+- **Commands and key bindings**: The v0.1 command IDs are fixed, and commands without keys (`file.reopen_with_encoding`, `file.set_save_encoding`, `file.reload`, `file.cancel_load`, `file.set_eol`) can also be used from the palette and menus. Key bindings are `[[bind]]` entries (`key`, `command`, `when`, `args`) in `evoeditor-config\keymap.toml`. There are four contexts: `editor`, `input`, `confirm`, `menu`. User bindings are layered over the defaults, and `command = ""` removes a default.
+- **v0.1 diff**: Two files, or a buffer and its saved content, are compared line by line in a read-only temporary view and shown with `DiffLine` decorations (imara-diff). Intra-line differences, hunk operations and side-by-side display are in v0.2. Built before M2's search and replace.
+- **While loading (part of OQ-11)**: In v0.1, documents are read-only until loading finishes. The path that builds the first screen from the first chunk is built separately from assembling the text. Whether to allow editing while loading is decided by measurement at the end of M1 (OQ-11 keeps only this point). (Addendum: ADR-0051 confirmed that v0.1 stays read-only.)
+- **Startup order**: Read arguments (`--version` and `--help` are printed here and exit without creating folders) → panic hook and Ctrl+C / close handling → terminal check (conhost warning) → check and create `evoeditor-config\`, check leftover temporary files (ADR-0044), read settings → per-PC location and log → "saving" markers, then swaps → open files from arguments (if the same as a recovery candidate, ask first) → first screen.
+- **Multilingual messages**: Placed in `locales/ja/*.ftl` and `locales/en/*.ftl` of evo-i18n and embedded in the executable. Message IDs are `area-item-detail`. If not found, it falls back to English. CI checks that Japanese and English keys match. bins decides the language (setting, otherwise the OS language) and passes it to evo-tui. `--help` is printed in the OS language.
+- **Menus and display**: Menus are File / Edit / Search / View / Help. Items and the F1 help are built from the command registry and key bindings. The status display shows the file name (or New), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low, and the cursor position. Default colors are made with the terminal's 16 colors, and 24-bit color is used when available (the theme format OQ-13 is v0.2. The default color scheme was revised by ADR-0059). Whether the menu can be opened with the Alt key alone is checked in M1.
+- **Search and replace**: Toggle case sensitivity, whole word and regular expressions (regex and regex-cursor). `^` and `$` match at any line end of CR, LF or CRLF, and `.` does not match line breaks. Multi-line matches are allowed, and `\n` in a pattern matches any line break in the document. Replacement supports `$1`, `${name}` and `$$`. Line breaks in the replacement string are adapted to the document's line break. Searching wraps from the end to the start and reports this in the status display. Replace all is grouped into one undo. The number of matches has a limit. fancy-regex is not included in v0.1. (Addendum 2026-12-16: the match limit is 100,000. ADR-0048)
+- **Dependencies and Rust version**: v0.1 dependencies and versions follow the table in 07 (checked on crates.io on 2026-12-15). Arguments use lexopt, logs use log and our own file output, settings use toml (toml_edit only when keeping comments during migration), and character segmentation and width use unicode-segmentation and unicode-width. `rust-toolchain.toml` pins 1.97, and the MSRV is 1.88 or later (required by encoding_rs and proptest). xxhash-rust's BSL-1.0 is added to the allow list in deny.toml.
+- **CI**: 09 §4 is the only authoritative source for CI. fmt, clippy, tests on Windows, layer dependency checks (xtask), checks that windows-sys and crossterm are not used outside evo-platform, checks for VCRUNTIME dependency, cargo-deny and cargo-about, only cargo check on Linux, the release job (zip, SHA256SUMS; v0.1 is not code-signed, ADR-0051), and cargo-semver-checks targeting evo-api, enabled after v0.1 is published.
+- **Addendum** (2026-12-18): The proposals to raise the MSRV to 1.91 and to run all tests in CI on Linux too were decided in ADR-0054 (1.91; Linux tests are added in the v0.3 foundation).
+
+## ADR-0047 Branch and release flow
+
+- **Decision** (2026-12-15, user decision; the specifics of ADR-0037):
+  - **Branches**: The only long-lived branch is main; there is no develop. Development is solo and releases are marked with tags, so keeping main and develop in sync is not worth the effort.
+  - **Until v0.1**: Commit directly to main. At milestone boundaries (M0–M3), tag `v0.1.0-alpha.N` as local markers. Builds of these tags are not published.
+  - **Release units**: Feature releases are in minor units (v0.1, v0.2, …). Re-releases with bug fixes after a release raise patch by one (v0.1.1, v0.1.2, …). There is no fixed cycle; release when a milestone is finished. Security fixes are released immediately.
+  - **Release procedure**: Pass the pre-publication checks (07 §7) → align versions and tag `vX.Y.Z` → the CI release job (09 §4) creates a draft in GitHub Releases → check the zip locally and then publish. At v0.1.0, the repository is also made public (ADR-0017).
+  - **After publishing**: main is protected, and changes are accepted via PRs (DCO check, squash merge). Working branches are `feat/…` and `fix/…`.
+  - **Branches for fix releases**: Fixes go into main and are tagged. Only when main already has the next minor's changes, `release/X.Y` is created from the release tag, the fix is brought in, and a patch is released.
+  - **Change records**: No CHANGELOG.md; only the release notes on GitHub Releases (the policy of ADR-0042 to minimize files).
+  - **Paid edition**: Has its own version numbers separate from the public side. The public side tag it was built from is written in the About screen and release notes. Released after the public side's release and distributed from the sales site.
+- **Addendum** (2026-12-18): Besides bug fixes, a patch may also include internal rework that does not change behavior as seen by users, only when the user decides so. The first example is v0.4.1 (ADR-0057).
+- **Addendum** (2026-12-18): A patch may also include small feature additions that do not change the boundary types (`CONTRACT_VERSION`) or the settings format, only when the user decides so. The first example is v0.4.2 (ADR-0058). It is released before main gets the next minor's changes.
+- **Addendum** (2026-12-19): The change of the default color scheme and the vertical scrollbar (ADR-0059, ADR-0060) are also released this way as v0.4.3 (decided by the user).
+- **Addendum** (2026-12-19): Open by file name (ADR-0061), go to line and line operations (ADR-0062), and session restore (ADR-0063) are also released this way as v0.4.4, v0.4.5 and v0.4.6 (decided by the user). Adding setting keys is regarded as not changing the settings format if the default values keep the previous behavior and the settings file's `version` is not raised. Implementation of v0.5 starts after v0.4.6 is released.
+
+## ADR-0048 Four points decided before implementation
+
+On 2026-12-16, before starting implementation, the user approved these as recommended. They supplement ADR-0046 (match limit), 05 §3.3 and 04 §8.5 (changing the line break kind), 02 §1 (where settings and argument parsing live), and 08 §3 (the M1 GUI prototype).
+
+- **Decision (search match limit)**: The limit is 100,000 matches and is not a setting key in v0.1. Search stops counting at the limit and shows "100,000 or more". Moving to the next and previous match still works. If matches exceed the limit, replace all replaces nothing and reports why (no partial replacement is left).
+  - Options not chosen: 10,000 (not enough for large files such as logs). No limit for replace all (the change set and memory would grow without bound).
+- **Decision (changing the line break kind, `file.set_eol`)**: Change the line break for new input and ask "Also unify existing line breaks / Change only new line breaks / Cancel" (as in 05 §3.3). Unifying is one edit that changes only line breaks and can be undone with one undo. 04 §8.5's "existing line breaks are not rewritten" excludes the case where the user chooses to unify with `file.set_eol`.
+  - Option not chosen: Leave existing line breaks and change only new ones (there would be no way to fix files with mixed line breaks).
+- **Decision (where settings and argument parsing live)**: No new crate is created.
+  - evo-core: types and defaults of settings and key bindings, parsing key strings such as `"ctrl+s"` (no external crates).
+  - evo-app: reading the TOML of `config.toml` and `keymap.toml`, warnings for unknown keys and invalid values, writing the initial template (toml, serde).
+  - bins: command line parsing (lexopt).
+  - Option not chosen: A dedicated crate for reading settings (evo-config) (small in v0.1, not worth adding to the layer table).
+- **Decision (M1 GUI prototype)**: The GUI prototype (GPUI, OQ-05) is done after v0.1, before starting the paid edition (08 §7). Until then, the boundary type version (`CONTRACT_VERSION`) stays 0.x and is not made 1.0. The GUI prototype is removed from the end conditions of M1.
+  - Reason: v0.1 is TUI only, and the GUI prototype is preparation for the paid edition. If the boundary types are not made 1.0, fixing the boundary during the GUI prototype does not break a compatibility promise.
+  - Option not chosen: Build a GPUI prototype outside the workspace before v0.1 (would delay publishing v0.1).
+
+## ADR-0049 Allow NCSA only for the fuzzing tools
+
+Record of the procedure of 09 §3 (07 §3.1). On 2026-12-17 the user approved it as recommended (ADR-0051).
+
+- **Decision**: `fuzz/` is placed outside the workspace and not included in distributions. `fuzz/` is checked with a cargo-deny configuration separate from the main one (`fuzz/deny.toml`), and NCSA is allowed only for libfuzzer-sys (`exceptions`). The main deny.toml is not changed.
+- **Reason**: libfuzzer-sys is licensed `(MIT OR Apache-2.0) AND NCSA`, and NCSA is not on the allow list. Fuzzing is a development tool and goes into neither the executable nor the zip. NCSA is a permissive license close to MIT, and using it in tools that are not distributed creates no obligations.
+- **What is checked**: The fuzz targets (round trip of loading and saving, sequences of operations and control characters in terminal output) are placed in `bins/evoeditor/tests/harness/` and shared with property tests (proptest). In environments that do not run fuzzing (local Windows, Windows CI), the same checks run as property tests.
+- Options not chosen: Add NCSA to the allow list of the main deny.toml (would also allow it for product dependencies). Not including fuzzing (the checks of 09 §3 could not be done).
+
+## ADR-0050 Turn some manual checks into pseudo console tests
+
+Record of the method, following the user's request (2026-12-16: automate the items in manual-checks.md that can be automated). On 2026-12-17 the user confirmed it as proposed.
+
+- **Decision**: Run the executable on a Windows pseudo console (ConPTY); the test side acts as the terminal, sending VT input (win32-input-mode keys, bracketed paste, SGR mouse, focus), and assembles the output into a screen with a VT interpreter to check it. Tests are placed in `bins/evoeditor/tests/terminal.rs` and run every time in Windows CI.
+- **Parts**: Opening the pseudo console is `Pty` in evo-platform (feature `pty`, used only by tests; not in the product). Screen assembly uses vt100 (MIT, dev-dependencies). For each test, the executable is copied to a working folder under `EVO_TMP`, and `LOCALAPPDATA` is also pointed there (ADR-0042).
+- **Reason**: Windows Terminal also talks to apps through ConPTY internally, so the form of input reaching the app (win32-input-mode sequences per key, characters arriving in UTF-16 units) is close to real hardware. In fact, this test found bugs that are hard to find by hand (the order of line breaks in a paste, emoji input, display right after the line number gained a digit).
+- **What remains manual**: Things where a person judges what is visible on screen (the IME conversion window, flicker, Windows Terminal's own drawing, the look of ambiguous-width characters) and things that need a real environment (FAT32 / exFAT, network drives, WSL, OneDrive, antivirus software, the legacy console, SmartScreen) stay in manual-checks.md.
+- Options not chosen: Launch the real Windows Terminal and operate it with SendInput and screen capture (needs a desktop, does not run in CI, slow and unstable). Open a pseudo terminal with a terminal crate such as crossterm (would use windows-sys outside evo-platform, ADR-0035).
+
+## ADR-0051 Five points decided before publishing v0.1.0
+
+On 2026-12-17, the user decided as recommended the five points remaining before tagging v0.1.0.
+
+- **Code signing (OQ-15)**: v0.1 is not Authenticode-signed. The README explains that a SmartScreen warning appears and how to get past it, and asks users to check hashes with SHA256SUMS. Decided again when the installer edition is released (ADR-0038, ADR-0041).
+- **Vulnerability reporting channel (OQ-17)**: Use GitHub's private vulnerability reporting (SECURITY.md). Enable this feature in the settings when the repository is made public.
+- **License of the fuzzing tools (ADR-0049)**: Confirmed as proposed. NCSA of libfuzzer-sys is allowed only in `fuzz/`.
+- **While loading large files (OQ-11)**: v0.1 stays read-only until loading finishes (ADR-0046). Measurements (addendum to ADR-0026) show 100MB is read in 0.27 s and 1GB in 2.7 s, so the wait is short. Editing while loading is decided from v0.2 based on user feedback.
+- **Commit author email addresses (07 §7)**: Publish with the author names and email addresses of the current history. The history is not rewritten.
+- Options not chosen: Sign before releasing (cost and procedures would delay publishing). Use email as the reporting channel (would publish a personal address). Rewrite author email addresses to GitHub noreply (would rewrite history and require re-tagging v0.1.0-alpha.N).
+
+## ADR-0052 Scope of v0.2 and specifications to decide first
+
+On 2026-12-17, after publishing v0.1.0, the scope of v0.2 was narrowed. The user decided as recommended. Replaces 08 §6 and 01 §4, and revises the scope of ADR-0040's "work out before v0.2".
+
+- **Decision (scope of v0.2)**: v0.2 is narrowed to "the composition of the editing screen". Built in this order:
+  0. Foundation rework: stop the core assuming one document (screen size, search state and pending save were also single in the core) and hold them per document and per view (ADR-0035). Replace command execution from a large branch with pairs of registry entries and run functions (ADR-0040, ADR-0045). Align the scroll anchor with 05 §4.3 (logical line + byte position within the line) (done together with wrapping).
+  1. Multiple documents and tabs (FR-104).
+  2. Screen splitting (FR-105).
+  3. Wrapping and line-breaking rules (FR-106, OQ-04).
+  4. Display of spaces, ideographic spaces and line breaks (FR-107).
+  5. Command palette (FR-404).
+  6. The rest of diff: side-by-side display, intra-line differences, taking and reverting hunks (FR-502, 503).
+  7. Search that ignores full-width/half-width and hiragana/katakana differences (FR-203).
+  8. Watching files of open documents (NFR-106, notify).
+- **Decision (what is deferred)**: Syntax highlighting (FR-401, OQ-13), file tree (FR-403) and Linux support (OQ-20) go to v0.3. The previous v0.3 (Git operations, GitHub sign-in, LSP, project-wide search, multiple cursors) goes to v0.4. Showing Git changed lines (FR-501) also goes to v0.4 together with Git (the read-only part may be added first in v0.3).
+- **Decision (specifications decided first)**: Before implementing v0.2, the following three are written in 04 and 05 and checked by the user.
+  - Multi-document views: how the Workspace is held (document table, view table, split tree, tab order), where the state that was single in the core moves, the type that expresses side-by-side diff as a composite view with multiple source documents, and scrolling by aligned lines.
+  - Command registry: ID namespaces, the name shown in the palette (message ID), category, enable conditions, argument schema, and context conditions of key bindings.
+  - Shell notifications: only the file watching part used in v0.2. The event type that passes watch results to the core, and handling in places that cannot be watched (network drives, etc.).
+- **Decision (specifications deferred)**: The list of extension point traits, the entry crate evo-api, and the layering of settings are not decided before v0.2. Layering of settings is decided before v0.3 together with the file tree; extension points and evo-api before starting the paid edition (08 §7).
+- **Decision (wrapping, OQ-04)**:
+  - Whether to wrap is toggled per view. The default is not to wrap (setting `display.wrap`).
+  - Wrap at the screen width. Do not break in the middle of words in English and the like; break at spaces. When one word exceeds the width, break in the middle.
+  - Line-breaking rules are enforced only by pushing out. Covered are characters that must not start a line (、。，．）」』】！？ etc.) and characters that must not end a line (（「『【 etc.). No hanging punctuation (putting punctuation outside the width). Can be turned off with the setting `display.kinsoku`.
+  - Wrap markers (ADR-0033) are extended to display line markers and unified with v0.1's display column markers. The first move to the middle of a very long line also targets 16ms (NFR-202) (the conclusion of ADR-0026).
+- **Unchanged**: Undo stays linear (ADR-0023). Large files stay read-only while loading (OQ-11, ADR-0051). macOS (OQ-07) and the AI split (OQ-21) remain undecided.
+- **Reason**: As a solo developer, keep each version small. Tabs, splits, wrapping and side-by-side diff all sit on the same foundation of "multiple documents and display lines", so building them together means less rework. Syntax highlighting has many decisions (building tree-sitter's C code, the theme format, grammar distribution (NFR-304)), so a separate version is easier to test. Linux needs locations (OQ-20) and CI additions and has little to do with screen features.
+- Option not chosen: Keep the table of 08 §6 and also put syntax highlighting, file tree and Linux into v0.2 (the version would be large and publishing would take long).
+
+## ADR-0053 Multi-document views, command registry and file watching in v0.2
+
+On 2026-12-17, the user decided as recommended the three specifications that ADR-0052 said to "decide before implementing v0.2". Details are in 05 §2.5, §2.6, §3.2.2, §3.3, §3.5, §7.1, 04 §5.6, and 06 §2, §6.4.
+
+- **Decision (multi-document views)**: Held as a document table, a view table, panes (tab orders) and a split tree. One tab is one view. Of the state that was single in the core in v0.1, screen size moves per pane (the frontend measures it and sends it with `Resize`), search conditions are one per workspace, matching and counting jobs per document, highlights and starting points per view, and pending save per document. The temporary diff view is removed, and diff views open in tabs. Closing the last tab opens one empty document (does not quit). Multiple files on the command line all open in tabs. Splits are equal only, and moving between panes is only next/previous.
+- **Decision (diff view)**: Expressed as one view with multiple source documents. Scrolling is by aligned line numbers, and left and right move together. Switch between side-by-side and inline; diff views do not wrap. Saved content is created as a read-only unnamed document and discarded when closed. Taking and reverting a hunk is one edit.
+- **Decision (command registry)**: The registry holds ID, name message ID (`cmd-…`), category (namespace), menu placement, argument schema, enable conditions (AND of fixed conditions) and run function, removing the large branch. Results are one of three: success, failure, condition not met. The command palette lists only enabled commands, ordered by fuzzy match and how recently they were used during this run. `palette` and `diff` (inside `editor`) are added to the key binding contexts.
+- **Decision (keys)**: Ctrl+N (new), Ctrl+W and Ctrl+F4 (close tab), Ctrl+Tab, Ctrl+PageDown and so on (switch tabs), F6 (move between panes), Alt+Z (wrap), Ctrl+Shift+P (palette), F7 (move between diff hunks), Alt+K in the search input field (ignore full-width/half-width and similar differences). Splits and hunk operations get no default keys.
+- **Decision (file watching)**: Watch the parent folder of open documents non-recursively, batch for 300ms, and issue v0.1's check job. Watching only adds triggers for checking; the comparison values and the check right before saving do not change. Network drives, WSL's DrvFs and removable drives are not watched. Documents without unsaved changes are reloaded without asking when changed externally (setting `files.auto_reload`, default true; can be undone). Documents with unsaved changes are confirmed as in v0.1. Confirmations for background tabs are shown when that tab is brought to the front.
+- **Impact**: The pane ID of `Resize`, panes and tabs in the shell model, and the columns of the diff view change the boundary types for the frontend, so `CONTRACT_VERSION` major is raised (B3. Boundary types stay 0.x until the GUI prototype, ADR-0048).
+- Options not chosen: Confirm external changes every time as in v0.1 (more notifications from watching would be annoying). Quit when the last tab is closed (troublesome when closed by accident). Have the core compute pane sizes from ratios (tab strip and divider widths differ between TUI and GUI).
+
+## ADR-0054 Scope of v0.3 and specifications to decide first
+
+On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-0052 moved to v0.3 (syntax highlighting, file tree, Linux) was narrowed, and the specifications to decide before implementation were gathered. The user decided as recommended. Revises the MSRV of ADR-0046 and the handling of folders in 04 §8.3. Details are in 04 §9, 05 §2.7, §3.3, §5.3, §7.1, 06 §1, §6.4, §6.5, §9, and 08 §6.3, §6.4.
+
+- **Decision (scope of v0.3)**: v0.3 is only syntax highlighting (FR-401), file tree (FR-403) and Linux support. Showing Git changed lines (FR-501) is not added early in v0.3; it goes to v0.4 with Git. Built in this order:
+  0. Foundation: raise the MSRV to 1.91. Fix tests that fail on Linux (those assuming Windows) and run Linux tests in CI. Remeasure movement in very long lines on real hardware and tighten what does not reach 16ms (addendum to ADR-0033).
+  1. Layering of settings (default, user, per language).
+  2. Themes (OQ-13).
+  3. Syntax highlighting (evo-syntax).
+  4. File tree (evo-workspace).
+  5. Linux support (OQ-20).
+- **Decision (syntax highlighting)**: tree-sitter is confined to evo-syntax (ADR-0018). 16 bundled languages (Rust, C, C++, C#, Python, JavaScript, TypeScript and TSX, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell). Grammars are built into the executable and not fetched later. The language is decided by extension and file name, otherwise by `#!` on the first line; modelines are not read (NFR-307). Parsing is done in a background job, re-parsing only the differences using the previous tree on each edit. Colors are computed only around the visible range. Documents over the limits (ADR-0033) and documents whose parsing exceeds 500ms are not highlighted. Embedded languages (code inside Markdown, etc.) are not highlighted in v0.3.
+- **Decision (themes, OQ-13)**: Themes are TOML files that specify foreground, background, bold, italic and underline per style name (05 §5). Colors are names of the terminal's 16 colors, `#rrggbb` or `default`. Names are looked up through the hierarchy, using the upper level if missing (`syntax.keyword` if `syntax.keyword.control` is missing). `inherits` can base one theme on another. The default is the built-in `default` (only the terminal's 16 colors, ADR-0046. ADR-0059 changed it to a calm 24-bit color scheme and kept the 16-color one as `terminal`). Chosen with the setting `display.theme`.
+- **Decision (file tree)**: Open one folder and show a tree in the left pane. `evoeditor <folder>` opens a folder (replaces 04 §8.3's "folders are not opened"). In v0.3 you can view, open, create new files and folders, and rename. Delete, move and .gitignore handling are in v0.4. Folder contents are read by a job only when expanded, and only expanded folders are watched non-recursively (the same mechanism as ADR-0053). Only `.git` is hidden by default.
+- **Decision (layering of settings)**: Layered in the order default, user, workspace, per language, with later ones winning (ADR-0040). Per-language settings are written in `[language.<name>]` tables, and the keys allowed are limited to `editor.*` and some display keys. The specification of workspace settings (`<folder>\.evoeditor\config.toml`) is decided here, but it is built in v0.4 together with the trust mechanism (NFR-302). No re-reading while running.
+- **Decision (Linux, OQ-20)**: The target is the x86_64 TUI. A statically linked musl executable is distributed as tar.gz. Settings default to `$XDG_CONFIG_HOME/evoeditor/`, and if `evoeditor-config/` exists next to the executable, it is used (portable). Swap, saving markers and logs go to `$XDG_STATE_HOME/evoeditor/`, caches to `$XDG_CACHE_HOME/evoeditor/`. Saving uses `rename` and fsync of the folder, carrying over permissions and owner. The clipboard uses arboard, and OSC 52 when there is no display. macOS (OQ-07) and aarch64 come later.
+- **Decision (keys)**: Ctrl+B shows and hides the tree. Inside the tree: arrows, Enter, F2 (rename). Other new commands get no default keys. Alt+P is added to the command palette (Windows Terminal by default uses Ctrl+Shift+P for its own palette, and many Linux terminals cannot distinguish Ctrl+Shift+P from Ctrl+P. The existing key is kept). On Linux, if the terminal supports it, the extension that sends keys distinctly (the kitty protocol) is enabled.
+- **Decision (MSRV)**: Raise the MSRV from 1.88 to 1.91 (revises ADR-0046). tree-sitter 0.27 requires Rust 1.90, and notify 9 requires 1.91. The pinned toolchain (1.97) does not change.
+- **Impact**: The file tree pane and themes change the boundary types for the frontend, so `CONTRACT_VERSION` minor is raised (the treatment while 0.x). The executable grows by the grammars. Startup memory (ADR-0039) and speed with highlighting enabled (NFR-2xx) are measured after implementation.
+- **Reason**: As with v0.2, keep each version small. Delete and move handle the recycle bin differently per OS, and workspace settings need the trust mechanism, so both have less rework together with v0.4's Git and LSP. On Linux, executables are usually placed in `~/.local/bin` and the like, where settings next to them often cannot be written, so XDG is the default.
+- Options not chosen: Add showing Git changed lines early in v0.3 (the version would be large). Narrow languages to about 8 (would drop C# and PowerShell, which are much used on Windows). Build workspace settings in v0.3 (v0.3 has no keys needing trust, so only the trust screen would be built early). Always put settings next to the executable on Linux too (often placed where they cannot be written).
+
+## ADR-0055 Memory for syntax highlighting
+
+**Confirmed** (2026-12-18, decided by the user). The v0.3 implementation found that the syntax tree for a 1MB Rust file is about 45MB (about 45 times the text) (09 §5).
+
+- **Decision**: Documents to highlight are limited to 2MB (smaller than ADR-0033's 10MB large file limit). Documents over it are not highlighted. If editing takes a document over 2MB, highlighting stops at that point. The syntax tree is not included in NFR-204's memory guideline but counted separately (the tree is at most about 90MB). Discarding trees of documents that are not visible (04 §9.2) does not change.
+- **Reason**: Ordinary source files fit in 2MB. Highlighting up to 10MB could make trees hundreds of MB in the worst case.
+- Options not chosen: Keep the limit at 10MB (memory would grow too large). Set the limit to 1MB (generated sources and the like would more often go unhighlighted).
+- **Addendum** (2026-12-18): 2MB remains the limit for highlighting with tree-sitter. Documents over 2MB up to 10MB are highlighted with basic highlighting from v0.4.2 (ADR-0058).
+
+## ADR-0056 Scope of v0.4 and v0.5 and specifications to decide first
+
+**Confirmed** (2026-12-18, decided by the user as recommended). After publishing v0.3.0, direct editing in diff views and automatic re-comparison (deferred to a later version in 05 §2.6; user instruction) and choosing from a list of drives (moved to v0.4 in 05 §2.7) were added to the v0.4 candidates of 08 §6.5, and the scope and split were organized. v0.4 of 08 §6.5 is split into v0.4 and v0.5. Revises the MSRV of ADR-0054. Details are in 04 §7.2, §10, 05 §2.6, §2.7, §3.3, 06 §6.5, §6.6, and 08 §6.5–§6.7.
+
+- **Decision (split)**: v0.4 is "features that complete locally", and v0.5 is "features that connect outside".
+  - v0.4: workspace settings and trust (NFR-302), .gitignore handling, delete and move in the file tree, drive list, project-wide search (FR-204), direct editing in diff views and automatic re-comparison, showing Git changed lines (FR-501), Git status, diff, stage and commit (FR-601 except push).
+  - v0.5: LSP (FR-402), GitHub sign-in (FR-602), push and fetch (the rest of FR-601), multiple cursors and multiple selections (FR-103).
+- **Decision (order of v0.4)**:
+  0. Foundation: raise the MSRV to 1.95. Add Git status changes and job progress to shell notifications.
+  1. Workspace settings and trust.
+  2. .gitignore (a judgment shared by the tree and search).
+  3. Delete and move in the tree, drive list.
+  4. Project-wide search.
+  5. Direct editing in diff views and automatic re-comparison.
+  6. Git changed lines.
+  7. Git status, diff, stage, commit.
+- **Decision (trust, NFR-302)**: Opened folders are not trusted by default (the status display shows "Restricted mode"). Switch with `workspace.trust` and `workspace.untrust`, and ask only the first time a feature that needs trust is used. The unit is the absolute path of the folder, and trusting a parent also trusts what is below it. The list is `trust.toml` in the settings location. v0.4 has no features that need trust, so only the mechanism and screen are built, to be used by v0.5's LSP and external git.
+- **Decision (.gitignore)**: The ignore crate reads `.gitignore`, `.git/info/exclude`, global excludes and `.ignore`. In the tree, ignored items are shown dimmed rather than hidden (setting `tree.show_ignored`, default true). They are excluded from project-wide search (can be included by a condition).
+- **Decision (delete and move)**: Delete sends to the recycle bin (trash crate). Where there is no recycle bin, it shows "will be permanently deleted" and confirms. If the file of an open document is deleted, the tab stays in a "file deleted" state. Move is cut and paste in the tree (Ctrl+X, Ctrl+V), copy (Ctrl+C), and `tree.move` with a path. Moving to another volume copies, compares size and hash, and sends the original to the recycle bin only when they match.
+- **Decision (drive list)**: `tree.drives`. `tree.parent` at the top of a drive also shows the list. Kinds are shown first, and labels are read by a background job (so it does not hang on unresponsive drives).
+- **Decision (project-wide search, FR-204)**: Ctrl+Shift+F and Alt+Shift+F (`search.in_project`). Conditions are the same as the current search, plus a file name filter (glob). Results are shown in a read-only results tab. Open documents are searched with their unsaved content. Up to 10,000 results (draft). Files over 2MB and binaries are skipped. Replace is not included in v0.4.
+- **Decision (diff view)**: The editable side can be edited directly, and edits go into the original document. Re-compare in the background 300ms after editing pauses (for documents over 2MB, only `diff.refresh`). Add comparison between open documents, and split `diff.apply_hunk` into two: to the left and to the right.
+- **Decision (Git)**: Use only gix; v0.4 does not call external git. Changed lines compare the unsaved buffer with the index (marks disappear when staged). Tree rows get status marks, and the status display shows the branch name. `git.changes` opens a change list tab, hunks can be staged and unstaged, and `git.commit` opens a temporary document for the message and confirms it. Hooks do not run, and this is shown on screen. Name and email are read from the Git settings; if missing, it refuses. push, pull, fetch, switching branches, merge and stash are not included.
+- **Decision (MSRV)**: Raise from 1.91 to 1.95 (revises ADR-0054). gix 0.91 requires Rust 1.95. The pinned toolchain (1.97) does not change.
+- **Impact**: Tree marks, editing in diff views, results tabs and changed line marks change the boundary types for the frontend, so `CONTRACT_VERSION` minor is raised. gix, ignore and trash are added as dependencies (all pass the allow list of 07 §3.1).
+- **Reason**: Keep each version small. v0.4's items do not communicate (NFR-301) and do not run external processes, so they are easy to test. gix does not yet support push, so deciding the form that uses external git in v0.5, together with trust, root certificates (OQ-18) and where tokens are kept, means less rework. Multiple cursors change how selections and undo are held, so their tests are grouped in the same version as LSP rename, which edits multiple places.
+- Options not chosen: Put all 11 items into v0.4 (about four times the size of v0.3, long until publishing). Split into three versions (workspace and diff view, Git and GitHub, LSP and multiple cursors; more releases). Call external git in v0.4 and include push (the decisions on trust and communication would come into v0.4).
+
+- **Addendum** (2026-12-19): Replacing Git with the git on the PC (ADR-0069) and updates (ADR-0070) are added to the v0.5 scope (decided by the user). Together with the trust confirmation screen, there are seven items (ADR-0068).
+
+## ADR-0057 v0.4.1 rework (foundation for v0.5)
+
+**Confirmed** (2026-12-18, decided by the user). After publishing v0.4.0, the code added in v0.2–v0.4 was reviewed. v0.5's LSP and external git put the most strain on the joints between features. So the following five are fixed before entering v0.5 and released as v0.4.1.
+
+- **Decision (scope)**: Behavior as seen by users does not change. Settings, keys, screens, file formats and boundary types (`CONTRACT_VERSION`) do not change either.
+  1. Special tabs (diff view, project-wide search results, change list, commit message, index content) are combined into one type for the document's "role" (04 §1.4).
+  2. Path comparison (same, below, relative form) is gathered in one place (04 §1.5).
+  3. An entry point for launching child processes, `ProcessSpawner`, is built in evo-platform (06 §6.3). In v0.4.1 only tests use it, not the editor (v0.4's condition of not running external processes does not change). LSP and external git use it in v0.5.
+  4. The places that call each feature when a document finishes loading, changes, is saved or is closed are gathered into four functions (04 §1.4).
+  5. Scenes for opening a folder and Git, opening a highlighted file, and project-wide search are added to measurement (`measure`) (09 §5).
+- **Decision (version handling)**: Released as a patch (addendum to ADR-0047). The release notes say "internal rework; behavior does not change".
+- **Reason**: v0.5 adds results tabs for LSP diagnostics and references, conversion to and from file URIs, and two kinds of child processes. In the current form, missed checks and duplicated processing are likely. Releasing rework that does not change behavior first leaves only features in v0.5's diff and makes bugs easier to isolate.
+- Options not chosen: Do it in the first stage of v0.5 without releasing v0.4.1 (the recommendation during discussion; the user decided to release it as v0.4.1). Split evo-core or files.rs, or create evo-api (no reason now).
+- **Details**: Written as **Proposed** in 04 §1.4, §1.5, 06 §6.3 and 09 §5. Confirmed after the user checks them after implementation.
+
+## ADR-0058 Basic highlighting for large files (v0.4.2)
+
+**Confirmed** (2026-12-18, the user decided the method and the proposals). ADR-0055 limited documents highlighted with tree-sitter to 2MB. Syntax trees use 31–44 times the memory of the text (measured 2026-12-18; one node is about 100 bytes), so raising the limit would make trees too large. So documents over 2MB are highlighted with a lightweight lexer that keeps per-line state. Details are in 04 §9.5.
+
+- **Decision (method)**: Up to 2MB, the current tree-sitter (04 §9.2). Over 2MB up to 10MB (the limit of ADR-0033), a per-line lexer built with logos ("basic highlighting"). Over 10MB, no highlighting.
+- **Decision (switching)**: If editing takes a document over 2MB, the tree is discarded and basic highlighting is used. Even if it drops below 2MB, basic highlighting stays until it is reopened (to prevent flip-flopping). When the language is chosen again with `view.set_language`, it is decided again by the size at that time. If editing takes it over 10MB, highlighting stops.
+- **Decision (languages)**: All 16 bundled languages (04 §9.1). Which languages are highlighted does not change depending on whether the document exceeds 2MB.
+- **Decision (granularity of colors)**: Comments, strings, escapes, numbers, keywords and built-in constants are highlighted in all languages. Built-in type names are taken from a table, functions are guessed as "an identifier followed directly by `(`", and types as "an identifier starting with an uppercase letter" (only in Rust, C#, TypeScript and JavaScript, which have this convention). Markup gets tags and attributes, headings and links. Keys in JSON, YAML and TOML are `property`. Variables, operators and punctuation are not highlighted. Names are unified into the roughly 20 of 05 §5.3.
+- **Decision (status display)**: "(basic)" is appended after the language name (05 §7.3). It is output as part of the name string, without changing boundary types.
+- **Decision (memory)**: Only the state at the start of lines is kept, at markers every 1000 lines, so it fits within the NFR-204 guideline (not counted separately like syntax trees).
+- **Decision (settings)**: None added. A setting to change the limit values is added in a later version if needed.
+- **Decision (dependencies)**: logos 0.16.2 (MIT OR Apache-2.0) is used only inside evo-syntax (07 §3.4).
+- **Decision (version)**: Released as v0.4.2, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`), settings format and keys do not change. Implementation of v0.5 starts after v0.4.2 is released.
+- **Reason**: Highlighting large files with a per-line lexer has long been used in many other editors and is proven. In the 2026-12-18 prototype, 10MB was read in about 70ms with almost no increase in memory. tree-sitter's accuracy is kept for ordinary source files up to 2MB.
+- Options not chosen: Only raise the limit (trees would be hundreds of MB in the worst case). Parse in chunks with tree-sitter, discard trees and keep only colors (no precedent, and colors would shift at chunk boundaries). TextMate grammars (syntect, etc.; several seconds for 1MB, and license checks needed per grammar). Other libraries similar to tree-sitter (none usable from Rust with incremental parsing and all 16 languages). Narrow to 8 languages (which languages are highlighted would change by size).
+
+## ADR-0059 Make the default color scheme calm
+
+**Confirmed** (2026-12-19. Decided by the user after checking the purple-shifted colors on real hardware). ADR-0046 and ADR-0054 had the built-in `default` use only the terminal's 16 colors. Apart from syntax colors, that look was almost black and white, and menus, tabs and the status display were drawn only with reverse video. The user asked for "a bit more color overall, but not flashy, a calm color scheme".
+
+- **Decision (default theme)**: The built-in `default` becomes a dark color scheme made with 24-bit color (`#rrggbb`). A base color is painted over the whole screen (style `ui.text`). Low-saturation colors are used, and the whole is shifted toward purple (user instruction). Menus, tabs, the status display, the tree and the palette also get base colors. Values are in 05 §5.4.
+- **Decision (theme that follows terminal colors)**: The previous `default` (only the terminal's 16 colors, no base color painted) is kept as the built-in `terminal`. It can be chosen with `display.theme = "terminal"`.
+- **Decision (terminals with few colors)**: When the terminal can use only 16 colors, `terminal` is put at the bottom instead of `default`. Converted to 16 colors, the differences between base colors would become almost black and indistinguishable. On 256-color terminals, `#rrggbb` is replaced with near colors and `default` is used (05 §5.3).
+- **Decision (style names for screen parts)**: Screen parts get style names (`ui.*`) so they can be changed by themes. The list is in 05 §5.4. When a theme item has a background (`bg`), it is drawn in that color instead of reverse video (the same for `selection`).
+- **Decision (color contrast, NFR-403)**: Text and syntax colors in `default` have a contrast of 4.5 or more against the base color. Auxiliary displays such as line numbers and whitespace symbols have 3 or more (except whitespace symbols and `~` after the document, which are excluded to keep them unobtrusive). Checked by tests.
+- **Decision (version)**: Released as v0.4.3, a patch (decided by the user on 2026-12-19; addendum to ADR-0047).
+- **Impact**: Boundary types (`CONTRACT_VERSION`), setting keys and the theme file format do not change. Adding `ui.*` names is a change inside the TUI. User themes are layered over the built-in `default` as before. Those who do not want base colors use `inherits = "terminal"`. The version number is decided by the user after checking on real hardware.
+- **Reason**: The terminal's 16 colors look very different depending on the terminal's color scheme, and in Windows Terminal's default scheme blue and purple are vivid and dark. Deciding colors including the base color in 24-bit color gives the same calm look on any terminal and allows contrast to be checked.
+- Options not chosen: Keep 16 colors and just color the parts (could become flashy depending on the terminal's scheme; cannot make calm colors). Use 24-bit color only for text without painting a base color (hard to read on terminals with light backgrounds). Add a light scheme at the same time (decide after first checking the dark scheme on real hardware).
+
+## ADR-0060 Show a vertical scrollbar in the TUI
+
+**Confirmed** (2026-12-19, decided by the user; included in the same version as the color scheme change (ADR-0059)). Details are written as **Proposed** in 05 §4.7 and confirmed after checking on real hardware. The display model has had information for a scrollbar (total line count and current position, 05 §4.2) since v0.1, but the TUI did not draw it.
+
+- **Decision**: A vertical scrollbar is shown in the rightmost column of the editing pane. The thumb's length and position are computed from the scroll information. Colors are decided by the theme's `ui.scrollbar` and `ui.scrollbar.thumb`.
+- **Decision (scope)**: Display only. Clicking and dragging the bar is for a later version (proposal). The mouse wheel works as before.
+- **Decision (version)**: Released as v0.4.3, a patch (decided by the user on 2026-12-19; addendum to ADR-0047).
+- **Impact**: Boundary types (`CONTRACT_VERSION`), settings and keys do not change. The text width becomes one column narrower, so wrap positions shift by one column.
+- **Reason**: You can see at a glance which part of the document you are viewing. The needed information is already in the boundary, and only the TUI drawing needs to be added.
+- Options not chosen: Also add clicking and dragging the bar now (in wrapped documents, the current "move by a number of lines" event cannot move to the right position, so an event would need to be added to the boundary). Hide it when the document fits on the screen (the text width would change and wrapping would move).
+
+## ADR-0061 Open by file name (v0.4.4)
+
+**Confirmed** (2026-12-19; the user decided the scope, version, key and specification). Details are in 05 §3.2.3. On 2026-12-19, features were compared with other editors. The user decided to release five features that were not planned, small in effort and large in effect, split across the patches v0.4.4–v0.4.6 (ADR-0062, ADR-0063).
+
+- **Decision (feature)**: Add `file.find`, which opens a file under the folder by typing part of its name. Candidates are narrowed by fuzzy match and shown in the same frame as the palette.
+- **Decision (key)**: Ctrl+P. Windows Terminal does not use Ctrl+P, and it arrives as is on Linux terminals. Also available from the "File" menu and the palette.
+- **Decision (targets)**: Files under the tree root (05 §2.7). Those matched by .gitignore and `tree.exclude` are excluded (the same judgment as project-wide search, 04 §7.2).
+- **Decision (memory)**: The file list is collected by a job when opened and discarded when closed. It stops at 100,000 entries.
+- **Decision (version)**: Released as v0.4.4, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`) and the settings format do not change. The palette frame (`PaletteModel`) is used as is.
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.4.
+- **Reason**: To open a file deep in a folder, the only ways now are to walk the tree or type the path with Ctrl+O. Many other editors have this feature, and it is used every day.
+- Options not chosen: Keep the list after closing (faster the second time, but keeps using memory for large folders). Switch within the palette by prefix (e.g. files with no prefix, commands with `>`) (would change how the current palette is used).
+
+## ADR-0062 Go to line and line operations (v0.4.5)
+
+**Confirmed** (2026-12-19; the user decided the scope, version, keys and specification). Details are in 04 §2.1 and 05 §3.3.
+
+- **Decision (features)**: Add the following four.
+  1. Move to a given line number (`cursor.goto_line`). Enter `line` or `line:column` in the input field. Adding `:line` after the input of open by file name (ADR-0061) also moves to that line.
+  2. Toggle comment (`edit.toggle_comment`). Adds or removes the language's line comment marker at the start of the selected lines (the cursor's line if there is no selection).
+  3. Duplicate lines (`edit.duplicate_lines_down`, `edit.duplicate_lines_up`).
+  4. Move lines (`edit.move_lines_up`, `edit.move_lines_down`).
+- **Decision (keys)**: Ctrl+G (go to line), Ctrl+/ (comment), Alt+↑ and Alt+↓ (move lines), Alt+Shift+↓ and Alt+Shift+↑ (duplicate lines). All are bindings widely used on Windows. Windows Terminal has Alt+arrow (move pane focus) and Alt+Shift+arrow (resize pane) by default, so whether they reach evoeditor with a single pane is checked on real hardware. If they do not arrive, the keys are reviewed during implementation (the same treatment as ADR-0034).
+- **Decision (undo)**: Every edit can be undone with one undo per operation. Not done in read-only documents, which is reported.
+- **Decision (version)**: Released as v0.4.5, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`) and the settings format do not change.
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.5.
+- **Reason**: All are operations used every day when writing code, which now can only be done by hand.
+- Options not chosen: Use Ctrl+D for duplicating lines (leaving room to use it for "select the next same word" with v0.5's multiple cursors). Also toggle block comments (`/* */`) (used only for languages without line comments, 04 §2.1).
+- **Addendum** (2026-12-19): `:line` after the input of open by file name (item 1) was missed in v0.4.5, so it is added in v0.4.6. `:line:column` also works.
+
+## ADR-0063 Session restore (v0.4.6)
+
+**Confirmed** (2026-12-19; the user decided the scope, version and specification. Unsaved content is not restored). Details are in 04 §8.7.
+
+- **Decision (feature)**: Save the screen state at a normal exit, and restore it at the next start without files given. Restored are: the tree root and whether it is shown, the split layout, the tab order of each pane and the front tab, the cursor and display position of each tab, and the wrap and whitespace display toggles.
+- **Decision (what is not restored)**: Unsaved changes. At exit, "Save / Don't save / Cancel" is asked as before (04 §8.6). Tabs of unnamed new documents, diff views, search results, change lists and commit documents are not restored either.
+- **Decision (loading)**: Only the front tab of each pane is read immediately; other tabs are read when first brought to the front. Restoring many tabs does not increase startup time or memory (ADR-0039).
+- **Decision (location)**: `session.toml` in the per-PC location (06 §6.1). It contains paths of opened files, so it is not carried along.
+- **Decision (settings)**: Add `session.restore` (default true). If false, nothing is saved or restored.
+- **Decision (version)**: Released as v0.4.6, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`) do not change. Settings only gain one key, and the settings file's `version` is not raised.
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.6.
+- **Reason**: It removes the effort of reopening the same files every time. Unsaved content is kept by the current mechanism of restoring from swap (04 §6) only after abnormal termination, and the form where the user decides at exit whether to discard without saving does not change.
+- Options not chosen: Keep unsaved changes in swap too and restore them without asking at exit (the Hot Exit form; the user did not choose it, to keep the current form where the user decides at exit whether to save). Read all tabs at startup (many tabs would affect startup and memory). Separate sessions per folder (the last one is enough in v0.4.6).
+
+## ADR-0064 Inspect characters, convert them, and show unsavable characters (v0.4.7)
+
+**Confirmed** (2026-12-19; the user decided the scope, version and details). On 2026-12-19, features that extend evoeditor's strengths compared with other editors (Japanese encodings, search that ignores full-width/half-width differences, saving that does not break files, diff views) were listed. The user decided to release five of them split across the patches v0.4.7 and v0.4.8 (ADR-0065). v0.4.7 covers character handling, and v0.4.8 covers saving and diffs. Folder-wide batch conversion of encodings and line breaks was deferred until after v0.4.8.
+
+- **Decision (features)**: Add the following four.
+  1. Character info at the cursor (`view.char_info`). For each grapheme, shows the character, code point (in the form `U+9AD9`; all of them for combining sequences), the byte sequence in the current save encoding (or that it cannot be represented) and the screen width (1 or 2) in the notice area.
+  2. Character conversion. Converts the selected range. Without a selection, reports and does nothing.
+     - `edit.to_halfwidth`: full-width alphanumerics and symbols (U+FF01–U+FF5E) and the ideographic space to half-width. Katakana is not changed.
+     - `edit.to_fullwidth`: half-width alphanumerics and symbols (U+0021–U+007E) and the space to full-width.
+     - `edit.to_fullwidth_katakana`: half-width katakana to full-width (voiced and semi-voiced marks are combined into one character).
+     - `edit.to_katakana` and `edit.to_hiragana`: swap hiragana and katakana (characters without a counterpart, such as ヷ–ヺ, are not changed).
+     - The mapping tables are the same as those of the search option "ignore full-width/half-width differences" (04 §7).
+  3. Show unsavable characters. In documents whose save encoding is other than UTF-8 and UTF-16, characters that cannot be represented in that encoding get a mark (`Decoration::Diagnostic("unencodable")`, theme `diagnostic.unencodable`). Only lines visible on screen are checked; the whole document is checked when saving, as before (NFR-104). `search.next_unencodable` moves to the next unrepresentable character after the cursor (searching the whole document with a job). Can be turned off with the setting `display.show_unencodable` (default true).
+  4. Compare with the clipboard (`diff.with_clipboard`). Opens a diff view with the clipboard content on the left (a read-only unnamed document) and the current document on the right. Editing on the right and automatic re-comparison are the same as other diff views (v0.4).
+- **Decision (keys)**: None get default keys; they are used from the palette and menus ("Edit" and "View"). They are used infrequently, and there are few free keys that do not conflict with Windows Terminal. Users can assign keys in the key settings (`[[bind]]` in keymap.toml, 05 §3.5).
+- **Decision (undo)**: Conversions can be undone with one undo per operation. Not done in read-only documents, which is reported.
+- **Decision (version)**: Released as v0.4.7, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`) do not change (the mark uses the existing `Decoration::Diagnostic`). Settings only gain one key, and the settings file's `version` is not raised.
+- **Reason**: Users handling Shift_JIS or EUC-JP documents first notice unrepresentable characters when saving. If they are visible when entered, and tools to inspect and fix them are available, the strength of handling Japanese encodings without breaking them grows. Comparing with the clipboard only adds one more counterpart to the current diff view and lets you compare with a revised version received by mail or chat.
+- Options not chosen: Always count unrepresentable characters in the whole document and show them in the status area (the whole document would be checked on every keystroke for large documents). Convert the whole line when there is no selection (easy to change an unexpected range).
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.7.
+
+## ADR-0065 Local history and project-wide replace (v0.4.8)
+
+**Confirmed** (2026-12-19; the user decided the scope, version and details). Continuation of ADR-0064. Before rewriting many files with replace, a mechanism to undo (local history) is added first.
+
+- **Decision (local history)**:
+  - Before saving replaces a file, the content of the file being replaced (as bytes) is copied to `history\` in the per-PC location (06 §6.1). This keeps the original version at opening and every version saved since. The copy is made inside the save job, before the replacement. Even if the copy fails, saving does not stop; this is reported.
+  - Up to 20 versions per file and 200MB in total are kept (oldest deleted first). Files over 10MB and files matching `swap.exclude` are not kept. The folder is readable only by the user, like swap (NFR-108). It is not carried along.
+  - `file.history` shows the list of versions of the current document (time saved and size) in the palette frame, and choosing one opens a diff view between that version and the current document. To restore a whole version, use "take left" on the whole diff view (`diff.take_left`), or open the version and save as.
+  - Settings `history.enabled` (default true), `history.max_versions` (default 20), `history.max_total` (default `"200MB"`).
+- **Decision (project-wide replace)**:
+  - Using `search.replace_in_project` in the results tab of project-wide search (04 §7.2) asks for the replacement string and shows each result line with the line after replacement. Lines can be excluded one by one with Space. After checking, `search.replace_in_project_apply` rewrites them.
+  - Open documents only have their text rewritten, without saving (can be undone; once per document). Files that are not open are read, rewritten and saved with the current save procedure (04 §5.1: keeping encoding, BOM and line breaks, replacing from a temporary file). Before saving, they are copied to local history.
+  - Files that changed after the search, would gain unrepresentable characters, or are read-only are skipped and reported in a list at the end. It can be used in restricted mode (ADR-0056) (because it runs no outside programs).
+  - Up to 1,000 files are rewritten. Beyond that, it reports and stops.
+- **Decision (keys)**: No default keys. In the results tab, the draft binds `search.replace_in_project` to `r` and apply to Ctrl+Enter.
+- **Decision (version)**: Released as v0.4.8, a patch (addendum to ADR-0047). Boundary types (`CONTRACT_VERSION`) do not change (the version list uses the palette frame, and replace confirmation uses the results tab). Settings only gain keys, and the settings file's `version` is not raised.
+- **Reason**: It lets you recover from "noticed after saving" even for files outside Git, extending the strength of saving without breaking files. Batch replace combining search that ignores full-width/half-width differences with saving that keeps encodings and line breaks is strong when fixing Japanese documents together. With history, even batch rewrites can be undone.
+- Options not chosen: Confirm replace in a per-file diff view (with many files, it cannot all be checked; after rewriting, it can be viewed with `diff.with_saved` or history diffs). Open files that are not open as tabs and leave saving to the user (tabs would multiply). Take history of the version after saving (the version at first opening would not be kept).
+- **Addendum** (2026-12-19): While checking v0.4.8, the user asked to make the folder chosen in the tree the root (the target of project-wide search and replace) directly, and decided to include it in v0.4.8 (**Confirmed**). The command is `tree.set_root`. If the chosen row is a folder, that folder becomes the root; if a file, its parent. The key is Alt+↓ in the tree (paired with Alt+↑ for `tree.parent`; **Confirmed** after the user checked it on real hardware on 2026-12-19). It is also in the "View" menu and the palette. Details are in 05 §2.7.
+- **Addendum** (2026-12-19): At the user's request while checking v0.4.8, it was decided (**Confirmed**) that when a file is opened from the results of project-wide search, that match is selected, and other matches in the file are highlighted the same as in-file search. Details are in 04 §7.2.
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.8.
+
+## ADR-0066 Keys that arrive on Linux terminals, and per-OS line breaks for new documents (v0.4.9)
+
+**Confirmed** (2026-12-19; the user decided to fix them). When checking the Linux version of v0.4.8 inside tmux, two inconveniences were found.
+
+- **Decision (keys)**: Ctrl+D is also bound to the two operations confirmed with Ctrl+Enter: running project-wide replace (`search.replace_in_project_apply`, context `results`) and confirming a commit (`git.commit_confirm`, context `commit`). Guide texts also mention Ctrl+D. Ctrl+Enter is kept. The key was **Confirmed** after the user checked it on real hardware on 2026-12-19. The first proposal was Ctrl+S, but the user decided Ctrl+S should be used for saving, so it became Ctrl+D (2026-12-19).
+- **Decision (line breaks)**: The default line break for new documents (`editor.eol_default`) is split by OS. Windows stays CRLF; other OSes such as Linux use LF. If written in the settings, that value is used on any OS. This carries out ADR-0022's "per-OS defaults are reviewed when Linux / macOS are supported".
+- **Decision (version)**: Released as v0.4.9, a patch (addendum to ADR-0047). The settings file format does not change.
+- **Reason**: On many Linux terminals and tmux, Ctrl+Enter arrives the same as Enter, so replace and commit cannot be confirmed by key (only from the palette). Ctrl+D is not used by Windows Terminal or tmux and arrives on Linux terminals. Function keys were not chosen because laptops need Fn for them. LF is normal for text on Linux, and new files with CRLF are awkward for other tools.
+- Options not chosen: Ctrl+S (used for saving). Ctrl+J (may arrive the same as Enter on terminals). Alt+Enter (Windows Terminal uses it to toggle full screen). A single letter key (a mistyped key could rewrite many files).
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.9.
+
+## ADR-0067 Folder-wide batch conversion of encodings and line breaks (v0.4.10)
+
+**Confirmed** (2026-12-19; decided by the user as recommended). Continuation of ADR-0064, the last of the candidates that extend strengths. What had been deferred until after v0.4.8 is started at the user's signal.
+
+- **Decision (operation)**: Add the command `file.convert_folder` (change the encodings and line breaks of a folder). The target folder is the folder of the row chosen in the tree (its parent if it is a file). If the tree is not shown, the tree root. The input fields ask for:
+  - Encoding: "Do not change" or the list of save encodings (the same as `file.set_save_encoding`, including whether to use a BOM).
+  - Line break: "Do not change", CRLF, LF.
+  - File name filter: the same glob as project-wide search (e.g. `*.txt, *.csv`). All if empty.
+- **Decision (target files)**: The same list as project-wide search (ignore crate; files matched by .gitignore and `tree.exclude`, over 2MB, or not text are excluded, 04 §7.2). The current encoding is decided by the same detection as when opening (04 §4.2).
+- **Decision (check before doing)**: It does not rewrite immediately; it shows a list in a results tab. One file per line, in the form `[x] path  Shift_JIS CRLF -> UTF-8 LF`. Files already as desired are not shown. Files with characters that cannot be represented in the new encoding are shown with `[!]`, not counted, with the reason. Exclude a row with Space, run with Ctrl+Enter or Ctrl+D, cancel with Esc (the same keys as project-wide replace, ADR-0065, ADR-0066).
+- **Decision (rewriting)**: Files that are not open are written with the save procedure (04 §5), like project-wide replace, keeping the previous version in local history (ADR-0065). Open documents without unsaved changes have their encoding and line breaks changed (rewriting line breaks can be undone with one undo) and are saved with the current save procedure. Documents with unsaved changes are skipped and reported (the user saves and tries again). Files that changed after the list was built are skipped. Up to 1,000 files at a time.
+- **Decision (keys and menu)**: No default key. Used from the "File" menu and the palette.
+- **Decision (version)**: Released as v0.4.10, a patch (addendum to ADR-0047). Boundary types do not change.
+- **Reason**: Tasks such as converting old Shift_JIS materials to UTF-8, or unifying line breaks between Windows and Linux, take effort when files are opened and fixed one by one. Combining the existing mechanisms (detection and saving that do not break encodings, checks for unrepresentable characters, and local history) makes it safe to do them together.
+- Options not chosen: Rewrite immediately without checking (mistakes in detection would go unnoticed). Also change open documents with unsaved changes (would mix with the user's edits). Ask whether to include subfolders (always included, as in search, and separated with the filter).
+- **Addendum** (2026-12-19): The user checked it on real hardware and decided to release it as v0.4.10.
+
+## ADR-0068 Scope and order of v0.5
+
+**Confirmed** (2026-12-19; decided by the user as recommended). ADR-0056 made v0.5 "features that connect outside" (LSP, GitHub sign-in, push and fetch, multiple cursors). On 2026-12-19 the user decided to add fully replacing Git with the git on the PC (ADR-0069) and automatic updates (ADR-0070). This makes seven items. Revises the v0.5 part of ADR-0056. Details are in 04 §2.2, §10.6, §11, 05 §2.9, §2.10, 06 §6.6, §6.8–§6.10, and 08 §6.7, §6.8.
+
+- **Decision (scope)**: v0.5.0 is the following seven.
+  1. LSP (FR-402): diagnostics, completion, go to definition, references, hover, rename. Uses language servers installed on the PC.
+  2. Replace Git with the git on the PC (ADR-0069). Without git, Git features are shown as "unsupported".
+  3. push and fetch (the rest of FR-601). Done with the git of item 2, using git's credentials.
+  4. GitHub sign-in (FR-602, ADR-0071).
+  5. Multiple cursors and multiple selections (FR-103).
+  6. A confirmation screen for whether to trust the workspace (NFR-302).
+  7. Checking for and installing updates (ADR-0070).
+- **Decision (not included)**: pull, switching branches, merge, stash, resolving conflicts (done with outside git). LSP code actions, formatting, signature help, automatic installation of language servers. Rectangular selection. Automatic download of updates.
+- **Decision (order)**: Earlier items are the foundation for later ones.
+  0. Foundation: gather setting keys into a table, align the dispatch of `tree.` and `git.` commands, and add property tests (proptest) of the core's editing before multiple cursors (items moved into v0.5 during the v0.4.0 refactoring review). The HTTP entry point (06 §6.8).
+  1. The trust confirmation screen, and gathering trust checks into one place in the core.
+  2. Replace Git with the git on the PC (the same features as v0.4; remove gix).
+  3. fetch and push (nesting of Git jobs is built here).
+  4. GitHub sign-in.
+  5. Checking for and installing updates.
+  6. Multiple cursors and multiple selections.
+  7. LSP (diagnostics → completion → go to definition, references, hover → rename). Rename edits multiple places, so it comes after multiple cursors.
+- **Decision (trust confirmation screen, NFR-302)**: When a feature that needs trust (git, language servers) is first run in a folder that is not trusted, a confirmation is shown in the middle of the screen. The choices are "Trust this folder", "Trust the parent folder" (one level up; not offered for the user's home and the top of a drive), "Trust only this time" and "Do not trust". If "Do not trust" is chosen, the same folder is not asked again during that run. The status display's "Restricted mode" stays as it is. `workspace.trust` and `workspace.untrust` also stay.
+- **Decision (multiple cursors)**: Selections are already held as a list of ranges and a primary selection (04 §2). v0.5 makes them usable. Keys: Ctrl+D to add the next match (inside the editing pane; Ctrl+D in results tabs and the commit document stays as it is), Ctrl+Shift+L to select all matches, Ctrl+Alt+↑↓ to add cursors above and below, and Alt+click to add or remove. Esc returns to only the primary cursor. Typing, deleting, pasting, IME commit, indenting, toggling comments and line operations apply to all cursors and are undone with one undo. Up to 10,000 cursors.
+- **Decision (LSP)**: Language servers are looked up on PATH from a built-in table (command names per language). Commands can be changed in user settings (`[lsp.<language>]`) but not in workspace settings (so a repository cannot make arbitrary commands run). They are started only in trusted folders, when a document of that language is first opened. No help with installing language servers (if not found, reported only once). Keys: completion Ctrl+Space, go to definition F12, references Shift+F12, hover Ctrl+K, rename F2, next and previous diagnostic F8 and Shift+F8. Rename is done after checking in a results tab, like project-wide replace.
+- **Impact**: Drawing multiple cursors, floating elements for completion and hover, and diagnostic marks change the boundary types for the frontend, so `CONTRACT_VERSION` minor is raised. gix and gix-fs are removed, and ureq, rustls-platform-verifier, keyring, lsp-types, sha2, minisign-verify, zip, flate2 and tar are added (all pass the allow list of 07 §3.1). The MSRV stays 1.95.
+- **Reason**: Features that connect outside (git, language servers, HTTP) share decisions about trust, child processes and communication, so deciding them together in one version means less rework. Building the trust confirmation screen first lets git and LSP use the same entry point.
+- Options not chosen: Split v0.5 into two (Git and updates in v0.5, LSP and multiple cursors in v0.6). More releases, and the decisions on trust and child processes would span two versions. Include pull (conflict handling would need to be decided, and the version would grow).
+- **Addendum** (2026-12-20): The user checked it on real hardware and decided to release it as v0.5.0.
+
+## ADR-0069 Replace Git with the git on the PC
+
+**Confirmed** (2026-12-19. The user decided to replace it, and also confirmed the details as recommended). Revises ADR-0014's "Git operations are done with gix" and ADR-0056's "v0.4 uses only gix and does not call external git". Details are in 04 §10.6 and 05 §2.8.
+
+- **Decision (method)**: All Git operations are done with git commands on the PC. gix is dropped. git is resolved from PATH to an absolute path with `find_program` (06 §6.3). The location can be specified with the setting `git.path` (user settings only). git older than 2.30 is "unsupported" (draft).
+- **Decision (when there is no git)**: If git is not found, the status display shows `git:unsupported`, Git commands are shown dimmed, and choosing one reports "git was not found". Tree marks and changed lines are not shown. Other features work as usual.
+- **Decision (trust)**: git is not run in untrusted folders (NFR-302, NFR-307). v0.4 showed changed lines and marks without trust, but from v0.5 they require trust, because git may run external commands from repository settings (fsmonitor, filters, hooks, etc.). When a folder of a Git repository is opened, the confirmation screen (ADR-0068) is shown.
+- **Decision (commit hooks)**: In trusted folders, hooks run as with ordinary git. A command that skips hooks, `git.commit_no_verify`, is also added (no default key). If a hook fails, no commit is made and the hook's output is reported. The guide line of the commit document changes to "hooks will run". Signing (`commit.gpgsign`) also follows the git settings (v0.4 refused it).
+- **Decision (no input from the terminal)**: git is not allowed to ask anything from the terminal (`GIT_TERMINAL_PROMPT=0`; the child is detached from the terminal). Credentials come from git's settings (Git Credential Manager, ssh-agent, etc.) or from GitHub sign-in (ADR-0071). If asking is needed and fails, guidance on how to set it up is shown.
+- **Decision (what stays the same)**: v0.4's screens, commands, keys, how changed lines are shown, the change list, hunk-level staging and the commit document do not change.
+- **Impact**: Line break conversion, filters (Git LFS, etc.), credentials and settings behave exactly as with ordinary git. The exe becomes smaller and builds faster. Each git launch takes tens of ms on Windows. For changed lines, the base for comparison is read from git once per document and compared locally while editing, so typing speed is not affected.
+- **Reason**: The user's decision. gix does not support push, and with line break conversion and filters it sometimes looked different from outside git (04 §10.4).
+- Options not chosen: Keep gix and use external git only for push and fetch (discrepancies between two implementations would remain). In untrusted folders, run read-only operations with dangerous settings turned off (the risk of forgetting to turn something off remains; can be added in a later version if the user wants).
+
+## ADR-0070 Checking for and installing updates
+
+**Confirmed** (2026-12-19. The user decided to include it in v0.5 and also confirmed the details as recommended). Revises NFR-305's "no automatic updates". Details are in 06 §6.9.
+
+- **Decision (how it starts)**: The command `app.check_update` (the "Help" menu and the palette), and `evoeditor --update` from the terminal. By default it does not check at startup. With the setting `update.check_on_start = true`, it checks in the background at startup (at most once a day) and only reports in the status display that a new version exists.
+- **Decision (how it checks)**: Compare the version of the latest release of hiromimie/evoeditor on GitHub (excluding drafts and pre-releases) with the current version. Only when it is newer, show the version and the headings of the release notes and ask whether to update. It never goes back to an older version.
+- **Decision (for safety)**: Download the distribution for that OS (zip on Windows, tar.gz on Linux) and SHA256SUMS, and match the hashes. In addition, verify the signature of SHA256SUMS (`SHA256SUMS.minisig`) with the public key embedded in the exe (draft). If either does not match, nothing is changed. The signature is added on the PC with minisign when publishing. The secret key never leaves the PC.
+- **Decision (replacement)**: Write the new exe in the same folder as the exe as `evoeditor.exe.new`, rename the current exe to `evoeditor.exe.old`, then make the new exe `evoeditor.exe`. If something fails midway, restore the original. `.old` is deleted at the next start. On Linux, replacement is done by renaming. Accompanying files in the distribution, such as LICENSE, are also replaced. `evoeditor-config\` next to the exe is not touched. When the folder cannot be written (such as when installed by a Linux package), nothing is done and the release page is suggested.
+- **Decision (after replacement)**: The running editor continues with the previous version. It reports "The new version will be used from the next start". It does not restart automatically (because of unsaved documents).
+- **Decision (communication)**: Communication happens only when the user chooses the check command (or enables the startup check in the settings) (NFR-301). Proxies follow environment variables and Windows system settings.
+- **Reason**: For the portable edition (ADR-0041), downloading the zip and replacing it by hand takes effort. It should be possible to replace it safely while keeping the settings next to the exe. SHA256SUMS is in the same release, so it can detect corruption during download but not a replaced release itself. Adding a signature also detects that.
+- Options not chosen: Check at every start by default (unrequested communication). Download in the background and silently replace at the next start (it would change without the user knowing). Verify with SHA256SUMS only (if the user wants, the signature may be dropped).
+
+## ADR-0071 GitHub sign-in and HTTP communication
+
+**Confirmed** (2026-12-19; decided by the user as recommended). Decides the details of ADR-0014's GitHub communication and sign-in, and closes OQ-18. Details are in 06 §6.8 and §6.10.
+
+- **Decision (root certificates, OQ-18)**: Use the OS certificate store (rustls-platform-verifier). webpki-roots (CDLA-Permissive-2.0) is not included. In environments where a company proxy uses its own certificate, it works if the OS trusts it. The cryptography implementation is ring (aws-lc-rs needs a C build).
+- **Decision (HTTP entry point)**: An HTTP entry point is built in evo-platform with ureq and rustls. Used by the GitHub API, sign-in and updates. Communication by git and language servers is done by those programs themselves.
+- **Decision (sign-in)**: `github.sign_in` starts the OAuth device flow and shows the code and `https://github.com/login/device`. When the user authorizes it in the browser, the token is saved in the OS credential store (Credential Manager on Windows, Secret Service on Linux). Without Secret Service, it is not saved and is kept only during that run. `github.sign_out` deletes it. The scope is `repo` (needed to push to private repositories).
+- **Decision (how the token is used)**: In v0.5, it is passed for HTTPS push and fetch to github.com as the last candidate of git's credential mechanism (evoeditor itself is added to `credential.helper` and answers only when git asks). If git's settings have other credentials (Git Credential Manager, etc.), those are used first. It is not embedded in remote URLs (ADR-0040). PR and Issue screens (paid edition) use this token in a later version.
+- **Decision (registration)**: Register a GitHub OAuth app under hiromimie (with device flow enabled) and embed the client ID in the exe (device flow does not use the client secret). The user does the registration.
+- **Reason**: The OS certificate store avoids adding exceptions to the allow list and works in company environments. Passing the token through git's credential mechanism leaves it in neither URLs nor files.
+- Options not chosen: Add webpki-roots as an exception to the allow list. Use a GitHub App (installing the app per repository takes effort). Defer sign-in to a later version (the user decided to include it in v0.5).
+
+## ADR-0072 v0.5.1 rework (speed and memory)
+
+**Confirmed** (2026-12-20; the user decided the scope). After publishing v0.5.0, the code added in v0.5 was reviewed, and speed and memory were measured. Everyday operations were all within targets. However, with very many cursors (the limit of 10,000), it took about 76ms from typing one character to the screen, exceeding NFR-202's 16ms. Even just building an unchanged screen took 18.5ms. So the following six are fixed and released as v0.5.1.
+
+- **Decision (scope)**: Behavior as seen by users does not change. Settings, keys, screens, file formats and boundary types (`CONTRACT_VERSION`) do not change either.
+  1. The processing that shifts positions after a change (selections, search matches, diagnostics, Git changed lines, syntax colors) is gathered into one entry point in evo-text. Sorted positions are mapped in one forward pass (04 §1.3).
+  2. Display line decorations (selections, search matches, diagnostics, syntax colors, intra-line differences) are computed in order, limited to the range of the display line. Not all selections or diagnostics are scanned for each grapheme (the content of the display model in 05 §2.2 does not change).
+  3. Measurement (`measure`) is brought up to date with v0.5. The folder and Git scenes open after trusting, and report failure if cut off. Scenes with 10,000 cursors and with a running language server (a fake for testing) are added (09 §5).
+  4. A size limit is added to the recent changes (64 entries) that a document keeps for mapping positions (04 §1.4).
+  5. How setting keys are read (type, value range, where they can be written) is gathered into one table (06 §6.4).
+  6. The order in which key contexts are resolved is gathered into one place (05 §3.5).
+- **Decision (version handling)**: Released as a patch (addendum to ADR-0047). The release notes say "internal rework; behavior does not change. Faster with very many cursors".
+- **Reason**: The same mapping existed separately in six places, five of which cost (number of things to map) × (number of changes). Gathering them into one reduces duplication and also improves speed. If the measurement scenes stay broken in v0.5, the effect of the rework cannot be checked.
+- Options not chosen: Only the four about speed and memory (the settings table and key contexts help when adding features next, so they were included). Not building the screen when nothing needs drawing, not holding each terminal cell as a string, splitting jobs.rs (small effect now; when building the GUI or adding the next large feature). Changing the type of syntax color names (would touch boundary types).
+- **Details**: Written as **Proposed** in 04 §1.3, §1.4, 05 §3.5, 06 §6.4 and 09 §5. Confirmed after the user checks them after implementation.
+- **Addendum** (2026-12-20): The user checked it on real hardware and decided to release it as v0.5.1.
+- **Addendum** (2026-12-20, user instruction): The details (04 §1.3, §1.4, 05 §3.5, 06 §6.4, 09 §5) were confirmed.
+
+## ADR-0073 Make the README and docs Japanese and English
+
+**Confirmed** (2026-12-20; the user chose the recommended option. The user's request: make README, CONTRIBUTING and SECURITY primarily English, available in both Japanese and English, and make docs/ available in both Japanese and English too).
+
+- **Decision (the three entry documents)**: `README.md`, `CONTRIBUTING.md` and `SECURITY.md` are written in English. Japanese is placed in `README.ja.md`, `CONTRIBUTING.ja.md` and `SECURITY.ja.md`. Both have a link to the other language at the top (`English | 日本語`). GitHub shows the English side (the original names).
+- **Decision (docs)**: The Japanese `docs/*.md` remain authoritative, and English translations are placed in `docs/en/` with the same file names. Each English document says at the top "This is a translation of the Japanese version; if they differ, the Japanese is correct". ADR numbers, section numbers (§), requirement numbers (FR-, NFR-) and OQ numbers are the same as the Japanese version. The location of the Japanese documents does not change (code tests read `docs/06-platform.md`, and code comments refer to documents and section numbers).
+- **Decision (how they are kept)**: A PR that changes the Japanese docs also fixes the English translation in the same PR. The three entry documents are also fixed in English and Japanese in the same PR. Release notes stay as before and are not covered by this ADR.
+- **Decision (order of work)**: In one PR, committed in four stages.
+  1. This ADR, the three entry documents, and the English version of `docs/README.md` (`docs/en/README.md`).
+  2. English versions of 01, 02, 07, 08, 09 and manual-checks (documents for understanding the whole).
+  3. English versions of 04, 05 and 06 (design details).
+  4. English version of 03 (all ADRs).
+- **Addendum to ADR-0042**: `README.ja.md`, `CONTRIBUTING.ja.md`, `SECURITY.ja.md` and `docs/en/` are added to what goes in the repository.
+- **Reason**: As a public repository, an English entry suits people visiting for the first time. The docs are decided and written by the author in Japanese (ADR-0017), and making English authoritative would put every decision through translation. Placing the translations in a separate folder does not break links to the Japanese documents or references from code.
+- Options not chosen: Write both languages in one file (docs are long and would be hard to read). Split into `docs/ja/` and `docs/en/` (current links and test references would break). Make English authoritative for docs (decisions would be slower). Translate only some docs (01, 02, etc.) (the user asked for all of docs).
+- **Details (Proposed)**: `TRADEMARKS.md` is not covered this time and stays Japanese. English translations are written in plain short sentences, like the Japanese. The entry documents say that issues, pull requests and vulnerability reports are accepted in English or Japanese.
+
+## Open questions
+
+| Number | Subject | Related documents |
+|---|---|---|
+| ~~OQ-01~~ | TUI parts → confirmed in ADR-0019 | 02 |
+| ~~OQ-02~~ | Scope of v0.1 → confirmed in ADR-0020 | 01 |
+| ~~OQ-03~~ | Speed targets → confirmed in ADR-0026 (2026-12-17, confirmed without changing values after measurement) | 01 |
+| ~~OQ-04~~ | Line-breaking rules for wrapping → confirmed in ADR-0052 (push out only, no hanging, can be turned off in settings) | 01 |
+| OQ-05 | Check GPUI's stability, Windows IME and accessibility in a prototype (after v0.1, before starting the paid edition. ADR-0048) | 02, 08 |
+| ~~OQ-06~~ | Copyright holder notation → confirmed in ADR-0021 | — |
+| OQ-07 | In which version to support macOS | 01 |
+| ~~OQ-08~~ | Undo history → confirmed in ADR-0023 (linear in v0.1) | 04 |
+| ~~OQ-09~~ | Swap format → confirmed in ADR-0027 (whole text) | 04 |
+| ~~OQ-10~~ | Default line break for new files → confirmed in ADR-0022 (CRLF) | 04 |
+| ~~OQ-11~~ | Editing while loading large files → confirmed in ADR-0051 (v0.1 stays read-only; decided again from v0.2 based on user feedback) | 04 |
+| ~~OQ-12~~ | How LayoutQuery is passed → confirmed in ADR-0028 (argument) | 05 |
+| ~~OQ-13~~ | Theme format → confirmed in ADR-0054 (TOML, name hierarchy, `inherits`) | 05 |
+| ~~OQ-14~~ | Windows 10 → confirmed in ADR-0024 (best effort) | 06 |
+| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed; decided again when the installer edition is released) | 06 |
+| ~~OQ-16~~ | Legacy console → confirmed in ADR-0025 (not supported) | 06 |
+| ~~OQ-17~~ | Vulnerability reporting channel → confirmed in ADR-0051 (GitHub private vulnerability reporting) | 07 |
+| ~~OQ-18~~ | rustls root certificates → decided in ADR-0071 to use the OS certificate store (rustls-platform-verifier) | 02, 07 |
+| OQ-19 | Tool for building the installer (WiX, Inno Setup, cargo-dist, etc.) (ADR-0038). On hold while the installer edition is on hold (ADR-0041) | 06 |
+| OQ-20 | Settings locations and portable handling on Linux and macOS (ADR-0038. Linux confirmed in ADR-0054: XDG by default, portable if `evoeditor-config/` is next to it) | 01, 06 |
+| OQ-21 | How to split AI integration and external operation features between the free and paid editions (on hold until implementation. ADR-0043) | 01, 02 |

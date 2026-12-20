@@ -1,0 +1,705 @@
+# 04. Detailed design of the core (text, undo / redo, loading, saving, startup)
+
+[English](04-core-design.md) | [日本語](../04-core-design.md)
+
+> This is an English translation of the Japanese document [../04-core-design.md](../04-core-design.md). If the two differ, the Japanese version is correct (ADR-0073).
+
+This document defines the central parts of v0.1 (ADR-0020): how text is held, editing and undo / redo, loading and saving, recovery from crashes, and startup and exit. The top priority is that no failure breaks the original file, and that the content is never changed silently when saving is not possible (NFR-1xx).
+
+Status legend: **Confirmed** / **Proposed** / **Not started**. Items in this document are **Proposed** unless stated otherwise. Items decided in an ADR are marked "Confirmed" with the ADR as grounds. Values to be measured and reviewed with the M1 prototype are marked "(review at M1)".
+
+## 1. How text is held (evo-text)
+
+### 1.1 Text
+
+| Item | Design |
+|---|---|
+| Container | A ropey 1.6 rope, wrapped in the evo-text type `Text`; ropey's types are not exposed (in preparation for a switch to 2.0) |
+| Internal encoding | UTF-8. The approach of keeping the original encoding is not taken (confirmed, ADR-0039) |
+| Line endings | **Not normalized**. Files with a mix of CRLF, LF and CR are kept as the bytes read. Line splitting uses ropey's `cr_lines` to treat CRLF as one line ending. ropey's default feature `unicode_lines` also counts U+000B, U+000C, U+0085, U+2028 and U+2029 as line endings, so it is turned off; only CR, LF and CRLF are line endings (05 §4.4) |
+| Line endings for new input | Use the most common line ending in the file. For new files it is set in the settings; the default is CRLF on Windows and LF on other OSes (ADR-0022, ADR-0066). The rules for files without line endings and for ties are in §8.5 (confirmed, ADR-0036) |
+| Final newline | Whether there is one is recorded, and saving never adds or removes it on its own |
+
+Line endings are not normalized so that the bytes of lines that were not edited always match before and after saving. This also keeps untouched lines from looking changed when taking in differences (FR-503) and in Git diffs.
+
+### 1.2 Positions
+
+| Kind | Use |
+|---|---|
+| Byte position (UTF-8) | The internal source of truth. Always on a character boundary |
+| Character position | Exchange with ropey |
+| Line and column (columns counted in graphemes) | Display to the user, jumps |
+| UTF-16 position | Exchange with LSP |
+| Display column | Computed by evo-layout with the measurement trait. The core does not hold it |
+
+The cursor is always on a grapheme boundary. It is never placed in the middle of combining characters, variation selectors or emoji ZWJ sequences.
+
+### 1.3 Change sets
+
+Every edit is expressed as a change set (`ChangeSet`). A change set is a sequence of "retain / delete / insert" operations, and supports the following.
+
+- Composition: combining consecutive changes into one (an undo group, replace all)
+- Inversion: making the change set that reverses it, for undo
+- Position mapping: moving positions of selections, search results, diagnostics and diffs to after the change
+  - **Confirmed** (v0.5.1, ADR-0072). When mapping many positions (selections, search matches, diagnostics, Git changed lines, syntax colors), use a single entry point in evo-text. The entry point maps positions sorted from the front by walking them once together with the change's sequence of operations. The cost is proportional to "number of positions + number of operations". Unsorted positions are sorted before mapping. The result is the same as mapping them one by one (checked by property tests). Mapping a single position may use the existing function as before
+
+A change set carries its origin (user, AI, external agent, LSP, external file change). It is used for undo grouping, marking ranges changed by AI, and recording operations. v0.1 uses only user and external file change, but the type has it from the start (ADR-0043). Commands also carry an origin and a caller (key, palette, external, extension) (ADR-0045, 05 §3.1). The ID and type of `edit.apply`, the command that applies a change set from outside (it receives a change set and the version number it was based on, and refuses if the version is old), are reserved in v0.1 (ADR-0045).
+
+### 1.4 Documents, views, version numbers, text snapshots
+
+**Confirmed** (ADR-0035).
+
+| Item | Design |
+|---|---|
+| Documents and views | `Document` (text, undo, save state, version number) and `View` (selection, scroll anchor, sticky column) are separated and each held by ID. When the same document is shown split, each view can have its own cursor. Undo is per document |
+| Version number | A document has a monotonically increasing version number. It goes up by one on every edit that changes the text (undo / redo also raise it as edits; the number is never turned back) |
+| Text snapshot | Jobs that read the text (save, swap, search, diff, and so on) receive, as an immutable snapshot of the text, **ropey's O(1) clone** (sharing the tree; `Text`'s clone) and its version number. No full copy of the text is made (ADR-0039) |
+| Job results | Returned with the version number they were based on. If it is older than the current version number, the core maps positions through the change sets in between, or discards the result. Which one is decided per kind of job (§5, §6, §7) |
+| Document role | **Proposed** (v0.4.1, ADR-0057). Special tabs are expressed with a single type for the document's "role". There are six roles: normal, diff view, project-wide search results, Git change list, commit message, and index content (the right side of the diff between HEAD and the index). Data for each role (kinds of diff lines, destinations of results, and so on) is held in the role. The titles of special tabs are held in one field regardless of role. Tabs added in v0.5 (LSP diagnostics, reference results, and so on) are also expressed by adding roles |
+| Recent changes | **Confirmed** (v0.5.1, ADR-0072). A document keeps recent change sets in order to map the positions of results from background jobs (highlighting, language servers, and so on). Up to 64 entries, and up to 16 MB in total size (the sum of inserted and deleted strings). When either is exceeded, the oldest are discarded. However, the last one is always kept. Results that cannot be mapped because entries are missing are discarded and computed again (as before) |
+| Document events | **Proposed** (v0.4.1, ADR-0057). There is one function for each of four moments: the document finished loading, the text changed, it was saved, it was closed. Each calls the features (search matches, re-comparison in diff views, Git changed lines and status, swap, syntax highlighting, long-line markers). Generic processing such as open, save and edit calls these four instead of calling each feature directly. The v0.5 LSP notifications (opened, changed, saved, closed) are also called from here |
+
+### 1.5 How paths are compared (v0.4.1)
+
+**Proposed** (ADR-0057).
+
+- When the Core compares paths, it uses only the functions of one module: whether they are the same, whether one is under the other (including the same), and the relative form.
+- On Windows, comparison ignores case; on other OSes, paths are compared as they are. Both compare by component (folder name) (`C:\a\b` is not above `C:\a\bc`).
+- The strict check of whether two paths are the same file (volume and file ID. 06 §3.1) is done by evo-app and evo-platform as before.
+- Paths are normalized when opening, so everyday behavior does not change. Paths that differ only in case are also treated as under the same folder (the same treatment as the trust check in 06 §6.6).
+- In v0.5, conversion to and from LSP file URIs is added to this module.
+- Paths that are entered (input fields, command arguments, the saved session and trust list) are made usable with the functions of the same module (decided in the v0.5 implementation). On Windows, a bare `E:` is taken as `E:\`, and `E:foo` (relative to the drive's current folder) as `E:\foo` (the editor does not rely on the process's working folder). Other relative paths are taken from the tree root or the current document's folder. `.` and `..` are collapsed textually. Sessions and trust lists that an earlier version wrote in the `E:foo` form are also fixed when read.
+
+## 2. Selection and cursor
+
+- Selections are held as a list of `Range { anchor, head }` and the number of the primary selection. Overlapping ranges are merged automatically. Selections are held by the view (`View`) (§1.4).
+- The display column kept during vertical movement (sticky column) is held by the core as view state. However, the value is an opaque value in measurement units, and its computation and interpretation are done by `LayoutQuery` (evo-layout) (ADR-0006, [05-ui-boundary.md](05-ui-boundary.md) §2).
+- The IME's uncommitted text is not put into the text. It is inserted as one edit when committed (FR-304).
+
+### 2.1 Go to line and line operations (v0.4.5)
+
+**Confirmed** (ADR-0062).
+
+- **Target lines**: if there is a selection, all lines the selection covers. However, if the selection ends at the start of a line (column 0), that line is not included. Without a selection, the cursor's line.
+- **Go to line** (`cursor.goto_line`): accepts `line` or `line:column` (counted from 1; columns counted in graphemes). If larger than the last line, go to the last line; if the column is larger than the line length, go to the end of the line. The selection is removed. If the line is off screen, show it in the middle of the screen. 0, negative numbers and non-numbers are reported without closing the input field.
+- **Toggle comment** (`edit.toggle_comment`):
+  - The marker is decided by the language (04 §9.1). `//` for Rust, C, C++, C#, JavaScript, TypeScript, TSX. `#` for Python, YAML, TOML, Bash, PowerShell. CSS, which has no line comments, uses `/* */`, and HTML, XML and Markdown use `<!-- -->`, wrapping each line. JSON and documents without a language (plain text): do nothing and report it.
+  - If all non-empty target lines start (after indentation) with the marker, remove it. One space right after the marker is also removed. Otherwise, insert the marker and one space at the smallest indentation column of the non-empty lines. Nothing is inserted on empty lines.
+  - Selections and cursors are shifted to point at the same characters.
+- **Duplicate lines** (`edit.duplicate_lines_down`, `edit.duplicate_lines_up`): insert a copy of the target lines right below (for `up`, insert it right above and push the original down). Selections and cursors go to the copy for `down`, and stay in the original position (on the copy inserted above) for `up`. If the last line has no line ending, the document's line ending (§8.5) is added before inserting.
+- **Move lines** (`edit.move_lines_up`, `edit.move_lines_down`): swap the block of target lines with the one line above or below. Selections and cursors move with them. Nothing happens at the start of the document (`up`) or the end (`down`). When the last line has no line ending, the presence or absence of the line ending stays at the end of the document (the moved lines' line endings do not disappear or multiply).
+- **Common**: each makes one operation one transaction (§3), undoable with one undo. Repeated line moves are not merged; each is undone once. Not done in read-only documents or documents being loaded, and reported (the enabling condition is `editable`. 05 §3.2.2). Can also be used in the diff view on the editable side.
+
+### 2.2 Multiple cursors and multiple selections (v0.5)
+
+**Confirmed** (ADR-0068, FR-103). Selections are already held as a list of ranges and a primary selection (§2). v0.5 lets the user add to them.
+
+- **Adding**:
+  - `selection.add_next_match` (Ctrl+D): if the primary selection is empty, select the word at the cursor. Otherwise, add the next match of the same string as the primary selection (case-sensitive) to the selections and make it primary. After reaching the end, continue from the beginning.
+  - `selection.select_all_matches` (Ctrl+Shift+L): select all matches of the same string as the primary selection.
+  - `cursor.add_above`, `cursor.add_below` (Ctrl+Alt+↑↓): add one on the line above or below the primary cursor, at the same display column.
+  - Alt+click: add a cursor at that position. If there is already a cursor there, remove it.
+- **Going back**: Esc (`view.cancel`) leaves only the primary cursor. Pressing it again clears the selection and highlights as before.
+- **Editing**: typing, deleting, pasting, IME commit, indentation, toggling comments, duplicating and moving lines, and full-width/half-width conversion apply to all selections. One operation is one transaction, undone with one undo. Undo and redo also restore the list of selections. Overlapping ranges are merged as before. Line operations are done once on the combined range of lines the selections cover.
+- **Pasting**: if the number of lines in the clipboard equals the number of cursors, distribute one line to each. Otherwise, insert the whole at each cursor. Copy and cut join the selected strings with the document's line ending.
+- **Things that apply only to the primary selection**: the start of search and replace, go to line, LSP operations such as go to definition, and completion (committing a completion inserts the same characters at all cursors).
+- **Limit**: up to 10,000. Beyond that, do not add and report it.
+- **Screen**: non-primary cursors are drawn with the style `ui.cursor.secondary`. The status bar shows the number of cursors in the form "3 places" (when there are two or more). The terminal cursor is placed at the primary cursor.
+- **Tests**: before implementation, add property tests of Core editing (proptest: for any list of selections and edits, undo returns the original text and selections, ranges do not overlap, and the primary selection is in the list).
+
+## 3. Undo / redo
+
+| Item | Design |
+|---|---|
+| Unit | Transaction = change set + selections before and after the edit (those of the view that was edited) + time. History is per document (ADR-0035) |
+| Structure | v0.1 has a linear history (confirmed, ADR-0023). If you edit after undoing, the redo part is discarded. Whether to make it a tree is reconsidered from v0.2 |
+| Grouping | Consecutive typing is broken by a pause of 1 second, moving the cursor, or typing a space or line ending. An IME commit is one unit. A paste is one unit. Replace all is one unit (§7) |
+| Relation to saving | Record the history number at the time of saving. When undo / redo returns to that number, the document becomes "unmodified" again. Undo works across saves (FR-102). If the saved point is on the redo side discarded by a new edit, or on the old side discarded by the limits, the document never returns to "unmodified" afterwards. Even if editing continues during a save job, what is recorded is the history position that corresponds to the saved version, so the modified state does not drift (step 10 of §5.1, ADR-0044) |
+| Reloading | Reloading external changes is also one transaction and can be undone. The change set is made from the **minimal line-level diff** (evo-diff) between the current text and the reloaded text. It is not a change set that deletes everything and inserts it again. Selections, search results and undo positions on untouched lines do not shift, and the undo record stays small (confirmed, ADR-0040) |
+| Memory | Only change sets are kept; no full copies of the text are made. Limits on count and bytes (the sum of inserted and deleted strings held by change sets) are set in the settings (the "undo limits" of ADR-0036), and when either is exceeded, **the oldest history is discarded** (confirmed, ADR-0039). However, even beyond the limits, **the last operation is always kept** (so that undo is still possible right after a large paste. Confirmed, ADR-0044). The proposed default limits are 10,000 entries and 64 MB (review at M1) |
+| Persistence | Undo is not saved across sessions in v0.1 |
+
+## 4. Loading
+
+**Confirmed** (ADR-0032). Loading a file is done by a job, and the result is returned to the core as an event (the core has no I/O). mmap is not used (NFR-107).
+
+### 4.1 Procedure
+
+1. Open the file. The share mode allows read, write and delete (06 §3.2). From the opened handle, record the modification time, size and file ID (the comparison values in §5.1).
+2. Read the first part (64 KB; the whole file if it is smaller) and detect the encoding (§4.2). If it is judged not to be text, stop opening and ask the user (§4.3).
+3. Read the rest **in chunks (1–4 MB)**. For each chunk, do the following.
+   - Convert to UTF-8 with encoding_rs's Decoder, and append to ropey's `RopeBuilder`.
+   - **Round-trip check**: convert the converted string back to the original encoding and compare it with the original bytes. Characters split at chunk boundaries, and intermediate state of stateful encodings (ISO-2022-JP), are carried over to the next chunk and compared there.
+   - Compute the hash (xxh3) of the original bytes as a stream.
+   - Get the size and modification time from the handle and compare them with the record (§4.4).
+   - Discard the original bytes of each chunk once read. Neither the original bytes nor a copy of the whole text is kept (ADR-0039).
+4. When reading is done, finalize the result of the round-trip check. If it did not match (bytes that cannot be converted, characters that do not round-trip), open read-only and show the reason and the first position (NFR-104).
+5. Record information from opening: encoding, whether there is a BOM, breakdown of line endings, whether there is a final newline, modification time, size, file ID, content hash (xxh3), and how confident detection was (§4.2).
+6. Report to the core that loading is done. Only now do saving and swap become possible (§4.4).
+
+- The aim is to show the first screen once the first chunk has been read (NFR-203). RopeBuilder does not hand over the text until reading is done, so the first screen is built from the first chunk by a path separate from assembling the text. In v0.1 the document is read-only until loading finishes (ADR-0046, ADR-0051). Editing while loading is decided in v0.2 or later. Progress is shown while the rest is read.
+- encoding_rs's encoders do not output UTF-16 (per the WHATWG specification they output UTF-8), so encoding to UTF-16 (for the round-trip check and saving) is implemented in evo-encoding.
+- Shift_JIS is handled per the WHATWG definition (equivalent to Windows-31J). Some characters such as "〜" map differently from other implementations, so the round-trip check also serves to detect them.
+- The "file size" used as the basis for memory targets is the size after conversion to UTF-8 (ADR-0032, ADR-0039).
+
+### 4.2 Encoding detection
+
+**Confirmed** (ADR-0032). Looking at the first 64 KB, decide in the following order. Once a stage decides, later stages are not consulted.
+
+| Order | Stage | How it is decided |
+|---|---|---|
+| 0 | User's choice | If specified with `--encoding` (§8.1) or "Reopen with another encoding" (§4.5), use it without detection |
+| 1 | BOM | If there is a UTF-8, UTF-16LE or UTF-16BE BOM, use that |
+| 2 | UTF-16 without BOM | Guess from the pattern of NULs. Looking in 2-byte units, if NULs are concentrated at either even or odd positions (proposal: 20% or more NULs at one position and less than 1% at the other. Review at M1), it is UTF-16, and the side of the concentration decides LE or BE |
+| 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8) |
+| 4 | chardetng | Detect from the first part. If it returns an encoding other than the Japanese ones (Shift_JIS, EUC-JP, ISO-2022-JP), ask the user whether to open with that encoding |
+
+- A character cut off at the end of the first 64 KB is not considered invalid in the UTF-8 check.
+- If the beginning is valid UTF-8 but invalid bytes appear in a later chunk, they are detected by the round-trip check and the file is opened read-only (step 4 of §4.1). In this case, "Reopen with another encoding" is suggested.
+- **When confidence is low**, a warning is shown in the status bar after opening, guiding the user to "Reopen with another encoding". Confidence is low in three cases: chardetng returned no confidence, chardetng returned a non-Japanese encoding and the user chose to open it, or stage 2 guessed UTF-16. chardetng does not return a degree of confidence, so v0.1 treats "guessed a Japanese encoding, but fewer than 32 non-ASCII bytes in the bytes used for detection" as "no confidence" (proposal; check with local files and review).
+- For UTF-16 without BOM with almost no ASCII (text written only in Japanese, for example), stage 2 cannot tell. The user specifies it with `--encoding` or by reopening.
+
+### 4.3 Conditions for judging a file not to be text
+
+**Confirmed** (ADR-0032). If all of the following hold, the file is judged not to be text (binary).
+
+- The first 64 KB (the whole file if smaller) has at least a certain ratio of NUL bytes (proposal: 1% or more. Review at M1).
+- It is not guessed to be UTF-16 at stage 2 of §4.2 (not a UTF-16 pattern either).
+- There is no BOM, and the user has not specified an encoding.
+
+If judged not to be text, the user chooses between "Don't open" and "Open as text". When opened as text, control characters such as NUL are shown as virtual text in the form `<U+0000>` and never sent to the terminal as they are (ADR-0031, 05 §4).
+
+### 4.4 Restrictions while loading
+
+**Confirmed** (ADR-0032).
+
+| Item | Handling |
+|---|---|
+| Save, save as, swap | **Forbidden** until loading and the round-trip check finish. This prevents accidentally overwriting and truncating the original file with partial content. The save command reports the reason and does nothing |
+| External changes while loading | For each chunk, get the size and modification time from the handle and compare with the record from opening. If either changed, **cancel loading** and suggest reloading. A cancelled document stays in a state where it can be neither saved nor swapped |
+| Cancelling a load | The user can cancel loading. A cancelled document is closed |
+| Editing while loading | In v0.1, read-only until loading finishes (ADR-0046, ADR-0051). Editing while loading is decided from v0.2 based on user feedback |
+
+### 4.5 Two operations that change the encoding
+
+**Confirmed** (ADR-0032). The following two are separate commands (FR-302).
+
+| Operation | What it does | Text |
+|---|---|---|
+| Reopen with another encoding | Read the original file's bytes again with the specified encoding (redo the procedure in §4.1) | Replaced by the reread content. If there are unsaved edits, first confirm "Discard edits and reopen / Cancel" |
+| Change the save encoding | Keep the current text as it is, and change the encoding (and BOM) used for the next save | Unchanged. Characters that cannot be represented are detected when saving (step 2 of §5.1) |
+
+Reopening discards the undo history (the reread text is treated as a different document).
+
+### 4.6 Files and lines over the limits
+
+**Confirmed** (ADR-0033). The NFR-205 limits are 10 MB per file and 100,000 bytes per line (review at M1; the same treatment as ADR-0026). Sizes are counted after conversion to UTF-8.
+
+| Item | Handling in v0.1 |
+|---|---|
+| Notice | When a file over the limit, or a file containing a line over the limit, is opened, report it once in the status bar. Opening itself is not stopped |
+| Decorations | Reduced. Lines over the limit get only the selection, cursor, search matches and control character marks (ADR-0031) |
+| Wrap calculation | Limited to the visible range. For very long lines, calculation starts partway from evo-layout's markers (pairs of display line number and byte position at fixed byte intervals). The view model handles part of a logical line (a byte range), and the scroll anchor can hold a position within a line |
+| Swap | Lengthen the write interval (proposal: 30 seconds. Review at M1). Writing on failure is not guaranteed (ADR-0030, §6) |
+| Parsing and LSP | Not in v0.1. Stopped from v0.2 |
+
+A 1 GB file (NFR-203) is also opened with this handling.
+
+## 5. Saving
+
+**Confirmed** (ADR-0029). The core only issues a request for a save job (a service effect, ADR-0035), and evo-app runs it. The job receives ropey's O(1) clone of the text and the version number (§1.4).
+
+The save procedure is placed in evo-app as an OS-independent procedure combining the basic operations of evo-platform's `FileSystem` (creating a temporary file, writing, flushing, replacing, metadata) with evo-encoding's encoding (06 §2). evo-platform maps Win32 error codes to kinds of replacement failure before returning them to the procedure. This lets the fake file system inject failures per error code (09 §2.3). Writing the settings file uses the same procedure (ADR-0038). However, settings and swap use the version that does not ask the user (§5.5, ADR-0044). **Only one save job runs per document**, and a second request waits until the previous job finishes (confirmed, ADR-0044).
+
+### 5.1 Procedure (Windows)
+
+1. **Check that saving is possible**: loading and the round-trip check have finished (§4.4). Documents opened read-only cannot be saved.
+2. **Write to a temporary file while encoding**: create a temporary file (`.<name>.evoeditor-<random>.tmp`) in the same folder, and write the text in chunks while encoding it with the encoding, BOM and line endings from opening (or as changed in §4.5). Compute the hash (xxh3) of the written bytes at the same time. If a character that cannot be represented is found, delete the temporary file, stop, and return the position. The user chooses between moving to that position, saving in another encoding (such as UTF-8), and cancelling the save (NFR-104).
+3. **Flush**: `FlushFileBuffers` the temporary file.
+4. **Check for external changes**: open the original file by handle and compare the comparison values (table below) with the record. If they differ, do not overwrite; show a diff and let the user choose (NFR-106). If the original file has disappeared, that is also treated as an external change ("Loss of the original file" below).
+5. **Replace**: replace the original file with the temporary file using `ReplaceFileW`. **Always pass a backup name (`lpBackupFileName`)** (`.<name>.evoeditor-<random>.bak`, in the same folder). Without a backup name, a failure with `ERROR_UNABLE_TO_MOVE_REPLACEMENT` leaves the original file gone. `REPLACEFILE_WRITE_THROUGH` is not passed (Microsoft's documentation says it is "not supported"). On failure, follow the table in §5.3.
+6. **Check the old version**: compare the comparison values of the old version moved aside by the replacement (the backup) with the record from opening. If they differ, the file may have been changed externally after step 4 and that change overwritten. Tell the user so, **keep the old version without deleting it**, and show where it is.
+7. **Flush the result**: reopen the replaced file and `FlushFileBuffers` it (instead of `REPLACEFILE_WRITE_THROUGH`).
+8. **Cleanup**: if the old version matches the record, delete the backup. If it cannot be deleted, treat the save as successful and report where the backup remains.
+9. **Take the comparison values again**: take the modification time, size and file ID again from the written file. For the hash, use the value computed in step 2. Without this, the next save would wrongly judge "changed externally".
+10. **Return the result**: return the result to the core as an event, with the version number it was based on. The core records the "saved point" not by version number but by **position in the undo history** (§3, ADR-0044). If the document was edited during the save (the current version number is newer), it stays unsaved, based on the difference from the history position of the saved version. There is one save job per document, so results never arrive out of order.
+
+#### Values compared for external changes
+
+| Value | Reason |
+|---|---|
+| Modification time | Basic detection. FAT32 has only 2-second precision, so this alone is not enough |
+| Size | Cheap to compare |
+| File ID (volume serial number and `FileIdInfo`) | Another editor's atomic save (replacement) changes the ID even when content and time are close |
+| Hash (xxh3) | The final check when time precision is coarse. Computed by reading the original file only when the other three are all the same (if they differ, a change is already known). Taken only when checking documents on coarse-timestamp file systems (FAT and the like) and just before saving (step 4; on any file system). Not taken when returning to the screen (`Focus`) (ADR-0044) |
+
+- On file systems whose file IDs are not reliable (network drives and the like), IDs are not compared (ADR-0044).
+- Just before replacement (step 4), check once more through the handle. This is separate from the checks on opening and on gaining focus (`Focus` in 05 §3).
+- **The remaining gap**: a small gap remains between the check in step 4 and the replacement in step 5, in which another process could write. By comparing the old version in step 6 and keeping it, content is not lost. The gap itself is not removed (Windows has no way to check and replace in one operation).
+
+#### Loss of the original file
+
+If the original file does not exist when trying to save (step 4) or at replacement (`ERROR_FILE_NOT_FOUND`), it is treated as an external change and not as overwritten. The user is told "the original file was deleted or moved externally" and chooses from the following.
+
+- Create it new at the same path (move the temporary file to the original name with `MoveFileExW`, without replacement)
+- Save as
+- Cancel the save (delete the temporary file)
+
+#### What changes on replacement
+
+| Item | After replacement |
+|---|---|
+| Content | The new version |
+| Attributes, ACL, creation time | Kept (NFR-101) |
+| Alternate data streams (Zone.Identifier and so on) | Whether they are kept is checked on a real machine (06 §3.3) |
+| **Owner** | **Changes to the person who saved** |
+| **File ID** | **Changes** (becomes the temporary file's ID). Other programs that track the file by ID will see it as a different file |
+| Hard links | Broken. That is why files with hard links are not replaced (§5.2) |
+
+### 5.2 When replacement is not possible (direct write)
+
+In the following cases, replacement is not used; instead, **a backup is made first and then the original file is written directly** (NFR-102).
+
+- Places where `ReplaceFileW` fails, such as some network drives and WSL's DrvFs
+- Files with hard links (replacing breaks the links)
+
+The procedure is as follows (confirmed, ADR-0029).
+
+1. Encode the text once without writing, to check that there are no characters that cannot be represented (so the write is never stopped after it has started).
+2. Check for external changes (the same as step 4 of §5.1).
+3. Copy the original file to `.<name>.evoeditor-<random>.bak` on **the same volume** (the same folder), flush it, and check that its hash matches the record.
+4. Atomically write a **"saving" marker** to the per-PC location (`%LOCALAPPDATA%\evoeditor\`, ADR-0038). It contains the target path, the backup path, the hash of the backup (the old version) and the hash of the content to be written.
+5. Open the original file and write from the beginning **without truncating it first**. After writing, set the length with `SetEndOfFile` and `FlushFileBuffers`.
+6. Take the comparison values again (step 9 of §5.1). With this method, the owner and file ID do not change, and hard links are kept.
+7. Delete the backup, and finally delete the marker.
+
+If anything fails partway, show where the backup is (§5.3).
+
+**If the marker remains at the next start** (the process crashed or power was lost while writing), the following is done during startup (§8.2).
+
+| State of the target file | Handling |
+|---|---|
+| Its hash matches "the content that was to be written" | Writing had finished. Clean up the backup and the marker, and report it |
+| Otherwise (partly written, missing) | Show the diff against the backup, and let the user choose "Restore from backup / Keep it as it is (keep the backup) / Decide later (keep the marker)" |
+| No backup | Do not delete the marker; report the target path and that there is no backup |
+
+Symbolic links are written to their target. Read-only files are not written; this is reported and the user chooses whether to remove the attribute and save.
+
+### 5.3 How failures are reported
+
+**Confirmed** (ADR-0029). On failure, report accurately **what happened to the original file**. "The original file is unchanged" may only be said when the original file was never touched. For failures not in the tables, re-examine whether the original path, temporary file and backup actually exist, and never say "safe" by guessing.
+
+Failures in replacement (§5.1):
+
+| Stage / error code | Original file | Temporary file | Backup | Message (summary) | What happens next |
+|---|---|---|---|---|---|
+| Creating the temporary file (no permission, path too long, and so on) | Unchanged | Not created | None | Could not save. The original file is unchanged. Reason | Suggest save as |
+| Writing (`ERROR_DISK_FULL`, `ERROR_HANDLE_DISK_FULL`, and so on) | Unchanged | Deleted | None | Could not save (not enough free space, and so on). The original file is unchanged | Delete the temporary file, then report |
+| Flushing the temporary file | Unchanged | Deleted | None | Same as above | Same as above |
+| Sharing violation (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`) | Unchanged | Deleted | None | Could not save because another program is using it. The original file is unchanged | Retry a few times at short intervals (about 1 second in total), then report (06 §3.3) |
+| `ERROR_ACCESS_DENIED` | Unchanged | Deleted | None | No permission to write. The original file is unchanged | Suggest save as |
+| `ERROR_UNABLE_TO_REMOVE_REPLACED` | Unchanged (under its original name) | Remains under its own name → deleted | Not created | Could not replace the original file. The original file is unchanged | Retry as for a sharing violation, then report |
+| `ERROR_UNABLE_TO_MOVE_REPLACEMENT` (a backup name is passed, so both keep their names) | Unchanged | Remains under its own name → deleted | Not created | Same as above | Same as above |
+| `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` | **Moved to the backup name** (not at the original path) | Remains under its own name (the new content, having inherited the original's attributes and streams) | The original file itself | (If restored) Could not save. The original file was moved back to its place. (If not) The original file is at <backup path>, and the new content is at <temporary file path> | Move the backup back to the original path with `MoveFileExW`. If that fails, delete neither |
+| `ERROR_FILE_NOT_FOUND` (no original file) | Missing (deleted externally) | Remains | Not created | The original file was deleted or moved externally | "Loss of the original file" in §5.1 |
+| Flushing after replacement (step 7) | Replaced with the new content | None | Kept | Saved, but writing to disk could not be confirmed. The old version is at <backup path> | Do not delete the backup |
+| Old version differs from the record (step 6) | Replaced with the new content | None | Kept | Saved, but content changed externally just before may have been overwritten. The old version is at <backup path> | Do not delete the backup. Make it possible to show the diff |
+| Cannot delete the backup (step 8) | Replaced with the new content | None | Remains | Saved. Could not delete the backup (<backup path>) | Treat the save as successful |
+
+Failures in the direct-write procedure (§5.2):
+
+| Stage | Original file | Backup | Message (summary) | What happens next |
+|---|---|---|---|---|
+| Creating, flushing and checking the backup | Unchanged | Deleted if partly created | Could not save. The original file is unchanged | Do not proceed to the direct write |
+| Writing the saving marker | Unchanged | Deleted | Same as above | Do not proceed to the direct write |
+| Direct write, setting the length, flush | **May be partly written** | Kept | Saving failed partway. The original file may be damaged. The old version is at <backup path> | Keep the marker. Let the user choose whether to restore from the backup |
+| Cannot delete the backup or marker | New content | Remains | Saved. Could not delete the backup (or marker) | Treat the save as successful |
+
+Messages are returned to the core as message IDs and arguments, and translation is done by the frontend (ADR-0012). Paths and OS error messages are shown after removing control characters (ADR-0031).
+
+### 5.4 Tests
+
+The details are in 09 §2.3.
+
+- Inject save failures **per error code** (each row of the tables in §5.3), and check that the state of the original file, temporary file and backup and what is reported are correct (confirmed, ADR-0029).
+- Check that after crashing partway through a direct write, the next start can restore from the backup using the marker (confirmed, ADR-0029).
+- Check each case of external change (differences in time, size or only the hash, a change of file ID, loss of the original file, a change just before replacement, retaking values after saving).
+- Check round trips of encodings, line endings and BOMs with property tests and fuzzing.
+- Check serialization of saves (the second job waits), the modified state when editing continues during a save, and rereading and re-merging settings (ADR-0044, 09 §2.3).
+
+### 5.5 The version of writing that does not ask, and leftover temporary files
+
+**Confirmed** (ADR-0044).
+
+| Item | Design |
+|---|---|
+| Version that does not ask | The write procedure of §5.1 without the branches that let the user choose (the diff for external changes, unrepresentable characters, handling of the old version). Used for settings and swap. If replacement fails, the original is kept and only a record is made |
+| Writing settings | Reread the settings file just before writing, merge our changes, then write (so changes by other processes or by hand are not lost) |
+| Leftover temporary files | Temporary files (`.tmp`) and backups (`.bak`) left partway through the procedure are looked for before reading settings and when opening the user's files (§8.2, §8.3). When found, the user chooses whether to restore them, together with the "saving" marker of §5.2 |
+| FAT and exFAT | Atomic replacement is not guaranteed (06 §3.3). The search above makes it possible to find leftovers from a crash partway through |
+
+### 5.6 File watching (v0.2)
+
+**Confirmed** (ADR-0053). v0.1 checked for external changes only when returning to the screen (`Focus`) and just before saving. v0.2 watches the files of open documents and reports changes at once. The way of checking (the comparison values in §5.1) and the check just before saving do not change. Watching only adds more "triggers for checking".
+
+| Item | Content |
+|---|---|
+| What is watched | Only open documents that have a path. Instead of the file, **the parent folder is watched non-recursively** and filtered by name (because other editors' atomic saves replace the file). Several documents in the same folder share one watch. When a document is closed, its watch is removed |
+| Places not watched | Network drives, WSL's DrvFs, removable drives. As in v0.1, these are checked only when returning to the screen and just before saving. The decision is made by `Watcher` in 06 §2 |
+| Implementation | evo-platform's `Watcher` (notify. 06 §2). evo-app's watch thread receives events and passes them to the Core as shell notifications (05 §3.2) |
+| What is passed to the Core | Only "this path may have changed" (kinds: changed, removed, renamed, watch overflowed). Neither text nor comparison values are passed |
+| Coalescing | For notifications about the same document, wait 300 ms (proposal) after the last notification and check only once (a timer. 05 §6.2). Even if many notifications arrive from a save or a git switch, there is only one check |
+| How to check | Issue v0.1's `CheckExternal` job (the comparison values of §5.1) for that document. After our own save the comparison values have been retaken (§5.1), so notifications from our own saves cause nothing. Notifications that arrive during a save job are checked after the save finishes |
+| Watch overflow | It is unknown which document changed, so all watched documents are checked |
+
+How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
+
+| Result | Documents without unsaved changes | Documents with unsaved changes |
+|---|---|---|
+| Content changed | If the setting `files.auto_reload` (default true) is true, **reload automatically**. It can be undone with one undo, and a Notice reports it. If false, ask as in v0.1 | The same prompt as v0.1 (Reload / Show diff / Ignore) |
+| Removed, renamed | Report with a Notice as in v0.1. The document is not closed and is not marked unsaved. Saving follows "Loss of the original file" in §5.1 | The same |
+
+- Prompts for documents in background tabs are shown when that tab is brought to the front (05 §2.5.3). The tab gets a mark.
+- Automatic reload uses the load procedure (§4) as is. The encoding from opening is used, without detecting it again. If the round-trip check fails, the file is not reloaded and a prompt is shown.
+- Documents being loaded ignore watch notifications and are checked once after loading finishes (ADR-0032's "cancel on external change" stays as is).
+
+## 6. Recovering from crashes (swap)
+
+The swap format writes the whole text (confirmed, ADR-0027). How it is written and its confidentiality follow ADR-0030 (confirmed).
+
+| Item | Design |
+|---|---|
+| Location | Per-PC `%LOCALAPPDATA%\evoeditor\swap\`. The portable version uses the same place, and swap files **do not travel** (confirmed, ADR-0038). On Linux, `$XDG_STATE_HOME/evoeditor/swap/` (06 §9.1, ADR-0054). macOS is decided when supported (OQ-20) |
+| File name | A hash of the original path plus a per-process identifier (process ID and creation time). The path is never shown in plain text in the file name (ADR-0030, ADR-0044). Unnamed documents get a random name. After save as, the old swap is deleted. If the new name matches a confidential pattern, the swap is deleted at once and not written again |
+| Permissions | Swap files and their folder are created with an explicit DACL readable only by the user (inheritance broken). If the original file is EFS-encrypted, the swap is also created as an EFS-encrypted file (ADR-0044; replaces the DPAPI of ADR-0030). If the swap cannot be written, this is reported in the status bar |
+| Files not written | No swap is written for files matching patterns in the settings. The default is `.env`, `*.pem`, `*.key`, `*.kdbx`, and so on (ADR-0030, ADR-0036) |
+| When it is written | When there are unsaved changes, after a fixed time (proposal: 2 seconds) once editing stops (NFR-105). Nothing is written if the version number has not changed since the last write. Deleted when saved. Deleted only when the saved version is the same as or newer than the version written to the swap, and the deletion is also requested from the swap thread, in order with the writes (never delete while writing, never write an old version after deleting. ADR-0044). Not written until loading finishes (§4.4). For files over the limit, the interval is lengthened (§4.6) |
+| How it is written | ropey's O(1) clone of the text and the version number are passed to the swap thread to write (§1.4). The previous good swap is not overwritten; write under another name, then replace (atomic write) |
+| Content | The original path, records such as the encoding, the hash of the original content, the version number, and the whole text (ADR-0027) |
+| On panic or console close | Only finish writing the clone already handed to the swap thread. Do not go and read a possibly broken state (the core's text) (ADR-0030). For large files, writing is not guaranteed |
+| At startup | If remaining swap files are found, show the diff against the original file and let the user choose to recover or discard. **If declined, delete at once**. Swap files of living processes are excluded from the recovery candidates (ADR-0044) |
+| Old swap files | Those past a time limit (proposal: 30 days) are reported at startup and deleted |
+| Opening twice | The swap records the pair of process ID and **process creation time**. Whether another process is editing the same file is decided by this pair (process IDs are reused). When the same file is opened in two processes, a warning is shown and the one that opened later opens read-only (it can be edited if the user says so explicitly. ADR-0044) |
+
+## 7. Search and replace
+
+- regex is the default engine, and regex-cursor searches the rope without copying it (ADR-0013). Search jobs receive ropey's O(1) clone of the text and the version number (§1.4).
+- For search-as-you-type, the visible range is searched first, and the rest by a job. There is a limit on the number of results. If results are for an old version number, positions are mapped through the change sets in between.
+- The regex engine cache has a limit (confirmed, ADR-0039).
+- **"Replace all"**: the replacement change set is made by the search job, and the core only applies it once (confirmed, ADR-0035). It is one transaction and can be undone with one undo. If the job result's version number differs from the current version number (the document was edited during the replace), the result is discarded and this is reported (not mapped, because if the replacement overlaps the edits, its meaning changes).
+- **Rules** (confirmed, ADR-0046): case sensitivity, whole words and regular expressions can be toggled.
+  - Line endings: `^` and `$` match at any line ending (CR, LF, CRLF). `.` does not match a line ending.
+  - Multiple lines: matches across several lines are allowed. `\n` in a pattern matches any line ending in the document (CR, LF, CRLF).
+  - Replacement syntax: `$1`, `${name}`, `$$`. Line endings in the replacement string are converted to the document's line ending (§8.5).
+  - Wrap-around: if nothing is found up to the end, continue from the beginning, and report it in the status bar.
+  - Replace all: combined into one undo ("Replace all" above).
+  - Number of matches: the limit is 100,000 (confirmed, ADR-0048). Search stops counting at the limit and shows "100,000 or more". Moving to the next and previous match still works. Replace all replaces nothing if matches exceed the limit, and reports the reason.
+  - fancy-regex is not included in v0.1 (backreferences and lookahead cannot be used).
+- **Search ignoring full-width/half-width and similar differences** (FR-203) uses a copy normalized for search and a map back to the original positions. The copy is **made and discarded per chunk**, not for the whole text (confirmed, ADR-0039). Chunks are split at line boundaries. The handling of matches across chunks and the details of the normalization rules are not started.
+  - **v0.2 implementation** (2026-12-17, proposal. The memory goal of ADR-0039 is unchanged): make neither a copy nor a map; instead, expand each character of the pattern into an alternation of "equivalent spellings" (for example `が` → `が|ガ|ｶﾞ`) and search the text as is with regex-cursor. Positions stay those of the original text, so the chunk-boundary problem does not arise, and memory does not grow.
+  - What is treated as equivalent: full-width and half-width letters, digits and symbols, full-width and normal spaces, hiragana, katakana and half-width katakana (including half-width voiced and semi-voiced mark pairs), and full-width and half-width forms of the long vowel mark, punctuation and corner brackets. Upper and lower case follow the "case sensitive" toggle.
+  - In regex search, only non-ASCII characters outside character classes (`[...]`), repetition counts (`{...}`) and right after `(?` are expanded. ASCII characters cannot be told apart from syntax, so they are not expanded (to also match full-width letters, use plain-text search).
+  - Toggled with Alt+K (`search.toggle_width_insensitive`) in the input field.
+
+### 7.1 Diff in v0.1
+
+**Confirmed** (ADR-0046). The scope is comparing two files, or a buffer against its saved content, line by line (imara-diff). The result is shown in a read-only temporary view with `DiffLine` decorations (05 §5). In-line diff (`DiffInline`), hunk operations and side-by-side display come in v0.2. Built in M2 before search and replace (08). The diff shown when choosing whether to recover a swap (§6) also uses this mechanism.
+
+### 7.2 Project-wide search (v0.4)
+
+**Confirmed** (ADR-0056, FR-204). Searches under the opened folder (05 §2.7).
+
+- `search.in_project` shows the input field. The conditions are the same as for search in §7 (case, word, regex, full-width/half-width, and so on), plus a file-name filter (glob, several separated by `,`; a leading `!` excludes).
+- The list of files is made with the ignore crate, and files matched by .gitignore and the like are excluded (the same decision as 05 §2.7). Alt+I in the input field (`search.toggle_include_ignored`) includes them.
+- The search runs as a background job. Files are read one at a time, and files over 2 MB (ADR-0055) and files judged not to be text (§4.3) are skipped. The encoding is detected as in §4.2. Open documents are searched in their unsaved text rather than in the file.
+- Results are shown in a read-only results tab, grouped by file, with line numbers and part of the line. Enter opens the match's position in that file. The limit on results is 10,000 (proposal). Beyond that, the search stops and shows "10,000 or more".
+- Editing remains possible during the search. Esc or `search.cancel_project` stops it. Even when stopped, the results so far are kept.
+- Replace is not included in v0.4 (a safety specification for rewriting many files at once is needed).
+- Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18): a line is shown as one result line however many matches it has (the destination is the first match in the line). Results are added in batches every 150 ms. The key context of the results tab is `results` (Enter opens, Esc stops).
+- When opened from results (added in v0.4.8, addendum to ADR-0065. **Confirmed**, decided by the user on 2026-12-19): the match at that position is selected (cursor at its end), and the other matches in the file are highlighted and counted, the same as in-file search (the start of §7). Esc clears the highlights. F3 and Shift+F3 move to the next and previous match.
+
+## 8. Startup, opening, exit
+
+**Confirmed** (ADR-0036). All values in the tables of this section follow ADR-0036.
+
+### 8.1 Command line
+
+| Argument | Behavior |
+|---|---|
+| (none) | Start with a new empty document |
+| `<file>` | Open that file. v0.1 has no tabs, so if several are passed, only the first is opened and the user is told the rest were not opened. v0.2 opens all of them in tabs (05 §2.5.3. ADR-0053) |
+| `--encoding <name>` | Open with that encoding without detection (stage 0 of §4.2). The name is accepted as an encoding_rs label (`shift_jis`, `euc-jp`, `utf-16le`, and so on). For an unknown name, show the reason and do not start (proposal) |
+| `--version` | Print the version and the settings location, then exit (ADR-0041) |
+| `--help` | Print usage and the settings location, then exit (ADR-0041) |
+| `--log` | Write a log to the per-PC location (ADR-0038). Not written by default. Text, tokens and HTTP headers are not written |
+
+For unknown arguments, show the reason and a pointer to `--help`, and do not start (proposal).
+
+### 8.2 Startup order
+
+**Confirmed** (ADR-0046). Done in the following order.
+
+1. Read the arguments. `--version` and `--help` print here and exit, without creating folders.
+2. Install the panic hook and the handling for Ctrl+C and console close (06 §6.2).
+3. Check the terminal. If it is the legacy console (conhost), show a warning (ADR-0025). Set the terminal modes (06 §4.1).
+4. Check the settings location (`evoeditor-config\`) and create it if missing (ADR-0041, 06 §6.1). Look for leftover temporary files (`.tmp`) and backups (`.bak`) (§5.5, ADR-0044). Read the settings. Unknown keys only produce warnings (NFR-502).
+5. Decide the per-PC location and prepare logging (written only with `--log`).
+6. If a "saving" marker remains, handle it according to the table in §5.2. Next, if swap files remain, handle them according to "At startup" in §6. Report and delete expired swap files.
+7. Open the files from the arguments (§8.3). If a file is the same as a swap recovery candidate, ask first whether to recover. If it cannot be opened, report the reason and start with an empty document.
+8. Draw the first screen. Startup time (NFR-201) is measured until this drawing finishes (ADR-0040, 09 §5). Loading continues after the first screen (§4.1).
+
+### 8.3 Opening
+
+| What is being opened | Handling |
+|---|---|
+| A path that does not exist | Opened as a **new file**. The file is created when saved (if the folder does not exist at that time, this is reported then) |
+| A folder | v0.1 and v0.2 report the reason and do not open it. v0.3 opens the file tree with that folder as its root (05 §2.7, confirmed in ADR-0054). When files and folders are passed together, the first folder becomes the root and the files open in tabs |
+| No permission | Report the reason and do not open |
+| Locked by another process (sharing violation) | Report the reason and do not open |
+| Not text | §4.3 |
+| Reserved names (`CON`, `NUL`, and so on) | Report the reason and do not open (06 §3.1) |
+
+- v0.1 shows only one document. When opening (Ctrl+O) while the current document has unsaved changes, the user chooses "Save / Don't save / Cancel" as in §8.6. v0.2 opens in a new tab, so it does not ask (05 §2.5.3. ADR-0053).
+- When opening the user's files, leftover temporary files (`.tmp`) and backups (`.bak`) for that file are also looked for (§5.5, ADR-0044).
+- If another evoeditor process is editing the same file ("Opening twice" in §6), show a warning, and the one that opened later opens read-only (ADR-0044).
+- Messages giving reasons for opening failures may include OS error messages, but with control characters removed (ADR-0031).
+
+### 8.4 Defaults for new files
+
+| Item | Default |
+|---|---|
+| Encoding | UTF-8, **without BOM** |
+| Line ending | CRLF on Windows, LF on other OSes (ADR-0022, ADR-0066). Can be changed in the settings |
+
+These defaults are used both when opening a path that does not exist (§8.3) and when starting without arguments.
+
+### 8.5 Line-ending rules
+
+| Case | Line ending for new input |
+|---|---|
+| New file | The default from the settings (CRLF on Windows, LF elsewhere. ADR-0022, ADR-0066) |
+| Existing file with one or more line endings | The most common line ending in the file |
+| Existing file with equal counts of each kind | Chosen in the order CRLF, LF, CR |
+| Existing file with no line endings | The same default as for new files (CRLF) |
+| Pasted strings | Line endings in the string are converted to the document's line ending decided by the rules above (supplement to ADR-0022) |
+
+Existing line endings are not rewritten (§1.1). However, when the user chooses "Also align existing line endings" with `file.set_eol` (05 §3.3), they are aligned as one edit that changes only line endings (undoable with one undo. Confirmed, ADR-0048).
+
+### 8.6 Exit
+
+| Situation | Handling |
+|---|---|
+| Quit (Ctrl+Q) with no unsaved documents | Exit as is |
+| There are unsaved documents | For each document, the user chooses "Save / Don't save / Cancel" |
+| "Save" | Save with the procedure in §5. New documents without a name use "Save as". **If saving fails, do not exit** |
+| "Don't save" | Ask the swap thread to delete that document's swap, then exit (§6) |
+| "Cancel" | Cancel the exit |
+| There are documents being loaded | They cannot be saved (§4.4), so cancel loading and exit. Documents being loaded are read-only (ADR-0046, ADR-0051) |
+| Console close, logoff, shutdown | No confirmation is possible, so leave it to the swap (§6, 06 §6.2) |
+
+### 8.7 Session restore (v0.4.6)
+
+**Confirmed** (ADR-0063).
+
+| Item | Content |
+|---|---|
+| When it is saved | On normal exit (with `app.quit`, after the unsaved-changes prompts). Not saved on console close or abnormal exit (the previous one remains) |
+| When it is restored | When neither files nor folders are passed at startup, and `session.restore` is true. When they are passed, nothing is restored (on exit, the state of that run overwrites it) |
+| Location | `session.toml` in the per-PC location (06 §6.1). Written atomically (06 §3.3). Readable only by the user (the same as swap files. NFR-108). It has a format version (`version = 1`); if it cannot be read or the version is newer, show a warning and do not restore |
+| What is saved | The tree's root path and whether it is shown. The split tree (orientation and order of panes). For each pane, the order of tabs and the front tab. For each tab, the file path, the encoding the user specified (only when `file.reopen_with_encoding` was used), the cursor position (line and column), the top line shown, and the soft wrap and whitespace display toggles. The front pane |
+| What is not saved | Unsaved changes (asked about in §8.6). New documents without a name. Diff view, search results, change list, commit document and index content tabs. Search conditions, undo history |
+| Loading | For each pane, only the front tab is loaded at once; other tabs show only their names and are loaded when first brought to the front (§4). The first screen appears within NFR-201's time regardless of how many tabs are restored |
+| Files not found | Not restored; the count is reported once. If all tabs of a pane are gone, an empty document is placed there (05 §2.5.3) |
+| Position | If the line exceeds the number of lines in the file, it is placed on the last line; if the column exceeds the length, at the end of the line |
+| Relation to swap | Restored after leftover swap files are handled in step 6 of the startup procedure (§8.2). If a restored file has a swap recovery candidate, ask first, as in step 7 of §8.2 |
+| Other processes | The state of the last process that exited normally remains |
+| Workspace trust | Restoring the root does not change how trust is handled (06 §6.6) |
+
+- Step 7 of the startup procedure (§8.2) is read as "if there are no arguments and there is a session to restore, restore it".
+- Tests: check that a saved state reads back the same, missing files and positions out of range, an unreadable `session.toml`, that nothing is restored when arguments are passed, and that tabs are not loaded until brought to the front.
+
+## 9. Syntax highlighting (v0.3)
+
+**Confirmed** (ADR-0054). tree-sitter (ADR-0018) is confined to evo-syntax. The Core does not know tree-sitter, and issues parsing and color computation as jobs (05 §6.2).
+
+### 9.1 Languages
+
+| Item | Content |
+|---|---|
+| Bundled languages | 16: Rust, C, C++, C#, Python, JavaScript, TypeScript and TSX, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell. The grammars are crates.io crates (all MIT) built into the executable. They are not fetched later (NFR-304 is not used in v0.3) |
+| Highlighting rules (queries) | The ones included in the grammar crates are used. If they are lacking, we write our own. Their source and license are recorded in the inventory (07 §3.3) |
+| Language names | `bash`, `c`, `cpp`, `csharp`, `css`, `html`, `javascript`, `json`, `markdown`, `powershell`, `python`, `rust`, `toml`, `tsx`, `typescript`, `xml`, `yaml` (TypeScript and TSX have different grammars, so their names are separate). The extension table is held by the `language` module of `evo-core` |
+| How the language is decided | By a table of extensions and file names. If not in the table, by `#!` on the first line. Modelines are not read (NFR-307). If undecided, no highlighting |
+| Changing the language | The keyless command `view.set_language` (the argument is the language name; `none` turns highlighting off). Held per document and not saved |
+| Status bar | Shows the language name (05 §7.3) |
+
+### 9.2 Parsing and computing colors
+
+| Item | Content |
+|---|---|
+| Parsing | When loading finishes, the whole document is parsed by a background job. On each edit, the change is passed to the previous tree and only the changed part is reparsed. The job receives a clone of the text (ropey's O(1) clone) and the version number (ADR-0035) |
+| Holding trees | Trees are held per document by evo-syntax's thread. Discarded as soon as the document is closed (ADR-0039). Trees are tens of times the size of the text (09 §5), so trees of documents not visible in any pane (background tabs) are discarded too. Colors are kept, and the whole document is reparsed when brought to the front |
+| Time limit | If one parse exceeds 500 ms (proposal), it is cut off and that document is not highlighted. Reported in the status bar |
+| Range for computing colors | Only the visible range plus a few screens before and after; colors (ranges with style names) are computed by a job. Results carry the version number and are discarded if old |
+| While waiting | The previous colors are shifted to match the edit position and used. Replaced when the new ones arrive. No colorless state in between |
+| How text is passed | Passed to tree-sitter as ropey's chunks. The text is not copied into one string (ADR-0039). For this reason, tree-sitter-highlight is not used; queries are run by our own code |
+| Embedded languages | Code inside Markdown, and script and style inside HTML, are not highlighted in v0.3. Markdown uses only the block grammar for headings, code blocks and the like; inline syntax such as emphasis and links is not highlighted in v0.3 |
+| Combining rules | TypeScript chains the JavaScript rules after the TypeScript rules, TSX additionally the JSX rules, and C++ the C rules after the C++ rules. If several rules match the same range, the earlier rule wins; when nested, the inner one wins |
+| Style names | The names the rules assign (`keyword.function`, `punctuation.bracket`, `text.title`, and so on) are mapped to the roughly 20 names in 05 §5.3. Names not in the table use the longest matching dot-separated prefix (`keyword.function` becomes `keyword`), and different spellings such as Markdown's `text.title` are mapped. Names that match none (`variable` and so on) and names starting with `_` are not colored |
+
+### 9.3 Conditions for stopping
+
+- Documents over the ADR-0033 limits (10 MB per file, 100,000 bytes per line) are not parsed. In addition, documents over 2 MB are not parsed with tree-sitter (because of tree size. ADR-0055). Documents over 2 MB up to 10 MB get simple highlighting (§9.5) from v0.4.2.
+- Documents being loaded are not parsed. Parsing starts after loading finishes.
+- If the setting `syntax.enabled` (default true) is false, no document is parsed.
+- Diff views are not highlighted (diff decorations take priority).
+
+### 9.4 Tests
+
+- Prepare a small file for each language and check how style names are assigned with snapshots (insta).
+- Check with arbitrary edits that incremental parsing after an edit gives the same result as reparsing the whole (proptest). With text that contains errors, tree-sitter's error recovery may differ between incremental and full parses, so only error-free text is compared.
+- Check with fuzzing that arbitrary bytes do not cause a panic (09 §3).
+- For a 1 MB file, measure the time until the first colors and the parse time for each input (09 §5).
+- Working around a bug in the Bash grammar (v0.4. **Confirmed**, checked by the user on 2026-12-18): the external scanner of tree-sitter-bash 0.25.1 can call C's `isdigit` on non-ASCII characters, for example right after `{`, read outside its table and crash the whole process (found with proptest). For Bash only, each byte of non-ASCII characters is replaced with `x` of the same length before passing it to the parser. Byte positions do not change, so the color ranges can be used as they are. Remove this once a newer grammar version fixes it.
+
+### 9.5 Simple highlighting (v0.4.2)
+
+**Confirmed** (ADR-0058). Documents over 2 MB up to 10 MB are colored with a light lexer that keeps per-line state.
+
+| Item | Content |
+|---|---|
+| Target | Documents over 2 MB up to 10 MB. All 16 languages in §9.1. The stop conditions in §9.3 (loading, `syntax.enabled`, diff views) are the same |
+| Switching | When an edit takes a document over 2 MB, the tree is discarded and this method is used. Even if it drops below 2 MB, it stays with this method until reopened. When the language is chosen again with `view.set_language`, the decision is made again based on the size at that time. Beyond 10 MB, highlighting stops |
+| Where it lives | Inside evo-syntax. The lexical rules are written per language with logos. The Core receives color ranges by the same job path as now. The Core does not know logos |
+| State | The state at the start of a line (inside a comment, inside a string, nesting depth, and so on) is kept in markers every 1,000 lines. Colors for the visible range plus a few screens before and after are computed by reading from the nearest marker |
+| When markers are made | Made by reading forward from the nearest marker up to just before the range to color (the whole file is not read in advance after loading. Reading 10 MB takes about 100 ms, and only when first looking near the end). Done on the highlighting thread |
+| Editing | Markers after the edited line are kept, shifted by lines, as unverified markers. When reading forward next time, once the state matches the previous one, everything beyond (up to the next edit) is treated as verified at once. While waiting, the previous colors are shifted and used (the same as §9.2) |
+| Long lines | Lines over 100,000 bytes are not colored (only that line). The state at the end of the line is passed on to the next line |
+| Color names | Comments, strings, escapes, numbers, keywords and built-in constants (`constant.builtin`) in all languages. By guessing: built-in types (`type.builtin`; a table of names), functions (`function`; an identifier followed directly by `(`), and types (`type`; identifiers starting with an upper-case letter; Rust, C#, TypeScript and JavaScript only). Tags and attributes in XML and HTML, headings and links in Markdown, and keys in JSON, YAML and TOML as `property`. Variables, operators and punctuation are not colored |
+| Per-language handling | Rust raw strings and nested block comments, Python triple quotes, JavaScript and TypeScript template strings (nested `${}`) and regular expressions (told apart from division by the preceding token), C# verbatim strings, Bash here-documents, PowerShell here-strings, YAML block strings (end decided by indentation). The inside of HTML script and style and of Markdown code blocks is not colored |
+| Status bar | "(簡易)" is added after the language name. When the UI language is English, "(basic)" (05 §7.3) |
+| Memory | Only markers, so it is included in the NFR-204 guideline (a few KB for 10 MB) |
+
+The order of building is in 08 §6.6.2. Tests are as follows.
+
+- Prepare a small sample for each language and check the color names given to the main tokens.
+- Check with arbitrary edits that colors and markers rebuilt after an edit are the same as rereading everything from the beginning (proptest).
+- Check with fuzzing that arbitrary bytes do not cause a panic (09 §3).
+- Check switching when edits cross 2 MB and 10 MB.
+- For a 10 MB file, measure the time until the first colors, the time for each input, and memory (09 §5).
+
+## 10. Git (v0.4)
+
+**Confirmed** (ADR-0056, FR-501, FR-601). The screens are in 05 §2.8.
+
+### 10.1 How it is held
+
+- Git operations are confined to evo-vcs, using only gix (ADR-0014). v0.4 does not call an external git.
+- The repository is found by walking up from the opened folder (05 §2.7). If none is found, Git features are not shown. In v0.4, the inside of a submodule is treated as a folder of the outer repository.
+- The status (list of changed files, branch name) is computed by a background job. It is triggered on opening, on saving, and on changes in Git status (below).
+- **Remaining shell notifications** (08 §6.1): `index`, `HEAD` and `refs/heads/` inside `.git` are watched (the same `Watcher` as 04 §5.6), and when they change, "Git status changed" is passed to the Core. Commits and staging done with outside tools are also reread this way. In places that cannot be watched, the status is reread when focus returns. Job progress (search, Git status) is also passed by the same shell notifications.
+
+### 10.2 Changed lines
+
+- For each document, the index content and the unsaved text are compared line by line (imara-diff). If the index has no content (an untracked file), the whole is treated as added lines.
+- Compared again 300 ms after editing stops. Until then, the previous result is mapped through change sets.
+- To keep the whole file from looking changed because of line-ending conversion (`core.autocrlf`) or encoding differences, both are aligned to the document's line ending and encoding before comparing.
+- No marks are shown for documents over 2 MB or documents being loaded.
+
+### 10.3 Stage and commit
+
+- Staging writes the content of the working-tree file to the index. If the open document has unsaved changes, the saved content is staged and this is reported. Staging a hunk writes the index content with only that hunk applied.
+- The index is written with gix after creating a lock file (`index.lock`). If the lock cannot be taken, nothing is written and this is reported (an outside git is running).
+- A commit makes a tree from the index, makes a commit with HEAD as its parent, and advances the current branch. Hooks are not run (NFR-307). In repositories with signing enabled (`commit.gpgsign`), v0.4 cannot sign, so it refuses and reports it.
+- Even on failure, the working-tree files and open documents are not changed.
+
+### 10.4 Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18)
+
+- No external programs are run: gix may run `filter.<name>.clean`, `smudge` and `process` (Git LFS and the like) in the repository's configuration as external commands. Every time it opens a repository, evo-vcs removes the `filter` sections of the configuration in memory, and uses only built-in processing such as line-ending conversion (`core.autocrlf`, `text` and `eol` in `.gitattributes`). For files that need filters (Git LFS and the like), changed lines and diffs may look different from an external git.
+- Changed lines are compared without the line endings of each line (so even in repositories where `core.autocrlf` changes line endings, the whole file does not look changed). The index content is read in the document's encoding, and a leading BOM is removed.
+- The diff view between the index and the working content also does not treat line-ending differences as changes. The index content is read in working-tree form (after conversion by `core.autocrlf` and the like), so when the document uses one kind of line ending, the index content's line endings are aligned to the document's before comparing.
+- Watching looks non-recursively at the `.git` and `.git/refs/heads` folders, and only changes to `index`, `HEAD` and under `refs/heads/` count as Git status changes. Notifications are coalesced for 300 ms before rereading.
+- If a new reason to compute the status arises while it is being computed, it is computed once more after it finishes.
+- Staging a hunk applies it to the index content (read in the document's encoding) and writes it back in the document's encoding and BOM. If there are characters that cannot be represented, it refuses.
+- One line ending is added at the end of the commit message. Repositories with signing enabled (`commit.gpgsign`) and repositories without a name and email are refused, and this is reported.
+
+### 10.5 Tests
+
+- Create repositories in a temporary folder (under `EVO_TMP`), and check the results of status, staging, hunk staging and commits by reading them back with gix.
+- In environments with an external git, compare the results of the same operations with `git status --porcelain` (CI only. The v0.4 product does not call an external git).
+- Compare the changed-line results after arbitrary edits with the results of comparing the whole again (proptest).
+- v0.4 implementation tests (**Confirmed**, checked by the user on 2026-12-18): evo-vcs tests and terminal-less screen tests (in a temporary repository: tree marks, changed lines, staging from the change list, staging and unstaging hunks, commits) use an external git only for setup and checking answers, and are skipped in environments without git. They also check that `filter` drivers do not run. The changed-line proptest checks that "lines without marks form a subsequence of the index content".
+
+### 10.6 Replacing with the PC's git (v0.5)
+
+**Confirmed** (ADR-0069). From v0.5, the gix parts of §10.1 to §10.4 are replaced with the following calls to an external git. The screens and commands do not change (05 §2.8).
+
+| Operation | Call (proposal) |
+|---|---|
+| Finding the repository | `git rev-parse --show-toplevel --git-dir` |
+| Status | `git --no-optional-locks status --porcelain=v2 -z --branch` (the branch name and the difference from upstream are also read here) |
+| Index content (the basis for changed lines and the diff view) | `git cat-file --filters :<path>` (working-tree form, with line-ending conversion and filters applied) |
+| HEAD content | `git cat-file --filters HEAD:<path>` |
+| Staging and unstaging files | `git add -- <path>`, `git restore --staged -- <path>` |
+| Staging a hunk | Write the text with the hunk applied to the index content with `git hash-object -w --stdin --path=<path>`, and put it in the index with `git update-index --cacheinfo <mode>,<hash>,<path>` |
+| Commit | `git commit -F <temporary file> --cleanup=strip` (`--no-verify` to skip hooks) |
+| fetch | `git fetch --progress` (the current branch's remote) |
+| push | `git push --progress` (if there is no upstream, ask whether to push to `origin` with the same name and set up tracking, then `git push -u origin <branch>`) |
+
+- **Common**: children are started with `ProcessSpawner` (06 §6.3), with the repository root as the working folder. `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0` (for status) are added to the environment. Output is read in `-z` form, and paths are treated as UTF-8. On failure, the last 20 lines of standard error are reported.
+- **Jobs**: in one repository, operations that write the index (stage, commit), fetch and push are done one at a time in order. Status operations can run in the meantime. fetch and push show their progress (`--progress` output) in the status bar as job progress; Esc does not stop them, `git.cancel` does.
+- **Changed lines**: the index content is read once when a document is opened and on Git status changes. During editing, comparison is done locally (as in §10.2). `--filters` gives working-tree form, so the line-ending alignment in §10.4 is no longer needed.
+- **Status bar**: next to the branch name, show how many commits it is ahead of and behind upstream in the form `↑2 ↓1` (not shown when 0). Updated after fetch.
+- **When there is no git**: the status bar shows `git:未対応` (not supported). Git commands are dimmed by their enabling condition, and choosing one reports "git was not found. You can specify its location with `git.path`". Versions older than 2.30 are also treated as "not supported", with the version shown.
+- **When not trusted**: git is not run. The status bar shows `git:制限モード` (restricted mode).
+- **Tests**: the tests in §10.5 pass as they are with the external git implementation (CI has git). With `FakeSpawner`, test the arguments and environment variables passed, and how failures are reported. fetch and push are tested with a bare repository in a temporary folder as the remote (no networking).
+
+## 11. LSP (v0.5)
+
+**Confirmed** (ADR-0068, FR-402). The screens are in 05 §2.9. Communication with language servers is confined to the new crate evo-lsp (layer 3 in 02).
+
+### 11.1 Finding and starting language servers
+
+- The built-in table (proposal): Rust `rust-analyzer`, C and C++ `clangd`, C# `csharp-ls`, Python `pyright-langserver --stdio` (if missing, `basedpyright-langserver --stdio`), JavaScript, TypeScript and TSX `typescript-language-server --stdio`, JSON `vscode-json-language-server --stdio`, CSS `vscode-css-language-server --stdio`, HTML `vscode-html-language-server --stdio`, YAML `yaml-language-server --stdio`, TOML `taplo lsp stdio`, Bash `bash-language-server start`, Markdown `marksman server`, XML `lemminx`. PowerShell is not built in (it can be used if configured).
+- Can be changed with `command`, `args` and `enabled` under `[lsp.<language>]` in the user settings. Cannot be changed in workspace settings (even when trusted; so a repository cannot make the editor run arbitrary commands). Only `initialization_options` can also be written in workspace settings.
+- A server is started the first time a document in that language is opened in a trusted folder. One per language and root (the opened folder; if no folder is open, the place found by walking up from the file to `.git`, `Cargo.toml`, `package.json` or `pyproject.toml`). If not found, "Language server not found" is reported once per language.
+- Implementation details (decided in the v0.5 implementation): the language server manager is a single thread in evo-app that processes requests from the Core and messages from language servers in order. `didOpen` waits until initialization is done. When all of a language server's documents are closed, that language server is shut down. Documents in languages that are neither in the built-in table nor in the settings are silently not sent. Documents under folders whose trust was removed also stop being sent.
+- If it crashes, it is restarted up to 3 times within 3 minutes. Beyond that, it is stopped and this is reported. It can be operated by hand with `lsp.restart` and `lsp.stop`. On exiting the editor, `shutdown` and `exit` are sent, and it is stopped if it does not end within 1 second.
+
+### 11.2 Communication
+
+- JSON-RPC over standard input and output. Types use lsp-types. Reading and writing happen on background threads, and results are passed to the Core as events (tokio is not used).
+- For position encoding, request UTF-8 with `positionEncodings`, and switch to UTF-16 if it is not accepted.
+- Text is sent incrementally (`didChange` with ranges). Documents whose encoding is not UTF-8 are also sent with the text converted to UTF-8. Documents over 10 MB and documents being loaded are not sent.
+- Responses that have become stale (the text changed after sending) are discarded. For completion and hover, issuing a new request cancels the previous one (`$/cancelRequest`).
+
+### 11.3 Features
+
+| Feature | Content |
+|---|---|
+| Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
+| Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name, requested after 150 ms of no input (setting `lsp.auto_completion`, default true). Snippets are inserted as strings with the placeholder markers removed. `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
+| Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Alt+←) returns to it |
+| References | Listed in a results tab (the same form as project-wide search) |
+| Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
+| Rename | Ask for the new name, and list the `WorkspaceEdit` in a results tab. Space excludes a line, and Ctrl+Enter or Ctrl+D performs it. Open documents have their text changed (one undo per document), and files not open are written with the save procedure, keeping the previous version in the local history (the same as project-wide replace. ADR-0065). If it includes file renames (`RenameFile`), it is refused |
+
+- Implementation details (decided in the v0.5 implementation):
+  - Queries are numbered by the Core and sent to the manager (`LspRequest::Query`), and answers are received as `LspEvent::Answer`. All positions are returned as bytes in the text. Answers for which the text changed after sending (and, for hover, answers after the cursor moved) are discarded.
+  - Completion candidates are ordered by the language server's `sortText` (or the label if missing). Local filtering is a case-insensitive subsequence match, with matches from the start listed first. Name characters are letters and digits (including Japanese and other characters) and `_`. The list is requested again when it is incomplete (`isIncomplete`) and on input while waiting for an answer. Candidates without a range replace the name before the cursor. Closed when the cursor leaves the name. Not requested automatically with multiple cursors.
+  - Hover does not show the fence marker lines of code blocks, and shows the lines inside in the single color `ui.popup.code` (syntax highlighting inside the fence is considered in a later version). PageUp and PageDown are resolved in the context `hover`.
+  - Multiple definitions, references and the rename list use the project-wide search results tab (in line order per file). The results tab's `r` (replace) cannot be used in these lists.
+  - Up to 50 positions for `cursor.back` are remembered by path, line and column.
+  - When a language server command is used in a document that is not connected, the reason is reported (not trusted, language server not found, language unknown, too large, disabled in settings, not a saved file, diff view). When not trusted, the trust prompt is shown if it has not yet been asked. `lsp.restart` also searches again for language servers that were not found.
+  - For files not open, rename checks the original content of the ranges to be replaced before writing. If it has changed, the file is skipped and this is reported. Open documents are checked the same way.
+
+### 11.4 Tests
+
+- evo-lsp is tested with a fake language server (evo-testkit) that returns predetermined responses: startup, incremental sending, position conversion (UTF-8, UTF-16, surrogate pairs, combining characters), cancellation, and restarting after a crash.
+- In CI, diagnostics, go to definition and rename are tested once each with a real rust-analyzer (skipped in environments where it is not installed).
+
+## 12. Open questions
+
+| Number | Subject |
+|---|---|
+| ~~OQ-11~~ | Confirmed in ADR-0051 (v0.1 stays read-only). The original record follows: whether to allow editing while a large file (NFR-203) is loading (measured and decided at the end of M1). v0.1 is read-only until loading finishes, and the first screen is built from the first chunk by a separate path (ADR-0046). Reading in chunks, forbidding save and swap while loading, and cancelling on external change were confirmed in ADR-0032 (§4) |

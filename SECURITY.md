@@ -1,37 +1,39 @@
-# セキュリティの方針
+# Security policy
 
-## 対象の版
+English | [日本語](SECURITY.ja.md)
 
-最新のリリースだけを対象にします。修正は新しい patch の版 (v0.1.1 など) で出します。
+## Supported versions
 
-## 脆弱性の報告
+Only the latest release is supported. Fixes are released as a new patch version (such as v0.1.1).
 
-脆弱性は、公開の issue に書かず、GitHub の [private vulnerability reporting](https://github.com/hiromimie/evoeditor/security/advisories/new) で知らせてください。
+## Reporting a vulnerability
 
-報告には、次を含めてください。
+Do not report vulnerabilities in public issues. Use GitHub's [private vulnerability reporting](https://github.com/hiromimie/evoeditor/security/advisories/new) instead.
 
-- 影響を受ける版と環境 (Windows の版、端末)
-- 再現の手順 (再現用のファイルがあれば、その作り方)
-- 想定される影響
+Please include the following in your report. Reports may be written in English or Japanese.
 
-受け取ったことを、なるべく早く返信します。修正を出すまでは、内容を公開しないでください。
+- The affected version and environment (Windows version, terminal)
+- Steps to reproduce (if there is a file that reproduces it, how to create that file)
+- The expected impact
 
-## このエディタが特に気を付けていること
+We will reply as soon as we can to confirm that we received it. Please do not disclose the details until a fix has been released.
 
-- 開いたファイルの内容 (制御文字、双方向テキストの制御文字など) で、端末の表示やクリップボードを書き換えられないこと。
-- 保存の途中の失敗で、元のファイルを失わないこと。
-- 既定では、ネットワークに通信しないこと。
+## What this editor takes particular care about
 
-## 配布物の確かめ方
+- The content of an opened file (control characters, bidirectional text control characters, and so on) must not be able to rewrite the terminal display or the clipboard.
+- A failure partway through saving must not lose the original file.
+- By default, the editor does not communicate over the network.
 
-リリースには、配布物の SHA-256 の一覧 `SHA256SUMS` と、その minisign の署名 `SHA256SUMS.minisig` を付けます (v0.5.0 から)。エディタの更新 (`--update` や「更新」のコマンド) は、この署名を次の公開鍵で確かめてから入れ替えます。
+## Verifying downloads
+
+Each release includes `SHA256SUMS`, a list of the SHA-256 hashes of the distributed files, and its minisign signature `SHA256SUMS.minisig` (since v0.5.0). Editor updates (`--update` or the "Update" command) verify this signature with the following public key before replacing the executable.
 
 ```
 untrusted comment: minisign public key 467FBD94B197EF9B
 RWSb75exlL1/RgN9JB8RW3WkLsa/DKC3f7o4O5m8Ij8ygdsqttbSfBiw
 ```
 
-手で確かめるときは、次のようにします。
+To verify by hand, run:
 
 ```
 minisign -Vm SHA256SUMS -P RWSb75exlL1/RgN9JB8RW3WkLsa/DKC3f7o4O5m8Ij8ygdsqttbSfBiw

@@ -1,0 +1,413 @@
+# 06. Platform (the Windows implementation)
+
+[English](06-platform.md) | [日本語](../06-platform.md)
+
+> This is an English translation of the Japanese document [../06-platform.md](../06-platform.md). If the two differ, the Japanese version is correct (ADR-0073).
+
+All OS-dependent processing is confined to evo-platform, and other crates see only traits (ADR-0009). At first only Windows is implemented; Linux (v0.3) and macOS add implementations of the same traits later (§9).
+
+Status legend: **Confirmed** / **Proposed** / **Not started**. Items in this document are **Proposed** unless stated otherwise.
+
+## 1. Targets
+
+| Item | Content |
+|---|---|
+| OS | Windows 11 (x86_64). Windows 10 reached end of support in October 2025, so it is treated as "should just work" (ADR-0024). From v0.3, x86_64 Linux (§9. Confirmed in ADR-0054) |
+| Architecture | x86_64. aarch64 later |
+| Terminal (TUI) | Windows Terminal only. The legacy console (conhost) is not supported; a warning is shown at startup recommending Windows Terminal (ADR-0025) |
+| Toolchain | `x86_64-pc-windows-msvc`. The C runtime is linked statically, with no dependency on the VCRUNTIME DLL (§7) |
+
+## 2. evo-platform traits
+
+The traits and their Windows implementations live in evo-platform, and evo-app and evo-tui use only the traits. The core has no I/O, so it does not use these traits either (the core issues effects, and evo-app runs them through the traits). evo-testkit holds fake implementations (an in-memory file system, a clock advanced by hand, and so on) so that tests are deterministic.
+
+| Trait | Role | Windows implementation |
+|---|---|---|
+| `FileSystem` | Holds only basic operations: open, read in chunks, create a temporary file, write, flush, replace, copy, rename, delete, set length, metadata (modification time, size, file ID, number of links, attributes), checking whether two paths are the same file, listing the items in a folder (v0.3. Name, whether it is a folder, whether it is a link, whether it exists only in the cloud. Looks only at attributes without opening the contents. 05 §2.7) | Calls the Win32 API directly with windows-sys (§3) |
+| `Clipboard` | Reading and writing text | The Win32 clipboard API (§5) |
+| `Terminal` | Terminal modes, input events, output | crossterm plus our own implementation of what is missing (§4). evo-tui draws and reads input through this trait |
+| `Clock` | Current time, monotonic clock | Standard library |
+| `ProcessSpawner` | Starting child processes such as LSP servers and an external git (made in v0.4.1, used from v0.5) | Standard library process spawning plus job objects (§6.3) |
+| `Watcher` | Watching files for changes. Watches folders non-recursively and returns the path and kind (changed, removed, renamed, overflowed). Also answers whether a location cannot be watched (network drives, WSL's DrvFs, removable drives; judged with `GetDriveTypeW` and so on) | notify (v0.2. 04 §5.6. v0.1 checks on focus and before saving) |
+| `SecretStore` | Storing GitHub tokens and the like | Windows Credential Manager (directly with windows-sys), Linux Secret Service (keyring-core) |
+| `Dirs` | Returns locations split in two. The settings location (settings, key bindings, themes, the list of trusted workspaces; for now `evoeditor-config\` next to the executable) and the per-PC location (swap files, save-in-progress markers, logs, caches; independent of the kind of installation). Only this trait decides locations, so that adding an installed version only needs a check for the kind of installation (ADR-0038, ADR-0041) | §6.1 |
+| `Trash` | Sending to the recycle bin, and checking whether a location supports it (v0.4. 05 §2.7) | The trash crate (§6.7) |
+| `Volumes` | List of drives and mounts, their kinds and labels (v0.4. 05 §2.7) | `GetLogicalDrives` and others (§6.7) |
+| `Locale` | Default UI language | sys-locale |
+| `Listener` (tentative name) | Listens for external connections (named pipes, stdio). Used by the entry point for AI and external control (ADR-0043, ADR-0045) | Named pipes (with a DACL that only the user can use), standard input and output |
+
+evo-platform is in layer 0 and cannot depend on evo-text or evo-encoding, so the save procedure (encoding, writing to a temporary file, flush, checking for external changes, replacing, the direct write and "saving" marker when replacing is not possible, taking comparison values again) is placed in evo-app as an OS-independent procedure combining `FileSystem`'s basic operations with evo-encoding's encoding (§3.3, ADR-0029, 02 §4). evo-platform holds only the basic operations. Since the procedure is not written per trait implementation, injecting failures per basic operation with the fake file system (evo-testkit) tests the same procedure as the real one. Atomic writes of the settings file and swap files use the same function, but with the version of the procedure that does not ask the user; if replacement fails, the original is kept and only a record is made (ADR-0030, ADR-0038, ADR-0044). Settings are reread just before writing, and changes are merged before writing (ADR-0044). There is one save job per document, and a second one waits (04 §5). evo-encoding has no I/O, so the load procedure (reading in chunks, conversion, round-trip check) is placed as an evo-app job combining `FileSystem`'s chunked reading with evo-encoding's conversion (ADR-0032).
+
+The Win32 API is called with windows-sys (MIT OR Apache-2.0). Only evo-platform uses windows-sys and crossterm. `unsafe` is only in evo-platform, and every use has a `// SAFETY:` explanation.
+
+## 3. Files
+
+### 3.1 Paths
+
+- To handle paths longer than 260 characters, they are converted internally to the `\\?\` form before calling APIs. They are displayed in the form the user entered.
+- UNC paths (`\\server\share`) and WSL paths (`\\wsl$\...`, `\\wsl.localhost\...`) are accepted.
+- Whether two paths are the same file is not decided by comparing strings, but by the volume serial number and file ID (`FileIdInfo` from `GetFileInformationByHandleEx`). This recognizes the same file across differences in case, short names (8.3), symbolic links and junctions.
+- If the user tries to save with a reserved name such as `CON` or `NUL`, or a name ending in a dot or space, the editor stops before writing and reports it.
+
+### 3.2 Reading
+
+- When opening for reading, the share mode allows read, write and delete. This avoids making the file unusable by other apps.
+- Reading is done in chunks (1–4 MB), and the whole original byte sequence is not kept. If the original file's size or modification time changes partway through reading, loading is cancelled and reloading is suggested (ADR-0032, 04 §4).
+- Opening a cloud placeholder such as OneDrive starts a download. The file tree and project search (v0.2 and later) tell them apart by attributes without opening the contents, so they do not trigger downloads on their own.
+
+### 3.3 Saving
+
+The procedure follows [04-core-design.md](04-core-design.md) §5, and the handling of each error code (where and how the original file, temporary file and backup remain, and the messages reported to the user) follows the table in 04 §5.3. Points specific to Windows are shown below (ADR-0029).
+
+| Situation | Handling |
+|---|---|
+| Normal | Create a temporary file in the same folder, `FlushFileBuffers`, then replace with `ReplaceFileW`. Attributes and ACLs are kept. Whether alternate data streams (such as Zone.Identifier, which shows a file came from the internet) are kept is checked on a real machine |
+| Backup name | Always pass a backup name (`lpBackupFileName`) to `ReplaceFileW`, and delete the backup on success. Without one, a failure with `ERROR_UNABLE_TO_MOVE_REPLACEMENT` leaves the original file gone |
+| Committing the write | Do not rely on `REPLACEFILE_WRITE_THROUGH` (Microsoft's documentation says it is "not supported"). After replacing, reopen the resulting file and `FlushFileBuffers` |
+| Owner and file ID | Replacing changes the file's owner to the person who saved and also changes the file ID. This is accepted as specified, and the comparison values (including the file ID) are taken again after saving (NFR-106) |
+| Checking for external changes | When opening, record the modification time, size, hash (xxh3) and file ID (`FileIdInfo`). Check once more through the handle just before replacing; if the moved-aside old version (the backup) differs from the record, report that an external change may have been overwritten and keep the old version without deleting it. FAT32 has a 2-second time precision, so do not rely on time alone. The hash is taken only when all other values are the same, when checking on coarse-timestamp file systems and just before saving (on any file system), and not when returning to the screen (Focus). On file systems whose file IDs are not reliable (network drives and the like), IDs are not compared (NFR-106, ADR-0044) |
+| FAT and exFAT | Atomic replacement is not guaranteed. Temporary files (`.tmp`) and backups (`.bak`) left partway through the procedure are looked for before reading settings and when opening the user's files, and the user chooses whether to restore them together with the "saving" marker (04 §5.5, ADR-0044) |
+| Has hard links | If `nNumberOfLinks` is 2 or more, do not replace; write directly ("Direct write" below, NFR-102) |
+| Symbolic links, junctions | Get the real path with `GetFinalPathNameByHandleW` and write to the real file |
+| Read-only attribute | Do not write; report it and let the user choose whether to remove the attribute and save |
+| Sharing violation (antivirus software or a search indexer has the file open briefly) | Retry a few times at short intervals (about 1 second in total); if it still fails, report it. State accurately that the original file was not touched |
+| `ReplaceFileW` fails on a network drive or WSL | Check the state of the original file for each error code (04 §5.3), and move to the direct-write procedure (NFR-102) |
+| Direct write | Create a backup on the same volume, write the "saving" marker (target path, backup path, hash of the old version, hash of the content being written) to the per-PC location (§6.1), then write. Do not truncate the original file first; after writing, set the length with `SetEndOfFile`, flush, and then delete the marker and the backup. If the marker remains at the next start, show the diff against the backup and let the user choose whether to restore (NFR-102) |
+| Not enough free space | Writing to the temporary file fails, so the original file is intact. Delete the temporary file and then report it |
+
+A small gap remains between the check and the replacement. Changes another process writes in that gap may not be detected (ADR-0029).
+
+## 4. Terminal (TUI)
+
+### 4.1 Setting and restoring modes
+
+- At startup, record the console's input and output modes and enable VT processing. Set the output code page to UTF-8 (65001).
+- On exit, on panic, and when the console is closed, restore the recorded modes and code page. The restoring is held by a guard type so nothing is missed.
+
+### 4.2 Input
+
+- Key input is read with crossterm. It is kept behind the `Terminal` trait so that parts crossterm lacks can be replaced with our own implementation (ADR-0019).
+- On Windows, crossterm reads input with the console API (`ReadConsoleInputW`), so it very likely does not support bracketed paste. Check on a real machine at the start of M1 (ADR-0034). If it cannot be used, the Windows implementation of `Terminal` receives VT input with `ENABLE_VIRTUAL_TERMINAL_INPUT` and interprets keys and bracketed paste itself.
+- Ctrl+C: stop the console's default handling (terminating the process) and pass it to the core as a normal key.
+- Ctrl+/ (v0.4.5. ADR-0062): in traditional VT input, 0x1F (the same as Ctrl+_) is read as Ctrl+/. In win32-input-mode, the virtual key `VK_OEM_2` (0xBF; the `/` key on US and JIS layouts) pressed with Ctrl is read as Ctrl+/ (the character becomes a control character, so it is derived from the virtual key).
+- IME conversion is done by the terminal (Windows Terminal), and only committed text arrives as key input. The TUI cannot receive uncommitted text; the terminal shows it itself. The capability declaration in 05 §8 is "depends on the terminal", and for Windows Terminal it is "the terminal shows it". FR-304 is met by the terminal's display in the TUI, and by the editor showing it in place in the GUI.
+
+### 4.3 Recognizing pastes
+
+| Terminal | Method |
+|---|---|
+| Windows Terminal | Enable bracketed paste and receive it as a `Paste` event. If crossterm cannot receive it, interpret VT input ourselves (§4.2, ADR-0034) |
+| Legacy console | Not supported (ADR-0025). No guess-based detection is built |
+
+If a paste arrives as key input one character at a time, a 1 MB paste becomes about a million operations, and undo is split finely too. Receiving it as one `Paste` through bracketed paste is the assumption (ADR-0034).
+
+### 4.4 Output
+
+| Item | Policy |
+|---|---|
+| Frequency | Process all queued input, then write only once per frame. Collect the cell differences from the previous frame into one buffer and send it to the terminal in one write (ADR-0035, ADR-0040) |
+| SGR | Emit color and attribute settings only when they change from the previous cell, and only the attributes that changed |
+| Flicker | Wrap frames in synchronized output (DEC mode 2026, `CSI ? 2026 h` to `CSI ? 2026 l`). Terminals that do not support it just ignore it, so it may always be sent (ADR-0040) |
+| Checking control characters | Just before output, check every character; if any control character (C0, C1, DEL) remains, replace it before output. View model strings are promised to contain no control characters, but this check is done here too as defense in depth. File names, OS error messages, the search field and future LSP and Git messages go through the same path (NFR-306, ADR-0031) |
+| Display rules | Control characters in the text, bidirectional text control characters, zero-width characters and tabs are shown following the rules in 05 §4 (ADR-0031) |
+
+### 4.5 Other
+
+- Changes in screen size are passed to the core as `Resize` events.
+- Windows Terminal shows East Asian ambiguous-width characters as half-width, so the default is half-width, switchable in the settings (FR-303).
+
+## 5. Clipboard
+
+- Read and write with `CF_UNICODETEXT`. Called directly with windows-sys to avoid adding dependencies.
+- CRLF is customary for line endings in the clipboard, so convert to CRLF when writing, and convert to the document's line ending when pasting.
+- When another app has the clipboard open, retry a few times at short intervals.
+
+## 6. Other OS features
+
+### 6.1 Locations
+
+For now, only the portable version is released (ADR-0041). The installed version (the form in ADR-0038 that keeps settings in `%APPDATA%\evoeditor\`) is on hold.
+
+| Item | Location |
+|---|---|
+| Settings, key bindings, themes, list of trusted workspaces (settings location) | `evoeditor-config\` next to the executable. The executable's path is obtained with `GetModuleFileNameW` |
+| Swap files, save-in-progress markers, logs, caches, session (per-PC location) | `%LOCALAPPDATA%\evoeditor\` (does not travel). The session is `session.toml` (v0.4.6. 04 §8.7). Local history is in `history\` (v0.4.8. ADR-0065. The folder is readable only by the user) |
+| GitHub token | The OS credential store |
+| Location of the executable | Wherever the zip is extracted |
+
+| Item | Handling |
+|---|---|
+| When the folder does not exist | Create `evoeditor-config\` at startup (the zip contains an empty folder) |
+| Places that cannot be written to | In places where the folder cannot be created or written to (read-only media, under `C:\Program Files\`, and so on), show a warning and run with the default settings and whatever settings can be read. Settings are not saved. Do not silently switch to another location |
+| Showing the location | Show the settings location in `--version` and the help (NFR-504) |
+| How settings are written | The settings file is written atomically with the same procedure as saving (§3.3, ADR-0029). Keep the original file before migrating settings (ADR-0040) |
+| What does not travel | Swap files and logs contain the text being edited and records of operations, so carrying them out on a USB memory would leak them, and they could not be recovered after pulling it out. The token is kept in the OS credential store so it does not leak when the folder is copied |
+| Paid version | Uses `evoeditor-pro-config\`. The per-PC location is `%LOCALAPPDATA%\evoeditor-pro\` |
+| When adding an installed version | Add a check for the kind of installation to `Dirs`, so that the settings location can be switched to `%APPDATA%\evoeditor\` (ADR-0038) |
+| Linux | §9.1 (confirmed in ADR-0054) |
+| macOS | The rest of OQ-20 (§9.3) |
+
+### 6.2 Handling exit
+
+- Receive notifications of console close, logoff and shutdown with `SetConsoleCtrlHandler`. Windows gives this handler only a few seconds, so do not create a new swap; only finish writing the copy of the text already handed to the swap thread. Do not go and read a possibly broken state (ADR-0030).
+- The panic hook likewise only finishes writing the handed-over copy (04 §6).
+- In both cases, do not overwrite the previous good swap; write under another name, then replace (ADR-0030).
+- Swap files are created as EFS-encrypted files (when the original file is EFS. ADR-0044). If they cannot be written, this is reported in the status bar. The swap name includes a per-process identifier (process ID and creation time), and swap files of living processes are excluded from the recovery candidates (04 §6).
+
+### 6.3 Child processes
+
+- External executables (LSP servers, git, and so on) are resolved to absolute paths before starting, so that an executable of the same name in the working folder is not picked up (NFR-307, ADR-0040).
+- LSP servers and the like are started with `CreateProcessW` without showing a console window.
+- Child processes are put in a job object so that they do not remain if the editor crashes.
+- They are not started in untrusted workspaces (NFR-302). In untrusted repositories, Git configuration (hooks, fsmonitor, and so on) is not run (ADR-0040).
+
+**Shape of the entry point** (**Proposed**. v0.4.1, ADR-0057). In v0.4.1 only tests use it, and the editor does not start child processes.
+
+| Item | Content |
+|---|---|
+| What is passed | The absolute path of the executable, arguments, working folder, environment variables to add. Refuses if the path is not absolute |
+| Finding by name | `find_program` searches, in order, only the absolute entries of PATH. It does not search the working folder. On Windows, the extensions in PATHEXT are tried in order |
+| Input and output | Standard input, standard output and standard error are connected with pipes. Each can be taken out only once |
+| Stopping | Dropping the child stops it. On Windows, the child is put in one job object (set to stop the processes inside when it is closed), so it does not remain if the editor crashes. On Linux, the child gets its own process group, and stopping stops the whole group (it may remain if the editor crashes) |
+| Window | On Windows, no console window is shown |
+| Tests | evo-testkit holds a fake (records the commands started and the input to the child, and returns predetermined output) |
+| Trust check | Not done in the entry point. It is put in one place on the Core side that asks for the start (v0.5) |
+
+### 6.4 Settings file keys
+
+**Confirmed** (ADR-0046). The settings file is `evoeditor-config\config.toml`, and key bindings are in `keymap.toml` in the same folder (05 §3.5).
+
+| Key | Default | Description |
+|---|---|---|
+| `version` | 1 | Version of the settings file format. Used for migration when the format changes |
+| `editor.eol_default` | `"crlf"` on Windows, `"lf"` elsewhere | Line ending of new documents (ADR-0022, ADR-0066. Up to v0.4.8, `"crlf"` on every OS) |
+| `editor.tab_width` | 4 | Tab width (05 §4.4) |
+| `editor.insert_spaces` | false | If true, the Tab key inserts spaces |
+| `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
+| `display.show_bidi_controls` | true | Show bidirectional text control characters in the form `<U+202E>` (05 §4.4) |
+| `display.show_zero_width` | true | Show standalone zero-width characters in the form `<U+200B>` (05 §4.4) |
+| `undo.max_entries` | 10000 | Limit on the number of undo history entries (the last one is always kept. ADR-0044) |
+| `undo.max_bytes` | `"64MB"` | Limit on the size of the undo history |
+| `swap.delay_ms` | 2000 | Wait time after editing stops before writing the swap (milliseconds) |
+| `swap.exclude` | `.env`, `*.pem`, `*.key`, `*.kdbx`, and so on | Patterns of files for which no swap is written (ADR-0030) |
+| `swap.expire_days` | 30 | Swap files older than this many days are reported at startup and deleted |
+| `swap.large_interval_s` | 30 | Interval for writing the swap for large documents (seconds) |
+| `display.wrap` | false | Whether to wrap (v0.2. Can be toggled per view; this is the default for new views. ADR-0052) |
+| `display.kinsoku` | true | Whether to keep line-breaking rules when wrapping (v0.2. Push-out only. ADR-0052) |
+| `display.show_whitespace` | false | Whether to show spaces, full-width spaces and line endings (v0.2. FR-107. Default for new views. ADR-0053) |
+| `files.auto_reload` | true | Reload without asking when a document with no unsaved changes is changed externally (v0.2. 04 §5.6. ADR-0053) |
+| `cache.layout_screens` | 4 | Limit of the wrap cache (in screens. ADR-0039) |
+| `cache.regex_bytes` | `"8MB"` | Limit of the regex engine cache (ADR-0039) |
+| `ui.language` | `"auto"` | UI language (`"auto"` is the OS language, `"ja"`, `"en"`. ADR-0046) |
+| `display.theme` | `"default"` | Theme name (v0.3. 05 §5.3. Confirmed in ADR-0054). Built-in themes are `default` (a calm dark scheme) and `terminal` (the terminal's 16 colors. ADR-0059) |
+| `syntax.enabled` | true | Whether to do syntax highlighting (v0.3. 04 §9) |
+| `tree.width` | 30 | Width of the file tree (columns. v0.3. 05 §2.7) |
+| `tree.exclude` | `[".git"]` | Names not shown in the file tree (v0.3. 05 §2.7) |
+| `tree.show_ignored` | true | Whether to show items matched by .gitignore dimmed in the tree (v0.4. 05 §2.7) |
+| `session.restore` | true | When started without files, restore the tabs and splits from the last exit. If false, the session is neither saved nor restored (v0.4.6. 04 §8.7. ADR-0063) |
+| `display.show_unencodable` | true | Mark characters that cannot be represented in the save encoding (Shift_JIS and so on). Only visible lines are checked (v0.4.7. ADR-0064) |
+| `history.enabled` | true | Before a save replaces a file, keep the previous file in `history\` in the per-PC location. Files over 10 MB and files matching `swap.exclude` are not kept (v0.4.8. ADR-0065) |
+| `history.max_versions` | 20 | Number of versions kept per file |
+| `history.max_total` | `"200MB"` | Total size of the local history. When exceeded, the oldest versions are deleted |
+| `git.path` | `""` | Location of git (v0.5. If empty, search PATH. User settings only. ADR-0069) |
+| `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
+| `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
+| `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
+| `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
+
+- The file is written only for the first template and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.
+- v0.1 does not reread settings while running; changes take effect after a restart.
+- Unknown keys produce a warning and are ignored (NFR-502). However, `pro.*` keys belong to the paid version and produce no warning.
+- For keys with values of an invalid form, a warning is shown and the default value is used; the settings file is not rewritten.
+- **Confirmed** (v0.5.1, ADR-0072). How keys are read (name, type, range of values, whether they can be written in workspace settings or per-language tables, whether trust is needed, whether they are user settings only) is collected in one table in evo-app. Reading, warnings and workspace handling are decided from that table. The table's content is as in the table above and §6.5, unchanged.
+
+### 6.5 Layering of settings (v0.3)
+
+**Confirmed** (ADR-0054). Settings are layered in the following order, and later ones win (ADR-0040). Layering is per key (tables are not replaced as a whole).
+
+| Order | Layer | Location | Version made |
+|---|---|---|---|
+| 1 | Default | Embedded in the executable (the table in §6.4) | v0.1 |
+| 2 | User | `config.toml` in the settings location (§6.1) | v0.1 |
+| 3 | Workspace | `.evoeditor\config.toml` in the opened folder (05 §2.7) | v0.4 (together with trust) |
+| 4 | Per language | `[language.<name>]` tables in the user and workspace settings | v0.3 |
+
+- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
+- Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
+- Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
+- Settings are not reread while running. `settings.open` (05 §3.3) opens `config.toml` in a tab, and after saving, a Notice suggests a restart.
+
+```toml
+[editor]
+tab_width = 4
+
+[language.rust]
+editor.insert_spaces = true
+
+[language.markdown]
+display.wrap = true
+```
+
+### 6.6 Workspace trust (v0.4)
+
+**Confirmed** (ADR-0056, NFR-302).
+
+| Item | Content |
+|---|---|
+| Default | Opened folders are not trusted. The status bar shows "Restricted mode" |
+| Switching | `workspace.trust`, `workspace.untrust` (05 §3.3). Only when a feature that needs trust is used for the first time, the editor asks whether to trust (yes, no, just this time) |
+| Unit | The absolute path of a folder (case is compared according to the OS). Trusting a parent folder trusts everything under it. Network locations are treated the same |
+| Location | `trust.toml` in the settings location. Written atomically (§6.1). Not written inside the workspace (so a repository cannot bring trust in with it) |
+| Keys ignored without trust | Keys that run external commands (those of `lsp.*` and `git.*` that point to external executables). That they were ignored is reported once with a Notice |
+| Where v0.4 uses it | v0.4 has no feature that needs trust. Only the mechanism, the screen and `trust.toml` are made; they are used by LSP and the external git in v0.5 |
+
+Details decided during implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18):
+
+- The "ask on first use" screen is made in v0.5, when features that need trust arrive. v0.4 has only `workspace.trust`, `workspace.untrust` and "Restricted mode" in the status bar.
+- Workspace settings (`.evoeditor\config.toml`) are read only for the folder opened at startup. They are not reread if a folder is reopened while running (the same as "Settings are not reread while running" in §6.5).
+
+Added in v0.5 (**Confirmed**. ADR-0068):
+
+- **When the prompt is shown**: in an untrusted folder, when git is run for the first time (when a folder that is a Git repository is opened), or when a language server is started for the first time (when a document in a language that has a language server is opened). Shown only once per folder per run. The screen is in 05 §2.10.
+- **After choosing**: "Trust this folder" and "Trust the parent folder" are written to `trust.toml`. "Trust just this time" trusts only for that run (not written). "Don't trust" does not ask again during that run. Once trusted, the waiting git and language servers start at once.
+- **Parent folder**: the folder one level up. The user's home folder and the top of a drive (`/` on Linux) are not offered (too broad).
+- **Checked in one place**: the trust check before starting a child process is done in one function in the Core (06 §6.3, "put in one place on the Core side that asks for the start").
+- **Folders opened from startup arguments**: the screen is shown first, then the user is asked. git and language servers are not run before asking.
+
+### 6.7 Recycle bin and drive list (v0.4)
+
+**Confirmed** (ADR-0056). Placed in evo-platform.
+
+| Feature | Windows | Linux |
+|---|---|---|
+| Sending to the recycle bin | The trash crate (shell API). Whether a location cannot use the recycle bin is judged with `GetDriveTypeW` before sending; if it cannot, the user is asked before deleting permanently | The trash crate (the FreeDesktop trash method; `.Trash-<uid>` on the same file system). If it cannot be sent, the user is asked before deleting permanently |
+| Drive list | `GetLogicalDrives` and `GetDriveTypeW`. Labels are read with `GetVolumeInformationW` in a background job | `/`, `$HOME`, and the mounts under `/mnt` and `/media` in `/proc/self/mounts` |
+
+Details decided during implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18):
+
+- On Windows, the recycle bin uses windows-sys's `SHFileOperationW` (`FOF_ALLOWUNDO`) directly instead of the trash crate, because the trash crate's Windows version pulls in a Win32 crate separate from windows-sys (ADR-0035 aligns Win32 calls on windows-sys). Only items on fixed disks (`DRIVE_FIXED`) are sent; others are treated as "places without a recycle bin".
+- On Linux, only items on the same file system as the home trash (`$XDG_DATA_HOME/Trash`) are sent to the trash. Others are treated as "places without a recycle bin".
+- When reading labels, `SetThreadErrorMode` is used so the "Please insert a disk" window is not shown for empty drives.
+- When moving to another volume and the source is in a place that cannot use the recycle bin, the source is deleted permanently after the copy is verified (the user is not asked, since the copy has been verified to match).
+
+### 6.8 HTTP entry point (v0.5)
+
+**Confirmed** (ADR-0071).
+
+| Item | Content |
+|---|---|
+| Implementation | Built inside evo-platform with ureq (rustls, ring, rustls-platform-verifier). Other crates use only the entry-point trait, which is replaced by a fake in tests |
+| Root certificates | The OS certificate store (closes OQ-18) |
+| Proxy | Environment variables (`HTTPS_PROXY`, `NO_PROXY`) and the Windows system settings |
+| What is sent | The User-Agent is `evoeditor/<version>`. No user information or telemetry is sent (NFR-301) |
+| Time limits | 10 seconds to connect, 30 seconds for a response. For downloads, cut the connection if progress stops for 30 seconds |
+| When communication happens | Only for commands the user chose (`app.check_update`, `github.sign_in`) and settings the user enabled (`update.check_on_start`) |
+
+### 6.9 Checking for and installing updates (v0.5)
+
+**Confirmed** (ADR-0070). The screens are in 05 §2.10.
+
+- **Checking**: read `https://api.github.com/repos/hiromimie/evoeditor/releases/latest`. Drafts and pre-releases are not returned. Compare the tag's version (`vX.Y.Z`) with the current version by semver, and continue only if it is newer.
+- **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done.
+- **Verification**: verify `SHA256SUMS.minisig` with the public key embedded in the exe (minisign format), then compare the distribution's SHA256 with the line in `SHA256SUMS`. If either does not match, change nothing and report it. Releases without a signature are not installed.
+- **Extraction**: extract only `evoeditor.exe` (`evoeditor` on Linux) and the accompanying files (LICENSE, README, THIRD-PARTY-NOTICES) from the distribution. Entries whose paths contain `..` or are absolute are refused. `evoeditor-config` is not touched.
+- **Replacement (Windows)**: 1. Write the new exe to `evoeditor.exe.new` and close it. 2. Rename the current exe to `evoeditor.exe.old` (a running exe can be renamed). 3. Rename `evoeditor.exe.new` to `evoeditor.exe`. If step 3 fails, rename `.old` back to the original name. Accompanying files are written atomically (§6.1).
+- **Replacement (Linux)**: write the new file in the same folder, give it the same execute permission as the original, then replace by renaming.
+- **Cleanup**: at startup, delete `evoeditor.exe.old` and `.new` next to the exe (if they cannot be deleted, try again at the next start).
+- **When writing is not possible**: if the exe's folder cannot be written to, refuse before downloading and show the URL of the release page.
+- **Opening the release page**: only `https://` URLs are passed to the default browser, with `ShellExecuteW` on Windows and `xdg-open` on Linux (evo-platform's `open_url`). If it cannot be opened, the URL is shown in a notice.
+- **Setting**: `update.check_on_start` (default false). When true, check in the background 5 seconds after startup, but not if 24 hours have not passed since the last check (the time is written in `update-checked` in the per-PC location). If there is a new version, only show "Update available (vX.Y.Z)" in the status bar.
+- **From the terminal** (`evoeditor --update`): do the same procedure without opening the screen, and ask y/N whether to proceed. Write the result to standard output and return success or failure with the exit code.
+- **Addition to the release procedure**: on the PC, sign `SHA256SUMS` with minisign (Ed25519 key; any version of minisign can verify it), add `SHA256SUMS.minisig` to the release, then publish (the secret key is kept only on the PC, protected by a password). The public key is published in evoeditor's source and in SECURITY.md.
+- **Tests**: with a fake HTTP entry point and a temporary folder, test when there is no new version, when the hash or signature does not match, when replacement fails partway, and when the folder cannot be written to.
+
+### 6.10 Where the GitHub token is kept (v0.5)
+
+**Confirmed** (ADR-0071).
+
+- **Location**: the OS credential store. On Windows, Credential Manager (a generic credential named `evoeditor:github.com`, called directly with windows-sys). On Linux, Secret Service (keyring-core and zbus-secret-service-keyring-store; no C library for D-Bus). The content is JSON with the login name and the token. `github.status` only reads this and does not communicate. If the store cannot be used, the token is not saved and is kept only for that run (this is reported). It is never written to a file (not even to `evoeditor-config\` of the portable version).
+- **Device flow**: send the client ID and the `repo` scope to `https://github.com/login/device/code`, and poll `https://github.com/login/oauth/access_token` at the given interval. If it expires, stop and report it.
+- **Client ID**: `Ov23liPN5jq7ipSRXhDa` (an OAuth app registered by hiromimie. The device flow does not use a client secret, so it may be written in the source). The page shown is the fixed `https://github.com/login/device`, not the URL in the response.
+- **Passing it to git**: when signed in, add `-c credential.helper="!'<absolute path of evoeditor>' --git-credential"` to git's arguments for fetch and push (on Windows, use `/` as the path separator). The helper answers nothing for remotes other than github.com. The `-c` argument is tried after the credential mechanisms in git's configuration. When evoeditor is called with `--git-credential get`, it returns `username=x-access-token` and `password=<token>` only for github.com. `store` and `erase` do nothing. When the token could not be put in the credential store (and is kept only for the run), it is passed only to the fetch and push git processes through the environment variable `EVOEDITOR_GITHUB_TOKEN`, and the helper uses it first.
+- **Sign-out**: `github.sign_out` deletes it from the credential store. For revoking the authorization on GitHub's side, the user is guided to GitHub's settings page.
+
+## 7. Distribution
+
+For now, only the portable version (zip) is released. The installed version is on hold (ADR-0041).
+
+| Item | Content |
+|---|---|
+| Portable version | zip. The executable, an empty `evoeditor-config\`, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README |
+| Installed version | On hold (ADR-0041). When released, a per-user install that does not require administrator rights, keeping settings on upgrade and uninstall (ADR-0038, OQ-19) |
+| C runtime | Linked statically with `+crt-static`. CI inspects the executable's DLL dependencies, and fails if VCRUNTIME is included (09 §4) |
+| Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
+| Code signing | Without an Authenticode signature, SmartScreen warns about the executable. v0.1 is not signed (ADR-0051). The warning and how to get past it are written in the README and on the download page |
+| Version number | SemVer. Tags are `vX.Y.Z` (ADR-0037). Releases are per minor version, and re-releases with fixes raise the patch number by one (ADR-0047). The same version number is used in the distribution's file names |
+| Package managers | winget and the like later |
+| Updates | Only when the user checks with a command (`app.check_update`, `evoeditor --update`) (§6.9, ADR-0070). Checking at startup is off by default |
+
+## 8. Tests
+
+- With a fake file system, inject failures per basic operation of `FileSystem`. Replacement failures are injected per error code (04 §5.4, ADR-0029).
+- Check that after crashing partway through a direct write, the next start can restore from the backup using the "saving" marker (09 §2.3, ADR-0029).
+- Check the decision of the settings location (whether `evoeditor-config\` exists, places that cannot be written to) with a fake `Dirs` (ADR-0038).
+- On Windows CI, run save tests against a real NTFS (the CI items are in 09 §4).
+- Keep a list of manual checks: FAT32 / exFAT (USB memory), network drives, WSL paths, OneDrive folders, environments with antivirus software running.
+
+## 9. Linux (v0.3) and preparing for macOS
+
+**Confirmed** (ADR-0054, OQ-20). Linux is supported in v0.3. The timing of macOS is decided in OQ-07.
+
+### 9.1 Linux targets and locations
+
+| Item | Content |
+|---|---|
+| Target | x86_64 Linux. Statically linked with `x86_64-unknown-linux-musl` into a single executable that works on any distribution. aarch64 later |
+| Distribution | tar.gz. The executable, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README. No empty `evoeditor-config/` (the default below is used). Included in SHA256SUMS |
+| Settings location | If there is `evoeditor-config/` next to the executable, there (portable). Otherwise `$XDG_CONFIG_HOME/evoeditor/` (`~/.config/evoeditor/` if not set). Created if missing |
+| Per-PC location | Swap files, save-in-progress markers and logs in `$XDG_STATE_HOME/evoeditor/` (`~/.local/state/evoeditor/` if not set). Caches in `$XDG_CACHE_HOME/evoeditor/` (`~/.cache/evoeditor/` if not set) |
+| What decides locations | Only `Dirs`, as on Windows (§2) |
+| Reason | On Linux, executables are usually placed in `~/.local/bin` or `/usr/local/bin`, where putting settings next to them is either not writable or unnatural |
+
+### 9.2 Linux features
+
+| Item | Content |
+|---|---|
+| Saving | Write to a temporary file in the same folder, fsync, replace with `rename`, and fsync the folder too. Carry over the original file's permissions and owner (where possible). Extended attributes are not carried over (proposal). For files with two or more links and in places where replacement is not possible, use the direct-write procedure (04 §5.2) |
+| Symbolic links | Save the file the link points to. The link itself is not replaced |
+| Swap | Folders are created with 0700 and files with 0600 (the equivalent of the Windows DACL. 04 §6) |
+| Exit notifications | On SIGHUP and SIGTERM, only finish writing the handed-over copy (the same as §6.2). SIGINT does not arrive in raw mode (Ctrl+C is read as a key) |
+| Child processes | Used from v0.5 (ADR-0056). With process groups, child processes are ended when the editor ends |
+| Clipboard | With a display (X11, Wayland), read and write with arboard. Without a display (SSH and the like), write with OSC 52, and read through the terminal's paste (bracketed paste) and the editor's internal copy |
+| File watching | notify (inotify). Network file systems such as NFS, SMB and sshfs are detected by the `statfs` type and not watched (04 §5.6) |
+| Terminal | Input with crossterm. If the terminal supports it, enable the extension that sends keys distinctly (the kitty method) to distinguish Ctrl+Shift+letter and the like (05 §3.3). Always restore on exit |
+| Terminals checked | GNOME Terminal, Konsole, WezTerm, kitty, Alacritty, inside tmux, WSL inside Windows Terminal (manual-checks.md) |
+| Character width | The same rules as on Windows (05 §4.4, §4.5). The default for ambiguous width is the same too |
+
+Implementation details (decided in the v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
+
+- Saving: the temporary file is fsynced with `File::sync_all` (the same `flush` as Windows). Before replacing, copy the original file's owner (`fchown`; continue even if it fails) and permissions to the temporary file. The old version is kept with a hard link, or copied on file systems where links cannot be made. After `rename`, fsync the folder. Symbolic links are followed with `canonicalize` (the same as 04 §5.2).
+- Swap files and save-in-progress markers: folders are created with 0700, and files are set to 0600 before writing (`FileSystem::make_private`; does nothing on Windows).
+- Exit notifications: wait for SIGHUP and SIGTERM on a signal-hook thread; after finishing writing the handed-over copy, restore the terminal and exit with `128 + signal number`.
+- Process identity (04 §6): the start time in `/proc/<pid>/stat` (clock ticks since boot) is used as the creation time. Memory figures (09 §5) are VmHWM (peak resident) and RssAnon (anonymous resident; the equivalent of commit on Windows) from `/proc/self/status`.
+- Clipboard: arboard is created only when the environment variable `DISPLAY` or `WAYLAND_DISPLAY` is set. If writing fails, send with OSC 52. OSC 52 is base64-encoded up to 1 MB; beyond that, only the editor's internal copy is used. Line endings are aligned to LF (CRLF on Windows).
+- File systems not watched: those whose `statfs` type is NFS, SMB, SMB2, CIFS, FUSE (sshfs and the like), 9P (WSL2's `/mnt/c` and the like), AFS, Ceph, Coda or NCP.
+- Key extension: after entering the alternate screen, ask the terminal through crossterm whether it supports the extension; if so, push `CSI > 1 u` (DISAMBIGUATE_ESCAPE_CODES), and pop it with `CSI < 1 u` on exit. The alternate screen keeps its own stack, so even after an abnormal exit, leaving the alternate screen restores the state.
+- Distribution: the release-linux job builds for musl, runs `strip`, then makes the tar.gz. SHA256SUMS is combined into one with the Windows zip.
+
+### 9.3 macOS
+
+**Not started**. Decide the following when supporting it.
+
+- Saving: `rename` and fsync of the folder, keeping extended attributes and permissions
+- Clipboard: NSPasteboard, OSC 52 over SSH
+- Locations: the `~/Library` conventions, and how to handle the portable version (the rest of OQ-20)
+- Signals: writing the swap on SIGHUP and SIGTERM
+
+## 10. Open questions
+
+| Number | Subject |
+|---|---|
+| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). Decided again when the installed version is released (ADR-0038, ADR-0041) |
+| OQ-19 | The tool for building an installer (WiX, Inno Setup, cargo-dist, and so on) (ADR-0038). On hold while the installed version is on hold (ADR-0041) |
+| OQ-20 | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS remains |
