@@ -87,6 +87,7 @@
 | [ADR-0075](#adr-0075-作業ツリーと履歴を書き換える-git-の操作の決めごと) | 作業ツリーと履歴を書き換える Git の操作の決めごと | 確定 | 2026-12-20 |
 | [ADR-0076](#adr-0076-競合の解消-無償版は印で解き3方向の画面は有償のまま) | 競合の解消 (無償版は印で解き、3方向の画面は有償のまま) | 確定 | 2026-12-20 |
 | [ADR-0077](#adr-0077-キーボードだけで-git-を使う-adr-0075-のキーの決定を改める) | キーボードだけで Git を使う (ADR-0075 のキーの決定を改める) | 確定 | 2026-12-20 |
+| [ADR-0078](#adr-0078-どの-os-と端末でも同じキーで操作する-既定のキーを組み直しキーの設定を広げる) | どの OS と端末でも同じキーで操作する (既定のキーを組み直し、キーの設定を広げる) | 提案 | 2026-12-20 |
 
 ## ADR-0001 新しいリポジトリで一から作る
 
@@ -1090,6 +1091,73 @@
 - **決定 (確認を足す)**: `git.abort` と `git.skip` も確認の枠を出す (既定のボタンは「やめる」)。途中まで解いた競合が消えるため。ADR-0075 の「取り消しにくい操作の確認」に加える。
 - **理由**: マウスでできる操作は、キーボードだけでもたどれ、少ない手数でできるようにする (TUI を選んだ理由)。文字のキー1つの操作は、読み取り専用の一覧では編集とぶつからない。Alt+文字のメニューは Windows の慣例に合う。案内の行があれば、覚えていなくても使える。
 - 採らなかった案: 一覧のタブのキーを Alt+文字にする (日本語入力がオンでも届くが、Alt+文字のメニューの見出しとぶつかり、手数も増える)。Git のメニューを入れ子にする (メニューの作りが大きく変わる)。Ctrl+Shift+G だけにする (Linux の多くの端末で届かない)。
+- → ADR-0078 で、どの OS と端末でも届くキーを足す (Ctrl+Shift+G は Ctrl+K G、Alt+文字は別名、競合の Alt+数字は Ctrl+K 数字)。
+
+## ADR-0078 どの OS と端末でも同じキーで操作する (既定のキーを組み直し、キーの設定を広げる)
+
+**提案** (2026-12-20。方向はユーザーが決めた: Mac も含めてどの OS でもできるだけ同じキーで操作する、そのために既定のキーを変えてよい、キーは設定ファイルで自由に変えられるようにする。キーの表と設定の細部は提案)。ADR-0036、ADR-0046、ADR-0053〜ADR-0077 の既定のキーを改める。キーの設定 (ADR-0046) を広げる。細部は 05 §3.3、§3.5、§7.1.1、06 §6.4。
+
+これまでのキーは Windows の一般的なエディタに合わせ、届かない端末には別のキーを足してきた。調べると、端末と OS に取られるキーが多い。
+
+- Windows Terminal: Ctrl+Shift+P、Ctrl+Shift+F、Ctrl+Tab、Ctrl+Shift+Tab、Ctrl+Shift+Home/End。区画が2つ以上のときは Alt+矢印 と Alt+Shift+矢印。
+- Linux の端末: GNOME Terminal と Konsole は Ctrl+Shift+文字 を Ctrl+文字 と区別して送らない (Ctrl+Shift+Z が Ctrl+Z として届き、やり直しが元に戻すになる)。どちらも Alt+1〜4 を端末のタブに使う。kitty、WezTerm、Konsole は Ctrl+Shift+文字 や Ctrl+Shift+矢印 を自分の機能に使う。tmux は Ctrl+B を取り、Ctrl+Enter を Enter と区別しない。
+- デスクトップと OS: GNOME は Ctrl+Alt+↑↓ を作業場所の切り替えに使う。macOS は Ctrl+Space (入力ソース)、Ctrl+↑↓ と Ctrl+←→ (Mission Control と操作スペース) を使う。
+- macOS の端末: Option は既定で Alt として届かないことが多い。F キーは Fn と一緒に押す。Cmd は端末アプリに取られる。
+- ほかのアプリ: Chrome の Gemini が Alt+G を取る。
+
+- **決定 (どこでも届くキー)**: 次のキーを「どこでも届くキー」とする。
+  - Ctrl+英字 (Shift なし。Ctrl+Space を除く)
+  - F1〜F12 (Mac は Fn と一緒に押す)
+  - 矢印、Home、End、PageUp、PageDown と、それぞれの Shift つき
+  - Enter、Tab、Shift+Tab、Esc、Backspace、Delete、Space、文字
+  - 前置きのキー Ctrl+K に続けて押す、上のキーの1つ (下)
+
+  それ以外 (Ctrl+Shift+…、Alt+…、Ctrl+Alt+…、Ctrl+Tab、Ctrl+Enter、Ctrl+Space、Ctrl+PageUp/PageDown、Ctrl+矢印、Ctrl+/、Ctrl+F6 など) は「届かない端末があるキー」とする。
+- **決定 (既定のキーの組み方)**: 既定のキーがある操作には、必ず「どこでも届くキー」を1つ以上付ける。届かない端末があるキーは、今までのキーを「別名」として残す (届く端末ではそのまま使える)。メニュー、パレット、ヘルプ、一覧の案内の行には、どこでも届くキーを先に出す。どのコマンドもメニューかパレットから使え、メニューとパレットはどこでも届くキーで開ける。
+- **決定 (前置きのキー)**: Ctrl+K を押して離し、続けてもう1つのキーを押す組を足す (たとえば Ctrl+K G)。続けるキーは Ctrl を押したままでもよい (Ctrl+K Ctrl+G も同じ)。Ctrl+K の後は状態表示に「Ctrl+K …」と出し、Esc でやめる。割り当てのないキーなら知らせて何もしない。日本語入力がオンのときは文字が届かないので、そう知らせる。時間切れはない。これまでの Ctrl+K (ホバー) は Ctrl+K I に移す。
+- **決定 (キーの表)**: 主な変更 (左が今、右が案。今のキーは別名として残す):
+
+  | 操作 | 今 | どこでも届くキー |
+  |---|---|---|
+  | コマンドパレット | Ctrl+Shift+P、Alt+P | **F1**、Ctrl+K P |
+  | ヘルプ (キーの一覧) | F1 | Ctrl+K H |
+  | メニュー | F10、Alt | F10、Ctrl+K M。開いた後は見出しの頭文字 (F、E、S、V、G、H) で見出しへ移る |
+  | 名前を付けて保存 | Ctrl+Shift+S | Ctrl+K S |
+  | やり直し | Ctrl+Y、Ctrl+Shift+Z | **Ctrl+Y** を案内に出す |
+  | プロジェクト全体の検索 | Ctrl+Shift+F、Alt+Shift+F | Ctrl+K F |
+  | 変更の一覧 (Git) | Ctrl+Shift+G | Ctrl+K G |
+  | 次のタブ、前のタブ | Ctrl+Tab、Ctrl+PageDown/PageUp、Ctrl+F6 など | Ctrl+K Tab、Ctrl+K Shift+Tab |
+  | ツリーを出す・隠す | Ctrl+B | Ctrl+B、Ctrl+K T (tmux の中) |
+  | 折り返し | Alt+Z | Ctrl+K Z |
+  | 単語ごとの移動、選択 | Ctrl+←→、Ctrl+Shift+←→ | Ctrl+K ←→、Ctrl+K Shift+←→ |
+  | 文書の頭と終わりまで選ぶ | Ctrl+Shift+Home/End | Ctrl+K Shift+Home/End |
+  | 単語ごとに消す | Ctrl+Backspace、Ctrl+Delete | Ctrl+K Backspace、Ctrl+K Delete |
+  | 前の位置へ戻る | Alt+← | Ctrl+K B |
+  | 行を上へ、下へ移す | Alt+↑↓ | Ctrl+K ↑↓ |
+  | 行を下へ、上へ複製する | Alt+Shift+↓↑ | Ctrl+K D、Ctrl+K Shift+D |
+  | コメントの切り替え | Ctrl+/ | Ctrl+K / |
+  | すべての一致を選ぶ | Ctrl+Shift+L | Ctrl+K L |
+  | 上、下にカーソルを足す | Ctrl+Alt+↑↓ | Ctrl+K Shift+↑↓ |
+  | 補完 | Ctrl+Space | Ctrl+K Space |
+  | ホバー | Ctrl+K | Ctrl+K I |
+  | 効いているキーの一覧 | なし | Ctrl+K K (新しいコマンド `help.keys`) |
+  | 競合の塊を選ぶ | Alt+1〜4 | Ctrl+K 1〜4 |
+  | 検索の入力欄の切り替え | Alt+C、Alt+W、Alt+K、Alt+R、Alt+I | Ctrl+K C、W、K、R、I |
+  | すべて置換 | Ctrl+Alt+Enter、Alt+A | Ctrl+K A |
+  | コミットや置換の確定 | Ctrl+Enter、Ctrl+D | **Ctrl+D** を案内に出す |
+  | ツリーで親へ、選んだフォルダを根に | Backspace、Alt+↑、Alt+↓ | Backspace、Ctrl+K ↑、Ctrl+K ↓ |
+
+  一覧のタブの文字のキー (ADR-0077)、Ctrl+英字、F キーのキーは今のまま。
+- **決定 (キーの設定)**: `keymap.toml` (ADR-0046) を次のように広げる。
+  - `key` に2つ続けて押すキーを書ける。間を空白で区切る (`"ctrl+k g"`)。前置きにできるのは Ctrl か Alt つきのキーだけ。
+  - `os` で、その割り当てを使う OS を絞れる (`"windows"`、`"linux"`、`"macos"`。文字列か、その配列)。省くとどの OS でも使う。
+  - `when` には、すべての文脈の名前を書ける (`editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`)。
+  - 新しいコマンド `help.keys` で、今効いているキー (既定と `keymap.toml` を重ねたもの) を、そのまま `keymap.toml` に貼れる形で新しいタブに出す。端末から `evoeditor --keys` でも出す。
+  - 新しいコマンド `settings.open_keymap` で `keymap.toml` をタブで開く (メニューの「ファイル」)。最初の起動で、書き方の説明だけの雛形を書く (割り当ては書かない。書かないうちは既定のまま)。
+  - 保存しても動作中には反映せず、再起動で反映する (今までどおり)。
+- **決定 (Mac)**: キーは Mac の端末でも届くように組む (Cmd は使わない。端末アプリに取られるため)。Option を Alt として送る設定は要らない (Alt のキーはどれも別名)。Mac 版の配布をいつ始めるかは OQ-07 のまま。
+- **理由**: 1つの決まり (Ctrl+英字、F キー、Ctrl+K に続くキー) で、どの OS と端末でも同じ手順で操作できる。今のキーを別名に残すので、今の使い方は変わらない。前置きのキーは、空いている Ctrl+英字が少ない中で、操作を増やしても覚え方が変わらない。
+- 採らなかった案: OS ごとに別の既定のキーを持つ (同じ手順にならない)。Alt+文字 を軸にする (Mac と Chrome で届かない)。Esc を前置きにする (Esc は取り消しに使い、端末によって Alt と見分けにくい)。今のキーを消して置き換える (今の使い方が変わる)。Cmd を使う (端末アプリに取られる)。
 
 ## 未決事項
 

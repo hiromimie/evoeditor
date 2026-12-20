@@ -89,6 +89,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0075](#adr-0075-rules-for-git-operations-that-rewrite-the-working-tree-and-history) | Rules for Git operations that rewrite the working tree and history | Confirmed | 2026-12-20 |
 | [ADR-0076](#adr-0076-resolving-conflicts-the-free-edition-resolves-with-markers-the-three-way-screen-stays-paid) | Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid) | Confirmed | 2026-12-20 |
 | [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Confirmed | 2026-12-20 |
+| [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Proposed | 2026-12-20 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1092,6 +1093,73 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Decision (more confirmations)**: `git.abort` and `git.skip` also show a confirmation box (default button "Cancel"), because conflicts resolved partway are lost. Added to "confirming operations that are hard to undo" of ADR-0075.
 - **Reason**: Operations that can be done with the mouse must also be reachable with the keyboard alone, in few key presses (the reason for choosing a TUI). One-letter operations do not clash with editing in a read-only list. Alt+letter menus match the Windows convention. With hint lines, the keys can be used without memorizing them.
 - Rejected options: Alt+letter for keys in list tabs (arrives even with Japanese input on, but clashes with the Alt+letter menu headings and takes more effort). Nested Git menus (a large change to how menus are built). Only Ctrl+Shift+G (does not arrive in many Linux terminals).
+- → ADR-0078 adds keys that arrive on every OS and terminal (Ctrl+Shift+G becomes Ctrl+K G, Alt+letter keys become aliases, Alt+digit for conflicts becomes Ctrl+K digit).
+
+## ADR-0078 Using the same keys on every OS and terminal (reworking the default keys and widening the key settings)
+
+**Proposed** (2026-12-20. The user decided the direction: use the same keys on every OS as far as possible, Mac included; the default keys may change for this; keys can be changed freely in a settings file. The key table and the details of the settings are proposals). Revises the default keys of ADR-0036, ADR-0046 and ADR-0053 to ADR-0077. Widens the key settings (ADR-0046). Details are in 05 §3.3, §3.5, §7.1.1 and 06 §6.4.
+
+Until now the keys followed common Windows editors, and other keys were added for terminals where they did not arrive. A survey showed that terminals and OSes take many keys.
+
+- Windows Terminal: Ctrl+Shift+P, Ctrl+Shift+F, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+Home/End. With two or more panes, Alt+arrows and Alt+Shift+arrows.
+- Linux terminals: GNOME Terminal and Konsole do not send Ctrl+Shift+letter apart from Ctrl+letter (Ctrl+Shift+Z arrives as Ctrl+Z, so redo becomes undo). Both use Alt+1 to 4 for their own tabs. kitty, WezTerm and Konsole use Ctrl+Shift+letter and Ctrl+Shift+arrows for their own features. tmux takes Ctrl+B and does not tell Ctrl+Enter from Enter.
+- Desktops and OSes: GNOME uses Ctrl+Alt+Up/Down to switch workspaces. macOS uses Ctrl+Space (input source), Ctrl+Up/Down and Ctrl+Left/Right (Mission Control and Spaces).
+- macOS terminals: Option often does not arrive as Alt by default. F keys are pressed with Fn. Cmd is taken by the terminal app.
+- Other apps: Chrome's Gemini takes Alt+G.
+
+- **Decision (keys that arrive everywhere)**: The following keys are "keys that arrive everywhere".
+  - Ctrl+letter (without Shift; except Ctrl+Space)
+  - F1 to F12 (on a Mac, pressed with Fn)
+  - Arrows, Home, End, PageUp, PageDown and each with Shift
+  - Enter, Tab, Shift+Tab, Esc, Backspace, Delete, Space, letters
+  - One of the keys above pressed after the prefix key Ctrl+K (below)
+
+  Everything else (Ctrl+Shift+…, Alt+…, Ctrl+Alt+…, Ctrl+Tab, Ctrl+Enter, Ctrl+Space, Ctrl+PageUp/PageDown, Ctrl+arrows, Ctrl+/, Ctrl+F6 and so on) is a "key that does not arrive in some terminals".
+- **Decision (how default keys are built)**: Every operation that has a default key gets at least one key that arrives everywhere. Keys that do not arrive in some terminals are kept as "aliases" of the current keys (they still work where they arrive). Menus, the palette, help and the hint lines of lists show the keys that arrive everywhere first. Every command can be used from the menu or the palette, and both open with keys that arrive everywhere.
+- **Decision (prefix key)**: Adds sequences where Ctrl+K is pressed and released, then one more key is pressed (for example Ctrl+K G). Ctrl may be held for the second key (Ctrl+K Ctrl+G is the same). After Ctrl+K, the status shows "Ctrl+K …", and Esc cancels. A key with no binding is reported and does nothing. When Japanese input is on, letters do not arrive, and this is reported. There is no timeout. The former Ctrl+K (hover) moves to Ctrl+K I.
+- **Decision (key table)**: Main changes (left is now, right is the proposal. The current keys stay as aliases):
+
+  | Operation | Now | Key that arrives everywhere |
+  |---|---|---|
+  | Command palette | Ctrl+Shift+P, Alt+P | **F1**, Ctrl+K P |
+  | Help (key list) | F1 | Ctrl+K H |
+  | Menu | F10, Alt | F10, Ctrl+K M. Once open, the heading's first letter (F, E, S, V, G, H) moves to that heading |
+  | Save as | Ctrl+Shift+S | Ctrl+K S |
+  | Redo | Ctrl+Y, Ctrl+Shift+Z | Show **Ctrl+Y** in hints |
+  | Search the whole project | Ctrl+Shift+F, Alt+Shift+F | Ctrl+K F |
+  | Change list (Git) | Ctrl+Shift+G | Ctrl+K G |
+  | Next tab, previous tab | Ctrl+Tab, Ctrl+PageDown/PageUp, Ctrl+F6 and others | Ctrl+K Tab, Ctrl+K Shift+Tab |
+  | Show or hide the tree | Ctrl+B | Ctrl+B, Ctrl+K T (inside tmux) |
+  | Wrap | Alt+Z | Ctrl+K Z |
+  | Move and select by word | Ctrl+Left/Right, Ctrl+Shift+Left/Right | Ctrl+K Left/Right, Ctrl+K Shift+Left/Right |
+  | Select to the start and end of the document | Ctrl+Shift+Home/End | Ctrl+K Shift+Home/End |
+  | Delete by word | Ctrl+Backspace, Ctrl+Delete | Ctrl+K Backspace, Ctrl+K Delete |
+  | Go back to the previous position | Alt+Left | Ctrl+K B |
+  | Move lines up, down | Alt+Up/Down | Ctrl+K Up/Down |
+  | Duplicate lines down, up | Alt+Shift+Down/Up | Ctrl+K D, Ctrl+K Shift+D |
+  | Toggle comment | Ctrl+/ | Ctrl+K / |
+  | Select all matches | Ctrl+Shift+L | Ctrl+K L |
+  | Add a cursor above, below | Ctrl+Alt+Up/Down | Ctrl+K Shift+Up/Down |
+  | Completion | Ctrl+Space | Ctrl+K Space |
+  | Hover | Ctrl+K | Ctrl+K I |
+  | List of keys in effect | none | Ctrl+K K (new command `help.keys`) |
+  | Choose a conflict block | Alt+1 to 4 | Ctrl+K 1 to 4 |
+  | Toggles in the search input | Alt+C, Alt+W, Alt+K, Alt+R, Alt+I | Ctrl+K C, W, K, R, I |
+  | Replace all | Ctrl+Alt+Enter, Alt+A | Ctrl+K A |
+  | Confirm a commit or a replacement | Ctrl+Enter, Ctrl+D | Show **Ctrl+D** in hints |
+  | In the tree, go to the parent, make the chosen folder the root | Backspace, Alt+Up, Alt+Down | Backspace, Ctrl+K Up, Ctrl+K Down |
+
+  The letter keys of list tabs (ADR-0077), Ctrl+letter keys and F keys stay as they are.
+- **Decision (key settings)**: `keymap.toml` (ADR-0046) is widened as follows.
+  - `key` can hold two keys pressed in sequence, separated by a space (`"ctrl+k g"`). Only a key with Ctrl or Alt can be a prefix.
+  - `os` limits the binding to some OSes (`"windows"`, `"linux"`, `"macos"`, as a string or an array). When omitted, the binding is used on every OS.
+  - `when` accepts the names of all contexts (`editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`).
+  - The new command `help.keys` shows the keys in effect (defaults plus `keymap.toml`) in a new tab, in a form that can be pasted into `keymap.toml` as is. `evoeditor --keys` prints the same from a terminal.
+  - The new command `settings.open_keymap` opens `keymap.toml` in a tab ("File" menu). On the first start, a template with only explanations is written (no bindings; until bindings are written, the defaults apply).
+  - Saving does not apply the file while running; it applies on restart (as before).
+- **Decision (Mac)**: Keys are built so that they also arrive in Mac terminals (Cmd is not used, because the terminal app takes it). No setting that sends Option as Alt is needed (every Alt key is an alias). When to start distributing a Mac build stays OQ-07.
+- **Reason**: One rule (Ctrl+letter, F keys, keys after Ctrl+K) gives the same steps on every OS and terminal. The current keys stay as aliases, so current habits keep working. With few free Ctrl+letter keys, a prefix key lets operations grow without changing how they are remembered.
+- Rejected options: Different default keys per OS (the steps would differ). Building around Alt+letter (does not arrive on a Mac or with Chrome). Esc as the prefix (Esc is used to cancel, and some terminals make it hard to tell from Alt). Removing the current keys (current habits would change). Using Cmd (taken by the terminal app).
 
 ## Open questions
 

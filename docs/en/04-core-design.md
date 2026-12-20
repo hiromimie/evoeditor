@@ -432,6 +432,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | `--version` | Print the version and the settings location, then exit (ADR-0041) |
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
 | `--log` | Write a log to the per-PC location (ADR-0038). Not written by default. Text, tokens and HTTP headers are not written |
+| `--keys` | Print the key bindings in effect (defaults plus `keymap.toml`) to standard output in a form that can be pasted into `keymap.toml`, then exit. Nothing is written to the settings folder (v0.6.0. ADR-0078. Proposed) |
 
 For unknown arguments, show the reason and a pointer to `--help`, and do not start (proposal).
 

@@ -631,6 +631,60 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 | Line-level staging, unstaging | None | `git.stage_lines`, `git.unstage_lines` | Git diff views |
 | Set the name and email | None | `git.set_identity` | v0.6.2 |
 
+Keys reworked in v0.6.0 (**Proposed**. ADR-0078. The user decided the direction):
+
+- Every operation that has a default key gets at least one key that arrives on every OS and terminal (Ctrl+letter, F keys, arrows and the like with or without Shift, Enter, Tab, Esc, Backspace, Delete, Space, letters, keys after Ctrl+K). The other keys in the tables above stay as aliases.
+- Menus, the palette, help and the hint lines of lists show the keys that arrive everywhere first (`KeySeq::portable`).
+- Ctrl+K is a prefix key. The one key pressed after Ctrl+K decides the command. Ctrl may be held. Esc cancels. When Japanese input is on, letters do not arrive, and this is reported.
+
+| Operation | Key that arrives everywhere | Command ID | Aliases (do not arrive in some terminals) |
+|---|---|---|---|
+| Command palette | F1, Ctrl+K P | `palette.open` | Ctrl+Shift+P, Alt+P |
+| Help | Ctrl+K H | `help.show` | — (F1 goes to the palette) |
+| List of keys in effect | Ctrl+K K | `help.keys` | — |
+| Open the key settings | none | `settings.open_keymap` | — |
+| Menu | F10, Ctrl+K M. Once open, F, E, S, V, G, H move to a heading | `menu.open`, `menu.open_*` | Alt, Alt+F and so on |
+| Save as | Ctrl+K S | `file.save_as` | Ctrl+Shift+S |
+| Redo | Ctrl+Y | `edit.redo` | Ctrl+Shift+Z |
+| Search the whole project | Ctrl+K F | `search.in_project` | Ctrl+Shift+F, Alt+Shift+F |
+| Change list | Ctrl+K G | `git.changes` | Ctrl+Shift+G |
+| Next tab, previous tab | Ctrl+K Tab, Ctrl+K Shift+Tab | `tab.next`, `tab.previous` | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp, Ctrl+F6, Ctrl+Shift+F6 |
+| Show or hide the tree | Ctrl+B, Ctrl+K T | `tree.toggle` | — |
+| Wrap | Ctrl+K Z | `view.toggle_wrap` | Alt+Z |
+| Move by word | Ctrl+K Left, Ctrl+K Right | `cursor.word_left`, `cursor.word_right` | Ctrl+Left, Ctrl+Right |
+| Select by word | Ctrl+K Shift+Left, Ctrl+K Shift+Right | `select.word_left`, `select.word_right` | Ctrl+Shift+Left, Ctrl+Shift+Right |
+| Go to the start, end of the document | Ctrl+K Home, Ctrl+K End | `cursor.doc_start`, `cursor.doc_end` | Ctrl+Home, Ctrl+End |
+| Select to the start, end of the document | Ctrl+K Shift+Home, Ctrl+K Shift+End | `select.doc_start`, `select.doc_end` | Ctrl+Shift+Home, Ctrl+Shift+End |
+| Delete by word | Ctrl+K Backspace, Ctrl+K Delete | `edit.delete_word_backward`, `edit.delete_word_forward` | Ctrl+Backspace, Ctrl+Delete |
+| Go back to the previous position | Ctrl+K B | `cursor.back` | Alt+Left |
+| Move lines up, down | Ctrl+K Up, Ctrl+K Down | `edit.move_lines_up`, `edit.move_lines_down` | Alt+Up, Alt+Down |
+| Duplicate lines down, up | Ctrl+K D, Ctrl+K Shift+D | `edit.duplicate_lines_down`, `edit.duplicate_lines_up` | Alt+Shift+Down, Alt+Shift+Up |
+| Toggle comment | Ctrl+K / | `edit.toggle_comment` | Ctrl+/ |
+| Select all matches | Ctrl+K L | `selection.select_all_matches` | Ctrl+Shift+L |
+| Add a cursor above, below | Ctrl+K Shift+Up, Ctrl+K Shift+Down | `cursor.add_above`, `cursor.add_below` | Ctrl+Alt+Up, Ctrl+Alt+Down |
+| Completion | Ctrl+K Space | `lsp.complete` | Ctrl+Space |
+| Hover | Ctrl+K I | `lsp.hover` | — (Ctrl+K is the prefix) |
+| Choose a conflict block | Ctrl+K 1 to Ctrl+K 4 (context `conflict`) | `conflict.take_*` | Alt+1 to Alt+4 |
+| Toggle search conditions | Ctrl+K C, W, K, R, I (context `input`) | `search.toggle_*` | Alt+C, Alt+W, Alt+K, Alt+R, Alt+I |
+| Replace all | Ctrl+K A (context `input`) | `search.replace_all` | Ctrl+Alt+Enter, Alt+A |
+| Confirm (commit, replacement, bulk conversion) | Ctrl+D | `git.commit_confirm` and others | Ctrl+Enter |
+| In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | Alt+Up, Alt+Down |
+
+Keys taken by each OS and terminal (the ADR-0078 survey, from each terminal's default settings and official documentation. Only Windows Terminal was checked on real hardware):
+
+| Environment | Keys taken or not arriving |
+|---|---|
+| Windows Terminal | Ctrl+Shift+P, Ctrl+Shift+F, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+Home/End. With two or more panes, Alt+arrows and Alt+Shift+arrows |
+| GNOME Terminal | Does not tell Ctrl+Shift+letter from Ctrl+letter (Ctrl+Shift+Z becomes Ctrl+Z). Ctrl+Shift+F, Ctrl+Shift+G, Ctrl+PageUp/PageDown, Alt+1 to Alt+9 |
+| Konsole | Does not tell Ctrl+Shift+letter apart. F3, Shift+F3, Ctrl+Shift+F, Ctrl+Shift+P, Ctrl+Shift+Z, Ctrl+Shift+Left/Right, Alt+digits, Ctrl+Tab, Ctrl+PageUp/PageDown |
+| kitty | Ctrl+Shift+S, F, G, Z, P, Ctrl+Shift+Left/Right, Ctrl+Shift+Home/End, Ctrl+Tab |
+| WezTerm | Ctrl+Shift+F, P, Z, Ctrl+Shift+Left/Right, Ctrl+Tab, Ctrl+PageUp/PageDown |
+| Alacritty | Ctrl+Shift+F |
+| tmux | Ctrl+B. By default Ctrl+Enter and Shift+Enter become Enter |
+| GNOME desktop | Ctrl+Alt+Up/Down |
+| macOS | Ctrl+Space, Ctrl+Up/Down, Ctrl+Left/Right (Spaces). F keys need Fn. Depending on the terminal settings, Option may not arrive as Alt. Cmd is used by the terminal app. Terminal.app may use Home, End, PageUp and PageDown without Shift to scroll the screen (not checked) |
+| Other apps | Chrome's Gemini takes Alt+G |
+
 Some key combinations cannot be distinguished on some terminals (such as Ctrl+H and Backspace in VT input), so they are checked on real hardware in M1, and the default bindings are reviewed if they cannot be distinguished (ADR-0034, 09 §6.1).
 
 ### 3.4 How the capability declaration is passed
@@ -670,6 +724,30 @@ command = ""
 ```
 
 When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. v0.1 does not re-read while running; changes apply on restart (06 §6.4).
+
+Widened in v0.6.0 (**Proposed**. ADR-0078):
+
+| Key | Contents |
+|---|---|
+| `key` | Two keys pressed in sequence can be written, separated by a space (`"ctrl+k g"`). Only a key with Ctrl or Alt can be a prefix. If the second key is pressed with `ctrl+` and has no binding, the binding without `ctrl+` is used |
+| `os` | The OSes the binding is used on: `"windows"`, `"linux"`, `"macos"`, or an array of them. When omitted, every OS. An unknown name is warned about, and the binding is not used |
+| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict` |
+
+- When a sequence starts with a key, the prefix wins over a binding of that key alone (in the same context).
+- `help.keys` (Ctrl+K K) shows the keys in effect in a new tab, in a form that can be pasted into `keymap.toml` as is (`bind = [ { key = …, command = …, when = … }, … ]`). Keys that do not arrive in some terminals get a marker comment at the end of the line. `evoeditor --keys` writes the same to standard output from a terminal.
+- `settings.open_keymap` opens `keymap.toml` in a tab ("File" menu). On the first start, a template with only explanations is written.
+
+```toml
+[[bind]]
+key = "ctrl+k e"
+command = "file.reopen_with_encoding"
+args = { encoding = "shift_jis" }
+
+[[bind]]
+key = "ctrl+t"
+command = "tab.next"
+os = ["linux", "macos"]
+```
 
 ## 4. Display model (ViewModel)
 
@@ -931,6 +1009,8 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 **Confirmed** (ADR-0046). There are five menus: File / Edit / Search / View / Help (six with "Git", added in v0.6. ADR-0075). Items are listed as pairs of IDs from the command registry (§3.2.2) and message IDs, and key displays are made from the current key bindings (§3.3, §3.5). Commands without keys (§3.3) can also be used from here. The F1 help is generated from the same registry and key bindings (no hand-written list is kept). Whether the menu can be opened with the Alt key alone is checked in M1 (§3.3).
 
 Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
+
+Added in v0.6.0 (ADR-0078. Proposed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
 
 ### 7.2 Generic elements
 
