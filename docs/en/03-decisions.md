@@ -85,6 +85,10 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0071](#adr-0071-github-sign-in-and-http-communication) | GitHub sign-in and HTTP communication | Confirmed | 2026-12-19 |
 | [ADR-0072](#adr-0072-v051-rework-speed-and-memory) | v0.5.1 rework (speed and memory) | Confirmed | 2026-12-20 |
 | [ADR-0073](#adr-0073-make-the-readme-and-docs-japanese-and-english) | Make the README and docs Japanese and English | Confirmed | 2026-12-20 |
+| [ADR-0074](#adr-0074-scope-and-version-split-of-v06-the-rest-of-git) | Scope and version split of v0.6 (the rest of Git) | Confirmed | 2026-12-20 |
+| [ADR-0075](#adr-0075-rules-for-git-operations-that-rewrite-the-working-tree-and-history) | Rules for Git operations that rewrite the working tree and history | Confirmed | 2026-12-20 |
+| [ADR-0076](#adr-0076-resolving-conflicts-the-free-edition-resolves-with-markers-the-three-way-screen-stays-paid) | Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid) | Confirmed | 2026-12-20 |
+| [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Proposed | 2026-12-20 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1049,7 +1053,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Decision (copy to local history before discarding)**: Operations that discard changes (discarding changes, `reset --hard`, taking one side for a whole file in a conflict) first copy the current contents of the files to be rewritten into the local history (ADR-0065). They can be restored with `file.history`. Untracked files being discarded are sent to the recycle bin (same as `tree.delete`). If some file cannot be copied to the history, such as one over 10MB, the confirmation box says so.
 - **Decision (operations in progress)**: When a merge, rebase, cherry-pick, or revert stops on a conflict or on a rebase `edit`, the status bar shows `|MERGING`, `|REBASING 2/5`, `|CHERRY-PICKING`, or `|REVERTING` after the branch name. Continue `git.continue`, abort `git.abort`, and skip the current commit `git.skip` (rebase and cherry-pick only) choose the git command for the current operation. Operations started with git outside are also recognized from files inside `.git` (`MERGE_HEAD`, `rebase-merge/`, and so on).
 - **Decision (messages)**: git is not allowed to open an editor (`GIT_EDITOR=:`; git's default message is used as is). Where a message is written (a merge after resolving conflicts, amend, `reword` in interactive rebase), evoeditor's commit document is opened first, and the confirmed contents are passed with `-F`.
-- **Decision (keys)**: No default keys are added. The operations are used from a new menu heading "Git" and the palette. Only the keys inside list tabs (branches, stashes, history, tags, remotes) are defined for those contexts. Clicking the branch name in the status bar opens the branch list. The exception is moving between conflict blocks (ADR-0076).
+- **Decision (keys)**: No default keys are added. The operations are used from a new menu heading "Git" and the palette. Only the keys inside list tabs (branches, stashes, history, tags, remotes) are defined for those contexts. Clicking the branch name in the status bar opens the branch list. The exception is moving between conflict blocks (ADR-0076). → Revised by ADR-0077 (entry keys, letter keys in list tabs, Alt+digit for conflicts, menu rework).
 - **Decision (jobs)**: As in ADR-0069, write operations in one repository run one at a time in order. Operations that use the network (pull, clone, `git.fetch_all`, pushing tags, force push) show progress in the status bar and can be stopped with `git.cancel`.
 - **Reason**: Not letting files rewritten by git differ from open documents continues the safe saving of NFR-1xx. Making discard operations restorable from the local history protects them with the same safety net used outside Git. Following git's settings gives the same results as git outside (same reason as ADR-0069).
 - Rejected options: running the operation and leaving unsaved documents as they are (on reload they differ from the unsaved contents, and one of them is lost). Making a stash before discarding (the stash list gets cluttered, and users rarely notice).
@@ -1066,6 +1070,28 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Decision (boundary with the paid edition)**: The conflict block model (ranges and the contents of each side) is exposed as a boundary type. The paid edition's three-way merge screen (FR-504) is built with this type and the composite view (05 §2.6). The contents of the paid screen are not written here (ADR-0002).
 - **Reason**: If the free edition cannot resolve conflicts, pull and merge are not practical. Resolving on marker lines is the basic method widely used with ordinary git, and it can be kept separate from the three-way screen (FR-504).
 - Rejected options: putting all conflict resolution in the paid edition (pull and merge in the free edition would not be practical). Moving the three-way screen to the free edition (changes the decision of FR-504; needs the user's judgment). Not handling markers and leaving it to outside tools (ADR-0068 as is; does not match this request).
+
+## ADR-0077 Using Git with the keyboard alone (revises the key decision of ADR-0075)
+
+**Proposed** (2026-12-20. The user decided the direction: put the key and menu fixes into v0.6.0, and check the key table first. The key table below awaits the user's confirmation). Revises "Decision (keys)" of ADR-0075 (no default keys are added). One reason for choosing a TUI is that it can be used without a mouse. The v0.6.0 review found that there is no key to enter Git, that merging from the "Git" menu takes about 22 key presses from F10, that choosing a side of a conflict block needs the palette, and that list tabs do not show which keys work. Details are in 04 §10.7.2, 05 §2.8.1, §3.3, and §7.1.1.
+
+- **Decision (entry)**: Ctrl+Shift+G opens the change list (`git.changes`). Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open that menu heading directly (`menu.open_file` and so on). In terminals where Ctrl+Shift+G cannot be told apart from Ctrl+G (many Linux terminals), Alt+G opens the Git menu and Enter picks "Change list" at the top.
+- **Decision (keys in list tabs)**: In list tabs (read-only), one letter key performs an operation.
+
+  | Context | Keys |
+  |---|---|
+  | `changes` (change list) | Enter open, Space stage (as before), A stage all, U unstage all, D discard, C commit, F fetch, P pull, Shift+P push, B branch list, S stash, I add to `.gitignore`, O and T on a conflict row take the current side or the incoming side for the whole file |
+  | `branches` (branch list) | Enter switch, F2 rename, Delete delete (as before), N create, M merge the branch on this row, F fetch, P pull |
+  | `stashes` (stash list) | Enter contents, Delete delete (as before), A apply, P pop, S stash |
+  | `conflict` (a document with conflict blocks) | F7, Shift+F7 next and previous (as before), Alt+1 current side, Alt+2 incoming side, Alt+3 both, Alt+4 base (with diff3) |
+
+  When Japanese input is on, letter keys are taken by the terminal's conversion and do not arrive. Enter, Space, F2, Delete, and Alt+digit arrive even when Japanese input is on.
+- **Decision (key hints)**: The first line of a list tab (above the heading rows) shows the keys that work in that context. It is made from the current key bindings and follows changes in `keymap.toml`. The end of the line adds "turn Japanese input off to use letter keys". When the cursor is inside a conflict block, the left of the status bar shows the conflict keys.
+- **Decision (menu)**: Separators are added to menus. "Git" is narrowed to everyday operations, split by separators: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations…. "Other Git operations…" (`git.more`) opens the palette with `Git: ` filled in. Operations removed from the menu can still be used from the palette and `keymap.toml`.
+- **Decision (when unavailable)**: The palette and menus show Git commands that cannot be used now in a dim color, and choosing one reports why. When the open folder is not trusted, choosing one shows the trust confirmation (05 §2.10). Continue, abort, and skip are dim when no operation is in progress. When no repository is found, they are not shown, as before.
+- **Decision (more confirmations)**: `git.abort` and `git.skip` also show a confirmation box (default button "Cancel"), because conflicts resolved partway are lost. Added to "confirming operations that are hard to undo" of ADR-0075.
+- **Reason**: Operations that can be done with the mouse must also be reachable with the keyboard alone, in few key presses (the reason for choosing a TUI). One-letter operations do not clash with editing in a read-only list. Alt+letter menus match the Windows convention. With hint lines, the keys can be used without memorizing them.
+- Rejected options: Alt+letter for keys in list tabs (arrives even with Japanese input on, but clashes with the Alt+letter menu headings and takes more effort). Nested Git menus (a large change to how menus are built). Only Ctrl+Shift+G (does not arrive in many Linux terminals).
 
 ## Open questions
 

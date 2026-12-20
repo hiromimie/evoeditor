@@ -263,20 +263,20 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.8.1 Adding Git operations (v0.6)
 
-**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. There are no default keys; they are used from the "Git" menu and the palette (ADR-0075). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+Shift+G, Alt+G), letter keys in list tabs, and Alt+digit for conflicts (ADR-0077. Proposed. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
 
 | Item | Content | Version |
 |---|---|---|
 | "Git" menu | A new menu heading. Holds the change list, commit, fetch, pull, push, branches, stash, history, tags, remotes, and so on. The existing Git commands also move here | v0.6.0 |
-| Branch list | `git.branches` opens a list tab. Clicking the branch name in the status bar also opens it. Split into "Local branches" and "Remote branches"; each row shows `*` (the current branch), the name, the difference from upstream `↑2 ↓1`, and the time and subject of the last commit. Context `branches`: Enter switches, F2 renames, Delete deletes | v0.6.0 |
+| Branch list | `git.branches` opens a list tab. Clicking the branch name in the status bar also opens it. Split into "Local branches" and "Remote branches"; each row shows `*` (the current branch), the name, the difference from upstream `↑2 ↓1`, and the time and subject of the last commit. Context `branches`: Enter switches, F2 renames, Delete deletes, N creates, M merges, F fetches, P pulls (ADR-0077) | v0.6.0 |
 | Create a branch | `git.branch_create`. Asks for the name in the input box, creates it, and switches. The start is the row selected in the branch list or the history list, otherwise HEAD | v0.6.0 |
 | Switch | `git.switch` (choose in a box) and Enter in the list. For a remote branch, a local branch of the same name is created to track it | v0.6.0 |
 | pull | `git.pull`. If local and remote have diverged and git has no setting, ask "Merge", "Rebase", or "Cancel" (04 §10.7.2) | v0.6.0 |
-| Merge | `git.merge` (choose a branch in a box), and `git.merge` on a row of the branch list (merges the selected branch into the current branch) | v0.6.0 |
+| Merge | `git.merge` always chooses a branch in a box, wherever it is used. M in the branch list (`git.merge_selected`; not shown in the palette) merges the branch on the cursor row into the current branch. The confirmation box says "Merge <branch> into <current branch>". The completion notice also names the branch (ADR-0077) | v0.6.0 |
 | Operation in progress | Status bar `git:main|MERGING` and so on. A "Conflicts (count)" heading is added at the top of the change list, listing rows of kind `U`. `git.continue`, `git.abort`, `git.skip` | v0.6.0 |
 | Conflict blocks | In the document of a file with conflicts, the marker lines and each side are colored. `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base`; F7 and Shift+F7 for the next and previous block (ADR-0076) | v0.6.0 |
 | Conflict rows | On a conflict row of the change list, Enter opens the document and Space marks it resolved. `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | v0.6.0 |
-| stash | `git.stash` (asks for a message in the input box; may be empty), `git.stash_include_untracked` (includes untracked files). `git.stashes` opens a list tab. Context `stashes`: Enter shows the contents (the commit contents tab), Delete deletes. `git.stash_apply`, `git.stash_pop` | v0.6.0 |
+| stash | `git.stash` (asks for a message in the input box; may be empty), `git.stash_include_untracked` (includes untracked files). `git.stashes` opens a list tab. Context `stashes`: Enter shows the contents (the commit contents tab), Delete deletes, A applies, P pops, S stashes (ADR-0077). `git.stash_apply`, `git.stash_pop` | v0.6.0 |
 | Discard changes | `git.discard` on a row of the change list (shows a confirmation box; on a staged row, "Unstage and discard"). `git.discard_all` discards all unstaged changes | v0.6.0 |
 | amend | `git.commit_amend`. Opens a commit document with the HEAD message. Confirming works like the existing commit document | v0.6.0 |
 | Force push | `git.push_force` (shows a confirmation box). When a normal push is refused because the remote is ahead, suggest pull or force push | v0.6.0 |
@@ -302,6 +302,9 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | prune, name and email | Setting `git.fetch_prune`. `git.set_identity` sets the name and email | v0.6.2 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
+- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Alt+1 current  Alt+2 incoming  Alt+3 both  Alt+4 base  F7 next` (ADR-0077).
+- When the choices of a confirmation box do not fit on one line, they wrap so that all are visible.
+- Git commands that cannot be used now are shown dim in the palette and menus, and choosing one reports why. In an untrusted folder, the trust confirmation (§2.10) is shown (ADR-0077).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
 - Styles added: `conflict.marker`, `conflict.ours`, `conflict.base`, `conflict.theirs`, `git.blame`, `git.log.graph`, `git.ref.branch`, `git.ref.remote`, `git.ref.tag`, `tree.git.submodule`.
 
@@ -595,19 +598,22 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
 
-Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. The only default keys are F7 and Shift+F7 and those inside list tabs. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
+Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were added by ADR-0077; the ADR-0077 keys are **Proposed**. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
-| Branch list, create, switch | None (Enter in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
+| Change list (entry) | Ctrl+Shift+G | `git.changes` | ADR-0077. In terminals where it does not arrive, Alt+G, Enter |
+| Open a menu heading | Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, Alt+H | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
+| Other Git operations | None | `git.more` | Opens the palette with `Git: ` filled in. Last item of the "Git" menu |
+| Branch list, create, switch | None (Enter, N in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
 | Rename, delete a branch | F2, Delete in the list | `git.branch_rename`, `git.branch_delete` | |
-| pull, merge | None | `git.pull`, `git.merge` | |
+| pull, merge | None (P, M in the list) | `git.pull`, `git.merge`, `git.merge_selected` | `git.merge_selected` only on rows of the branch list (not shown in the palette) |
 | Continue, abort, skip | None | `git.continue`, `git.abort`, `git.skip` | |
-| Choose in a conflict block | None | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
+| Choose in a conflict block | Alt+1, Alt+2, Alt+3, Alt+4 | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
 | Next conflict, previous conflict | F7, Shift+F7 | `conflict.next`, `conflict.previous` | Context `conflict` (only documents with conflict blocks; falls back to `editor` when unbound) |
-| Whole file to one side, compare | None | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
-| stash, list, apply, pop | None (Enter, Delete in the list) | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
-| Discard changes | None | `git.discard`, `git.discard_all` | |
+| Whole file to one side, compare | O, T on a conflict row of the change list | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
+| stash, list, apply, pop | S in the change list. S, A, P, Enter, Delete in the stash list | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
+| Discard changes | D in the change list | `git.discard`, `git.discard_all` | |
 | amend, force push | None | `git.commit_amend`, `git.push_force` | |
 | History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1 |
 | Compare with a past version, switch to it | None | `git.diff_with_revision`, `git.checkout_revision` | |
@@ -617,8 +623,8 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. The only de
 | clone, init, submodules | None | `git.clone`, `git.init`, `git.submodule_update`, `git.submodule_add` | |
 | rebase, interactive rebase | None | `git.rebase`, `git.rebase_interactive` | The todo list document uses context `rebase_todo` (confirm with Ctrl+Enter, Ctrl+D). v0.6.3 |
 | cherry-pick, revert, reset, undo the last commit | None | `git.cherry_pick`, `git.revert`, `git.reset`, `git.undo_last_commit` | |
-| Stage all, unstage all | None (Space on a heading row of the change list) | `git.stage_all`, `git.unstage_all` | Addendum to ADR-0074. v0.6.0 |
-| Remove untracked files at once, add to `.gitignore` | None | `git.clean`, `git.ignore` | |
+| Stage all, unstage all | A, U in the change list (also Space on a heading row) | `git.stage_all`, `git.unstage_all` | Addendum to ADR-0074. v0.6.0 |
+| Remove untracked files at once, add to `.gitignore` | I in the change list (`.gitignore`) | `git.clean`, `git.ignore` | |
 | Choose the merge method | None | `git.merge_no_ff`, `git.merge_squash` | |
 | Compare ranges, filter the history | None | `git.compare_revisions`, `git.log_filter` | v0.6.1 |
 | Ignore whitespace | None | `diff.toggle_ignore_whitespace` | Context `diff` |
@@ -922,7 +928,9 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 
 ### 7.1.1 Menu composition
 
-**Confirmed** (ADR-0046). There are five menus: File / Edit / Search / View / Help. Items are listed as pairs of IDs from the command registry (§3.2.2) and message IDs, and key displays are made from the current key bindings (§3.3, §3.5). Commands without keys (§3.3) can also be used from here. The F1 help is generated from the same registry and key bindings (no hand-written list is kept). Whether the menu can be opened with the Alt key alone is checked in M1 (§3.3).
+**Confirmed** (ADR-0046). There are five menus: File / Edit / Search / View / Help (six with "Git", added in v0.6. ADR-0075). Items are listed as pairs of IDs from the command registry (§3.2.2) and message IDs, and key displays are made from the current key bindings (§3.3, §3.5). Commands without keys (§3.3) can also be used from here. The F1 help is generated from the same registry and key bindings (no hand-written list is kept). Whether the menu can be opened with the Alt key alone is checked in M1 (§3.3).
+
+Added in v0.6.0 (ADR-0077. Proposed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
 ### 7.2 Generic elements
 
