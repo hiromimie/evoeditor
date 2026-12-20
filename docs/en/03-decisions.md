@@ -89,7 +89,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0075](#adr-0075-rules-for-git-operations-that-rewrite-the-working-tree-and-history) | Rules for Git operations that rewrite the working tree and history | Confirmed | 2026-12-20 |
 | [ADR-0076](#adr-0076-resolving-conflicts-the-free-edition-resolves-with-markers-the-three-way-screen-stays-paid) | Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid) | Confirmed | 2026-12-20 |
 | [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Confirmed | 2026-12-20 |
-| [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Proposed | 2026-12-20 |
+| [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Confirmed | 2026-12-20 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1097,7 +1097,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 
 ## ADR-0078 Using the same keys on every OS and terminal (reworking the default keys and widening the key settings)
 
-**Proposed** (2026-12-20. The user decided the direction: use the same keys on every OS as far as possible, Mac included; the default keys may change for this; keys can be changed freely in a settings file. The key table and the details of the settings are proposals). Revises the default keys of ADR-0036, ADR-0046 and ADR-0053 to ADR-0077. Widens the key settings (ADR-0046). Details are in 05 §3.3, §3.5, §7.1.1 and 06 §6.4.
+**Confirmed** (2026-12-20. The user decided the direction: use the same keys on every OS as far as possible, Mac included; the default keys may change for this; keys can be changed freely in a settings file. The user also confirmed the key table and the details of the settings on the same day, after trying them on the PC). Revises the default keys of ADR-0036, ADR-0046 and ADR-0053 to ADR-0077. Widens the key settings (ADR-0046). Details are in 05 §3.3, §3.5, §7.1.1 and 06 §6.4.
 
 Until now the keys followed common Windows editors, and other keys were added for terminals where they did not arrive. A survey showed that terminals and OSes take many keys.
 

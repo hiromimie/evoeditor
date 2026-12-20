@@ -631,7 +631,7 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 | Line-level staging, unstaging | None | `git.stage_lines`, `git.unstage_lines` | Git diff views |
 | Set the name and email | None | `git.set_identity` | v0.6.2 |
 
-Keys reworked in v0.6.0 (**Proposed**. ADR-0078. The user decided the direction):
+Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 
 - Every operation that has a default key gets at least one key that arrives on every OS and terminal (Ctrl+letter, F keys, arrows and the like with or without Shift, Enter, Tab, Esc, Backspace, Delete, Space, letters, keys after Ctrl+K). The other keys in the tables above stay as aliases.
 - Menus, the palette, help and the hint lines of lists show the keys that arrive everywhere first (`KeySeq::portable`).
@@ -725,7 +725,7 @@ command = ""
 
 When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. v0.1 does not re-read while running; changes apply on restart (06 §6.4).
 
-Widened in v0.6.0 (**Proposed**. ADR-0078):
+Widened in v0.6.0 (**Confirmed**. ADR-0078):
 
 | Key | Contents |
 |---|---|
@@ -1010,7 +1010,7 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 
 Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
-Added in v0.6.0 (ADR-0078. Proposed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
+Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
 
 ### 7.2 Generic elements
 
