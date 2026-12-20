@@ -1,6 +1,6 @@
 //! 選択とカーソル (04 §2)。
 
-use crate::change::{Assoc, ChangeSet};
+use crate::change::{Assoc, ChangeSet, PosMapper};
 
 /// 選択の範囲。`head` がカーソルの位置。空の範囲はカーソルだけを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -45,20 +45,23 @@ impl Range {
 
     /// 変更セットで写す。
     pub fn map(&self, cs: &ChangeSet) -> Range {
+        self.map_with(&mut cs.mapper())
+    }
+
+    /// 写しの窓口で写す。前から並んだ範囲を同じ窓口で写すと、変更を1回だけなぞる (ADR-0072)。
+    pub fn map_with(&self, m: &mut PosMapper<'_>) -> Range {
         if self.is_empty() {
-            let p = cs.map_pos(self.head, Assoc::After);
+            let p = m.map(self.head, Assoc::After);
             return Range::point(p);
         }
-        // 範囲の端は、外へ広がらないように写す
-        let (a_assoc, h_assoc) = if self.anchor < self.head {
-            (Assoc::After, Assoc::Before)
+        // 範囲の端は、外へ広がらないように写す。前の端から写す
+        if self.anchor < self.head {
+            let a = m.map(self.anchor, Assoc::After);
+            Range::new(a, m.map(self.head, Assoc::Before))
         } else {
-            (Assoc::Before, Assoc::After)
-        };
-        Range::new(
-            cs.map_pos(self.anchor, a_assoc),
-            cs.map_pos(self.head, h_assoc),
-        )
+            let h = m.map(self.head, Assoc::After);
+            Range::new(m.map(self.anchor, Assoc::Before), h)
+        }
     }
 }
 
@@ -121,8 +124,10 @@ impl Selection {
 
     /// 変更セットで写す。
     pub fn map(&self, cs: &ChangeSet) -> Selection {
+        // 範囲は前から並んでいるので、1つの窓口で写す (ADR-0072)
+        let mut m = cs.mapper();
         Selection::new(
-            self.ranges.iter().map(|r| r.map(cs)).collect(),
+            self.ranges.iter().map(|r| r.map_with(&mut m)).collect(),
             self.primary,
         )
     }

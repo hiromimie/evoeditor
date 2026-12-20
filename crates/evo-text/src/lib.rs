@@ -15,7 +15,7 @@ mod selection;
 mod text;
 pub mod wrap;
 
-pub use change::{Assoc, ChangeSet, ChangeSetBuilder, Edit, Op, Origin};
+pub use change::{Assoc, ChangeSet, ChangeSetBuilder, Edit, Op, Origin, PosMapper};
 pub use eol::{Eol, EolCounts};
 pub use grapheme::{
     WordClass, grapheme_indices, is_grapheme_boundary, next_grapheme_boundary, next_word_boundary,

@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use evo_text::{ChangeSet, Op};
+use evo_text::{Assoc, ChangeSet};
 use evo_ui::{Message, Value};
 
 use crate::core::Core;
@@ -87,53 +87,14 @@ pub(crate) fn map_spans(spans: &mut Vec<SyntaxSpan>, cs: &ChangeSet) {
     if spans.is_empty() || cs.is_identity() {
         return;
     }
-    let ops = cs.ops();
-    // (元の位置, 新しい位置) を前から進める
-    let mut i = 0;
-    let mut old = 0;
-    let mut new = 0;
-    // `pos` を写す。`after` が真なら、その位置への挿入の後ろへ寄せる
-    let mut map = |pos: usize, after: bool| -> usize {
-        loop {
-            let Some(op) = ops.get(i) else {
-                return new + (pos - old);
-            };
-            match op {
-                Op::Retain(n) => {
-                    if pos < old + n {
-                        return new + (pos - old);
-                    }
-                    old += n;
-                    new += n;
-                }
-                Op::Delete(s) => {
-                    if pos < old + s.len() {
-                        return new;
-                    }
-                    old += s.len();
-                }
-                Op::Insert(s) => {
-                    if pos == old && !after {
-                        return new;
-                    }
-                    new += s.len();
-                }
-            }
-            i += 1;
-        }
-    };
-    let mut out = Vec::with_capacity(spans.len());
-    for sp in spans.drain(..) {
-        let s = map(sp.range.start, true);
-        let e = map(sp.range.end, false);
-        if s < e {
-            out.push(SyntaxSpan {
-                range: s..e,
-                name: sp.name,
-            });
-        }
-    }
-    *spans = out;
+    // 色の範囲は前から並び、重ならないので、1つの窓口で写す (04 §1.3、ADR-0072)
+    let mut m = cs.mapper();
+    spans.retain_mut(|sp| {
+        let s = m.map(sp.range.start, Assoc::After);
+        let e = m.map(sp.range.end, Assoc::Before);
+        sp.range = s..e;
+        s < e
+    });
 }
 
 impl Core {

@@ -249,36 +249,121 @@ impl ChangeSet {
         out.finish()
     }
 
-    /// 当てる前の位置を、当てた後の位置へ写す。
+    /// 当てる前の位置を、当てた後の位置へ写す。たくさんの位置を写すときは
+    /// [`ChangeSet::mapper`] か [`ChangeSet::map_all`] を使う (04 §1.3、ADR-0072)。
     pub fn map_pos(&self, pos: usize, assoc: Assoc) -> usize {
-        let mut old = 0;
-        let mut new = 0;
-        for op in &self.ops {
-            match op {
-                Op::Retain(n) => {
-                    if pos < old + n {
-                        return new + (pos - old);
-                    }
-                    old += n;
-                    new += n;
-                }
-                Op::Delete(s) => {
-                    if pos < old + s.len() {
-                        return new;
-                    }
-                    old += s.len();
-                }
-                Op::Insert(s) => {
-                    if pos == old && assoc == Assoc::Before {
-                        return new;
-                    }
-                    new += s.len();
-                }
-            }
-        }
-        new + pos.saturating_sub(old)
+        map_from(&self.ops, 0, 0, 0, pos, assoc)
     }
 
+    /// 前から並んだ位置をまとめて写す窓口 (04 §1.3、ADR-0072)。位置を前から順に渡すと、
+    /// 変更の操作の列を1回だけなぞる。前より小さい位置を渡しても結果は正しい (頭からなぞり直す)。
+    pub fn mapper(&self) -> PosMapper<'_> {
+        PosMapper {
+            ops: &self.ops,
+            i: 0,
+            old: 0,
+            new: 0,
+            last: 0,
+        }
+    }
+
+    /// 位置の列をその場で写す。並んでいなければ、並べた順に写す (04 §1.3、ADR-0072)。
+    pub fn map_all(&self, positions: &mut [usize], assoc: Assoc) {
+        if self.is_identity() {
+            return;
+        }
+        if positions.is_sorted() {
+            let mut m = self.mapper();
+            for p in positions.iter_mut() {
+                *p = m.map(*p, assoc);
+            }
+            return;
+        }
+        let mut order: Vec<usize> = (0..positions.len()).collect();
+        order.sort_by_key(|&i| positions[i]);
+        let mut m = self.mapper();
+        for i in order {
+            positions[i] = m.map(positions[i], assoc);
+        }
+    }
+}
+
+/// [`ChangeSet::mapper`] の写し。
+#[derive(Debug, Clone)]
+pub struct PosMapper<'a> {
+    ops: &'a [Op],
+    /// ここまでの操作は、これから写す位置より前にある (なぞり終えた)
+    i: usize,
+    old: usize,
+    new: usize,
+    /// これまでに写した一番後ろの位置
+    last: usize,
+}
+
+impl PosMapper<'_> {
+    /// `pos` を写す。結果は [`ChangeSet::map_pos`] と同じ。
+    pub fn map(&mut self, pos: usize, assoc: Assoc) -> usize {
+        if pos < self.last {
+            // 並んでいない: 頭からなぞり直す (前の位置で進めた挿入を、ここでは越えないことがある)
+            self.i = 0;
+            self.old = 0;
+            self.new = 0;
+        }
+        self.last = pos;
+        // `pos` より前に終わる操作を進める (後の位置もそこを越えるので、戻らなくてよい)。
+        // `pos` の位置への挿入は、後の位置の向き (Assoc) で扱いが違うので進めない
+        while let Some(op) = self.ops.get(self.i) {
+            match op {
+                Op::Retain(n) if pos >= self.old + n => {
+                    self.old += n;
+                    self.new += n;
+                }
+                Op::Delete(s) if pos >= self.old + s.len() => self.old += s.len(),
+                Op::Insert(s) if pos > self.old => self.new += s.len(),
+                _ => break,
+            }
+            self.i += 1;
+        }
+        map_from(self.ops, self.i, self.old, self.new, pos, assoc)
+    }
+}
+
+/// `ops[i..]` を、元の位置 `old`、新しい位置 `new` からなぞって `pos` を写す。
+fn map_from(
+    ops: &[Op],
+    i: usize,
+    mut old: usize,
+    mut new: usize,
+    pos: usize,
+    assoc: Assoc,
+) -> usize {
+    for op in &ops[i..] {
+        match op {
+            Op::Retain(n) => {
+                if pos < old + n {
+                    return new + (pos - old);
+                }
+                old += n;
+                new += n;
+            }
+            Op::Delete(s) => {
+                if pos < old + s.len() {
+                    return new;
+                }
+                old += s.len();
+            }
+            Op::Insert(s) => {
+                if pos == old && assoc == Assoc::Before {
+                    return new;
+                }
+                new += s.len();
+            }
+        }
+    }
+    new + pos.saturating_sub(old)
+}
+
+impl ChangeSet {
     /// 置き換えの列 (元の本文の範囲と、挿入する文字列) として返す。
     pub fn edits(&self) -> Vec<Edit> {
         let mut out: Vec<Edit> = Vec::new();

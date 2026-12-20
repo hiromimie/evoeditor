@@ -2200,6 +2200,122 @@ fn lsp_answer(h: &mut H, id: u64, answer: evo_core::jobs::LspAnswer) -> Vec<Core
     )))
 }
 
+/// 表示行の装飾は、表示行の範囲に絞って求めても、選択、診断、一致の印が今までと同じに付く
+/// (ADR-0072)。行をまたぐ診断と、たくさんの選択で確かめる。
+#[test]
+fn decorations_follow_ranges_across_rows() {
+    use evo_core::jobs::{Diag, LspEvent, LspServerState};
+    use evo_ui::{DiagSeverity, ViewModel};
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root]);
+    let a = open(&mut h, &wpath("c.rs"), false);
+    let src = "ab x ab\nzz\nab ab\nq ab\n";
+    let out = h.done(&a, loaded(src));
+    let doc = lsp_reqs(&out)
+        .iter()
+        .find_map(|r| match r {
+            evo_core::jobs::LspRequest::Open(o) => Some(o.doc),
+            _ => None,
+        })
+        .expect("言語サーバーに渡す");
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
+        docs: vec![doc],
+        state: LspServerState::Running,
+    })));
+    let version = h.core.document(doc).unwrap().version;
+    // 1行目の x から3行目の先頭までの診断 (行をまたぐ) と、4行目の q
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(
+        LspEvent::Diagnostics {
+            doc,
+            version,
+            items: vec![
+                Diag {
+                    range: 3..12,
+                    severity: DiagSeverity::Warning,
+                    message: "long".into(),
+                },
+                Diag {
+                    range: 17..18,
+                    severity: DiagSeverity::Error,
+                    message: "q".into(),
+                },
+            ],
+        },
+    )));
+    // ab をすべて選ぶ
+    h.key(KeyCode::Home, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::SHIFT);
+    h.key(KeyCode::Right, Modifiers::SHIFT);
+    h.cmd("selection.select_all_matches");
+    let vm: ViewModel = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 10,
+        },
+        &Env {
+            layout: &h.layout,
+            now: h.now,
+        },
+    );
+    // 書記素ごとに (文字, 選択か, 診断の名前) を並べる
+    let marks = |line: usize| -> Vec<(String, bool, Option<String>)> {
+        vm.lines[line]
+            .segments
+            .iter()
+            .flat_map(|s| {
+                let sel = s.decorations.contains(&Decoration::Selection);
+                let diag = s.decorations.iter().find_map(|d| match d {
+                    Decoration::Diagnostic(n) => Some(n.clone()),
+                    _ => None,
+                });
+                s.text
+                    .chars()
+                    .map(move |c| (c.to_string(), sel, diag.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let w = Some("warning".to_string());
+    let sel_of = |line: usize| -> String {
+        marks(line)
+            .iter()
+            .map(|(c, s, _)| if *s { c.to_uppercase() } else { c.clone() })
+            .collect()
+    };
+    assert_eq!(sel_of(0), "AB x AB");
+    assert_eq!(sel_of(1), "zz");
+    assert_eq!(sel_of(2), "AB AB");
+    assert_eq!(sel_of(3), "q AB");
+    // 行をまたぐ診断は、2行目の全部と1行目の x から後ろに付く
+    let l0 = marks(0);
+    assert_eq!(l0[2].2, None);
+    assert_eq!(l0[3].2, w);
+    assert!(marks(1).iter().all(|m| m.2 == w));
+    assert_eq!(marks(3)[0].2, Some("error".to_string()));
+    assert_eq!(marks(3)[2].2, None);
+    // 下へスクロールして、診断の始まりが画面の外でも、続きの行に印が付く
+    h.ui(Event::Scroll {
+        view: h.core.active_view(),
+        amount: evo_ui::ScrollAmount::Lines(1),
+    });
+    let vm2 = h.core.view(
+        &ViewRequest {
+            view: h.core.active_view(),
+            rows: 2,
+        },
+        &Env {
+            layout: &h.layout,
+            now: h.now,
+        },
+    );
+    assert_eq!(vm2.lines[0].line, 1);
+    assert!(vm2.lines[0].segments.iter().all(|s| {
+        s.decorations
+            .contains(&Decoration::Diagnostic("warning".into()))
+    }));
+}
+
 #[test]
 fn completion_popup_filters_and_inserts_with_extra_edits() {
     use evo_core::jobs::{CompletionItem, LspAnswer, LspQuery, LspRequest};

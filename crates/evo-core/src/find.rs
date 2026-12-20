@@ -329,9 +329,14 @@ impl Core {
 }
 
 fn map_ranges(m: &mut Matches, cs: &ChangeSet) {
+    if cs.is_identity() {
+        return;
+    }
+    // 一致は前から並び、重ならないので、1つの窓口で写す (04 §1.3、ADR-0072)
+    let mut mp = cs.mapper();
     m.ranges.retain_mut(|r| {
-        let s = cs.map_pos(r.start, Assoc::After);
-        let e = cs.map_pos(r.end, Assoc::Before);
+        let s = mp.map(r.start, Assoc::After);
+        let e = mp.map(r.end, Assoc::Before);
         *r = s..e.max(s);
         s < e
     });

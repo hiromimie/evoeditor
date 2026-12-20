@@ -64,7 +64,7 @@ impl LineBuilder {
         text: &str,
         source: std::ops::Range<usize>,
         width: u32,
-        decos: Vec<Decoration>,
+        decos: &[Decoration],
         is_virtual: bool,
     ) {
         // 本文と同じ文字列の区間だけをつなぐ (タブの空白はつながない。フロントエンドが
@@ -73,7 +73,7 @@ impl LineBuilder {
             && text.len() == source.len()
             && let Some(c) = self.cur.as_mut()
             && !c.is_virtual
-            && c.decorations == decos
+            && c.decorations[..] == *decos
             && c.source
                 .as_ref()
                 .is_some_and(|s| s.end == source.start && s.len() == c.text.len())
@@ -90,7 +90,7 @@ impl LineBuilder {
             text: text.to_string(),
             source: Some(source),
             width,
-            decorations: decos,
+            decorations: decos.to_vec(),
             is_virtual,
         };
         if is_virtual {
@@ -135,6 +135,20 @@ struct LineCtx<'a> {
     opts_h: u64,
     /// 表せない文字に印を付ける文字コード (ADR-0064)
     unencodable: Option<crate::encoding::TextEncoding>,
+    /// 見えている範囲に重なる診断 (前から順。ADR-0072)
+    diags: Vec<&'a crate::jobs::Diag>,
+}
+
+/// 書記素の装飾を決めるもの。前の書記素と同じなら、装飾の列を作り直さない (ADR-0072)。
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DecoKey {
+    /// 構文の色の番号
+    span: Option<usize>,
+    diag: Option<evo_ui::DiagSeverity>,
+    selected: bool,
+    /// 検索の一致 (真は今の一致)
+    search: Option<bool>,
+    inline: Option<DiffKind>,
 }
 
 /// 1つの表示行の範囲と、並べ始める位置。
@@ -222,12 +236,14 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             .hash(&mut hasher);
         s.name.hash(&mut hasher);
     }
-    // 診断 (05 §2.9)。表示行に重なるものだけ
-    let line_diags: &[crate::jobs::Diag] = match &c.doc.lsp {
-        Some(l) => &l.diags[..l.diags.partition_point(|x| x.range.start <= end)],
-        None => &[],
-    };
-    for x in line_diags.iter().filter(|x| x.range.end >= from) {
+    // 診断 (05 §2.9)。表示行に重なるものだけ。見えている範囲に重なるものから選ぶ (ADR-0072)
+    let line_diags: Vec<&crate::jobs::Diag> = c
+        .diags
+        .iter()
+        .copied()
+        .filter(|x| x.range.start <= end && x.range.end >= from)
+        .collect();
+    for x in &line_diags {
         (
             x.range.start.saturating_sub(from),
             x.range.len(),
@@ -235,6 +251,18 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         )
             .hash(&mut hasher);
     }
+    // 選択は前から並び、重ならない。表示行に重なるものだけを前から順に見る (ADR-0072)
+    let ranges = sel.ranges();
+    let line_sel = {
+        let lo = ranges.partition_point(|x| x.end() <= from);
+        let hi = ranges.partition_point(|x| x.start() < end.max(from + 1));
+        &ranges[lo..hi.max(lo)]
+    };
+    let mut sel_i = 0;
+    // 書記素ごとの装飾。前の書記素と同じなら作り直さない (ADR-0072)
+    let mut base_key: Option<DecoKey> = None;
+    let mut base: Vec<Decoration> = Vec::new();
+    let mut extra: Vec<Decoration> = Vec::new();
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
@@ -250,48 +278,63 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             return true;
         }
         let range = g.start..g.start + g.len;
-        let mut decos = Vec::new();
         while span_i < spans.len() && spans[span_i].range.end <= range.start {
             span_i += 1;
         }
-        if let Some(s) = spans.get(span_i)
-            && s.range.start <= range.start
-        {
-            decos.push(Decoration::Syntax(s.name.to_string()));
+        while sel_i < line_sel.len() && line_sel[sel_i].end() < range.end {
+            sel_i += 1;
         }
-        if let Some(sev) = crate::lsp::range_severity(line_diags, &range) {
-            decos.push(Decoration::Diagnostic(sev.name().to_owned()));
-        }
-        if sel
-            .ranges()
-            .iter()
-            .any(|x| !x.is_empty() && x.start() <= range.start && range.end <= x.end())
-        {
-            decos.push(Decoration::Selection);
-        }
-        if let Some(mr) = line_matches
-            .iter()
-            .find(|x| x.start <= range.start && range.end <= x.end)
-        {
-            if mr.start == primary.start() && mr.end == primary.end() {
-                decos.push(Decoration::SearchCurrent);
-            } else {
-                decos.push(Decoration::SearchMatch);
-            }
-        }
-        if let Some(k) = inline_kind {
-            let rel = range.start - line_start..range.end - line_start;
-            if inline
+        let key = DecoKey {
+            span: spans
+                .get(span_i)
+                .filter(|s| s.range.start <= range.start)
+                .map(|_| span_i),
+            diag: crate::lsp::range_severity(line_diags.iter().copied(), &range),
+            selected: line_sel
+                .get(sel_i)
+                .is_some_and(|x| !x.is_empty() && x.start() <= range.start && range.end <= x.end()),
+            search: line_matches
                 .iter()
-                .any(|x| x.start <= rel.start && rel.end <= x.end)
-            {
-                decos.push(Decoration::DiffInline(k));
+                .find(|x| x.start <= range.start && range.end <= x.end)
+                .map(|mr| mr.start == primary.start() && mr.end == primary.end()),
+            inline: inline_kind.filter(|_| {
+                let rel = range.start - line_start..range.end - line_start;
+                inline
+                    .iter()
+                    .any(|x| x.start <= rel.start && rel.end <= x.end)
+            }),
+        };
+        if base_key != Some(key) {
+            base.clear();
+            if let Some(i) = key.span {
+                base.push(Decoration::Syntax(spans[i].name.to_string()));
             }
+            if let Some(sev) = key.diag {
+                base.push(Decoration::Diagnostic(sev.name().to_owned()));
+            }
+            if key.selected {
+                base.push(Decoration::Selection);
+            }
+            match key.search {
+                Some(true) => base.push(Decoration::SearchCurrent),
+                Some(false) => base.push(Decoration::SearchMatch),
+                None => {}
+            }
+            if let Some(k) = key.inline {
+                base.push(Decoration::DiffInline(k));
+            }
+            base_key = Some(key);
         }
+        // 書記素だけの装飾 (空白、制御文字、表せない文字) を足した列
+        let with = |extra: &mut Vec<Decoration>, more: &[Decoration]| {
+            extra.clear();
+            extra.extend_from_slice(&base);
+            extra.extend_from_slice(more);
+        };
         if g.col < left {
             // 左の端で切れた幅の広い文字は空白で埋める
             let w = g.col + g.width - left;
-            b.push_virtual(" ".repeat(w as usize), w, decos, Some(range));
+            b.push_virtual(" ".repeat(w as usize), w, base.clone(), Some(range));
             return true;
         }
         match &g.glyph {
@@ -300,31 +343,43 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 for ch in text.chunks(range.clone()) {
                     buf.push_str(ch);
                 }
-                if let Some(enc) = c.unencodable
-                    && crate::chars::is_unencodable(enc, &buf)
-                {
-                    decos.push(Decoration::Diagnostic("unencodable".to_owned()));
-                }
-                if view.show_whitespace {
+                let bad = c
+                    .unencodable
+                    .is_some_and(|enc| crate::chars::is_unencodable(enc, &buf));
+                let ws = if view.show_whitespace {
                     match buf.as_str() {
-                        " " => decos.push(Decoration::Whitespace(WhitespaceKind::Space)),
-                        "\u{3000}" => {
-                            decos.push(Decoration::Whitespace(WhitespaceKind::Ideographic));
-                        }
-                        _ => {}
+                        " " => Some(WhitespaceKind::Space),
+                        "\u{3000}" => Some(WhitespaceKind::Ideographic),
+                        _ => None,
                     }
+                } else {
+                    None
+                };
+                if bad || ws.is_some() {
+                    let mut more = Vec::new();
+                    if bad {
+                        more.push(Decoration::Diagnostic("unencodable".to_owned()));
+                    }
+                    if let Some(k) = ws {
+                        more.push(Decoration::Whitespace(k));
+                    }
+                    with(&mut extra, &more);
+                    b.push(&buf, range, g.width, &extra, false);
+                } else {
+                    b.push(&buf, range, g.width, &base, false);
                 }
-                b.push(&buf, range, g.width, decos, false);
             }
             Glyph::Tab => {
                 if view.show_whitespace {
-                    decos.push(Decoration::Whitespace(WhitespaceKind::Tab));
+                    with(&mut extra, &[Decoration::Whitespace(WhitespaceKind::Tab)]);
+                    b.push(&" ".repeat(g.width as usize), range, g.width, &extra, false);
+                } else {
+                    b.push(&" ".repeat(g.width as usize), range, g.width, &base, false);
                 }
-                b.push(&" ".repeat(g.width as usize), range, g.width, decos, false);
             }
             Glyph::Control { repr, kind } => {
-                decos.push(Decoration::ControlChar(control_kind(kind)));
-                b.push_virtual(repr.clone(), g.width, decos, Some(range));
+                with(&mut extra, &[Decoration::ControlChar(control_kind(kind))]);
+                b.push_virtual(repr.clone(), g.width, extra.clone(), Some(range));
             }
             Glyph::Eol | Glyph::Hidden => {}
         }
@@ -455,6 +510,24 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         && crate::chars::may_be_unencodable(doc.encoding))
     .then_some(doc.encoding);
     unencodable.map(|e| e.name()).hash(&mut opts_hash);
+    // 見えている範囲に重なる診断を先に選ぶ (表示行ごとに文書の全部をなぞらない。ADR-0072)。
+    // 1つの論理行は少なくとも1行を取るので、基準の行から画面の行数だけ先までを見る
+    let diags = match &doc.lsp {
+        Some(l) if !l.diags.is_empty() => {
+            let top = if wrap.is_some() {
+                core.anchor_row(view, env).line
+            } else {
+                first
+            };
+            let lo = text.line_start(top.min(total.saturating_sub(1)));
+            let hi = text.line_end((top + rows).min(total.saturating_sub(1)));
+            l.diags
+                .iter()
+                .filter(|x| x.range.start <= hi && x.range.end >= lo)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let ctx = LineCtx {
         text,
         doc,
@@ -464,6 +537,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         matches,
         opts_h: opts_hash.finish(),
         unencodable,
+        diags,
     };
 
     let mut lines = Vec::new();

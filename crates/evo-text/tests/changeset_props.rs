@@ -97,6 +97,34 @@ proptest! {
         }
     }
 
+    /// まとめて写しても、1つずつ写したときと同じ (ADR-0072)。並んだ位置と、並んでいない位置、
+    /// 向き (Assoc) の混ざった列で確かめる。
+    #[test]
+    fn mapper_equals_map_pos(
+        s in text_strategy(),
+        raw in raw_edits(),
+        ps in prop::collection::vec((0usize..80, any::<bool>()), 0..24),
+    ) {
+        let text = Text::from_str(&s);
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits_for(&s, &raw));
+        let assoc = |b: bool| if b { Assoc::After } else { Assoc::Before };
+        let ps: Vec<(usize, Assoc)> = ps.iter().map(|&(p, b)| (p.min(s.len()), assoc(b))).collect();
+        let mut sorted = ps.clone();
+        sorted.sort_by_key(|x| x.0);
+        for list in [&ps, &sorted] {
+            let mut m = cs.mapper();
+            for &(p, a) in list.iter() {
+                prop_assert_eq!(m.map(p, a), cs.map_pos(p, a));
+            }
+        }
+        for a in [Assoc::Before, Assoc::After] {
+            let mut all: Vec<usize> = ps.iter().map(|x| x.0).collect();
+            let want: Vec<usize> = all.iter().map(|&p| cs.map_pos(p, a)).collect();
+            cs.map_all(&mut all, a);
+            prop_assert_eq!(all, want);
+        }
+    }
+
     #[test]
     fn grapheme_walk_roundtrip(s in text_strategy()) {
         let t = Text::from_str(&s);

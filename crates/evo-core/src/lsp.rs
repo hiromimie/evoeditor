@@ -40,12 +40,18 @@ pub(crate) struct LspCoreState {
     no_server: HashSet<String>,
 }
 
-/// 診断の位置を変更セットで写す。
+/// 診断の位置を変更セットで写す。始まりは前から並んでいるので1つの窓口で、終わりは
+/// 並んでいないことがあるのでまとめて写す (04 §1.3、ADR-0072)。
 fn map_diags(diags: &mut [Diag], cs: &ChangeSet) {
-    for d in diags.iter_mut() {
-        let s = cs.map_pos(d.range.start, Assoc::After);
-        let e = cs.map_pos(d.range.end, Assoc::Before).max(s);
-        d.range = s..e;
+    if cs.is_identity() {
+        return;
+    }
+    let mut ends: Vec<usize> = diags.iter().map(|d| d.range.end).collect();
+    cs.map_all(&mut ends, Assoc::Before);
+    let mut m = cs.mapper();
+    for (d, e) in diags.iter_mut().zip(ends) {
+        let s = m.map(d.range.start, Assoc::After);
+        d.range = s..e.max(s);
     }
 }
 
@@ -574,12 +580,12 @@ pub(crate) fn line_severity(
 }
 
 /// 範囲に重なる診断のうち一番重いもの (下線)。
-pub(crate) fn range_severity(
-    diags: &[Diag],
+pub(crate) fn range_severity<'a>(
+    diags: impl IntoIterator<Item = &'a Diag>,
     range: &std::ops::Range<usize>,
 ) -> Option<DiagSeverity> {
     diags
-        .iter()
+        .into_iter()
         .filter(|x| x.range.start < range.end && range.start < x.range.end.max(x.range.start + 1))
         .map(|x| x.severity)
         .max()
