@@ -1424,7 +1424,7 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
     h.command("git.changes", Value::Null);
     h.command("cursor.doc_start", Value::Null);
     // 1行目はキーの案内 (ADR-0077)
-    assert!(h.all().contains("全部ステージ"), "{}", h.all());
+    assert!(h.all().contains("Space ステージ"), "{}", h.all());
     // 空の行では知らせる
     h.key(Key::Down, KeyMods::default());
     h.key(Key::Down, KeyMods::default());
@@ -1548,9 +1548,11 @@ fn git_merge_conflict_resolve_in_document_and_continue() {
     h.key(Key::Down, KeyMods::default());
     h.key(Key::Enter, KeyMods::default());
     h.pump();
-    assert!(h.all().contains("競合: Alt+1 今の側"), "{}", h.all());
+    // 競合のキーの案内は、カーソルが塊の中にあるときだけ出す
     h.command("cursor.doc_start", Value::Null);
+    assert!(!h.all().contains("競合: Alt+1 今の側"), "{}", h.all());
     h.key(Key::F(7), KeyMods::default());
+    assert!(h.all().contains("競合: Alt+1 今の側"), "{}", h.all());
     // Alt+2: 取り込む側を残す (ADR-0077)
     h.key(
         Key::Char('2'),
@@ -2027,7 +2029,7 @@ fn git_keyboard_only_keys_menu_and_discard() {
         },
     );
     h.pump();
-    assert!(h.all().contains("全部ステージ"), "{}", h.all());
+    assert!(h.all().contains("Space ステージ"), "{}", h.all());
     // 新しく足したファイルの行で D: ごみ箱へ送るかを尋ねる
     h.command("cursor.doc_start", Value::Null);
     for _ in 0..3 {

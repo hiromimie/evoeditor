@@ -631,7 +631,15 @@ impl Core {
             }
         }
         // 競合の塊がある文書では、塊を選ぶキーを案内する (ADR-0077)
-        if self.conflict_context().is_some() {
+        let in_block = self.context() == Context::Editor
+            && self.cur_doc().conflicts.as_ref().is_some_and(|b| {
+                let line = self
+                    .cur_doc()
+                    .text
+                    .line_of(self.cur_view().selection.primary().head);
+                crate::conflict::block_at(b, line).is_some()
+            });
+        if in_block {
             let key = |cmd: &str| {
                 self.keymap
                     .keys_for(Context::Conflict, cmd)

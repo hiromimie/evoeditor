@@ -396,16 +396,17 @@ impl Core {
     /// 一覧のタブの1行目に出すキーの案内 (今のキー割り当てから作る。ADR-0077)。
     pub(crate) fn git_list_hint(&self, ctx: Context) -> String {
         let cmds: &[(&str, &str)] = match ctx {
+            // よく使うものを先に (幅が足りないと右が切れるため)
             Context::Changes => &[
-                ("git.open_change", "Open"),
                 ("git.stage", "Stage"),
-                ("git.stage_all", "Stage all"),
-                ("git.unstage_all", "Unstage all"),
-                ("git.discard", "Discard"),
+                ("git.open_change", "Open"),
                 ("git.commit", "Commit"),
-                ("git.fetch", "Fetch"),
                 ("git.pull", "Pull"),
                 ("git.push", "Push"),
+                ("git.discard", "Discard"),
+                ("git.stage_all", "Stage all"),
+                ("git.unstage_all", "Unstage all"),
+                ("git.fetch", "Fetch"),
                 ("git.branches", "Branches"),
                 ("git.stash", "Stash"),
                 ("git.ignore", "Ignore"),
@@ -443,7 +444,7 @@ impl Core {
             let id = format!("hint-{}", cmd.replace(['.', '_'], "-"));
             parts.push(format!("{key} {}", self.label_or(&id, fallback)));
         }
-        let mut out = parts.join("  ");
+        let mut out = parts.join(" ");
         let tail = self.label_or("hint-git-ime", "(letter keys need Japanese input off)");
         out.push_str("  ");
         out.push_str(&tail);
@@ -880,9 +881,17 @@ impl Core {
 
     fn git_abort(&mut self) {
         match self.git_operation() {
-            Some(op) => {
-                self.git_ask_run("confirm-git-abort", "choice-git-abort", GitCmd::Abort(op))
-            }
+            Some(op) => self.git_ask(
+                Message::new("confirm-git-abort"),
+                Vec::new(),
+                vec![
+                    (
+                        "choice-git-abort",
+                        ConfirmAction::Git(Box::new(GitConfirm::Run(Box::new(GitCmd::Abort(op))))),
+                    ),
+                    ("choice-git-abort-keep", ConfirmAction::Cancel),
+                ],
+            ),
             None => self.info("notice-git-no-operation"),
         }
     }
