@@ -425,28 +425,28 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.request_open(PathBuf::from(text.trim()), None, false, env);
+                self.request_open(self.input_path(&text), None, false, env);
             }
             InputPurpose::SaveAs(then) => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.save_to(PathBuf::from(text.trim()), then, false);
+                self.save_to(self.input_path(&text), then, false);
             }
             InputPurpose::DiffFile => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.start_diff_file(PathBuf::from(text.trim()));
+                self.start_diff_file(self.input_path(&text));
             }
             InputPurpose::OpenFolder => {
                 if text.trim().is_empty() {
                     return;
                 }
                 self.input = None;
-                self.open_folder(PathBuf::from(text.trim()));
+                self.open_folder(self.input_path(&text));
             }
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),

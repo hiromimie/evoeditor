@@ -42,7 +42,7 @@ impl Core {
                 .get("background")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            self.request_open(PathBuf::from(p), enc, background, env);
+            self.request_open(self.input_path(p), enc, background, env);
             return;
         }
         let start = self
@@ -358,7 +358,7 @@ impl Core {
             return;
         }
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.save_to(PathBuf::from(p), then, false);
+            self.save_to(self.input_path(p), then, false);
             return;
         }
         let start = self
@@ -1069,7 +1069,7 @@ impl Core {
 
     pub(crate) fn cmd_diff_file(&mut self, args: &Value) {
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.start_diff_file(PathBuf::from(p));
+            self.start_diff_file(self.input_path(p));
             return;
         }
         self.open_input(InputState::new(

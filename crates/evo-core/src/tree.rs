@@ -290,7 +290,7 @@ impl Core {
     /// `file.open_folder`。引数がなければ入力欄で尋ねる。
     pub(crate) fn cmd_open_folder(&mut self, args: &Value) {
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.open_folder(PathBuf::from(p));
+            self.open_folder(self.input_path(p));
             return;
         }
         let start = self
@@ -1011,12 +1011,7 @@ impl Core {
             return;
         }
         self.input = None;
-        let p = PathBuf::from(text);
-        let to = if p.is_absolute() {
-            p
-        } else {
-            from.parent().map_or(p.clone(), |d| d.join(&p))
-        };
+        let to = crate::paths::from_input(text, from.parent());
         if to == from {
             return;
         }

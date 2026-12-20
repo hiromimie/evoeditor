@@ -736,7 +736,8 @@ pub fn parse_trust(src: &str) -> (Vec<std::path::PathBuf>, Vec<Message>) {
             ("version", _) => {}
             ("trusted", Toml::Array(a)) => {
                 for x in a {
-                    match x.as_str().map(std::path::PathBuf::from) {
+                    // 前の版が書いた `e:sources` の形 (ドライブの後の区切りがない) も直して読む
+                    match x.as_str().map(|s| evo_core::paths::from_input(s, None)) {
                         Some(p) if p.is_absolute() => out.push(p),
                         _ => w.push(warn_bad("trusted")),
                     }

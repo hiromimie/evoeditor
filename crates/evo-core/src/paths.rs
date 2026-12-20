@@ -41,9 +41,106 @@ pub fn relative(path: &Path, base: &Path) -> Option<PathBuf> {
     Some(path.components().skip(base.components().count()).collect())
 }
 
+impl crate::core::Core {
+    /// 入力欄やコマンドの引数のパス。相対なら、ツリーの根か今の文書のフォルダから。
+    pub(crate) fn input_path(&self, text: &str) -> PathBuf {
+        let base = self.tree_root().map(Path::to_path_buf).or_else(|| {
+            (!self.docs.is_empty() && !self.views.is_empty())
+                .then(|| self.main().path.as_deref()?.parent().map(Path::to_path_buf))
+                .flatten()
+        });
+        from_input(text, base.as_deref())
+    }
+}
+
+/// 入力されたパスを、使える形にする (入力欄、コマンドの引数、保存したセッション)。
+///
+/// - Windows の `E:` だけは `E:\`、`E:foo` (ドライブの今のフォルダからの相対) は `E:\foo` とみなす。
+///   エディタはプロセスの作業フォルダに頼らないため。
+/// - 相対のパスは `base` (今のフォルダ) からのパスにする。`base` がなければそのまま。
+/// - `.` と `..` を字面で畳む。
+pub fn from_input(text: &str, base: Option<&Path>) -> PathBuf {
+    from_input_as(text, base, cfg!(windows))
+}
+
+fn from_input_as(text: &str, base: Option<&Path>, windows: bool) -> PathBuf {
+    let text = text.trim();
+    let fixed;
+    let text = if windows {
+        let b = text.as_bytes();
+        if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            let rest = &text[2..];
+            if rest.starts_with(['\\', '/']) {
+                text
+            } else {
+                fixed = format!("{}:\\{rest}", text[..1].to_ascii_uppercase());
+                &fixed
+            }
+        } else {
+            text
+        }
+    } else {
+        text
+    };
+    let p = Path::new(text);
+    let rooted = if windows {
+        let b = text.as_bytes();
+        (b.len() >= 3 && b[1] == b':') || text.starts_with("\\\\") || text.starts_with("//")
+    } else {
+        p.has_root()
+    };
+    let joined = match base {
+        Some(b) if !rooted && !text.is_empty() => b.join(p),
+        _ => p.to_path_buf(),
+    };
+    normalize(&joined)
+}
+
+/// `.` と `..` を字面で畳む (根より上には出ない)。
+fn normalize(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_paths() {
+        // Windows のドライブだけ、ドライブからの相対
+        assert_eq!(from_input_as("e:", None, true), PathBuf::from("E:\\"));
+        assert_eq!(
+            from_input_as("e:sources\\evoeditor", None, true),
+            PathBuf::from("E:\\sources\\evoeditor")
+        );
+        assert_eq!(
+            from_input_as(" C:\\x ", Some(Path::new("D:\\y")), true),
+            PathBuf::from("C:\\x")
+        );
+        // 相対は今のフォルダから
+        assert_eq!(
+            from_input_as("a/../b.txt", Some(Path::new("/w")), false),
+            PathBuf::from("/w/b.txt")
+        );
+        assert_eq!(
+            from_input_as("/x/./y", Some(Path::new("/w")), false),
+            PathBuf::from("/x/y")
+        );
+        assert_eq!(from_input_as("x", None, false), PathBuf::from("x"));
+    }
 
     #[test]
     fn compares_by_components() {

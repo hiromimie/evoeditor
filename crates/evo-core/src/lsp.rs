@@ -67,6 +67,10 @@ impl Core {
         let (Some(path), Some(lang)) = (d.path.clone(), d.language) else {
             return;
         };
+        if !path.is_absolute() {
+            // file: の URI にできない
+            return;
+        }
         let ls = self.settings.lsp.get(lang.id).cloned().unwrap_or_default();
         if ls.enabled == Some(false) {
             return;

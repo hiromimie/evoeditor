@@ -143,7 +143,7 @@ pub fn parse_session(src: &str) -> Result<Session, Message> {
     let tree = t.get("tree").and_then(Toml::as_table).and_then(|tr| {
         let root = tr.get("root")?.as_str()?;
         let shown = tr.get("shown").and_then(Toml::as_bool).unwrap_or(true);
-        Some((PathBuf::from(root), shown))
+        Some((evo_core::paths::from_input(root, None), shown))
     });
     let layout = match t.get("layout") {
         Some(v) => Some(layout_from(v, 0).ok_or_else(bad)?),
@@ -159,7 +159,7 @@ pub fn parse_session(src: &str) -> Result<Session, Message> {
                 return Err(bad());
             };
             tabs.push(SessionTab {
-                path: PathBuf::from(path),
+                path: evo_core::paths::from_input(path, None),
                 encoding: tab
                     .get("encoding")
                     .and_then(Toml::as_str)
