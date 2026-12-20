@@ -70,6 +70,7 @@ impl Core {
                 category: Message::new("history-size").arg("size", size_text(v.size)),
                 key: None,
                 matched: Vec::new(),
+                enabled: true,
             })
             .collect()
     }

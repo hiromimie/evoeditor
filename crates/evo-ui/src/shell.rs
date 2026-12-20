@@ -105,6 +105,8 @@ pub struct PaletteItem {
     pub key: Option<String>,
     /// 名前の中で一致した文字の番号 (文字単位。ID で一致したときは空)
     pub matched: Vec<usize>,
+    /// 今使えるか (使えなければ薄く出す。選ぶとわけを知らせる。v0.6.0、ADR-0077)
+    pub enabled: bool,
 }
 
 /// 画面全体の構成。編集の領域 (区画とタブ)、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
@@ -529,6 +531,8 @@ pub struct MenuItem {
     pub key: Option<String>,
     /// 使えるか
     pub enabled: bool,
+    /// この項目の上に区切り線を引く (v0.6.0。ADR-0077)
+    pub separator: bool,
 }
 
 /// F1 のヘルプ。コマンドの登録簿とキー割り当てから作る (05 §7.1.1)。

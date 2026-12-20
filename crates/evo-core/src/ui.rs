@@ -689,6 +689,20 @@ impl Core {
     }
 
     pub(crate) fn menu_command(&mut self, id: &str, env: &Env<'_>) {
+        // Alt+文字: その見出しを直接開く (開いていれば、その見出しへ移る。ADR-0077)
+        if let Some(name) = id.strip_prefix("menu.open_") {
+            let Some(open) = MenuGroupId::ALL
+                .iter()
+                .position(|g| g.label_id().strip_prefix("menu-") == Some(name))
+            else {
+                return;
+            };
+            self.help = None;
+            self.close_palette();
+            self.menu = Some(MenuState { open, selected: 0 });
+            self.redraw = true;
+            return;
+        }
         let rows = self.pane().rows;
         if let Some(h) = self.help.as_mut() {
             match id {

@@ -433,6 +433,12 @@ pub fn run(
                 keep_history(env, p, *history);
             }
             let out = git.discard(workdir, paths, *staged).map_err(error)?;
+            // ステージした新しいファイルは、index から外してからごみ箱へ送る (04 §10.7.2)
+            if *staged {
+                for p in untracked {
+                    git.unstage_path(workdir, p).map_err(error)?;
+                }
+            }
             let mut failed = Vec::new();
             for p in untracked {
                 if env.fs.trash(p).is_err() {

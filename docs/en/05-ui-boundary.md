@@ -593,7 +593,7 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Inside hover | PageUp, PageDown, Esc | `lsp.hover_page_up`, `lsp.hover_page_down`, `lsp.popup_close` | Context `hover` (same as above. Decided in the v0.5 implementation) |
 | Next diagnostic, previous diagnostic | F8, Shift+F8 | `lsp.next_diagnostic`, `lsp.previous_diagnostic` | |
 | Diagnostic list, language server state, restart, stop | None | `lsp.diagnostics`, `lsp.status`, `lsp.restart`, `lsp.stop` | |
-| fetch, push, cancel | None | `git.fetch`, `git.push`, `git.cancel` | |
+| fetch, push, cancel | F, H in the change list (ADR-0077) | `git.fetch`, `git.push`, `git.cancel` | |
 | Commit skipping hooks | None | `git.commit_no_verify` | |
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
@@ -604,7 +604,7 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 |---|---|---|---|
 | Change list (entry) | Ctrl+Shift+G | `git.changes` | ADR-0077. In terminals where it does not arrive, Alt+G, Enter |
 | Open a menu heading | Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, Alt+H | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
-| Other Git operations | None | `git.more` | Opens the palette with `Git: ` filled in. Last item of the "Git" menu |
+| Other Git operations | None | `git.more` | Opens the palette filtered by `git`. Last item of the "Git" menu |
 | Branch list, create, switch | None (Enter, N in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
 | Rename, delete a branch | F2, Delete in the list | `git.branch_rename`, `git.branch_delete` | |
 | pull, merge | None (P, M in the list) | `git.pull`, `git.merge`, `git.merge_selected` | `git.merge_selected` only on rows of the branch list (not shown in the palette) |

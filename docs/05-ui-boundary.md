@@ -591,7 +591,7 @@ v0.5 で足すコマンドとキー (**確定**。ADR-0068〜ADR-0071。キー�
 | ホバーの中 | PageUp、PageDown、Esc | `lsp.hover_page_up`、`lsp.hover_page_down`、`lsp.popup_close` | 文脈 `hover` (同上。v0.5 の実装で決めた) |
 | 次の診断、前の診断 | F8、Shift+F8 | `lsp.next_diagnostic`、`lsp.previous_diagnostic` | |
 | 診断の一覧、言語サーバーの状態、起こし直し、止める | なし | `lsp.diagnostics`、`lsp.status`、`lsp.restart`、`lsp.stop` | |
-| fetch、push、止める | なし | `git.fetch`、`git.push`、`git.cancel` | |
+| fetch、push、止める | 変更の一覧で F、H (ADR-0077) | `git.fetch`、`git.push`、`git.cancel` | |
 | フックを飛ばしてコミット | なし | `git.commit_no_verify` | |
 | GitHub にサインイン、サインアウト、状態 | なし | `github.sign_in`、`github.sign_out`、`github.status` | |
 | 更新を確かめる | なし | `app.check_update` | メニューの「ヘルプ」にも出す |
@@ -602,7 +602,7 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 |---|---|---|---|
 | 変更の一覧 (入口) | Ctrl+Shift+G | `git.changes` | ADR-0077。届かない端末では Alt+G、Enter |
 | メニューの見出しを開く | Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H | `menu.open_file`、`menu.open_edit`、`menu.open_search`、`menu.open_view`、`menu.open_git`、`menu.open_help` | ADR-0077 |
-| その他の Git の操作 | なし | `git.more` | パレットを `Git: ` を入れて開く。メニューの「Git」の最後 |
+| その他の Git の操作 | なし | `git.more` | パレットを `git` で絞って開く。メニューの「Git」の最後 |
 | ブランチの一覧、作る、切り替える | なし (一覧で Enter、N) | `git.branches`、`git.branch_create`、`git.switch` | 文脈 `branches`。v0.6.0 |
 | ブランチの名前の変更、削除 | 一覧で F2、Delete | `git.branch_rename`、`git.branch_delete` | |
 | pull、マージ | なし (一覧で P、M) | `git.pull`、`git.merge`、`git.merge_selected` | `git.merge_selected` はブランチの一覧の行だけ (パレットに出さない) |

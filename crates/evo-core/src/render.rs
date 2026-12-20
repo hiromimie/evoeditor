@@ -905,6 +905,7 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
                         .first()
                         .map(ToString::to_string),
                     enabled: enabled(core, &id),
+                    separator: crate::commands::MENU_SEPARATORS.contains(&id.as_str()),
                     command: id,
                 })
                 .collect(),

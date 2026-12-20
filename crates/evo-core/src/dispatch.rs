@@ -259,6 +259,14 @@ impl Core {
         if self.git.repo.is_some() {
             c = c.and(Conditions::HAS_REPO);
         }
+        if self
+            .git
+            .info
+            .as_ref()
+            .is_some_and(|i| i.operation.is_some())
+        {
+            c = c.and(Conditions::GIT_OPERATION);
+        }
         c
     }
 

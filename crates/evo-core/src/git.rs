@@ -630,6 +630,32 @@ impl Core {
                 });
             }
         }
+        // 競合の塊がある文書では、塊を選ぶキーを案内する (ADR-0077)
+        if self.conflict_context().is_some() {
+            let key = |cmd: &str| {
+                self.keymap
+                    .keys_for(Context::Conflict, cmd)
+                    .first()
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "-".into())
+            };
+            v.push(StatusItem::Job(
+                Message::new("hint-conflict")
+                    .arg("ours", key("conflict.take_ours"))
+                    .arg("theirs", key("conflict.take_theirs"))
+                    .arg("both", key("conflict.take_both"))
+                    .arg("base", key("conflict.take_base"))
+                    .arg("next", key("conflict.next")),
+            ));
+        }
+        // 作業ツリーを書き換える操作が走っている間は、そのことを出す (ADR-0077)
+        if self.git.remote.is_none()
+            && self.jobs.values().any(|p| {
+                matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if crate::gitops::rewrites_worktree(c))
+            })
+        {
+            v.push(StatusItem::Job(Message::new("status-git-running")));
+        }
         if let Some((_, op)) = self.git.remote {
             let id = match op {
                 RemoteOp::Fetch => "status-git-fetching",
@@ -797,8 +823,8 @@ impl Core {
                 .cloned()
                 .unwrap_or_else(|| fallback.to_string())
         };
-        let mut out = String::new();
-        let mut rows = Vec::new();
+        let mut out = format!("{}\n", self.git_list_hint(Context::Changes));
+        let mut rows = vec![None];
         let mut heads = Vec::new();
         if let Some(info) = self.git.info.clone() {
             // 競合は別の見出しにまとめる (v0.6。ADR-0076)

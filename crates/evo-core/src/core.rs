@@ -703,11 +703,40 @@ impl Core {
                 {
                     k.code = evo_ui::KeyCode::Char(' ');
                 }
+                // 一覧のタブ (読み取り専用) の文字のキー (ADR-0077)
+                let list = if ctx == Context::Editor {
+                    self.git_context()
+                        .filter(|c| *c == Context::Changes)
+                        .or(self.git_list_context())
+                } else {
+                    None
+                };
+                if list.is_some()
+                    && let evo_ui::KeyCode::Char(c) = k.code
+                    && ('\u{ff21}'..='\u{ff5a}').contains(&c)
+                {
+                    // 全角の英字 (日本語入力の全角英数) も半角と同じにする
+                    if let Some(h) = char::from_u32(c as u32 - 0xfee0) {
+                        k.code = evo_ui::KeyCode::Char(h);
+                    }
+                }
                 let chord = KeyChord::from_event(&k);
-                let bound = self
-                    .key_contexts(ctx, &k)
-                    .into_iter()
-                    .find_map(|c| self.keymap.resolve(c, &chord).cloned());
+                let contexts = self.key_contexts(ctx, &k);
+                let mut bound = contexts
+                    .iter()
+                    .find_map(|c| self.keymap.resolve(*c, &chord).cloned());
+                if bound.is_none()
+                    && let Some(list) = list
+                    && chord.mods.shift
+                    && !chord.mods.ctrl
+                    && !chord.mods.alt
+                    && matches!(chord.code, evo_ui::KeyCode::Char(c) if c.is_ascii_alphabetic())
+                {
+                    // Caps Lock で大文字になった文字も、割り当てがなければ小文字のキーとして扱う
+                    let mut lower = chord;
+                    lower.mods.shift = false;
+                    bound = self.keymap.resolve(list, &lower).cloned();
+                }
                 if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
@@ -997,7 +1026,10 @@ impl Core {
                 let enabled = self.command_enabled(id);
                 // Git のリポジトリがないときは、理由 (git がない、信頼していない) を Git の
                 // コマンドの側で知らせる (v0.5。05 §2.8)
-                let git_reason = id.starts_with("git.") && self.git.repo.is_none();
+                // 進行中の操作がないときの続ける、やめる、飛ばすも、わけを知らせる (ADR-0077)
+                let git_reason = id.starts_with("git.")
+                    && (self.git.repo.is_none()
+                        || matches!(id, "git.continue" | "git.abort" | "git.skip"));
                 if !enabled && req.invoker != Invoker::Key && !git_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる

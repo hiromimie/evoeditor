@@ -318,6 +318,7 @@ impl Core {
                     category: Message::new("finder-folder").arg("folder", sanitize(&folder)),
                     key: None,
                     matched,
+                    enabled: true,
                 }
             })
             .collect()

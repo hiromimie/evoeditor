@@ -91,7 +91,7 @@ pub(crate) fn pull_divergent_mode(s: &str) -> Option<GitPullMode> {
 }
 
 /// 作業ツリーのファイルを書き換える操作か (未保存の文書を先に確かめる。ADR-0075)。
-fn rewrites_worktree(cmd: &GitCmd) -> bool {
+pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
     matches!(
         cmd,
         GitCmd::Switch { .. }
@@ -287,10 +287,12 @@ impl Core {
             "git.pull" => self.git_guarded(GitCmd::Pull(GitPullMode::Default)),
             "git.push_force" => self.git_push_force(),
             "git.merge" => self.git_merge(GitMergeMode::Default),
+            "git.merge_selected" => self.git_merge_selected(),
+            "git.more" => self.git_more(),
             "git.merge_no_ff" => self.git_merge(GitMergeMode::NoFf),
             "git.merge_squash" => self.git_merge(GitMergeMode::Squash),
             "git.continue" => self.git_continue(),
-            "git.abort" => self.git_op(GitCmd::Abort),
+            "git.abort" => self.git_abort(),
             "git.skip" => self.git_skip(),
             "git.stash" => self.git_stash_ask(false),
             "git.stash_include_untracked" => self.git_stash_ask(true),
@@ -391,6 +393,97 @@ impl Core {
         self.redraw = true;
     }
 
+    /// 一覧のタブの1行目に出すキーの案内 (今のキー割り当てから作る。ADR-0077)。
+    pub(crate) fn git_list_hint(&self, ctx: Context) -> String {
+        let cmds: &[(&str, &str)] = match ctx {
+            Context::Changes => &[
+                ("git.open_change", "Open"),
+                ("git.stage", "Stage"),
+                ("git.stage_all", "Stage all"),
+                ("git.unstage_all", "Unstage all"),
+                ("git.discard", "Discard"),
+                ("git.commit", "Commit"),
+                ("git.fetch", "Fetch"),
+                ("git.pull", "Pull"),
+                ("git.push", "Push"),
+                ("git.branches", "Branches"),
+                ("git.stash", "Stash"),
+                ("git.ignore", "Ignore"),
+                ("git.take_ours_file", "Current side"),
+                ("git.take_theirs_file", "Incoming side"),
+            ],
+            Context::Branches => &[
+                ("git.switch", "Switch"),
+                ("git.branch_create", "Create"),
+                ("git.merge_selected", "Merge"),
+                ("git.branch_rename", "Rename"),
+                ("git.branch_delete", "Delete"),
+                ("git.fetch", "Fetch"),
+                ("git.pull", "Pull"),
+            ],
+            Context::Stashes => &[
+                ("git.stash_show", "Show"),
+                ("git.stash_apply", "Apply"),
+                ("git.stash_pop", "Pop"),
+                ("git.stash", "Stash"),
+                ("git.stash_drop", "Delete"),
+            ],
+            _ => return String::new(),
+        };
+        let mut parts = Vec::new();
+        for (cmd, fallback) in cmds {
+            let Some(key) = self
+                .keymap
+                .keys_for(ctx, cmd)
+                .first()
+                .map(ToString::to_string)
+            else {
+                continue;
+            };
+            let id = format!("hint-{}", cmd.replace(['.', '_'], "-"));
+            parts.push(format!("{key} {}", self.label_or(&id, fallback)));
+        }
+        let mut out = parts.join("  ");
+        let tail = self.label_or("hint-git-ime", "(letter keys need Japanese input off)");
+        out.push_str("  ");
+        out.push_str(&tail);
+        out
+    }
+
+    /// 一覧のタブの文脈ごとの案内の文言 ID (訳してもらう)。
+    pub(crate) fn git_hint_label_ids() -> Vec<String> {
+        let mut ids: Vec<String> = [
+            "git.open_change",
+            "git.stage",
+            "git.stage_all",
+            "git.unstage_all",
+            "git.discard",
+            "git.commit",
+            "git.fetch",
+            "git.pull",
+            "git.push",
+            "git.branches",
+            "git.stash",
+            "git.ignore",
+            "git.take_ours_file",
+            "git.take_theirs_file",
+            "git.switch",
+            "git.branch_create",
+            "git.merge_selected",
+            "git.branch_rename",
+            "git.branch_delete",
+            "git.stash_show",
+            "git.stash_apply",
+            "git.stash_pop",
+            "git.stash_drop",
+        ]
+        .iter()
+        .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
+        .collect();
+        ids.push("hint-git-ime".into());
+        ids
+    }
+
     fn label_or(&self, id: &str, fallback: &str) -> String {
         self.labels
             .get(id)
@@ -399,8 +492,8 @@ impl Core {
     }
 
     fn git_fill_branches(&mut self, list: Vec<GitBranch>) {
-        let mut out = String::new();
-        let mut rows = Vec::new();
+        let mut out = format!("{}\n", self.git_list_hint(Context::Branches));
+        let mut rows = vec![None];
         for (remote, id, fallback) in [
             (false, "git-branches-local", "Local branches"),
             (true, "git-branches-remote", "Remote branches"),
@@ -454,11 +547,12 @@ impl Core {
 
     fn git_fill_stashes(&mut self, list: Vec<GitStash>) {
         let mut out = format!(
-            "{} ({})\n",
+            "{}\n{} ({})\n",
+            self.git_list_hint(Context::Stashes),
             self.label_or("git-stashes-heading", "Stashes"),
             list.len()
         );
-        let mut rows = vec![None];
+        let mut rows = vec![None, None];
         for s in list {
             out.push_str(&format!(
                 "  {}  {}  {}\n",
@@ -694,11 +788,50 @@ impl Core {
         );
     }
 
+    /// `git.merge` などは、どこから使っても枠でブランチを選ぶ (ADR-0077)。
     fn git_merge(&mut self, mode: GitMergeMode) {
+        self.git_pick(GitPickPurpose::Merge(mode));
+    }
+
+    /// `git.more`: パレットを `git` で絞った状態で開く (メニューから外した操作を探す。ADR-0077)。
+    fn git_more(&mut self) {
+        self.close_palette();
+        self.palette = Some(crate::palette::PaletteState {
+            query: "git".into(),
+            ..Default::default()
+        });
+        self.menu = None;
+        self.help = None;
+        self.redraw = true;
+    }
+
+    /// ブランチの一覧の M: カーソルの行のブランチを、確かめてからマージする (ADR-0077)。
+    fn git_merge_selected(&mut self) {
         match self.git_branch_row() {
+            None => self.info("notice-git-pick-row"),
             Some((_, _, true)) => self.info("notice-git-merge-self"),
-            Some((branch, ..)) => self.git_guarded(GitCmd::Merge { branch, mode }),
-            None => self.git_pick(GitPickPurpose::Merge(mode)),
+            Some((branch, ..)) => {
+                let current = self.git_branch().unwrap_or_default();
+                let msg = Message::new("confirm-git-merge-branch")
+                    .arg("name", sanitize(&branch))
+                    .arg("current", sanitize(&current));
+                self.git_ask(
+                    msg,
+                    Vec::new(),
+                    vec![
+                        (
+                            "choice-git-merge",
+                            ConfirmAction::Git(Box::new(GitConfirm::Run(Box::new(
+                                GitCmd::Merge {
+                                    branch,
+                                    mode: GitMergeMode::Default,
+                                },
+                            )))),
+                        ),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                );
+            }
         }
     }
 
@@ -730,9 +863,26 @@ impl Core {
         self.git.info.as_ref().and_then(|i| i.operation)
     }
 
-    fn git_op(&mut self, f: impl FnOnce(GitOperation) -> GitCmd) {
+    /// やめる、飛ばすは確認してから動かす (途中まで解いた競合が消えるため。ADR-0077)。
+    fn git_ask_run(&mut self, message: &str, choice: &'static str, cmd: GitCmd) {
+        self.git_ask(
+            Message::new(message),
+            Vec::new(),
+            vec![
+                (
+                    choice,
+                    ConfirmAction::Git(Box::new(GitConfirm::Run(Box::new(cmd)))),
+                ),
+                ("choice-cancel", ConfirmAction::Cancel),
+            ],
+        );
+    }
+
+    fn git_abort(&mut self) {
         match self.git_operation() {
-            Some(op) => self.git_guarded(f(op)),
+            Some(op) => {
+                self.git_ask_run("confirm-git-abort", "choice-git-abort", GitCmd::Abort(op))
+            }
             None => self.info("notice-git-no-operation"),
         }
     }
@@ -740,7 +890,7 @@ impl Core {
     fn git_skip(&mut self) {
         match self.git_operation() {
             Some(op @ (GitOperation::Rebase(..) | GitOperation::CherryPick)) => {
-                self.git_guarded(GitCmd::Skip(op))
+                self.git_ask_run("confirm-git-skip", "choice-git-skip", GitCmd::Skip(op))
             }
             Some(_) => self.info("notice-git-skip-unavailable"),
             None => self.info("notice-git-no-operation"),
@@ -861,7 +1011,7 @@ impl Core {
 
     fn git_discard(&mut self) {
         let in_list = matches!(self.cur_doc().role, DocRole::GitChanges(_));
-        let (path, staged) = if in_list {
+        let (path, row_staged) = if in_list {
             match self.git_changes_row() {
                 Some(r) => r,
                 None => {
@@ -878,7 +1028,31 @@ impl Core {
                 }
             }
         };
-        let untracked = self.git_kind_of(&path, false) == Some(GitChangeKind::Untracked) && !staged;
+        let unstaged = self.git_kind_of(&path, false);
+        let staged_kind = self.git_kind_of(&path, true);
+        // 競合のファイルは捨てず、ファイル全体を片側にする操作を案内する (04 §10.7.2)
+        if unstaged == Some(GitChangeKind::Conflicted) {
+            self.info("notice-git-discard-conflict");
+            return;
+        }
+        // 文書から使ったとき: 作業ツリーに変更がなく、ステージだけがあればステージも捨てる
+        let staged = if in_list {
+            row_staged
+        } else if unstaged.is_none() {
+            if staged_kind.is_none() {
+                self.info("notice-git-nothing-to-discard");
+                return;
+            }
+            true
+        } else {
+            false
+        };
+        // 新しく足したファイル (ステージした `A`、未追跡) は、ごみ箱へ送る (git に消させない)
+        let trash = if staged {
+            staged_kind == Some(GitChangeKind::Added)
+        } else {
+            unstaged == Some(GitChangeKind::Untracked)
+        };
         let root = self.git_dirs().map(|(w, _)| w).unwrap_or_default();
         let name = sanitize(
             &relative(&path, &root)
@@ -886,10 +1060,10 @@ impl Core {
                 .to_string_lossy(),
         );
         let history = self.git_history_limits();
-        let cmd = if untracked {
+        let cmd = if trash {
             GitCmd::Discard {
                 paths: Vec::new(),
-                staged: false,
+                staged,
                 untracked: vec![path],
                 history,
             }
@@ -901,7 +1075,9 @@ impl Core {
                 history,
             }
         };
-        let msg = if untracked {
+        let msg = if trash && staged {
+            "confirm-git-discard-added"
+        } else if trash {
             "confirm-git-discard-untracked"
         } else if staged {
             "confirm-git-discard-staged"
@@ -1421,7 +1597,12 @@ impl Core {
                     }
                     GitCmd::Pull(_) => "notice-git-pulled",
                     GitCmd::PushForce => "notice-git-pushed",
-                    GitCmd::Merge { .. } => "notice-git-merged",
+                    GitCmd::Merge { branch, .. } => {
+                        self.notify(Notice::info(
+                            Message::new("notice-git-merged-branch").arg("name", sanitize(&branch)),
+                        ));
+                        return;
+                    }
                     GitCmd::Continue(_) => "notice-git-continued",
                     GitCmd::Abort(_) => "notice-git-aborted",
                     GitCmd::Skip(_) => "notice-git-skipped",
@@ -1443,6 +1624,10 @@ impl Core {
     }
 
     fn git_failed(&mut self, cmd: GitCmd, e: GitError) {
+        // ブランチの一覧を読めなければ、選ぶ枠の目的を残さない (04 §10.7.2)
+        if matches!(cmd, GitCmd::Branches) {
+            self.git.pick = None;
+        }
         match (cmd, e) {
             (_, GitError::Cancelled) => {}
             (_, GitError::Conflicts) => {
@@ -1704,6 +1889,7 @@ impl Core {
                 }),
                 key: None,
                 matched: Vec::new(),
+                enabled: true,
             })
             .collect()
     }

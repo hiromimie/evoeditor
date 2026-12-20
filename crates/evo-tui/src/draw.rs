@@ -127,7 +127,8 @@ fn panel_rows(
     let lines = |msg| wrap(&tr.tr(msg), message_width(width), m).len() as u16;
     let mut n = 0u16;
     if let Some(c) = &shell.confirm {
-        n += lines(&c.message) + 1 + (c.details.len() as u16).min(height / 3);
+        let choices = choice_lines(c, tr, m, width).len().max(1) as u16;
+        n += lines(&c.message) + choices + (c.details.len() as u16).min(height / 3);
     } else if let Some(i) = &shell.input {
         n += 1 + i.fields.len() as u16;
     }
@@ -1150,6 +1151,33 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
     }
 }
 
+/// 確認の選択肢を、画面の幅に入るように行に分ける (入らなければ折り返す。ADR-0077)。
+/// 各行は (選択肢の番号, 文字列) の列。
+fn choice_lines(
+    c: &ConfirmModel,
+    tr: &Translator,
+    m: &CellMeasure,
+    width: u16,
+) -> Vec<Vec<(usize, String)>> {
+    let tw = |s: &str| -> u32 { s.graphemes(true).map(|g| m.grapheme_width(g)).sum() };
+    let avail = u32::from(width.saturating_sub(1)).max(1);
+    let mut out: Vec<Vec<(usize, String)>> = vec![Vec::new()];
+    let mut x = 1u32;
+    for (i, (label, _)) in c.choices.iter().enumerate() {
+        let text = format!(" {}:{} ", i + 1, tr.tr(label));
+        let w = tw(&text);
+        if x > 1 && x + w > avail {
+            out.push(Vec::new());
+            x = 1;
+        }
+        x += w + 1;
+        if let Some(line) = out.last_mut() {
+            line.push((i, text));
+        }
+    }
+    out
+}
+
 fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &ConfirmModel) {
     let w = scr.width;
     for y in top..top + rows {
@@ -1166,25 +1194,43 @@ fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &Conf
     );
     let chosen = ui(scr, "ui.choice.selected", Style::reversed());
     let lines = wrap(&tr.tr(&c.message), message_width(w), &scr.measure());
-    let head_rows = (lines.len() as u16).min(rows.saturating_sub(1)).max(1);
+    let choices = choice_lines(c, tr, &scr.measure(), w);
+    let choice_rows = (choices.len() as u16).min(rows.saturating_sub(1)).max(1);
+    let head_rows = (lines.len() as u16)
+        .min(rows.saturating_sub(choice_rows))
+        .max(1);
     for (i, line) in lines.iter().take(head_rows as usize).enumerate() {
         scr.put_str(1, top + i as u16, line, head, w);
     }
-    let detail_rows = rows.saturating_sub(head_rows + 1);
+    let detail_rows = rows.saturating_sub(head_rows + choice_rows);
     for (i, d) in c.details.iter().take(detail_rows as usize).enumerate() {
         scr.put_str(3, top + head_rows + i as u16, d, Style::default(), w);
     }
-    let y = top + rows.saturating_sub(1);
-    let mut x = 1;
-    for (i, (label, _)) in c.choices.iter().enumerate() {
-        let text = format!(" {}:{} ", i + 1, tr.tr(label));
-        let st = if i == c.selected {
-            chosen
-        } else {
-            Style::default()
-        };
-        x = scr.put_str(x, y, &text, st, w);
-        x += 1;
+    // 選択肢は下の行から詰める (入りきらないときは、選んでいる行が見えるように)
+    let first = choices
+        .iter()
+        .position(|l| l.iter().any(|(i, _)| *i == c.selected))
+        .unwrap_or(0)
+        .saturating_sub(choice_rows as usize - 1)
+        .min(choices.len().saturating_sub(choice_rows as usize));
+    let y0 = top + rows.saturating_sub(choice_rows);
+    for (row, line) in choices
+        .iter()
+        .skip(first)
+        .take(choice_rows as usize)
+        .enumerate()
+    {
+        let y = y0 + row as u16;
+        let mut x = 1;
+        for (i, text) in line {
+            let st = if *i == c.selected {
+                chosen
+            } else {
+                Style::default()
+            };
+            x = scr.put_str(x, y, text, st, w);
+            x += 1;
+        }
     }
     scr.cursor = CursorState::Hidden;
 }
@@ -1242,15 +1288,34 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     let box_w = (lw + kw + 5).min(w);
     let x0 = open_x.min(w.saturating_sub(box_w));
     let max_rows = editor_rows.saturating_sub(1) as usize;
-    let first = m.selected.saturating_sub(max_rows.saturating_sub(1));
-    for (row, (i, (label, key, enabled))) in items
+    // 表示の行: 区切り線 (None) と項目 (ADR-0077)
+    let mut lines: Vec<Option<usize>> = Vec::new();
+    for (i, it) in g.items.iter().enumerate() {
+        if it.separator && i > 0 {
+            lines.push(None);
+        }
+        lines.push(Some(i));
+    }
+    let sel_line = lines
         .iter()
-        .enumerate()
-        .skip(first)
-        .take(max_rows)
-        .enumerate()
-    {
+        .position(|l| *l == Some(m.selected))
+        .unwrap_or(0);
+    let first = sel_line.saturating_sub(max_rows.saturating_sub(1));
+    for (row, line) in lines.iter().skip(first).take(max_rows).enumerate() {
         let y = 1 + row as u16;
+        let Some(i) = *line else {
+            scr.fill(y, x0, x0 + box_w, item);
+            let rule = "─".repeat(box_w.saturating_sub(2) as usize);
+            scr.put_str(
+                x0 + 1,
+                y,
+                &rule,
+                Style { dim: true, ..item },
+                x0 + box_w - 1,
+            );
+            continue;
+        };
+        let (label, key, enabled) = &items[i];
         let st = if i == m.selected {
             picked
         } else {
@@ -1263,13 +1328,13 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
         scr.put_str(x0 + 1, y, label, st, x0 + box_w);
         scr.put_str(x0 + box_w - kw - 1, y, key, st, x0 + box_w);
     }
-    let shown = items.len().min(max_rows);
+    let shown = lines.len().min(max_rows);
     scroll_marks(
         scr,
         (x0 + box_w).saturating_sub(1),
         first,
         shown,
-        items.len(),
+        lines.len(),
         item,
     );
     scr.cursor = CursorState::Hidden;
@@ -1336,6 +1401,11 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
     {
         let y = 1 + row as u16;
         let st = if i == p.selected { picked } else { base };
+        // 今使えないコマンドは薄く出す (ADR-0077)
+        let st = Style {
+            dim: st.dim || !item.enabled,
+            ..st
+        };
         scr.fill(y, x0, x1, st);
         let key = item.key.clone().unwrap_or_default();
         let kw = scr.text_width(&key);

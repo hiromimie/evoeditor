@@ -54,6 +54,7 @@ impl Core {
             ids.push(id.into());
         }
         ids.push("git-commit-guide".into());
+        ids.extend(Core::git_hint_label_ids());
         ids.push("confirm-trust-detail".into());
         for s in ["starting", "running", "stopped"] {
             ids.push(format!("lsp-state-{s}"));
@@ -83,10 +84,18 @@ impl Core {
             return self.git_pick_items(p);
         }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
-        let mut found: Vec<(u32, usize, usize, PaletteItem)> = Vec::new();
+        // Git のコマンドは、リポジトリがある (または信頼すれば使える) とき、使えなくても薄く出す
+        // (選ぶとわけを知らせる。ADR-0077)
+        let git_dim =
+            self.git.repo.is_some() || matches!(self.git.avail, crate::git::GitAvail::Restricted);
+        let mut found: Vec<(bool, u32, usize, usize, PaletteItem)> = Vec::new();
         for (index, s) in self.registry.all().iter().enumerate() {
             let ns = s.id.split_once('.').map_or("", |(n, _)| n);
-            if !s.listed || HIDDEN.contains(&ns) || !self.command_enabled(&s.id) {
+            if !s.listed || HIDDEN.contains(&ns) {
+                continue;
+            }
+            let enabled = self.command_enabled(&s.id);
+            if !enabled && !(ns == "git" && git_dim) {
                 continue;
             }
             let label = self.label(&command_label_id(&s.id));
@@ -110,6 +119,7 @@ impl Core {
                 .position(|r| r == &s.id)
                 .unwrap_or(usize::MAX);
             found.push((
+                !enabled,
                 score,
                 recent,
                 index,
@@ -123,10 +133,11 @@ impl Core {
                         .first()
                         .map(ToString::to_string),
                     matched,
+                    enabled,
                 },
             ));
         }
-        found.sort_by_key(|(score, recent, index, _)| (*score, *recent, *index));
+        found.sort_by_key(|(dim, score, recent, index, _)| (*dim, *score, *recent, *index));
         found.into_iter().map(|(.., item)| item).collect()
     }
 
