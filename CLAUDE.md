@@ -7,6 +7,7 @@ Rust で作る Windows 向けのテキストエディタ (コア＋TUI)。公開
 - やり取りと文書は日本語で書く。docs/ は平易な日本語の短い文で書く。
 - ドキュメントファースト (ADR-0017)。仕様書で決めてからコードを書く。仕様と違う実装が要るときは、先に docs/ を直す。
 - 決定は [docs/03-decisions.md](docs/03-decisions.md) に ADR として1件ずつ記録し、ほかの文書からは番号で参照する。決定を変えるときは元の記録を消さず、新しい番号で置き換えるか追記する。状態 (確定 / 仮確定 / 提案 / 未着手) を付け、ユーザーが決めていないことを「確定」にしない。
+- 日本語の docs/ が正本で、英語の訳を docs/en/ に置く。docs/ を変えるときは、同じ PR で docs/en/ の訳も直す。README、CONTRIBUTING、SECURITY は英語の `*.md` と日本語の `*.ja.md` の両方を直す (ADR-0073)。
 - 実装の順序と各段階の終わりの条件は [docs/08-roadmap.md](docs/08-roadmap.md)、試験と CI は [docs/09-testing.md](docs/09-testing.md) に従う。
 
 ## ファイルの置き場所 (ADR-0042)
