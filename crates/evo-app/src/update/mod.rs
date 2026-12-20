@@ -19,8 +19,10 @@ pub const LATEST_URL: &str = "https://api.github.com/repos/hiromimie/evoeditor/r
 
 /// `SHA256SUMS` の署名を確かめる公開鍵 (minisign の形)。
 ///
-/// 秘密鍵は作者の PC だけに置く (06 §6.9)。鍵を作るまでは `None` で、更新は断る。
-pub const PUBLIC_KEY: Option<&str> = None;
+/// 秘密鍵は作者の PC だけに置く (06 §6.9)。`None` のときは更新を断る。
+/// 鍵 ID は 467FBD94B197EF9B。
+pub const PUBLIC_KEY: Option<&str> =
+    Some("RWSb75exlL1/RgN9JB8RW3WkLsa/DKC3f7o4O5m8Ij8ygdsqttbSfBiw");
 
 /// 今の版。
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
