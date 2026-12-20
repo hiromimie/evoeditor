@@ -88,7 +88,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0074](#adr-0074-scope-and-version-split-of-v06-the-rest-of-git) | Scope and version split of v0.6 (the rest of Git) | Confirmed | 2026-12-20 |
 | [ADR-0075](#adr-0075-rules-for-git-operations-that-rewrite-the-working-tree-and-history) | Rules for Git operations that rewrite the working tree and history | Confirmed | 2026-12-20 |
 | [ADR-0076](#adr-0076-resolving-conflicts-the-free-edition-resolves-with-markers-the-three-way-screen-stays-paid) | Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid) | Confirmed | 2026-12-20 |
-| [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Proposed | 2026-12-20 |
+| [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Confirmed | 2026-12-20 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1073,7 +1073,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 
 ## ADR-0077 Using Git with the keyboard alone (revises the key decision of ADR-0075)
 
-**Proposed** (2026-12-20. The user decided the direction: put the key and menu fixes into v0.6.0, and check the key table first. The key table below awaits the user's confirmation). Revises "Decision (keys)" of ADR-0075 (no default keys are added). One reason for choosing a TUI is that it can be used without a mouse. The v0.6.0 review found that there is no key to enter Git, that merging from the "Git" menu takes about 22 key presses from F10, that choosing a side of a conflict block needs the palette, and that list tabs do not show which keys work. Details are in 04 §10.7.2, 05 §2.8.1, §3.3, and §7.1.1.
+**Confirmed** (2026-12-20. The user decided the direction: put the key and menu fixes into v0.6.0. The user also confirmed the key table on the same day). Revises "Decision (keys)" of ADR-0075 (no default keys are added). One reason for choosing a TUI is that it can be used without a mouse. The v0.6.0 review found that there is no key to enter Git, that merging from the "Git" menu takes about 22 key presses from F10, that choosing a side of a conflict block needs the palette, and that list tabs do not show which keys work. Details are in 04 §10.7.2, 05 §2.8.1, §3.3, and §7.1.1.
 
 - **Decision (entry)**: Ctrl+Shift+G opens the change list (`git.changes`). Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open that menu heading directly (`menu.open_file` and so on). In terminals where Ctrl+Shift+G cannot be told apart from Ctrl+G (many Linux terminals), Alt+G opens the Git menu and Enter picks "Change list" at the top.
 - **Decision (keys in list tabs)**: In list tabs (read-only), one letter key performs an operation.

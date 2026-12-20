@@ -263,7 +263,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.8.1 Adding Git operations (v0.6)
 
-**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+Shift+G, Alt+G), letter keys in list tabs, and Alt+digit for conflicts (ADR-0077. Proposed. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+Shift+G, Alt+G), letter keys in list tabs, and Alt+digit for conflicts (ADR-0077. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
 
 | Item | Content | Version |
 |---|---|---|
@@ -598,7 +598,7 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
 
-Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were added by ADR-0077; the ADR-0077 keys are **Proposed**. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
+Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were added by ADR-0077. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
@@ -930,7 +930,7 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 
 **Confirmed** (ADR-0046). There are five menus: File / Edit / Search / View / Help (six with "Git", added in v0.6. ADR-0075). Items are listed as pairs of IDs from the command registry (§3.2.2) and message IDs, and key displays are made from the current key bindings (§3.3, §3.5). Commands without keys (§3.3) can also be used from here. The F1 help is generated from the same registry and key bindings (no hand-written list is kept). Whether the menu can be opened with the Alt key alone is checked in M1 (§3.3).
 
-Added in v0.6.0 (ADR-0077. Proposed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
+Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
 ### 7.2 Generic elements
 
