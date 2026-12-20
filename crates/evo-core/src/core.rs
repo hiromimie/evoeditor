@@ -140,6 +140,8 @@ pub(crate) enum AfterSave {
     CloseView(ViewId),
     /// 区画を閉じる
     ClosePane(PaneId),
+    /// 待っている Git の操作を動かす (v0.6。ADR-0075)
+    GitPending,
 }
 
 /// タイマーの目的。
@@ -181,6 +183,8 @@ pub struct Core {
     pub(crate) caps: Capabilities,
     pub(crate) registry: Registry,
     pub(crate) keymap: Keymap,
+    /// 押した前置きのキー (Ctrl+K など。続けて押すキーを待っている。ADR-0078)
+    pub(crate) key_prefix: Option<KeyChord>,
     pub(crate) docs: BTreeMap<DocId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
     /// 区画 (05 §2.5)
@@ -254,6 +258,7 @@ impl Core {
             caps: capabilities,
             registry: Registry::new(),
             keymap,
+            key_prefix: None,
             docs: BTreeMap::new(),
             views: BTreeMap::new(),
             panes: BTreeMap::new(),
@@ -673,6 +678,9 @@ impl Core {
                 }
                 // Git の変更の一覧とコミットの文書 (05 §2.8)
                 out.extend(self.git_context());
+                // ブランチ、stash、コミットの中身の一覧と、競合の印 (v0.6。05 §2.8.1)
+                out.extend(self.git_list_context());
+                out.extend(self.conflict_context());
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -698,11 +706,51 @@ impl Core {
                 {
                     k.code = evo_ui::KeyCode::Char(' ');
                 }
+                // 一覧のタブ (読み取り専用) の文字のキー (ADR-0077)
+                let list = if ctx == Context::Editor {
+                    self.git_context()
+                        .filter(|c| *c == Context::Changes)
+                        .or(self.git_list_context())
+                } else {
+                    None
+                };
+                if list.is_some()
+                    && let evo_ui::KeyCode::Char(c) = k.code
+                    && ('\u{ff21}'..='\u{ff5a}').contains(&c)
+                {
+                    // 全角の英字 (日本語入力の全角英数) も半角と同じにする
+                    if let Some(h) = char::from_u32(c as u32 - 0xfee0) {
+                        k.code = evo_ui::KeyCode::Char(h);
+                    }
+                }
                 let chord = KeyChord::from_event(&k);
-                let bound = self
-                    .key_contexts(ctx, &k)
-                    .into_iter()
-                    .find_map(|c| self.keymap.resolve(c, &chord).cloned());
+                // 前置きのキーの後 (ADR-0078)
+                if let Some(first) = self.key_prefix.take() {
+                    self.redraw = true;
+                    self.key_after_prefix(ctx, first, k, env);
+                    return;
+                }
+                let contexts = self.key_contexts(ctx, &k);
+                if contexts.iter().any(|c| self.keymap.is_prefix(*c, &chord)) {
+                    self.key_prefix = Some(chord);
+                    self.redraw = true;
+                    return;
+                }
+                let mut bound = contexts
+                    .iter()
+                    .find_map(|c| self.keymap.resolve(*c, &chord).cloned());
+                if bound.is_none()
+                    && let Some(list) = list
+                    && chord.mods.shift
+                    && !chord.mods.ctrl
+                    && !chord.mods.alt
+                    && matches!(chord.code, evo_ui::KeyCode::Char(c) if c.is_ascii_alphabetic())
+                {
+                    // Caps Lock で大文字になった文字も、割り当てがなければ小文字のキーとして扱う
+                    let mut lower = chord;
+                    lower.mods.shift = false;
+                    bound = self.keymap.resolve(list, &lower).cloned();
+                }
                 if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
@@ -718,6 +766,16 @@ impl Core {
                         self.insert_typed(&c.to_string(), env);
                     }
                 }
+            }
+            Event::Ime(_) if self.key_prefix.is_some() => {
+                // 前置きの後の文字が日本語入力に取られた (ADR-0078)
+                self.key_prefix = None;
+                self.redraw = true;
+                self.info("notice-key-prefix-ime");
+            }
+            Event::Pointer(_) | Event::Paste { .. } if self.key_prefix.is_some() => {
+                self.key_prefix = None;
+                self.redraw = true;
             }
             Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
@@ -749,6 +807,75 @@ impl Core {
         }
     }
 
+    /// 前置きのキーに続けて押したキーを解決する (ADR-0078)。
+    fn key_after_prefix(
+        &mut self,
+        ctx: Context,
+        first: KeyChord,
+        mut k: evo_ui::KeyEvent,
+        env: &Env<'_>,
+    ) {
+        if k.code == evo_ui::KeyCode::Esc && k.mods == evo_ui::Modifiers::NONE {
+            return;
+        }
+        // 全角の英数字 (日本語入力の全角英数) は半角と同じにする
+        if let evo_ui::KeyCode::Char(c) = k.code
+            && ('\u{ff01}'..='\u{ff5e}').contains(&c)
+            && let Some(h) = char::from_u32(c as u32 - 0xfee0)
+        {
+            k.code = evo_ui::KeyCode::Char(h);
+        }
+        // 日本語入力で確定した文字は、普通の文字のキーとして届く (ADR-0078)
+        if let evo_ui::KeyCode::Char(c) = k.code
+            && !c.is_ascii()
+            && !k.mods.ctrl
+            && !k.mods.alt
+        {
+            self.info("notice-key-prefix-ime");
+            return;
+        }
+        let contexts = self.key_contexts(ctx, &evo_ui::KeyEvent::new(first.code, first.mods));
+        let second = KeyChord::from_event(&k);
+        let mut tries = vec![second];
+        // Ctrl を押したままでもよい (Ctrl+K Ctrl+G は Ctrl+K G)
+        if second.mods.ctrl {
+            let mut t = second;
+            t.mods.ctrl = false;
+            tries.push(t);
+        }
+        // Caps Lock で大文字になった文字は、割り当てがなければ小文字のキーとして扱う
+        for t in tries.clone() {
+            if t.mods.shift
+                && !t.mods.alt
+                && matches!(t.code, evo_ui::KeyCode::Char(c) if c.is_ascii_alphabetic())
+            {
+                let mut l = t;
+                l.mods.shift = false;
+                tries.push(l);
+            }
+        }
+        let bound = tries.iter().find_map(|t| {
+            contexts
+                .iter()
+                .find_map(|c| self.keymap.resolve_seq(*c, &first, t).cloned())
+        });
+        match bound {
+            Some(b) => {
+                let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
+                self.command(req, env);
+            }
+            None => {
+                let seq = crate::keys::KeySeq {
+                    first,
+                    second: Some(second),
+                };
+                self.notify(Notice::info(
+                    Message::new("notice-key-unbound").arg("key", seq.to_string()),
+                ));
+            }
+        }
+    }
+
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
             Context::Editor
@@ -757,7 +884,11 @@ impl Core {
             | Context::Changes
             | Context::Commit
             | Context::Completion
-            | Context::Hover => {
+            | Context::Hover
+            | Context::Branches
+            | Context::Stashes
+            | Context::CommitView
+            | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
@@ -988,7 +1119,10 @@ impl Core {
                 let enabled = self.command_enabled(id);
                 // Git のリポジトリがないときは、理由 (git がない、信頼していない) を Git の
                 // コマンドの側で知らせる (v0.5。05 §2.8)
-                let git_reason = id.starts_with("git.") && self.git.repo.is_none();
+                // 進行中の操作がないときの続ける、やめる、飛ばすも、わけを知らせる (ADR-0077)
+                let git_reason = id.starts_with("git.")
+                    && (self.git.repo.is_none()
+                        || matches!(id, "git.continue" | "git.abort" | "git.skip"));
                 if !enabled && req.invoker != Invoker::Key && !git_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
@@ -1313,7 +1447,7 @@ impl Core {
                     return;
                 }
                 if let JobPurpose::Git(job) = purpose {
-                    self.git_job_done(id, job, version, outcome);
+                    self.git_job_done(id, job, version, outcome, env);
                     return;
                 }
                 if let JobPurpose::Update = purpose {

@@ -326,3 +326,235 @@ fn converts_line_endings_like_the_worktree() {
     r.g.stage_content(&r.dir, &a, b"one\r\n").unwrap();
     assert_eq!(git(&r.dir, &["cat-file", "-p", ":a.txt"]), "one\n");
 }
+
+/// 最初のコミットまで作る。
+fn first_commit(r: &Repo) -> PathBuf {
+    let a = write(&r.dir, "a.txt", "one\ntwo\nthree\n");
+    git(&r.dir, &["add", "."]);
+    git(&r.dir, &["commit", "-q", "-m", "first"]);
+    a
+}
+
+#[test]
+fn branches_switch_rename_delete() {
+    let Some(r) = repo("branches") else { return };
+    first_commit(&r);
+    r.g.branch_create(&r.dir, "topic", None, true).unwrap();
+    assert_eq!(r.g.head(&r.dir).unwrap(), Head::Branch("topic".into()));
+    write(&r.dir, "b.txt", "bee\n");
+    git(&r.dir, &["add", "."]);
+    git(&r.dir, &["commit", "-q", "-m", "topic work"]);
+    r.g.switch(&r.dir, "main", false).unwrap();
+    let list = r.g.branches(&r.dir).unwrap();
+    let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, vec!["main", "topic"]);
+    assert!(list[0].current && !list[1].current);
+    assert_eq!(list[1].subject, "topic work");
+    // マージしていないブランチは断り、force なら消せる
+    assert_eq!(
+        r.g.branch_delete(&r.dir, "topic", false),
+        Err(Error::NotMerged)
+    );
+    r.g.branch_rename(&r.dir, "topic", "topic2").unwrap();
+    r.g.branch_delete(&r.dir, "topic2", true).unwrap();
+    assert_eq!(r.g.branches(&r.dir).unwrap().len(), 1);
+}
+
+#[test]
+fn switch_refuses_conflicting_local_changes() {
+    let Some(r) = repo("switch-local") else {
+        return;
+    };
+    first_commit(&r);
+    r.g.branch_create(&r.dir, "other", None, true).unwrap();
+    write(&r.dir, "a.txt", "changed on other\n");
+    git(&r.dir, &["commit", "-q", "-am", "other"]);
+    r.g.switch(&r.dir, "main", false).unwrap();
+    write(&r.dir, "a.txt", "local edit\n");
+    assert_eq!(r.g.switch(&r.dir, "other", false), Err(Error::LocalChanges));
+    r.g.stash_push(&r.dir, "keep", false).unwrap();
+    let st = r.g.stashes(&r.dir).unwrap();
+    assert_eq!(st.len(), 1);
+    assert_eq!(st[0].name, "stash@{0}");
+    assert!(st[0].message.contains("keep"));
+    r.g.switch(&r.dir, "other", false).unwrap();
+    // 違う内容の上に当てると競合する
+    assert_eq!(
+        r.g.stash_apply(&r.dir, "stash@{0}", false),
+        Err(Error::Conflicts)
+    );
+    let s = r.g.status(&r.dir).unwrap();
+    assert!(s.unstaged.iter().any(|c| c.kind == ChangeKind::Conflicted));
+    r.g.discard(&r.dir, &[r.dir.join("a.txt")], true).unwrap();
+    r.g.stash_drop(&r.dir, "stash@{0}").unwrap();
+    assert!(r.g.stashes(&r.dir).unwrap().is_empty());
+}
+
+#[test]
+fn merge_conflict_continue_and_abort() {
+    let Some(r) = repo("merge") else { return };
+    let a = first_commit(&r);
+    r.g.branch_create(&r.dir, "topic", None, true).unwrap();
+    write(&r.dir, "a.txt", "one\nTOPIC\nthree\n");
+    git(&r.dir, &["commit", "-q", "-am", "topic"]);
+    r.g.switch(&r.dir, "main", false).unwrap();
+    write(&r.dir, "a.txt", "one\nMAIN\nthree\n");
+    git(&r.dir, &["commit", "-q", "-am", "main"]);
+    let gd = r.g.discover(&r.dir).unwrap().git_dir;
+    assert_eq!(Git::operation(&gd), None);
+    assert_eq!(
+        r.g.merge(&r.dir, "topic", MergeMode::Default),
+        Err(Error::Conflicts)
+    );
+    assert_eq!(Git::operation(&gd), Some(Operation::Merge));
+    assert!(Git::git_file_message(&gd, "MERGE_MSG").is_some());
+    r.g.op_abort(&r.dir, Operation::Merge).unwrap();
+    assert_eq!(Git::operation(&gd), None);
+    // もう一度。片側にして解決し、続ける
+    let _ = r.g.merge(&r.dir, "topic", MergeMode::Default);
+    assert_eq!(
+        r.g.blob_at(&r.dir, ":3", &a).unwrap().unwrap(),
+        b"one\nTOPIC\nthree\n"
+    );
+    r.g.checkout_side(&r.dir, &a, false).unwrap();
+    r.g.resolve(&r.dir, &a, true).unwrap();
+    r.g.op_continue(&r.dir, Operation::Merge).unwrap();
+    assert_eq!(Git::operation(&gd), None);
+    let info = r.g.show_commit(&r.dir, "HEAD").unwrap();
+    assert_eq!(info.parents.len(), 2);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "one\nTOPIC\nthree\n");
+}
+
+#[test]
+fn merge_no_ff_and_squash() {
+    let Some(r) = repo("merge-modes") else { return };
+    first_commit(&r);
+    r.g.branch_create(&r.dir, "f", None, true).unwrap();
+    write(&r.dir, "f.txt", "f\n");
+    git(&r.dir, &["add", "."]);
+    git(&r.dir, &["commit", "-q", "-m", "f"]);
+    r.g.switch(&r.dir, "main", false).unwrap();
+    r.g.merge(&r.dir, "f", MergeMode::NoFf).unwrap();
+    assert_eq!(r.g.show_commit(&r.dir, "HEAD").unwrap().parents.len(), 2);
+    git(&r.dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    r.g.merge(&r.dir, "f", MergeMode::Squash).unwrap();
+    let st = r.g.status(&r.dir).unwrap();
+    assert_eq!(st.staged.len(), 1);
+    let gd = r.g.discover(&r.dir).unwrap().git_dir;
+    assert!(Git::git_file_message(&gd, "SQUASH_MSG").is_some());
+}
+
+#[test]
+fn stage_all_clean_list_amend_and_show() {
+    let Some(r) = repo("misc") else { return };
+    // 最初のコミットの前でも全部ステージと全部外すができる
+    write(&r.dir, "x.txt", "x\n");
+    r.g.stage_all(&r.dir).unwrap();
+    assert_eq!(r.g.status(&r.dir).unwrap().staged.len(), 1);
+    r.g.unstage_all(&r.dir).unwrap();
+    assert!(r.g.status(&r.dir).unwrap().staged.is_empty());
+    std::fs::remove_file(r.dir.join("x.txt")).unwrap();
+    let a = first_commit(&r);
+    write(&r.dir, ".gitignore", "*.log\n");
+    write(&r.dir, "skip.log", "ignored\n");
+    write(&r.dir, "new/n.txt", "n\n");
+    let u = r.g.untracked(&r.dir).unwrap();
+    assert!(u.contains(&r.dir.join(".gitignore")));
+    assert!(u.contains(&r.dir.join("new")));
+    assert!(!u.iter().any(|p| p.ends_with("skip.log")));
+    assert!(r.g.is_tracked(&r.dir, &a));
+    assert!(!r.g.is_tracked(&r.dir, &r.dir.join("skip.log")));
+    r.g.commit_with(&r.dir, "first, fixed", true, true).unwrap();
+    assert_eq!(r.g.head_message(&r.dir).unwrap(), "first, fixed");
+    let info = r.g.show_commit(&r.dir, "HEAD").unwrap();
+    assert!(info.parents.is_empty());
+    assert_eq!(info.files, vec![('A', a.clone())]);
+    // 作業ツリーの変更を捨てる
+    write(&r.dir, "a.txt", "changed\n");
+    r.g.discard(&r.dir, std::slice::from_ref(&a), false)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "one\ntwo\nthree\n");
+    r.g.untrack(&r.dir, &a).unwrap();
+    assert!(!r.g.is_tracked(&r.dir, &a));
+}
+
+#[test]
+fn pull_fast_forward_and_diverged() {
+    let Some(r) = repo("pull") else { return };
+    let bare = r.dir.with_extension("pullbare");
+    let other = r.dir.with_extension("other");
+    let _ = std::fs::remove_dir_all(&bare);
+    let _ = std::fs::remove_dir_all(&other);
+    let ok = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    };
+    ok(&[
+        "init",
+        "-q",
+        "--bare",
+        "-b",
+        "main",
+        &bare.to_string_lossy(),
+    ]);
+    first_commit(&r);
+    git(
+        &r.dir,
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
+    git(&r.dir, &["push", "-q", "-u", "origin", "main"]);
+    ok(&[
+        "clone",
+        "-q",
+        &bare.to_string_lossy(),
+        &other.to_string_lossy(),
+    ]);
+    for (k, v) in [
+        ("user.name", "O"),
+        ("user.email", "o@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&other, &["config", k, v]);
+    }
+    write(&other, "o.txt", "o\n");
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "other"]);
+    git(&other, &["push", "-q"]);
+    let cancel = AtomicBool::new(false);
+    let mut p = |_s: String| {};
+    r.g.pull(&r.dir, PullMode::Default, &mut p, &cancel)
+        .unwrap();
+    assert!(r.dir.join("o.txt").exists());
+    // 分かれると、設定がなければ断る。rebase を選べば通る
+    write(&other, "o.txt", "o2\n");
+    git(&other, &["commit", "-q", "-am", "other2"]);
+    git(&other, &["push", "-q"]);
+    write(&r.dir, "mine.txt", "m\n");
+    git(&r.dir, &["add", "."]);
+    git(&r.dir, &["commit", "-q", "-m", "mine"]);
+    if r.g.config_get(&r.dir, "pull.rebase").is_none()
+        && r.g.config_get(&r.dir, "pull.ff").is_none()
+    {
+        assert_eq!(
+            r.g.pull(&r.dir, PullMode::Default, &mut p, &cancel),
+            Err(Error::Diverged)
+        );
+    }
+    r.g.pull(&r.dir, PullMode::Rebase, &mut p, &cancel).unwrap();
+    assert_eq!(r.g.status(&r.dir).unwrap().ahead_behind, Some((1, 0)));
+    assert!(!r.g.head_pushed(&r.dir));
+    // remote のブランチを消す
+    git(&r.dir, &["push", "-q", "origin", "main:gone"]);
+    r.g.remote_branch_delete(&r.dir, "origin", "gone", &mut p, &cancel)
+        .unwrap();
+    r.g.push_force(&r.dir, &mut p, &cancel).unwrap();
+    assert!(r.g.head_pushed(&r.dir));
+    let _ = std::fs::remove_dir_all(&bare);
+    let _ = std::fs::remove_dir_all(&other);
+}

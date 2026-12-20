@@ -531,3 +531,15 @@ proptest! {
         let _ = d.highlight(0..src.len());
     }
 }
+
+/// 属性の値の名前に、空白とみなす文字 (U+0085) が入っても panic しない (fuzz で見つかった)。
+#[test]
+fn attribute_value_with_next_line_char() {
+    let src =
+        String::from_utf8_lossy(b"\xf5k\x81k<A=z\xc4\xa2\x9c\xc2\x85\xdd\xac\xf5css").into_owned();
+    for lang in ["html", "xml"] {
+        if crate::LANGUAGES.contains(&lang) {
+            let _ = colors(lang, &src);
+        }
+    }
+}

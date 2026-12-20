@@ -633,7 +633,7 @@ fn menu_and_help_are_generated_from_registry() {
     h.key(KeyCode::F(10), Modifiers::NONE);
     let shell = h.core.shell();
     let menu = shell.menu.expect("メニュー");
-    assert_eq!(menu.groups.len(), 5);
+    assert_eq!(menu.groups.len(), 6);
     let save = menu.groups[0]
         .items
         .iter()
@@ -642,15 +642,83 @@ fn menu_and_help_are_generated_from_registry() {
     assert_eq!(save.key.as_deref(), Some("Ctrl+S"));
     h.key(KeyCode::Esc, Modifiers::NONE);
     assert!(h.core.shell().menu.is_none());
-    h.key(KeyCode::F(1), Modifiers::NONE);
+    // ヘルプは Ctrl+K H で開き閉じる (ADR-0078)
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
     let help = h.core.shell().help.expect("ヘルプ");
     assert!(
         help.rows
             .iter()
             .any(|r| r.command == "file.reopen_with_encoding" && r.keys.is_empty())
     );
-    h.key(KeyCode::F(1), Modifiers::NONE);
+    // どこでも届くキーを先に出す
+    let palette = help
+        .rows
+        .iter()
+        .find(|r| r.command == "palette.open")
+        .unwrap();
+    assert_eq!(palette.keys[0], "F1");
+    assert_eq!(palette.keys[1], "Ctrl+K P");
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
     assert!(h.core.shell().help.is_none());
+}
+
+#[test]
+fn key_prefix_and_portable_keys() {
+    let mut h = H::new();
+    // F1 はパレット
+    h.key(KeyCode::F(1), Modifiers::NONE);
+    assert!(h.core.shell().palette.is_some());
+    h.key(KeyCode::F(1), Modifiers::NONE);
+    assert!(h.core.shell().palette.is_none());
+    // Ctrl+K の後は、続けて押すキーを待っていることを状態表示に出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    assert!(h.core.shell().status.iter().any(|s| matches!(
+        s,
+        evo_ui::StatusItem::Job(m) if m.id == "status-key-prefix"
+    )));
+    // Esc でやめる (何も起きない)
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(!h.core.shell().status.iter().any(|s| matches!(
+        s,
+        evo_ui::StatusItem::Job(m) if m.id == "status-key-prefix"
+    )));
+    // Ctrl を押したままでも同じ (Ctrl+K Ctrl+P でパレット)
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('p'), Modifiers::CTRL);
+    assert!(h.core.shell().palette.is_some());
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    // 割り当てのないキーは知らせるだけ
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('q'), Modifiers::NONE);
+    assert!(format!("{out:?}").contains("notice-key-unbound"));
+    // 文字は入らない
+    assert_eq!(h.text(), "");
+    // 日本語入力で確定した文字が届いたら、日本語入力の案内を出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('が'), Modifiers::NONE);
+    assert!(format!("{out:?}").contains("notice-key-prefix-ime"));
+    assert_eq!(h.text(), "");
+    // Ctrl+K M でメニュー、頭文字 G で Git の見出しへ
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('m'), Modifiers::NONE);
+    let menu = h.core.shell().menu.expect("メニュー");
+    assert_eq!(menu.open, 0);
+    h.key(KeyCode::Char('g'), Modifiers::NONE);
+    assert_eq!(h.core.shell().menu.unwrap().open, 4);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    // 文字を入れて、Ctrl+K D で行を複製、Ctrl+K Z で折り返し
+    h.key(KeyCode::Char('a'), Modifiers::NONE);
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('d'), Modifiers::NONE);
+    assert_eq!(h.text().replace("\r\n", "\n"), "a\na");
+    // Ctrl+K K で今のキーの一覧を新しいタブに出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('k'), Modifiers::NONE);
+    let t = h.text();
+    assert!(t.contains("key = \"ctrl+k g\", command = \"git.changes\""));
+    assert!(t.contains("# (*)"));
 }
 
 #[test]
@@ -1510,6 +1578,8 @@ fn git_marks_branch_and_watch() {
             ahead_behind: Some((2, 0)),
             staged: vec![],
             unstaged: vec![],
+            operation: None,
+            conflict_deleted: vec![],
         })),
     );
     let status = h.core.shell().status;
@@ -2439,8 +2509,9 @@ fn hover_definition_references_and_back() {
     h.key(KeyCode::Right, Modifiers::CTRL);
     h.key(KeyCode::Right, Modifiers::CTRL);
     h.key(KeyCode::Right, Modifiers::CTRL);
-    // ホバー (Ctrl+K)
-    let out = h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    // ホバー (Ctrl+K I。ADR-0078)
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('i'), Modifiers::NONE);
     let (id, pos, kind) = last_query(&out).expect("ホバー");
     assert_eq!(kind, LspQuery::Hover);
     lsp_answer(

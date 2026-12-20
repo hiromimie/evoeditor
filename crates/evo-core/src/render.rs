@@ -435,7 +435,13 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             )
         }
         None => (
-            Vec::new(),
+            // 競合の塊 (v0.6。ADR-0076): 印の行と各側の行に色を付ける
+            c.doc
+                .conflicts
+                .as_deref()
+                .and_then(|bs| crate::conflict::role_at(bs, line))
+                .map(|role| vec![Decoration::Named(role.style().to_owned())])
+                .unwrap_or_default(),
             Gutter {
                 number: Some(line as u64 + 1),
                 // Git の変更行 (04 §10.2)
@@ -725,6 +731,12 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if core.workspace_trusted() == Some(false) {
         items.push(StatusItem::Restricted);
     }
+    // 前置きのキーの後は、続けて押すキーを待っていることを出す (ADR-0078)
+    if let Some(k) = core.key_prefix {
+        items.push(StatusItem::Job(
+            Message::new("status-key-prefix").arg("key", k.to_string()),
+        ));
+    }
     items.extend(core.git_status_items());
     items.extend(core.update_status_items());
     items.extend(core.github_status_items());
@@ -899,6 +911,7 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
                         .first()
                         .map(ToString::to_string),
                     enabled: enabled(core, &id),
+                    separator: crate::commands::MENU_SEPARATORS.contains(&id.as_str()),
                     command: id,
                 })
                 .collect(),

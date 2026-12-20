@@ -432,6 +432,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | `--version` | Print the version and the settings location, then exit (ADR-0041) |
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
 | `--log` | Write a log to the per-PC location (ADR-0038). Not written by default. Text, tokens and HTTP headers are not written |
+| `--keys` | Print the key bindings in effect (defaults plus `keymap.toml`) to standard output in a form that can be pasted into `keymap.toml`, then exit. Nothing is written to the settings folder (v0.6.0. ADR-0078) |
 
 For unknown arguments, show the reason and a pointer to `--help`, and do not start (proposal).
 
@@ -687,14 +688,16 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Commit contents | `git show --format=... --name-status -z <commit>`. File contents with `git cat-file --filters <commit>:<path>` |
 
 - **pull method**: If git has settings (`pull.rebase`, `pull.ff`), run `git pull` as is. If it has neither, try `git pull --ff-only`, and if it is refused because local and remote have diverged, ask "Merge", "Rebase", or "Cancel". The setting `git.pull_divergent` (`"ask"` by default, `"merge"`, `"rebase"`) decides without asking. If there is no upstream, refuse and let the user choose an upstream from the list of remote branches (`git branch --set-upstream-to`).
+- **Abort, skip**: `git.abort` and `git.skip` show a confirmation box (default button "Cancel". ADR-0077). They cannot be used when no operation is in progress (shown dim).
+- **Purpose of the branch picker**: When the list is read for a merge or a switch and reading fails, the purpose is cleared (the picker is not shown the next time the list is opened).
 - **When switching is refused**: If git refuses because local changes clash with the target, ask "Stash and switch" or "Cancel". After stashing, report "Left in the stash" after switching (it is not applied back automatically).
 - **amend**: Open the commit document with the HEAD message in it. If HEAD is already in the upstream, a confirmation box says that pushing will need force.
-- **Discarding changes**: Before discarding, copy the current file to the local history (ADR-0075). Discarding a single hunk uses the existing `diff.revert_hunk` of the Git diff view (an edit to the document, which undo reverts); no new command is added.
+- **Discarding changes**: Before discarding, copy the current file to the local history (ADR-0075). Each kind of row is handled as follows (added in the ADR-0077 review): a newly added and staged file (`A`) is unstaged and then sent to the recycle bin like an untracked file (git does not delete it). A conflict row (`U`) is not discarded; "take one side for the whole file" (O, T) is suggested instead. When the working tree has no change and only staged changes exist, the confirmation box offers "Unstage and discard". When there is nothing to discard, report "No changes to discard" (do not say "Discarded"). `git.discard_all` discards the unstaged changes except untracked and conflicted files (untracked files are for `git.clean`, conflicts for §10.7.3). Discarding a single hunk uses the existing `diff.revert_hunk` of the Git diff view (an edit to the document, which undo reverts); no new command is added.
 
 #### 10.7.3 Conflict blocks (v0.6.0)
 
 - **Finding them**: When a document finishes loading, if the file is in conflict (`U`) in the Git status, look for `<<<<<<<`, `|||||||`, `=======`, and `>>>>>>>` at the start of lines (followed by a space or the end of the line), and treat each complete set as a block. The marker length follows `merge.conflictMarkerSize` (7 by default).
-- **Holding them**: A block holds the positions of its four marker lines (three when not diff3) and the line ranges of each side. Positions are mapped with the edit change sets (the mapping of 04 §1.3). If an edit breaks a marker line, that block is dropped. Search again on save and on a change of the Git status.
+- **Holding them**: A block holds the line numbers of its four marker lines (three when not diff3). In a document of a conflicted file, blocks are searched again from the text after every edit (only the first few characters of each line are read, so long lines stay cheap). If an edit breaks a marker line, the set is no longer complete and that block drops out. Blocks are also searched again when the Git status changes.
 - **Operations**: `conflict.take_*` is one edit that replaces the whole block (including the marker lines) with the lines of the chosen side. `take_both` puts the current side first, then the incoming side.
 - **Marking resolved**: `git add -- <path>`. If blocks remain in the document, confirm. For files where one side deleted them (status `DU`, `UD`, and so on), ask "Keep" (`git add`) or "Delete" (`git rm`).
 - **Per file**: `git checkout --ours -- <path>`, `git checkout --theirs -- <path>`. To compare, read `:2:<path>` and `:3:<path>` with `git cat-file --filters` into read-only documents.

@@ -47,6 +47,8 @@ pub(crate) enum GitJob {
     Op(GitOp),
     /// fetch と push (v0.5)
     Remote(RemoteOp),
+    /// v0.6 の操作 (操作、終わった後の続き。04 §10.7)
+    Run(Box<crate::jobs::GitCmd>, crate::gitops::GitAfter),
 }
 
 /// 遠くと通信する操作 (v0.5。04 §10.6)。
@@ -56,6 +58,8 @@ pub(crate) enum RemoteOp {
     Fetch,
     /// push
     Push,
+    /// pull (v0.6)
+    Pull,
 }
 
 /// git が使えるか (v0.5。05 §2.8)。
@@ -85,6 +89,8 @@ pub(crate) enum GitOp {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ChangesList {
     rows: Vec<Option<(PathBuf, bool)>>,
+    /// 見出しの行 (行、ステージした変更の見出しか)。競合の見出しは入れない (v0.6)
+    heads: Vec<(usize, bool)>,
 }
 
 /// Core が持つ Git の状態。
@@ -103,9 +109,15 @@ pub(crate) struct GitState {
     /// git が使えるか (v0.5)
     pub avail: GitAvail,
     /// 動いている fetch か push (v0.5)
-    remote: Option<(JobId, RemoteOp)>,
+    pub(crate) remote: Option<(JobId, RemoteOp)>,
     /// fetch と push の途中経過 (git の出力の最後の行)
     pub progress: Option<String>,
+    /// 未保存の文書を保存し終えたら動かす操作 (v0.6。ADR-0075)
+    pub(crate) pending: Option<Box<crate::jobs::GitCmd>>,
+    /// ブランチや stash を選ぶパレットの目的 (v0.6)
+    pub(crate) pick: Option<crate::gitops::GitPickPurpose>,
+    /// 直前のコミットを直すメッセージの文書 (v0.6。`git.amend`)
+    pub(crate) amend_doc: Option<DocId>,
 }
 
 /// 文書ごとの変更行。
@@ -381,8 +393,12 @@ impl Core {
         job: GitJob,
         version: u64,
         outcome: JobOutcome,
+        env: &Env<'_>,
     ) {
         match (job, outcome) {
+            (GitJob::Run(cmd, after), JobOutcome::GitRan(r)) => {
+                self.git_ran(id, *cmd, after, r, env);
+            }
             (GitJob::Probe(dir), JobOutcome::GitProbe(found)) => {
                 if self.tree_root() != Some(dir.as_path()) {
                     return;
@@ -483,6 +499,8 @@ impl Core {
     /// 状態が変わった: 一覧のタブがあれば作り直す。
     fn git_status_changed(&mut self) {
         self.redraw = true;
+        // 競合のファイルが変わったかもしれない (v0.6。ADR-0076)
+        self.conflict_refresh_all();
         if let Some(doc) = self.git.changes_doc {
             self.git_fill_changes(doc);
         }
@@ -497,7 +515,14 @@ impl Core {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        rel == "index" || rel == "HEAD" || rel.starts_with("refs/heads/")
+        // マージなどの途中の印も見る (v0.6。ADR-0075)
+        rel == "index"
+            || rel == "HEAD"
+            || rel.starts_with("refs/heads/")
+            || matches!(
+                rel.as_str(),
+                "MERGE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" | "REBASE_HEAD"
+            )
     }
 
     /// `.git` の中が変わった: 状態と比べる相手と、Git の差分のビューを読み直す。
@@ -584,7 +609,18 @@ impl Core {
             _ => {}
         }
         if let Some(b) = self.git_branch() {
-            v.push(StatusItem::Branch(sanitize(&b)));
+            // 進行中の操作 (v0.6。ADR-0075): `main|MERGING` など
+            let op = match self.git.info.as_ref().and_then(|i| i.operation) {
+                Some(crate::jobs::GitOperation::Merge) => "|MERGING".to_string(),
+                Some(crate::jobs::GitOperation::Rebase(n, m)) if m > 0 => {
+                    format!("|REBASING {n}/{m}")
+                }
+                Some(crate::jobs::GitOperation::Rebase(..)) => "|REBASING".to_string(),
+                Some(crate::jobs::GitOperation::CherryPick) => "|CHERRY-PICKING".to_string(),
+                Some(crate::jobs::GitOperation::Revert) => "|REVERTING".to_string(),
+                None => String::new(),
+            };
+            v.push(StatusItem::Branch(format!("{}{op}", sanitize(&b))));
             if let Some((a, b)) = self.git.info.as_ref().and_then(|i| i.ahead_behind)
                 && (a > 0 || b > 0)
             {
@@ -594,10 +630,45 @@ impl Core {
                 });
             }
         }
+        // 競合の塊がある文書では、塊を選ぶキーを案内する (ADR-0077)
+        let in_block = self.context() == Context::Editor
+            && self.cur_doc().conflicts.as_ref().is_some_and(|b| {
+                let line = self
+                    .cur_doc()
+                    .text
+                    .line_of(self.cur_view().selection.primary().head);
+                crate::conflict::block_at(b, line).is_some()
+            });
+        if in_block {
+            let key = |cmd: &str| {
+                self.keymap
+                    .keys_for(Context::Conflict, cmd)
+                    .first()
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "-".into())
+            };
+            v.push(StatusItem::Job(
+                Message::new("hint-conflict")
+                    .arg("ours", key("conflict.take_ours"))
+                    .arg("theirs", key("conflict.take_theirs"))
+                    .arg("both", key("conflict.take_both"))
+                    .arg("base", key("conflict.take_base"))
+                    .arg("next", key("conflict.next")),
+            ));
+        }
+        // 作業ツリーを書き換える操作が走っている間は、そのことを出す (ADR-0077)
+        if self.git.remote.is_none()
+            && self.jobs.values().any(|p| {
+                matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if crate::gitops::rewrites_worktree(c))
+            })
+        {
+            v.push(StatusItem::Job(Message::new("status-git-running")));
+        }
         if let Some((_, op)) = self.git.remote {
             let id = match op {
                 RemoteOp::Fetch => "status-git-fetching",
                 RemoteOp::Push => "status-git-pushing",
+                RemoteOp::Pull => "status-git-pulling",
             };
             let line = self.git.progress.clone().unwrap_or_default();
             v.push(StatusItem::Job(
@@ -685,7 +756,9 @@ impl Core {
             "git.fetch" => self.git_fetch(),
             "git.push" => self.git_push(false),
             "git.cancel" => self.git_cancel(),
-            _ => {}
+            _ => {
+                self.git_v6_command(id, env);
+            }
         }
     }
 
@@ -702,7 +775,7 @@ impl Core {
     }
 
     /// 一時の文書をタブで開く (前の同じ役目のタブがあれば前に出す)。
-    fn git_tab(&mut self, existing: Option<DocId>) -> DocId {
+    pub(crate) fn git_tab(&mut self, existing: Option<DocId>) -> DocId {
         // ツリーから開いても、編集の領域にフォーカスを移す
         if let Some(t) = self.tree.as_mut() {
             t.focused = false;
@@ -720,6 +793,11 @@ impl Core {
         self.views.insert(vid, view);
         self.open_tab(vid);
         d
+    }
+
+    /// 変更の一覧のタブを開く (v0.6 の操作から)。
+    pub(crate) fn git_command_changes(&mut self) {
+        self.cmd_git_changes();
     }
 
     /// `git.changes`。変更の一覧のタブを開き、状態を求め直す。
@@ -753,15 +831,35 @@ impl Core {
                 .cloned()
                 .unwrap_or_else(|| fallback.to_string())
         };
-        let mut out = String::new();
-        let mut rows = Vec::new();
+        let mut out = format!("{}\n", self.git_list_hint(Context::Changes));
+        let mut rows = vec![None];
+        let mut heads = Vec::new();
         if let Some(info) = self.git.info.clone() {
-            for (staged, list, id, fallback) in [
-                (true, &info.staged, "git-changes-staged", "Staged Changes"),
-                (false, &info.unstaged, "git-changes-unstaged", "Changes"),
-            ] {
+            // 競合は別の見出しにまとめる (v0.6。ADR-0076)
+            let (conflicts, unstaged): (Vec<_>, Vec<_>) = info
+                .unstaged
+                .iter()
+                .cloned()
+                .partition(|c| c.kind == GitChangeKind::Conflicted);
+            let mut parts = Vec::new();
+            if !conflicts.is_empty() {
+                parts.push((None, conflicts, "git-changes-conflicts", "Merge Conflicts"));
+            }
+            parts.push((
+                Some(true),
+                info.staged.clone(),
+                "git-changes-staged",
+                "Staged Changes",
+            ));
+            parts.push((Some(false), unstaged, "git-changes-unstaged", "Changes"));
+            for (head, list, id, fallback) in parts {
+                let staged = head == Some(true);
+                if let Some(h) = head {
+                    heads.push((rows.len(), h));
+                }
                 out.push_str(&format!("{} ({})\n", label(self, id, fallback), list.len()));
                 rows.push(None);
+                let list = &list;
                 for c in list {
                     let rel = relative(&c.path, &root).unwrap_or_else(|| c.path.clone());
                     out.push_str(&format!(
@@ -779,25 +877,58 @@ impl Core {
             "branch",
             self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
         );
+        let old_lines = self.list_lines(doc);
         if let Some(d) = self.docs.get_mut(&doc) {
             d.set_text(evo_text::Text::from_str(&out));
             d.version += 1;
             d.read_only = Some(ReadOnly::GitChanges);
             d.title = Some(title);
-            d.role = DocRole::GitChanges(Box::new(ChangesList { rows }));
+            d.role = DocRole::GitChanges(Box::new(ChangesList { rows, heads }));
         }
-        let len = self.docs.get(&doc).map_or(0, |d| d.text.len_bytes());
-        for v in self.views.values_mut().filter(|v| v.doc == doc) {
-            let p = v.selection.primary().head.min(len);
-            if p != v.selection.primary().head {
-                v.selection = Selection::point(p);
-            }
-        }
+        self.keep_list_lines(doc, &old_lines);
         self.redraw = true;
     }
 
+    /// 一覧のタブの、ビューごとのカーソルの行 (本文を入れ替える前に覚える)。
+    pub(crate) fn list_lines(&self, doc: DocId) -> Vec<(ViewId, usize)> {
+        let Some(d) = self.docs.get(&doc) else {
+            return Vec::new();
+        };
+        self.views
+            .values()
+            .filter(|v| v.doc == doc)
+            .map(|v| {
+                (
+                    v.id,
+                    d.text
+                        .line_of(v.selection.primary().head.min(d.text.len_bytes())),
+                )
+            })
+            .collect()
+    }
+
+    /// 一覧のタブの本文を入れ替えた後、カーソルを同じ行の頭に置く
+    /// (バイトの位置のままだと、文字の途中になりうる)。
+    pub(crate) fn keep_list_lines(&mut self, doc: DocId, lines: &[(ViewId, usize)]) {
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let last = d.text.len_lines().saturating_sub(1);
+        let starts: Vec<(ViewId, usize)> = lines
+            .iter()
+            .map(|(v, l)| (*v, d.text.line_start((*l).min(last))))
+            .collect();
+        for (vid, p) in starts {
+            if let Some(v) = self.views.get_mut(&vid)
+                && v.selection.primary().head != p
+            {
+                v.selection = Selection::point(p);
+            }
+        }
+    }
+
     /// 変更の一覧の、カーソルのある行の行き先。
-    fn git_row(&self) -> Option<(PathBuf, bool)> {
+    pub(crate) fn git_row(&self) -> Option<(PathBuf, bool)> {
         let doc = self.cur_doc();
         let DocRole::GitChanges(list) = &doc.role else {
             return None;
@@ -806,16 +937,40 @@ impl Core {
         list.rows.get(line).cloned().flatten()
     }
 
+    /// 変更の一覧の、カーソルのある見出しの行 (ステージした変更の見出しか。v0.6)。
+    fn git_heading(&self) -> Option<bool> {
+        let doc = self.cur_doc();
+        let DocRole::GitChanges(list) = &doc.role else {
+            return None;
+        };
+        let line = doc.text.line_of(self.cur_view().selection.primary().head);
+        list.heads.iter().find(|(l, _)| *l == line).map(|(_, s)| *s)
+    }
+
     /// `git.stage` (`stage` が真) と `git.unstage`。変更の一覧では今の行のファイル (Space は、
     /// ステージした変更の行なら取り消す)、ほかでは前の文書のファイル。
     fn cmd_git_stage(&mut self, stage: bool) {
         let in_list = matches!(self.cur_doc().role, DocRole::GitChanges(_));
         let (path, stage) = if in_list {
             let Some((path, staged)) = self.git_row() else {
-                // 見出しや空の行では、何に効くかを知らせる
+                // 見出しでは、その見出しの全部をステージするか外す (v0.6。ADR-0074 の追記)
+                if stage && let Some(staged) = self.git_heading() {
+                    let cmd = if staged {
+                        crate::jobs::GitCmd::UnstageAll
+                    } else {
+                        crate::jobs::GitCmd::StageAll
+                    };
+                    self.git_run(cmd, crate::gitops::GitAfter::None);
+                    return;
+                }
+                // 空の行では、何に効くかを知らせる
                 self.info("notice-git-pick-file");
                 return;
             };
+            // 競合の行では解決済みにする (v0.6。ADR-0076)
+            if stage && !staged && self.git_resolve_row(&path) {
+                return;
+            }
             (path, stage && !staged)
         } else {
             let Some(path) = self.main().path.clone() else {
@@ -857,6 +1012,10 @@ impl Core {
 
     /// `git.open_change`。今の行の変更の差分を開く。
     fn git_open_change(&mut self, env: &Env<'_>) {
+        // コミットの中身のタブ (v0.6)
+        if self.git_commit_file_open() {
+            return;
+        }
         let Some((path, staged)) = self.git_row() else {
             self.info("notice-git-pick-file");
             return;
@@ -864,6 +1023,16 @@ impl Core {
         let Some(repo) = self.git.repo.clone() else {
             return;
         };
+        let conflicted = self.git.info.as_ref().is_some_and(|i| {
+            i.unstaged
+                .iter()
+                .any(|c| c.path == path && c.kind == GitChangeKind::Conflicted)
+        });
+        if conflicted && !staged {
+            // 競合のファイルはそのまま開く (印で解く。ADR-0076)
+            self.request_open(path, None, false, env);
+            return;
+        }
         if staged {
             // HEAD と index: index の内容を持つ一時の文書を右にする
             let encoding = self
@@ -994,14 +1163,26 @@ impl Core {
 
     /// `git.commit`。メッセージの一時の文書をタブで開く。
     fn cmd_git_commit(&mut self) {
+        self.git_commit_doc(None, false);
+    }
+
+    /// コミットのメッセージの文書を開く。`text` があれば本文をそれにする
+    /// (マージのメッセージ、直す前のメッセージ。v0.6)。`amend` なら直前のコミットを直す。
+    pub(crate) fn git_commit_doc(&mut self, text: Option<String>, amend: bool) {
         let existing = self
             .docs
             .values()
             .find(|d| matches!(d.role, DocRole::CommitMessage))
             .map(|d| d.id);
-        let fresh = existing.is_none();
+        let fresh = existing.is_none() || text.is_some();
         let doc = self.git_tab(existing);
-        let title = Message::new("git-commit-title").arg(
+        self.git.amend_doc = amend.then_some(doc);
+        let title_id = if amend {
+            "git-commit-amend-title"
+        } else {
+            "git-commit-title"
+        };
+        let title = Message::new(title_id).arg(
             "branch",
             self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
         );
@@ -1016,7 +1197,11 @@ impl Core {
             d.title = Some(title);
             d.eol = evo_text::Eol::Lf;
             if fresh {
-                d.set_text(evo_text::Text::from_str(&format!("\n# {guide}\n")));
+                let body = text.as_deref().map(str::trim_end).unwrap_or_default();
+                let sep = if body.is_empty() { "" } else { "\n" };
+                d.set_text(evo_text::Text::from_str(&format!(
+                    "{body}\n{sep}# {guide}\n"
+                )));
             }
         }
         if fresh {
@@ -1046,7 +1231,13 @@ impl Core {
             self.info("notice-git-empty-message");
             return;
         }
-        if self.git.info.as_ref().is_some_and(|i| i.staged.is_empty()) {
+        let amend = self.git.amend_doc == Some(doc);
+        let merging = self
+            .git
+            .info
+            .as_ref()
+            .is_some_and(|i| i.operation == Some(crate::jobs::GitOperation::Merge));
+        if !amend && !merging && self.git.info.as_ref().is_some_and(|i| i.staged.is_empty()) {
             self.info("notice-git-nothing-staged");
             return;
         }
@@ -1068,6 +1259,7 @@ impl Core {
                 workdir: repo.workdir,
                 message,
                 verify,
+                amend,
             },
             JobPurpose::Git(GitJob::Op(GitOp::Commit(doc))),
         );
@@ -1099,6 +1291,7 @@ impl Core {
                 workdir: repo.workdir,
                 set_upstream,
             },
+            RemoteOp::Pull => return,
         };
         let doc = self.main_id();
         let id = self.start_job(doc, kind, JobPurpose::Git(GitJob::Remote(op)));
@@ -1138,7 +1331,7 @@ impl Core {
         match r {
             Ok(_) => self.info(match op {
                 RemoteOp::Fetch => "notice-git-fetched",
-                RemoteOp::Push => "notice-git-pushed",
+                RemoteOp::Push | RemoteOp::Pull => "notice-git-pushed",
             }),
             Err(GitError::NoUpstream(branch)) => {
                 let mut c = crate::ui::ConfirmState::new(
@@ -1159,7 +1352,7 @@ impl Core {
             Err(GitError::Other(s)) => self.notify(Notice::error(
                 Message::new(match op {
                     RemoteOp::Fetch => "notice-git-fetch-failed",
-                    RemoteOp::Push => "notice-git-push-failed",
+                    RemoteOp::Push | RemoteOp::Pull => "notice-git-push-failed",
                 })
                 .arg("reason", sanitize(&s)),
             )),
@@ -1199,6 +1392,10 @@ impl Core {
                     GitError::Other(s) => {
                         Message::new("notice-git-failed").arg("reason", sanitize(&s))
                     }
+                    GitError::LocalChanges => Message::new("notice-git-local-changes"),
+                    GitError::Conflicts => Message::new("notice-git-conflicts"),
+                    GitError::Diverged => Message::new("notice-git-diverged"),
+                    GitError::NotMerged => Message::new("notice-git-not-merged"),
                 };
                 self.notify(Notice::error(m));
             }

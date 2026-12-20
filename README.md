@@ -64,6 +64,7 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 | `--encoding <name>` | Opens with that encoding without detection (`shift_jis`, `euc-jp`, `utf-16le`, and so on) |
 | `--log` | Writes a log (the text of your files is not written) |
 | `--update` | Checks for a new version without opening the screen, and updates after asking (v0.5) |
+| `--keys` | Prints the key bindings in effect in `keymap.toml` form (v0.6) |
 | `--version`, `--help` | Prints the version, usage and the settings location |
 
 You can check the SHA-256 of the zip against `SHA256SUMS` in the same release.
@@ -86,31 +87,37 @@ The executable is not code-signed, so the first time you run it you may see "Win
 
 ## Usage
 
-The main keys are listed below. Press F1 for a list of all keys, and F10 (or press and release Alt) to open the menu.
+The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter and F keys, many operations use **Ctrl+K followed by one key**: press Ctrl+K, release it, then press the next key (for example Ctrl+K G). Press F1 for the command palette, F10 or Ctrl+K M for the menu, and Ctrl+K H for a list of all keys. Many operations also keep their older keys (such as Ctrl+Shift+P or Alt+Z) as aliases; they work where the terminal passes them through.
 
 | Key | Action |
 |---|---|
-| Ctrl+O / Ctrl+S / Ctrl+Shift+S | Open / Save / Save as |
+| Ctrl+O / Ctrl+S / Ctrl+K S | Open / Save / Save as |
 | Ctrl+P | Open by file name (searches under the opened folder or the current file's folder) |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / Cut / Paste |
-| Ctrl+F / Ctrl+H | Find / Replace |
-| Ctrl+G | Go to line (`line` or `line:column`) |
-| Ctrl+/ | Toggle comment |
-| Alt+↑ / Alt+↓ | Move line up / down |
-| Alt+Shift+↓ / Alt+Shift+↑ | Duplicate line down / up |
+| Ctrl+F / Ctrl+H / Ctrl+K F | Find / Replace / Search the whole project |
 | F3 / Shift+F3 | Find next / Find previous |
+| Ctrl+G | Go to line (`line` or `line:column`) |
+| Ctrl+K / | Toggle comment |
+| Ctrl+K ↑ / Ctrl+K ↓ | Move line up / down |
+| Ctrl+K D / Ctrl+K Shift+D | Duplicate line down / up |
+| Ctrl+K ← / Ctrl+K → | Move by word (add Shift to select) |
 | Ctrl+N / Ctrl+W | New tab / Close tab |
-| Ctrl+F6 / Ctrl+Shift+F6 | Next tab / Previous tab (Ctrl+PageDown / Ctrl+PageUp and Ctrl+Tab / Ctrl+Shift+Tab also work, but they may not reach the editor depending on Windows Terminal and your keyboard) |
+| Ctrl+K Tab / Ctrl+K Shift+Tab | Next tab / Previous tab |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
-| Alt+Z | Toggle soft wrap |
-| Ctrl+Shift+P / Alt+P | Command palette (Windows Terminal uses Ctrl+Shift+P itself, so Alt+P also works) |
-| Ctrl+B | Show and focus the file tree (open a folder with "Open folder" in the "File" menu, or pass a folder as a startup argument) |
-| (in the tree) Backspace / Alt+↑, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
+| Ctrl+K Z | Toggle soft wrap |
+| F1 | Command palette |
+| F10 / Ctrl+K M | Menu. Then F, E, S, V, G or H jumps to a heading |
+| Ctrl+B / Ctrl+K T | Show and focus the file tree (open a folder with "Open folder" in the "File" menu, or pass a folder as a startup argument) |
+| (in the tree) Backspace, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
+| Ctrl+K G | Git change list |
 | F7 / Shift+F7 | Next hunk / Previous hunk in the diff view |
+| Ctrl+K H / Ctrl+K K | Key list / Export the key bindings in effect |
 | Ctrl+Q | Quit |
 
-Inside tmux, Ctrl+B is used by tmux and does not reach evoeditor. Open the file tree from the "View" menu, or assign another key in `keymap.toml`. Many Linux terminals cannot tell Ctrl+Shift+letter from Ctrl+letter. Terminals that support the extension that sends keys distinctly (the kitty protocol), such as kitty and WezTerm, can tell them apart.
+Keys can be changed in `keymap.toml` (File menu, "Open Key Settings"). Ctrl+K K, or `evoeditor --keys` from a terminal, prints every binding in effect in a form you can paste into `keymap.toml`. Bindings can be limited to an OS with `os = "macos"` and so on. With Japanese input on, the key after Ctrl+K does not reach the editor; turn the input method off first.
+
+On macOS, F keys are pressed together with Fn. Ctrl+Space and Ctrl+arrows are used by the system, so use Ctrl+K Space for completion and Ctrl+K arrows instead.
 
 ## Settings
 

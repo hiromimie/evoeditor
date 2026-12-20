@@ -95,6 +95,8 @@ pub struct Settings {
     pub languages: BTreeMap<String, LanguageSettings>,
     /// `git.path` (v0.5。空なら PATH から探す。ユーザーの設定だけ。ADR-0069)
     pub git_path: String,
+    /// `git.pull_divergent` (v0.6。`"ask"`、`"merge"`、`"rebase"`。04 §10.7.2)
+    pub git_pull_divergent: String,
     /// `update.check_on_start` (v0.5。ADR-0070)
     pub update_check_on_start: bool,
     /// `lsp.auto_completion` (v0.5。04 §11.3)
@@ -184,6 +186,7 @@ impl Default for Settings {
             tree_width: 30,
             tree_exclude: vec![".git".into()],
             git_path: String::new(),
+            git_pull_divergent: "ask".into(),
             update_check_on_start: false,
             lsp_auto_completion: true,
             lsp: BTreeMap::new(),

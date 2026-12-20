@@ -17,6 +17,9 @@ use std::time::Duration;
 
 use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
 
+mod ops;
+pub use ops::{Branch, CommitInfo, MergeMode, Operation, PullMode, Stash};
+
 /// 使える git の一番古い版 (04 §10.6)。
 pub const MIN_VERSION: (u32, u32) = (2, 30);
 
@@ -37,6 +40,14 @@ pub enum Error {
     NoBranch,
     /// 止めた
     Cancelled,
+    /// 手元の変更が切り替え先などとぶつかる (v0.6)
+    LocalChanges,
+    /// 競合で止まった (v0.6)
+    Conflicts,
+    /// 手元と remote が分かれていて fast-forward できない (v0.6)
+    Diverged,
+    /// マージしていないブランチ (v0.6)
+    NotMerged,
     /// git が失敗した (標準エラー出力の最後の行たち)
     Failed(String),
     /// その他
@@ -53,6 +64,10 @@ impl std::fmt::Display for Error {
             Error::NoUpstream(b) => write!(f, "no upstream for {b}"),
             Error::NoBranch => f.write_str("not on a branch"),
             Error::Cancelled => f.write_str("cancelled"),
+            Error::LocalChanges => f.write_str("local changes would be overwritten"),
+            Error::Conflicts => f.write_str("stopped with conflicts"),
+            Error::Diverged => f.write_str("local and remote have diverged"),
+            Error::NotMerged => f.write_str("the branch is not fully merged"),
             Error::Failed(s) | Error::Other(s) => f.write_str(s),
         }
     }
@@ -133,6 +148,8 @@ pub struct Status {
     pub staged: Vec<Change>,
     /// ステージしていない変更 (index と作業ツリー、未追跡を含む)
     pub unstaged: Vec<Change>,
+    /// 競合のうち、片側か両側がファイルを消したもの (v0.6。04 §10.7.3)
+    pub conflict_deleted: Vec<PathBuf>,
 }
 
 /// git を動かした結果。
@@ -460,7 +477,7 @@ impl Git {
     }
 
     /// HEAD があるか (まだコミットのないリポジトリでは偽)。
-    fn has_head(&self, workdir: &Path) -> Result<bool> {
+    pub fn has_head(&self, workdir: &Path) -> Result<bool> {
         Ok(self
             .run(workdir, &["rev-parse", "-q", "--verify", "HEAD"])?
             .ok())
@@ -642,7 +659,12 @@ impl Git {
         {
             return Err(Error::NoIdentity);
         }
-        if self.status(workdir)?.staged.is_empty() {
+        // マージの途中は、ステージした変更がなくてもマージのコミットを作れる (ADR-0075)
+        if self.status(workdir)?.staged.is_empty()
+            && !self
+                .run(workdir, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
+                .ok()
+        {
             return Err(Error::NothingStaged);
         }
         let mut msg = message.to_string();
@@ -759,6 +781,7 @@ fn parse_status(workdir: &Path, out: &[u8]) -> Result<Status> {
     let mut ahead_behind = None;
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
+    let mut conflict_deleted = Vec::new();
     let mut recs = out.split(|b| *b == 0).peekable();
     let kind_of = |c: u8| match c {
         b'A' => Some(ChangeKind::Added),
@@ -821,6 +844,9 @@ fn parse_status(workdir: &Path, out: &[u8]) -> Result<Status> {
             b'u' => {
                 // `u XY sub m1 m2 m3 mW h1 h2 h3 path`
                 let path = rec.splitn(11, |b| *b == b' ').nth(10).unwrap_or(b"");
+                if rec.get(2..4).is_some_and(|xy| xy.contains(&b'D')) {
+                    conflict_deleted.push(join(workdir, path));
+                }
                 unstaged.push(Change {
                     path: join(workdir, path),
                     kind: ChangeKind::Conflicted,
@@ -849,6 +875,7 @@ fn parse_status(workdir: &Path, out: &[u8]) -> Result<Status> {
         ahead_behind,
         staged,
         unstaged,
+        conflict_deleted,
     })
 }
 

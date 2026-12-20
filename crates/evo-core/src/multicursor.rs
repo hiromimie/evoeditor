@@ -71,7 +71,7 @@ fn word_at(text: &Text, pos: usize) -> Option<std::ops::Range<usize>> {
 }
 
 impl Core {
-    fn set_selection(&mut self, sel: Selection, env: &Env<'_>) {
+    pub(crate) fn set_selection(&mut self, sel: Selection, env: &Env<'_>) {
         let v = self.cur_view_mut();
         v.selection = sel;
         v.sticky_col = None;

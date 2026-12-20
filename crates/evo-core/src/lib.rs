@@ -5,6 +5,7 @@
 
 pub mod chars;
 pub mod commands;
+pub mod conflict;
 pub mod convert;
 mod core;
 pub mod diff;
@@ -22,6 +23,7 @@ mod finder;
 pub mod fold;
 pub mod git;
 pub(crate) mod github;
+mod gitops;
 pub mod history;
 pub mod jobs;
 pub mod keys;

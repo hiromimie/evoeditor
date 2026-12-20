@@ -64,6 +64,7 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 | `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
 | `--log` | ログを書きます (本文は書きません) |
 | `--update` | 画面を開かずに新しい版を確かめ、尋ねてから更新します (v0.5) |
+| `--keys` | 今効いているキーの割り当てを `keymap.toml` の形で出します (v0.6) |
 | `--version`、`--help` | 版、使い方、設定の場所を出します |
 
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
@@ -86,31 +87,37 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 ## 使い方
 
-主なキーは次のとおりです。F1 ですべてのキーの一覧を、F10 (または Alt キーを押して離す) でメニューを開けます。
+キーは Windows、Linux、macOS で同じです (v0.6)。Ctrl+文字と F キーのほか、多くの操作は **Ctrl+K に続けて1つのキー** を押します。Ctrl+K を押して離し、次のキーを押します (たとえば Ctrl+K G)。F1 でコマンドパレット、F10 か Ctrl+K M でメニュー、Ctrl+K H ですべてのキーの一覧を開けます。多くの操作は前のキー (Ctrl+Shift+P や Alt+Z など) も別名として残しています。端末がそのキーを通すところでは、そのまま使えます。
 
 | キー | 動き |
 |---|---|
-| Ctrl+O / Ctrl+S / Ctrl+Shift+S | 開く / 保存 / 名前を付けて保存 |
+| Ctrl+O / Ctrl+S / Ctrl+K S | 開く / 保存 / 名前を付けて保存 |
 | Ctrl+P | ファイル名で開く (開いたフォルダか、今のファイルのフォルダの下を探します) |
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
 | Ctrl+C / Ctrl+X / Ctrl+V | コピー / 切り取り / 貼り付け |
-| Ctrl+F / Ctrl+H | 検索 / 置換 |
-| Ctrl+G | 行番号で移動 (`行` か `行:桁`) |
-| Ctrl+/ | コメントの切り替え |
-| Alt+↑ / Alt+↓ | 行を上へ / 下へ移す |
-| Alt+Shift+↓ / Alt+Shift+↑ | 行を下へ / 上へ複製する |
+| Ctrl+F / Ctrl+H / Ctrl+K F | 検索 / 置換 / プロジェクト全体の検索 |
 | F3 / Shift+F3 | 次を検索 / 前を検索 |
+| Ctrl+G | 行番号で移動 (`行` か `行:桁`) |
+| Ctrl+K / | コメントの切り替え |
+| Ctrl+K ↑ / Ctrl+K ↓ | 行を上へ / 下へ移す |
+| Ctrl+K D / Ctrl+K Shift+D | 行を下へ / 上へ複製する |
+| Ctrl+K ← / Ctrl+K → | 単語ごとに移る (Shift を足すと選ぶ) |
 | Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
-| Ctrl+F6 / Ctrl+Shift+F6 | 次のタブ / 前のタブ (Ctrl+PageDown / Ctrl+PageUp、Ctrl+Tab / Ctrl+Shift+Tab でも切り替えますが、Windows Terminal やキーボードによっては届きません) |
+| Ctrl+K Tab / Ctrl+K Shift+Tab | 次のタブ / 前のタブ |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
-| Alt+Z | 折り返しの切り替え |
-| Ctrl+Shift+P / Alt+P | コマンドパレット (Windows Terminal は Ctrl+Shift+P を自分で使うため、Alt+P も使えます) |
-| Ctrl+B | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
-| (ツリーの中で) Backspace / Alt+↑、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
+| Ctrl+K Z | 折り返しの切り替え |
+| F1 | コマンドパレット |
+| F10 / Ctrl+K M | メニュー。続けて F、E、S、V、G、H で見出しへ移ります |
+| Ctrl+B / Ctrl+K T | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
+| (ツリーの中で) Backspace、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
+| Ctrl+K G | Git の変更の一覧 |
 | F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
+| Ctrl+K H / Ctrl+K K | キーの一覧 / 今のキーの割り当てを書き出す |
 | Ctrl+Q | 終了 |
 
-tmux の中では、Ctrl+B は tmux が使うため evoeditor に届きません。メニューの「表示」からファイルツリーを開くか、`keymap.toml` で別のキーを割り当ててください。Linux の多くの端末は Ctrl+Shift+文字 を Ctrl+文字 と区別できません。キーを区別して送る拡張 (kitty の方式) に対応した端末 (kitty、WezTerm など) では区別できます。
+キーは `keymap.toml` で変えられます (「ファイル」メニューの「キーの設定を開く」)。Ctrl+K K か、端末から `evoeditor --keys` で、今効いているすべての割り当てを `keymap.toml` に貼れる形で出せます。`os = "macos"` などで OS ごとに書き分けられます。日本語入力がオンのときは Ctrl+K の後のキーが届かないので、オフにしてから押してください。
+
+macOS では、F キーは Fn と一緒に押します。Ctrl+Space と Ctrl+矢印 はシステムが使うので、補完は Ctrl+K Space、移動は Ctrl+K と矢印を使ってください。
 
 ## 設定
 

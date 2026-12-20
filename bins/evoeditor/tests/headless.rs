@@ -199,7 +199,9 @@ fn menu_and_help_are_drawn_from_registry() {
     );
     assert!(h.all().contains("保存"), "{}", h.all());
     h.key(Key::Esc, KeyMods::default());
-    h.key(Key::F(1), KeyMods::default());
+    // ヘルプは Ctrl+K H (F1 はパレット。ADR-0078)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('h'), KeyMods::default());
     let all = h.all();
     assert!(all.contains("キーの一覧"), "{all}");
     assert!(all.contains("ctrl+s") || all.contains("Ctrl+S"), "{all}");
@@ -874,6 +876,10 @@ fn go_to_file_finds_and_opens() {
     h.pump();
     assert!(h.row(13).contains("main.rs"), "{}", h.all());
     assert!(h.all().contains("fn main() {}"), "{}", h.all());
+    // 開いた後はツリーではなく文書に文字が入る
+    h.typ("X");
+    assert!(h.all().contains("Xfn main() {}"), "{}", h.all());
+    h.key(Key::Char('z'), ctrl);
     // フォルダの名前でも絞れる。もう一度 Ctrl+P で閉じる
     h.key(Key::Char('p'), ctrl);
     h.pump();
@@ -1423,6 +1429,11 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
     );
     h.command("git.changes", Value::Null);
     h.command("cursor.doc_start", Value::Null);
+    // 1行目はキーの案内 (ADR-0077)
+    assert!(h.all().contains("Space ステージ"), "{}", h.all());
+    // 空の行では知らせる
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
     h.key(Key::Char(' '), KeyMods::default());
     h.pump();
     assert!(
@@ -1430,7 +1441,7 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
         "{}",
         h.all()
     );
-    for _ in 0..3 {
+    for _ in 0..2 {
         h.key(Key::Down, KeyMods::default());
     }
     h.key(Key::Char('\u{3000}'), KeyMods::default());
@@ -1439,6 +1450,148 @@ fn git_changes_full_width_space_stages_and_heading_tells() {
         git(&repo, &["status", "--porcelain"]).unwrap(),
         "M  a.txt\n"
     );
+    // 見出しの行の Space は、その見出しの下を全部外す、全部ステージする (v0.6。ADR-0074 の追記)
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        " M a.txt\n"
+    );
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_merge_conflict_resolve_in_document_and_continue() {
+    // v0.6.0 (ADR-0075、ADR-0076): ブランチの一覧からマージし、競合を文書の印で解いて続ける
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-merge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "top\nmid\nend\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    git(&repo, &["switch", "-q", "-c", "topic"]);
+    std::fs::write(repo.join("a.txt"), "top\ntheirs\nend\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "topic"]);
+    git(&repo, &["switch", "-q", "main"]);
+    std::fs::write(repo.join("a.txt"), "top\nours\nend\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "main"]);
+
+    let mut h = Harness::os(&base, 100, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    // ブランチの一覧: 手元の見出し、main、topic の順。状態表示のブランチの名前を押して開く
+    h.pump();
+    let status_row = 29;
+    let row = h.fe.screen().unwrap().row_text(status_row);
+    let at = row.find("git:main").expect("状態表示のブランチ");
+    let col = h.fe.screen().unwrap().text_width(&row[..at]) + 1;
+    h.send(vec![TermEvent::Mouse {
+        kind: MouseKind::Press,
+        button: MouseButton::Left,
+        mods: KeyMods::default(),
+        col,
+        row: status_row,
+    }]);
+    h.pump();
+    assert!(h.all().contains("topic"), "{}", h.all());
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    // M: この行のブランチを、確かめてからマージする (ADR-0077)
+    h.key(Key::Char('m'), KeyMods::default());
+    h.pump();
+    assert!(
+        h.all().contains("topic を main へマージしますか"),
+        "{}",
+        h.all()
+    );
+    h.key(Key::Char('1'), KeyMods::default());
+    h.pump();
+    h.pump();
+    assert!(
+        h.all().contains("topic をマージしました") || h.all().contains("|MERGING"),
+        "{}",
+        h.all()
+    );
+    assert!(h.all().contains("|MERGING"), "{}", h.all());
+    // 変更の一覧の「競合」の行から文書を開き、印の塊を取り込む側にする
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    // 競合のキーの案内は、カーソルが塊の中にあるときだけ出す
+    h.command("cursor.doc_start", Value::Null);
+    assert!(!h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
+    h.key(Key::F(7), KeyMods::default());
+    assert!(h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
+    // Alt+2: 取り込む側を残す (ADR-0077)
+    h.key(
+        Key::Char('2'),
+        KeyMods {
+            alt: true,
+            ..KeyMods::default()
+        },
+    );
+    h.command("file.save", Value::Null);
+    h.pump();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "top\ntheirs\nend\n"
+    );
+    // Space で解決済みにして、続ける (マージのメッセージでコミット)
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]).unwrap(),
+        "M  a.txt\n"
+    );
+    h.command("git.continue", Value::Null);
+    h.pump();
+    h.command("git.commit_confirm", Value::Null);
+    h.pump();
+    let parents = git(&repo, &["log", "-1", "--format=%P"]).unwrap();
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
+    assert!(!h.all().contains("|MERGING"), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -1477,7 +1630,7 @@ fn git_diff_ignores_eol_conversion_by_autocrlf() {
         Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
     );
     h.command("git.changes", Value::Null);
-    for _ in 0..3 {
+    for _ in 0..4 {
         h.key(Key::Down, KeyMods::default());
     }
     h.key(Key::Enter, KeyMods::default());
@@ -1529,7 +1682,7 @@ fn git_stages_and_unstages_one_hunk() {
     );
     h.command("git.changes", Value::Null);
     // ステージしていない変更の a.txt で Enter: index と作業中の内容の差分
-    for _ in 0..3 {
+    for _ in 0..4 {
         h.key(Key::Down, KeyMods::default());
     }
     h.key(Key::Enter, KeyMods::default());
@@ -1548,6 +1701,7 @@ fn git_stages_and_unstages_one_hunk() {
     h.command("view.close_diff", Value::Null);
     h.command("git.changes", Value::Null);
     h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
     h.key(Key::Down, KeyMods::default());
     h.key(Key::Enter, KeyMods::default());
     h.pump();
@@ -1816,5 +1970,111 @@ fn completion_popup_is_drawn_and_accepted() {
     h.render();
     assert!(h.row(1).contains("println!()"), "{}", h.all());
     assert!(!h.row(2).contains("print!"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_keyboard_only_keys_menu_and_discard() {
+    // v0.6.0 (ADR-0077): 入口のキー、一覧の文字のキー、Alt+G のメニュー、薄く出す Git のコマンド、
+    // 捨てるの行の種類ごとの扱い
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-gitkeys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    // a.txt はステージだけに変更、b.txt は新しく足してステージ
+    std::fs::write(repo.join("a.txt"), "ONE\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "new\n").unwrap();
+    git(&repo, &["add", "a.txt", "b.txt"]);
+
+    let mut h = Harness::os(&base, 100, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+    // 文書から捨てる: 作業ツリーに変更がなくステージだけなら、ステージも捨てるかを尋ねる
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    h.pump();
+    h.command("git.discard", Value::Null);
+    h.pump();
+    assert!(h.all().contains("のステージを外して"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+
+    // Ctrl+Shift+G で変更の一覧
+    h.key(
+        Key::Char('G'),
+        KeyMods {
+            ctrl: true,
+            shift: true,
+            ..KeyMods::default()
+        },
+    );
+    h.pump();
+    assert!(h.all().contains("Space ステージ"), "{}", h.all());
+    // 新しく足したファイルの行で D: ごみ箱へ送るかを尋ねる
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char('d'), KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("新しく足した b.txt"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
+    // Caps Lock の大文字 U も、全部外すとして効く
+    h.key(Key::Char('U'), KeyMods::default());
+    h.pump();
+    h.pump();
+    let st = git(&repo, &["status", "--porcelain"]).unwrap();
+    assert!(st.contains(" M a.txt") && st.contains("?? b.txt"), "{st}");
+
+    // Alt+G で Git のメニュー。区切り線と「その他」
+    h.key(
+        Key::Char('g'),
+        KeyMods {
+            alt: true,
+            ..KeyMods::default()
+        },
+    );
+    let all = h.all();
+    assert!(all.contains("その他の Git の操作"), "{all}");
+    assert!(all.contains("───"), "{all}");
+    h.key(Key::Esc, KeyMods::default());
+
+    // 進行中の操作がないときの「続ける」は、パレットに薄く出て、選ぶとわけを知らせる
+    h.command("palette.open", Value::Null);
+    h.typ("進行中の操作を続ける");
+    assert!(h.all().contains("進行中の操作を続ける"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(
+        h.all().contains("進行中のマージなどはありません"),
+        "{}",
+        h.all()
+    );
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use evo_ui::Value;
 
-use crate::keys::KeyChord;
+use crate::keys::{KeyChord, KeySeq};
 
 /// キー割り当てが効く先 (05 §3.5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -36,6 +36,14 @@ pub enum Context {
     Completion,
     /// ホバー (`editor` の中の文脈。v0.5)
     Hover,
+    /// ブランチの一覧のタブ (`editor` の中の文脈。v0.6)
+    Branches,
+    /// stash の一覧のタブ (`editor` の中の文脈。v0.6)
+    Stashes,
+    /// コミットの中身のタブ (`editor` の中の文脈。v0.6)
+    CommitView,
+    /// 競合の印がある文書 (`editor` の中の文脈。v0.6)
+    Conflict,
 }
 
 impl Context {
@@ -54,6 +62,10 @@ impl Context {
             "completion" => Some(Context::Completion),
             "hover" => Some(Context::Hover),
             "tree" => Some(Context::Tree),
+            "branches" => Some(Context::Branches),
+            "stashes" => Some(Context::Stashes),
+            "commit_view" => Some(Context::CommitView),
+            "conflict" => Some(Context::Conflict),
             _ => None,
         }
     }
@@ -73,6 +85,10 @@ impl Context {
             Context::Completion => "completion",
             Context::Hover => "hover",
             Context::Tree => "tree",
+            Context::Branches => "branches",
+            Context::Stashes => "stashes",
+            Context::CommitView => "commit_view",
+            Context::Conflict => "conflict",
         }
     }
 }
@@ -88,17 +104,20 @@ pub enum MenuGroupId {
     Search,
     /// 表示
     View,
+    /// Git (v0.6。ADR-0075)
+    Git,
     /// ヘルプ
     Help,
 }
 
 impl MenuGroupId {
     /// 並び順。
-    pub const ALL: [MenuGroupId; 5] = [
+    pub const ALL: [MenuGroupId; 6] = [
         MenuGroupId::File,
         MenuGroupId::Edit,
         MenuGroupId::Search,
         MenuGroupId::View,
+        MenuGroupId::Git,
         MenuGroupId::Help,
     ];
 
@@ -109,6 +128,7 @@ impl MenuGroupId {
             MenuGroupId::Edit => "menu-edit",
             MenuGroupId::Search => "menu-search",
             MenuGroupId::View => "menu-view",
+            MenuGroupId::Git => "menu-git",
             MenuGroupId::Help => "menu-help",
         }
     }
@@ -139,6 +159,8 @@ impl Conditions {
     pub const CAN_FOCUS_STEP: Self = Self(1 << 7);
     /// 開いたフォルダが Git のリポジトリの中 (v0.4)
     pub const HAS_REPO: Self = Self(1 << 8);
+    /// Git の進行中の操作 (マージ、rebase など) がある (v0.6.0。ADR-0077)
+    pub const GIT_OPERATION: Self = Self(1 << 9);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -270,6 +292,54 @@ const WHEN: &[(&str, Conditions)] = &[
     ("git.fetch", Conditions::HAS_REPO),
     ("git.push", Conditions::HAS_REPO),
     ("git.cancel", Conditions::HAS_REPO),
+    // v0.6.0 (05 §2.8.1、ADR-0074)
+    ("git.branches", Conditions::HAS_REPO),
+    ("git.branch_create", Conditions::HAS_REPO),
+    ("git.switch", Conditions::HAS_REPO),
+    ("git.branch_rename", Conditions::HAS_REPO),
+    ("git.branch_delete", Conditions::HAS_REPO),
+    ("git.pull", Conditions::HAS_REPO),
+    ("git.push_force", Conditions::HAS_REPO),
+    ("git.merge", Conditions::HAS_REPO),
+    ("git.merge_no_ff", Conditions::HAS_REPO),
+    ("git.merge_squash", Conditions::HAS_REPO),
+    (
+        "git.continue",
+        Conditions::HAS_REPO.and(Conditions::GIT_OPERATION),
+    ),
+    (
+        "git.abort",
+        Conditions::HAS_REPO.and(Conditions::GIT_OPERATION),
+    ),
+    (
+        "git.skip",
+        Conditions::HAS_REPO.and(Conditions::GIT_OPERATION),
+    ),
+    ("git.merge_selected", Conditions::HAS_REPO),
+    ("git.more", Conditions::HAS_REPO),
+    ("git.stash", Conditions::HAS_REPO),
+    ("git.stash_include_untracked", Conditions::HAS_REPO),
+    ("git.stashes", Conditions::HAS_REPO),
+    ("git.stash_apply", Conditions::HAS_REPO),
+    ("git.stash_pop", Conditions::HAS_REPO),
+    ("git.stash_drop", Conditions::HAS_REPO),
+    ("git.discard", Conditions::HAS_REPO),
+    ("git.discard_all", Conditions::HAS_REPO),
+    ("git.commit_amend", Conditions::HAS_REPO),
+    ("git.stage_all", Conditions::HAS_REPO),
+    ("git.unstage_all", Conditions::HAS_REPO),
+    ("git.clean", Conditions::HAS_REPO),
+    ("git.ignore", Conditions::HAS_REPO),
+    ("git.take_ours_file", Conditions::HAS_REPO),
+    ("git.take_theirs_file", Conditions::HAS_REPO),
+    ("git.compare_conflict", Conditions::HAS_REPO),
+    ("git.stash_show", Conditions::HAS_REPO),
+    ("conflict.next", Conditions::HAS_REPO),
+    ("conflict.previous", Conditions::HAS_REPO),
+    ("conflict.take_ours", Conditions::HAS_REPO),
+    ("conflict.take_theirs", Conditions::HAS_REPO),
+    ("conflict.take_both", Conditions::HAS_REPO),
+    ("conflict.take_base", Conditions::HAS_REPO),
 ];
 
 fn builtin_when(id: &str) -> Conditions {
@@ -295,7 +365,7 @@ const LANGUAGE_ARGS: &str =
     r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
-use MenuGroupId::{Edit as ME, File as MF, Help as MH, Search as MS, View as MV};
+use MenuGroupId::{Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, View as MV};
 
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
@@ -325,6 +395,7 @@ const BUILTINS: &[Builtin] = &[
     ("file.enable_editing", Some(MF), None, true),
     ("file.open_folder", Some(MF), Some(PATH_ARGS), true),
     ("settings.open", Some(MF), None, true),
+    ("settings.open_keymap", Some(MF), None, true),
     ("workspace.trust", Some(MF), None, true),
     ("workspace.untrust", Some(MF), None, true),
     ("tab.close", Some(MF), None, true),
@@ -405,18 +476,58 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", None, Some(LANGUAGE_ARGS), false),
-    ("git.changes", Some(MV), None, true),
-    ("git.stage", Some(MF), None, true),
-    ("git.unstage", Some(MF), None, true),
-    ("git.stage_hunk", Some(MV), None, true),
-    ("git.unstage_hunk", Some(MV), None, true),
-    ("git.commit", Some(MF), None, true),
+    // Git (v0.6 でメニュー「Git」に移す。ADR-0075)
+    ("git.changes", Some(MG), None, true),
+    ("git.commit", Some(MG), None, true),
+    ("git.commit_amend", Some(MG), None, true),
+    ("git.fetch", Some(MG), None, true),
+    ("git.pull", Some(MG), None, true),
+    ("git.push", Some(MG), None, true),
+    ("git.branches", Some(MG), None, true),
+    ("git.branch_create", Some(MG), None, true),
+    ("git.switch", Some(MG), None, true),
+    ("git.merge", Some(MG), None, true),
+    ("git.stash", Some(MG), None, true),
+    ("git.stashes", Some(MG), None, true),
+    ("git.continue", Some(MG), None, true),
+    ("git.abort", Some(MG), None, true),
+    ("git.more", Some(MG), None, true),
+    // メニューには出さず、パレットと `git.more` から使う (ADR-0077)
+    ("git.stage", None, None, true),
+    ("git.unstage", None, None, true),
+    ("git.stage_all", None, None, true),
+    ("git.unstage_all", None, None, true),
+    ("git.stage_hunk", None, None, true),
+    ("git.unstage_hunk", None, None, true),
+    ("git.push_force", None, None, true),
+    ("git.merge_no_ff", None, None, true),
+    ("git.merge_squash", None, None, true),
+    ("git.skip", None, None, true),
+    ("git.stash_include_untracked", None, None, true),
+    ("git.discard", None, None, true),
+    ("git.discard_all", None, None, true),
+    ("git.clean", None, None, true),
+    ("git.ignore", None, None, true),
+    ("git.take_ours_file", None, None, true),
+    ("git.take_theirs_file", None, None, true),
+    ("git.compare_conflict", None, None, true),
+    ("git.merge_selected", None, None, false),
     ("git.commit_confirm", None, None, true),
-    ("git.open_change", None, None, false),
     ("git.commit_no_verify", None, None, true),
-    ("git.fetch", Some(MF), None, true),
-    ("git.push", Some(MF), None, true),
     ("git.cancel", None, None, true),
+    ("git.branch_rename", None, None, true),
+    ("git.branch_delete", None, None, true),
+    ("git.stash_apply", None, None, true),
+    ("git.stash_pop", None, None, true),
+    ("git.stash_drop", None, None, true),
+    ("git.open_change", None, None, false),
+    ("git.stash_show", None, None, false),
+    ("conflict.next", None, None, true),
+    ("conflict.previous", None, None, true),
+    ("conflict.take_ours", None, None, true),
+    ("conflict.take_theirs", None, None, true),
+    ("conflict.take_both", None, None, true),
+    ("conflict.take_base", None, None, true),
     ("lsp.next_diagnostic", Some(MV), None, true),
     ("lsp.previous_diagnostic", Some(MV), None, true),
     ("lsp.diagnostics", Some(MV), None, true),
@@ -471,8 +582,15 @@ const BUILTINS: &[Builtin] = &[
     ("palette.delete_backward", None, None, false),
     // ヘルプ
     ("help.show", Some(MH), None, true),
+    ("help.keys", Some(MH), None, true),
     ("app.check_update", Some(MH), None, true),
     ("menu.open", None, None, true),
+    ("menu.open_file", None, None, true),
+    ("menu.open_edit", None, None, true),
+    ("menu.open_search", None, None, true),
+    ("menu.open_view", None, None, true),
+    ("menu.open_git", None, None, true),
+    ("menu.open_help", None, None, true),
     // カーソルと選択
     ("cursor.left", None, None, true),
     ("cursor.right", None, None, true),
@@ -527,6 +645,15 @@ const BUILTINS: &[Builtin] = &[
     ("menu.close", None, None, false),
 ];
 
+/// メニューで、上に区切り線を引く項目 (v0.6.0。ADR-0077)。
+pub(crate) const MENU_SEPARATORS: &[&str] = &[
+    "git.fetch",
+    "git.branches",
+    "git.stash",
+    "git.continue",
+    "git.more",
+];
+
 /// 既定のキー割り当て (05 §3.3。ADR-0036、ADR-0046)。
 const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+s", "file.save"),
@@ -560,6 +687,46 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     ),
     (Context::Changes, "enter", "git.open_change"),
     (Context::Changes, "space", "git.stage"),
+    // 一覧のタブの文字のキー (v0.6.0。ADR-0077)
+    (Context::Changes, "a", "git.stage_all"),
+    (Context::Changes, "u", "git.unstage_all"),
+    (Context::Changes, "d", "git.discard"),
+    (Context::Changes, "c", "git.commit"),
+    (Context::Changes, "f", "git.fetch"),
+    (Context::Changes, "p", "git.pull"),
+    (Context::Changes, "h", "git.push"),
+    (Context::Changes, "b", "git.branches"),
+    (Context::Changes, "s", "git.stash"),
+    (Context::Changes, "i", "git.ignore"),
+    (Context::Changes, "o", "git.take_ours_file"),
+    (Context::Changes, "t", "git.take_theirs_file"),
+    (Context::Branches, "enter", "git.switch"),
+    (Context::Branches, "f2", "git.branch_rename"),
+    (Context::Branches, "delete", "git.branch_delete"),
+    (Context::Branches, "n", "git.branch_create"),
+    (Context::Branches, "m", "git.merge_selected"),
+    (Context::Branches, "f", "git.fetch"),
+    (Context::Branches, "p", "git.pull"),
+    (Context::Stashes, "enter", "git.stash_show"),
+    (Context::Stashes, "delete", "git.stash_drop"),
+    (Context::Stashes, "a", "git.stash_apply"),
+    (Context::Stashes, "p", "git.stash_pop"),
+    (Context::Stashes, "s", "git.stash"),
+    (Context::CommitView, "enter", "git.open_change"),
+    (Context::Conflict, "f7", "conflict.next"),
+    (Context::Conflict, "shift+f7", "conflict.previous"),
+    (Context::Conflict, "alt+1", "conflict.take_ours"),
+    (Context::Conflict, "alt+2", "conflict.take_theirs"),
+    (Context::Conflict, "alt+3", "conflict.take_both"),
+    (Context::Conflict, "alt+4", "conflict.take_base"),
+    // Git の入口とメニューの見出し (v0.6.0。ADR-0077)
+    (Context::Editor, "ctrl+shift+g", "git.changes"),
+    (Context::Editor, "alt+f", "menu.open_file"),
+    (Context::Editor, "alt+e", "menu.open_edit"),
+    (Context::Editor, "alt+s", "menu.open_search"),
+    (Context::Editor, "alt+v", "menu.open_view"),
+    (Context::Editor, "alt+g", "menu.open_git"),
+    (Context::Editor, "alt+h", "menu.open_help"),
     (Context::Commit, "ctrl+enter", "git.commit_confirm"),
     (Context::Commit, "ctrl+d", "git.commit_confirm"),
     (Context::Editor, "ctrl+a", "edit.select_all"),
@@ -572,7 +739,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "f8", "lsp.next_diagnostic"),
     (Context::Editor, "shift+f8", "lsp.previous_diagnostic"),
     (Context::Editor, "ctrl+space", "lsp.complete"),
-    (Context::Editor, "ctrl+k", "lsp.hover"),
+    (Context::Editor, "ctrl+k i", "lsp.hover"),
     (Context::Editor, "f12", "lsp.goto_definition"),
     (Context::Editor, "shift+f12", "lsp.references"),
     (Context::Editor, "f2", "lsp.rename"),
@@ -592,7 +759,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+v", "edit.paste"),
     (Context::Editor, "f10", "menu.open"),
     (Context::Editor, "alt", "menu.open"),
-    (Context::Editor, "f1", "help.show"),
+    (Context::Editor, "f1", "palette.open"),
     (Context::Editor, "ctrl+n", "file.new"),
     (Context::Editor, "ctrl+w", "tab.close"),
     (Context::Editor, "ctrl+f4", "tab.close"),
@@ -732,7 +899,79 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Menu, "esc", "menu.close"),
     (Context::Menu, "f10", "menu.close"),
     (Context::Menu, "alt", "menu.close"),
-    (Context::Menu, "f1", "menu.close"),
+    (Context::Menu, "f1", "palette.open"),
+    // どの OS と端末でも届くキー (v0.6.0。ADR-0078)。上の今のキーは別名として残す
+    (Context::Editor, "ctrl+k p", "palette.open"),
+    (Context::Editor, "ctrl+k h", "help.show"),
+    (Context::Editor, "ctrl+k k", "help.keys"),
+    (Context::Editor, "ctrl+k m", "menu.open"),
+    (Context::Editor, "ctrl+k s", "file.save_as"),
+    (Context::Editor, "ctrl+k f", "search.in_project"),
+    (Context::Editor, "ctrl+k g", "git.changes"),
+    (Context::Editor, "ctrl+k tab", "tab.next"),
+    (Context::Editor, "ctrl+k shift+tab", "tab.previous"),
+    (Context::Editor, "ctrl+k t", "tree.toggle"),
+    (Context::Editor, "ctrl+k z", "view.toggle_wrap"),
+    (Context::Editor, "ctrl+k left", "cursor.word_left"),
+    (Context::Editor, "ctrl+k right", "cursor.word_right"),
+    (Context::Editor, "ctrl+k shift+left", "select.word_left"),
+    (Context::Editor, "ctrl+k shift+right", "select.word_right"),
+    (Context::Editor, "ctrl+k home", "cursor.doc_start"),
+    (Context::Editor, "ctrl+k end", "cursor.doc_end"),
+    (Context::Editor, "ctrl+k shift+home", "select.doc_start"),
+    (Context::Editor, "ctrl+k shift+end", "select.doc_end"),
+    (
+        Context::Editor,
+        "ctrl+k backspace",
+        "edit.delete_word_backward",
+    ),
+    (Context::Editor, "ctrl+k delete", "edit.delete_word_forward"),
+    (Context::Editor, "ctrl+k b", "cursor.back"),
+    (Context::Editor, "ctrl+k up", "edit.move_lines_up"),
+    (Context::Editor, "ctrl+k down", "edit.move_lines_down"),
+    (Context::Editor, "ctrl+k d", "edit.duplicate_lines_down"),
+    (Context::Editor, "ctrl+k shift+d", "edit.duplicate_lines_up"),
+    (Context::Editor, "ctrl+k /", "edit.toggle_comment"),
+    (Context::Editor, "ctrl+k l", "selection.select_all_matches"),
+    (Context::Editor, "ctrl+k shift+up", "cursor.add_above"),
+    (Context::Editor, "ctrl+k shift+down", "cursor.add_below"),
+    (Context::Editor, "ctrl+k space", "lsp.complete"),
+    (Context::Conflict, "ctrl+k 1", "conflict.take_ours"),
+    (Context::Conflict, "ctrl+k 2", "conflict.take_theirs"),
+    (Context::Conflict, "ctrl+k 3", "conflict.take_both"),
+    (Context::Conflict, "ctrl+k 4", "conflict.take_base"),
+    (Context::Input, "f1", "palette.open"),
+    (Context::Input, "ctrl+k p", "palette.open"),
+    (Context::Input, "ctrl+k c", "search.toggle_case"),
+    (Context::Input, "ctrl+k w", "search.toggle_word"),
+    (
+        Context::Input,
+        "ctrl+k k",
+        "search.toggle_width_insensitive",
+    ),
+    (Context::Input, "ctrl+k r", "search.toggle_regex"),
+    (Context::Input, "ctrl+k i", "search.toggle_include_ignored"),
+    (Context::Input, "ctrl+k a", "search.replace_all"),
+    (Context::Palette, "f1", "palette.cancel"),
+    (Context::Palette, "ctrl+k p", "palette.cancel"),
+    (Context::Tree, "ctrl+k up", "tree.parent"),
+    (Context::Tree, "ctrl+k down", "tree.set_root"),
+    (Context::Tree, "ctrl+k t", "tree.toggle"),
+    (Context::Menu, "ctrl+k m", "menu.close"),
+    (Context::Menu, "ctrl+k h", "help.show"),
+    // メニューを開いた後は、見出しの頭文字で見出しへ移る (ADR-0078)
+    (Context::Menu, "f", "menu.open_file"),
+    (Context::Menu, "e", "menu.open_edit"),
+    (Context::Menu, "s", "menu.open_search"),
+    (Context::Menu, "v", "menu.open_view"),
+    (Context::Menu, "g", "menu.open_git"),
+    (Context::Menu, "h", "menu.open_help"),
+    (Context::Menu, "alt+f", "menu.open_file"),
+    (Context::Menu, "alt+e", "menu.open_edit"),
+    (Context::Menu, "alt+s", "menu.open_search"),
+    (Context::Menu, "alt+v", "menu.open_view"),
+    (Context::Menu, "alt+g", "menu.open_git"),
+    (Context::Menu, "alt+h", "menu.open_help"),
 ];
 
 /// コマンドの登録簿。
@@ -805,12 +1044,25 @@ pub struct UserBinding {
     pub when: Option<String>,
     /// `args`
     pub args: Value,
+    /// `os` (省略はどの OS でも。ADR-0078)
+    pub os: Vec<String>,
+}
+
+/// 今の OS の名前 (`keymap.toml` の `os`。ADR-0078)。
+pub fn current_os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
 }
 
 /// キー割り当て。
 #[derive(Debug, Clone, Default)]
 pub struct Keymap {
-    map: BTreeMap<(Context, KeyChord), Binding>,
+    map: BTreeMap<(Context, KeySeq), Binding>,
 }
 
 impl Keymap {
@@ -818,7 +1070,7 @@ impl Keymap {
     pub fn defaults() -> Self {
         let mut map = BTreeMap::new();
         for (ctx, key, cmd) in DEFAULT_KEYS {
-            let chord = KeyChord::parse(key).expect("既定のキーは読める");
+            let chord = KeySeq::parse(key).expect("既定のキーは読める");
             map.insert(
                 (*ctx, chord),
                 Binding {
@@ -834,7 +1086,17 @@ impl Keymap {
     pub fn apply_user(&mut self, registry: &Registry, binds: &[UserBinding]) -> Vec<String> {
         let mut warnings = Vec::new();
         for b in binds {
-            let Some(chord) = KeyChord::parse(&b.key) else {
+            if let Some(bad) =
+                b.os.iter()
+                    .find(|o| !matches!(o.as_str(), "windows" | "linux" | "macos"))
+            {
+                warnings.push(format!("os={bad}"));
+                continue;
+            }
+            if !b.os.is_empty() && !b.os.iter().any(|o| o == current_os()) {
+                continue;
+            }
+            let Some(chord) = KeySeq::parse(&b.key) else {
                 warnings.push(format!("key={}", b.key));
                 continue;
             };
@@ -869,16 +1131,117 @@ impl Keymap {
 
     /// キーを解決する。
     pub fn resolve(&self, ctx: Context, chord: &KeyChord) -> Option<&Binding> {
-        self.map.get(&(ctx, *chord))
+        self.map.get(&(ctx, KeySeq::from(*chord)))
+    }
+
+    /// 前置きのキーと続けて押したキーを解決する (ADR-0078)。
+    pub fn resolve_seq(
+        &self,
+        ctx: Context,
+        first: &KeyChord,
+        second: &KeyChord,
+    ) -> Option<&Binding> {
+        self.map.get(&(
+            ctx,
+            KeySeq {
+                first: *first,
+                second: Some(*second),
+            },
+        ))
+    }
+
+    /// このキーで始まる2つ続きの割り当てがあるか (前置きのキーか)。
+    pub fn is_prefix(&self, ctx: Context, chord: &KeyChord) -> bool {
+        let lo = KeySeq {
+            first: *chord,
+            second: None,
+        };
+        self.map
+            .range((ctx, lo)..)
+            .take_while(|((c, k), _)| *c == ctx && k.first == *chord)
+            .any(|((_, k), _)| k.second.is_some())
     }
 
     /// コマンドに割り当てたキー (表示用)。引数つきの割り当ては含めない。
-    pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeyChord> {
-        self.map
+    /// どの OS と端末でも届くキーを先に、短いものを先に並べる (ADR-0078)。
+    pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeySeq> {
+        let mut keys: Vec<KeySeq> = self
+            .map
             .iter()
             .filter(|((c, _), b)| *c == ctx && b.command == command && b.args.is_null())
             .map(|((_, k), _)| *k)
-            .collect()
+            .collect();
+        keys.sort_by_key(|k| (!k.portable(), k.second.is_some()));
+        keys
+    }
+
+    /// すべての割り当て (文脈、キー、割り当て)。
+    pub fn all(&self) -> impl Iterator<Item = (Context, KeySeq, &Binding)> {
+        self.map.iter().map(|((c, k), b)| (*c, *k, b))
+    }
+
+    /// 今の割り当てを `keymap.toml` にそのまま貼れる形で書く (`help.keys`、`--keys`。ADR-0078)。
+    pub fn to_toml(&self) -> String {
+        let mut out = String::from(
+            "# 今効いているキーの割り当て (既定と keymap.toml を重ねたもの)\n\
+             # Key bindings in effect (defaults plus keymap.toml)\n\
+             # 変えたい行を keymap.toml の bind = [ ... ] に写して直す。command = \"\" で外す。\n\
+             # Copy a line into bind = [ ... ] in keymap.toml and edit it. command = \"\" removes it.\n\
+             # (*) 届かない端末や OS があるキー / may not reach some terminals or OSes\n\
+             bind = [\n",
+        );
+        let mut rows: Vec<(Context, KeySeq, &Binding)> = self.all().collect();
+        rows.sort_by(|a, b| {
+            (a.0, &a.2.command, !a.1.portable(), a.1).cmp(&(
+                b.0,
+                &b.2.command,
+                !b.1.portable(),
+                b.1,
+            ))
+        });
+        let mut last = None;
+        for (ctx, key, b) in rows {
+            if last != Some(ctx) {
+                out.push_str(&format!("  # when = \"{}\"\n", ctx.name()));
+                last = Some(ctx);
+            }
+            let args = if b.args.is_null() {
+                String::new()
+            } else {
+                format!(", args = {}", value_to_toml(&b.args))
+            };
+            let mark = if key.portable() { "" } else { "  # (*)" };
+            out.push_str(&format!(
+                "  {{ key = \"{}\", command = \"{}\", when = \"{}\"{args} }},{mark}\n",
+                key.to_config(),
+                b.command,
+                ctx.name()
+            ));
+        }
+        out.push_str("]\n");
+        out
+    }
+}
+
+/// 引数を TOML の値の形で書く (`to_toml` 用)。
+fn value_to_toml(v: &Value) -> String {
+    match v {
+        Value::Null => "\"\"".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => f.to_string(),
+        Value::String(s) => format!("{s:?}"),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter().map(value_to_toml).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(o) => format!(
+            "{{ {} }}",
+            o.iter()
+                .map(|(k, v)| format!("{k} = {}", value_to_toml(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -913,24 +1276,28 @@ mod tests {
                     command: String::new(),
                     when: None,
                     args: Value::Null,
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "ctrl+shift+e".into(),
                     command: "file.reopen_with_encoding".into(),
                     when: None,
                     args: Value::object([("encoding", Value::from("shift_jis"))]),
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "ctrl+k".into(),
                     command: "no.such".into(),
                     when: None,
                     args: Value::Null,
+                    os: Vec::new(),
                 },
                 UserBinding {
                     key: "bad+key".into(),
                     command: "edit.undo".into(),
                     when: Some("menu".into()),
                     args: Value::Null,
+                    os: Vec::new(),
                 },
             ],
         );

@@ -72,6 +72,8 @@ pub enum ReadOnly {
     GitChanges,
     /// Git の index の内容 (HEAD と index の差分の右。v0.4)
     GitIndex,
+    /// Git のブランチ、stash、コミットの中身の一覧のタブ (v0.6)
+    GitList,
 }
 
 impl ReadOnly {
@@ -87,6 +89,7 @@ impl ReadOnly {
             ReadOnly::Results => Message::new("status-readonly-results"),
             ReadOnly::GitChanges => Message::new("status-readonly-git-changes"),
             ReadOnly::GitIndex => Message::new("status-readonly-git-index"),
+            ReadOnly::GitList => Message::new("status-readonly-git-list"),
         }
     }
 
@@ -121,6 +124,8 @@ pub(crate) enum DocRole {
     CommitMessage,
     /// Git の index の内容 (HEAD と index の差分の右。v0.4)
     GitIndex,
+    /// Git のブランチ、stash、コミットの中身の一覧のタブ (v0.6)
+    GitList(Box<crate::gitops::GitList>),
 }
 
 /// 差分のビューのデータ。
@@ -213,6 +218,8 @@ pub struct Document {
     pub(crate) pending_goto_char: Option<(usize, Option<usize>)>,
     /// Git の変更行 (v0.4。04 §10.2)。リポジトリの外や大きすぎる文書では `None`
     pub(crate) git: Option<Box<crate::git::DocGit>>,
+    /// 競合の塊 (印がなければ `None`。v0.6、ADR-0076)
+    pub(crate) conflicts: Option<Vec<crate::conflict::Block>>,
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
     /// 読み終えたら表示の一番上にする行 (セッションの復元。04 §8.7)
@@ -266,6 +273,7 @@ impl Document {
             pending_match: false,
             pending_goto_char: None,
             git: None,
+            conflicts: None,
             pending_git_diff: false,
             pending_top: None,
             deferred: None,
