@@ -210,6 +210,10 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `history.max_versions` | 20 | Number of versions kept per file |
 | `history.max_total` | `"200MB"` | Total size of the local history. When exceeded, the oldest versions are deleted |
 | `git.path` | `""` | Location of git (v0.5. If empty, search PATH. User settings only. ADR-0069) |
+| `git.pull_divergent` | `"ask"` | How pull behaves when local and remote have diverged and git has no setting (`pull.rebase`, `pull.ff`). `"ask"`, `"merge"`, `"rebase"` (v0.6.0. 04 §10.7.2) |
+| `git.blame_width` | 28 | Width of the blame column (columns. v0.6.1. 05 §2.8.1) |
+| `git.fetch_prune` | false | On fetch, also clean up local copies of branches deleted on the remote (v0.6.2. 04 §10.7.8) |
+| `diff.ignore_whitespace` | false | Default for ignoring whitespace differences in diff views (v0.6.1. 04 §10.7.8) |
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
@@ -329,6 +333,7 @@ Details decided during implementation (v0.4 implementation. **Confirmed**, check
 - **Device flow**: send the client ID and the `repo` scope to `https://github.com/login/device/code`, and poll `https://github.com/login/oauth/access_token` at the given interval. If it expires, stop and report it.
 - **Client ID**: `Ov23liPN5jq7ipSRXhDa` (an OAuth app registered by hiromimie. The device flow does not use a client secret, so it may be written in the source). The page shown is the fixed `https://github.com/login/device`, not the URL in the response.
 - **Passing it to git**: when signed in, add `-c credential.helper="!'<absolute path of evoeditor>' --git-credential"` to git's arguments for fetch and push (on Windows, use `/` as the path separator). The helper answers nothing for remotes other than github.com. The `-c` argument is tried after the credential mechanisms in git's configuration. When evoeditor is called with `--git-credential get`, it returns `username=x-access-token` and `password=<token>` only for github.com. `store` and `erase` do nothing. When the token could not be put in the credential store (and is kept only for the run), it is passed only to the fetch and push git processes through the environment variable `EVOEDITOR_GITHUB_TOKEN`, and the helper uses it first.
+- **Network operations added in v0.6** (**Confirmed**, ADR-0075): pull, force push, fetching from all remotes, clone, and pushing and deleting tags also get the helper, the same as fetch and push (04 §10.7.1).
 - **Sign-out**: `github.sign_out` deletes it from the credential store. For revoking the authorization on GitHub's side, the user is guided to GitHub's settings page.
 
 ## 7. Distribution

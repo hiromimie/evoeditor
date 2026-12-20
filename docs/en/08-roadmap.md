@@ -6,7 +6,7 @@
 
 This document summarizes what each version reaches and the open questions to decide before it. Development is done by one person, so there are no dates; progress is judged by the "exit criteria" of each stage.
 
-The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. The split between v0.4 and v0.5 was confirmed in ADR-0056. The split and order of the other stages are **Proposed**.
+The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. The split between v0.4 and v0.5 was confirmed in ADR-0056. The split of v0.6 was confirmed in ADR-0074. The split and order of the other stages are **Proposed**.
 
 ## 1. Overall flow
 
@@ -21,6 +21,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.4 | Workspace settings and trust, delete and move in the tree, project-wide search, editing in the diff view, local Git operations (ADR-0056) | §6 | Confirmed |
 | v0.4.1 | Internal rework as the base for v0.5. No change in behavior (ADR-0057) | §6.6.1 | Confirmed |
 | v0.5 | LSP, sign-in to GitHub, push and fetch, multiple cursors (ADR-0056) | §6 | Confirmed |
+| v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -281,11 +282,36 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria**: The requirements above are implemented and confirmed by evo-testkit and pseudo-console tests. git and language servers are tested both with fakes (`FakeSpawner`) and with real ones installed in CI (git, and at least one such as rust-analyzer). HTTP is tested with a local fake server; CI does not talk to GitHub. All Windows and Linux tests pass in CI. The v0.4 Git tests pass as they are with the external git implementation. The speed and memory targets (NFR-2xx) are met while using a Git repository and a language server (the language server process's memory is counted separately). Update replacement is tested on both Windows and Linux with a fake server and a temporary folder. Sign-in and push are checked on a real machine. Updating from a real release is checked when the version after v0.5.0 is released.
 
-### 6.9 Assignment after v0.5
+### 6.9 Specifications to decide before v0.6
 
-| Version | Content | Requirement | To decide first |
+**Confirmed** (ADR-0074–ADR-0076). The following specifications needed for the scope of v0.6 were written before implementation.
+
+| Item | Where it is written |
+|---|---|
+| Version split and scope | ADR-0074 |
+| Rules for operations that rewrite the working tree and history (unsaved documents, confirmation, copying to local history, operations in progress) | ADR-0075, 04 §10.7.1 |
+| Resolving conflicts (the free edition resolves with markers) | ADR-0076, 04 §10.7.3 |
+| git commands for each operation | 04 §10.7.2–§10.7.6, §10.7.8 (additional everyday operations) |
+| Screens, commands, keys | 05 §2.8.1, §3.3 |
+
+### 6.10 Contents and order of v0.6
+
+**Confirmed** (ADR-0074). Each version is the base for the next.
+
+| Version | Contents | Requirements |
+|---|---|---|
+| v0.6.0 | Common rules (unsaved documents, confirmation boxes, copying to local history, recognizing operations in progress), the "Git" menu, the branch list (create, switch, delete, rename), pull, merge, resolving conflicts, continue/abort/skip, stash, discarding changes, amend, force push, the commit contents tab, stage all and unstage all, clean, adding to `.gitignore`, merge method, deleting remote branches | FR-605, FR-606 |
+| v0.6.1 | History list (with a graph), file history, comparing with past versions, blame, switching to a past commit, range comparison, history filtering, ignoring whitespace, line-level staging | FR-607 |
+| v0.6.2 | Tags, remotes, clone, init, submodules, prune, setting the name and email | FR-608 |
+| v0.6.3 | rebase (including interactive rebase), cherry-pick, revert, reset | FR-609 |
+
+**Exit criteria** (every version): The tests of the added operations (04 §10.7.7) pass with temporary repositories and a bare remote (no network). Arguments, environment variables, and confirmation cases are tested with `FakeSpawner`. The existing Git tests pass unchanged. Windows and Linux CI pass. The speed and memory targets (NFR-2xx) are met with a Git repository open. On a real machine (Windows), the operations of that version are checked on a real repository (the steps are added to manual-checks during implementation). For v0.6.0, check that operations rewriting the working tree always ask when there are unsaved documents, and that a conflict can be resolved to the end with markers. For v0.6.1, check that the history list does not freeze on a repository with 100,000 commits. For v0.6.3, check that a confirmation always appears when rewriting pushed commits.
+
+### 6.11 Assignment after v0.6
+
+| Version | Contents | Requirements | To decide first |
 |---|---|---|---|
-| After v0.5 | pull, switching branches, merge, stash, LSP code actions and formatting, rectangular selection | The rest of FR-601, the rest of FR-402 | Handling conflicts, encodings and line endings when formatting |
+| After v0.6 | LSP code actions and formatting, rectangular selection. Git LFS operations, worktree, bisect, a reflog screen, creating and applying patches, partial clone and sparse checkout (the items ADR-0074 again leaves out) | The rest of FR-402 | Encodings and line endings when formatting |
 
 - The timing of macOS is decided in OQ-07.
 - AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.

@@ -81,6 +81,11 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-602 | Sign in to GitHub (OAuth device flow). The token is stored in the OS credential store | Free | Confirmed |
 | FR-603 | PR review screen | Paid | Confirmed |
 | FR-604 | Issue screen | Paid | Confirmed |
+| FR-605 | Creating, switching, deleting, and renaming branches. pull, merge, stash, discarding changes in the working tree, amending the last commit (amend), force push. Stage all and unstage all, removing untracked files at once, adding to `.gitignore`, merge method (`--no-ff`, `--squash`), deleting remote branches (v0.6.0. ADR-0074, ADR-0075) | Free | Confirmed |
+| FR-606 | Resolving conflicts. Conflict markers in a document are handled as blocks, and one side or both are chosen. Continue, abort (v0.6.0. ADR-0076. The three-way merge screen is paid under FR-504) | Free | Confirmed |
+| FR-607 | History list (with a graph), file history, comparing with past versions, blame. Range comparison, history filtering, diffs ignoring whitespace, line-level staging (v0.6.1. ADR-0074) | Free | Confirmed |
+| FR-608 | Tags, managing remotes, clone, init, submodules, prune, setting the name and email (v0.6.2. ADR-0074) | Free | Confirmed |
+| FR-609 | rebase (including interactive rebase), cherry-pick, revert, reset (v0.6.3. ADR-0074) | Free | Confirmed |
 
 ### 2.7 AI integration and external control (FR-7xx, ADR-0043)
 

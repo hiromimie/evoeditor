@@ -654,6 +654,139 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **When not trusted**: git is not run. The status bar shows `git:制限モード` (restricted mode).
 - **Tests**: the tests in §10.5 pass as they are with the external git implementation (CI has git). With `FakeSpawner`, test the arguments and environment variables passed, and how failures are reported. fetch and push are tested with a bare repository in a temporary folder as the remote (no networking).
 
+### 10.7 Adding Git operations (v0.6)
+
+**Confirmed** (ADR-0074–ADR-0076). The screens are in 05 §2.8.1. Every operation follows the common rules of §10.6 (`ProcessSpawner`, `GIT_TERMINAL_PROMPT=0`, the repository root as the working folder, jobs one at a time). In addition, `GIT_EDITOR=:` is passed so that git does not open an editor (ADR-0075).
+
+#### 10.7.1 Additions to how state is held
+
+- **Operations in progress**: When computing the status, look at `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-merge/`, and `rebase-apply/` inside `.git`, and hold the current operation (none, merge, rebase, cherry-pick, revert) and, for rebase, which step it is at. Add these and `refs/tags/`, `refs/remotes/`, and `refs/stash` to the `.git` watch (§10.1).
+- **Checking unsaved documents**: Before an operation that rewrites the working tree, Core collects the unsaved documents inside the repository and asks (ADR-0075). On "Save and continue", git runs after the save jobs finish. If a save fails, the operation is cancelled.
+- **After rewriting**: After the operation, files rewritten by git are reloaded by the same path as file watching (§5.6). Without waiting for watch notifications, the open documents are checked for external changes all at once at the end of the operation.
+- **Credentials**: Operations that use the network (pull, force push, `git.fetch_all`, clone, pushing and deleting tags) also get GitHub credentials, the same as fetch and push (06 §6.10).
+- **Finding the repository (v0.6.2)**: To support submodules, a document's repository is the first repository found walking up from the document's folder (§10.1 starts from the opened folder). Tree marks and the change list use the repository of the opened folder as the main one.
+
+#### 10.7.2 v0.6.0 Branches and integration
+
+| Operation | git command |
+|---|---|
+| Branch list | `git for-each-ref --format=... refs/heads refs/remotes` (name, upstream, ahead and behind counts, time and subject of the last commit) |
+| Create | `git branch <name> [<start>]`. To create and switch at once, `git switch -c <name> [<start>]` |
+| Switch | `git switch <name>`. For a remote branch, `git switch -c <name> --track <remote>/<name>` (if a local branch of the same name exists, switch to it) |
+| Rename | `git branch -m <old> <new>` |
+| Delete | `git branch -d <name>`. If refused because it is not merged, confirm and then `-D` |
+| pull | `git pull --progress` (follows git's settings). See "pull method" below |
+| Merge | `git merge --no-edit <branch>` |
+| stash | `git stash push [-u] [-m <message>]` |
+| Stash list | `git stash list -z --format=...` |
+| Apply, pop, drop | `git stash apply <name>`, `git stash pop <name>`, `git stash drop <name>` |
+| Discard changes | `git restore -- <path>`. To discard staged changes too, `git restore --staged --worktree -- <path>`. Untracked files go to the recycle bin (06 §6.7) |
+| amend | `git commit --amend -F <temporary file> --cleanup=strip` |
+| Force push | `git push --force-with-lease --progress` |
+| Continue, abort, skip | Choose `git merge --continue` and so on by the current operation. A merge after resolving conflicts passes the contents confirmed in the commit document with `git commit -F` |
+| Commit contents | `git show --format=... --name-status -z <commit>`. File contents with `git cat-file --filters <commit>:<path>` |
+
+- **pull method**: If git has settings (`pull.rebase`, `pull.ff`), run `git pull` as is. If it has neither, try `git pull --ff-only`, and if it is refused because local and remote have diverged, ask "Merge", "Rebase", or "Cancel". The setting `git.pull_divergent` (`"ask"` by default, `"merge"`, `"rebase"`) decides without asking. If there is no upstream, refuse and let the user choose an upstream from the list of remote branches (`git branch --set-upstream-to`).
+- **When switching is refused**: If git refuses because local changes clash with the target, ask "Stash and switch" or "Cancel". After stashing, report "Left in the stash" after switching (it is not applied back automatically).
+- **amend**: Open the commit document with the HEAD message in it. If HEAD is already in the upstream, a confirmation box says that pushing will need force.
+- **Discarding changes**: Before discarding, copy the current file to the local history (ADR-0075). Discarding a single hunk uses the existing `diff.revert_hunk` of the Git diff view (an edit to the document, which undo reverts); no new command is added.
+
+#### 10.7.3 Conflict blocks (v0.6.0)
+
+- **Finding them**: When a document finishes loading, if the file is in conflict (`U`) in the Git status, look for `<<<<<<<`, `|||||||`, `=======`, and `>>>>>>>` at the start of lines (followed by a space or the end of the line), and treat each complete set as a block. The marker length follows `merge.conflictMarkerSize` (7 by default).
+- **Holding them**: A block holds the positions of its four marker lines (three when not diff3) and the line ranges of each side. Positions are mapped with the edit change sets (the mapping of 04 §1.3). If an edit breaks a marker line, that block is dropped. Search again on save and on a change of the Git status.
+- **Operations**: `conflict.take_*` is one edit that replaces the whole block (including the marker lines) with the lines of the chosen side. `take_both` puts the current side first, then the incoming side.
+- **Marking resolved**: `git add -- <path>`. If blocks remain in the document, confirm. For files where one side deleted them (status `DU`, `UD`, and so on), ask "Keep" (`git add`) or "Delete" (`git rm`).
+- **Per file**: `git checkout --ours -- <path>`, `git checkout --theirs -- <path>`. To compare, read `:2:<path>` and `:3:<path>` with `git cat-file --filters` into read-only documents.
+
+#### 10.7.4 v0.6.1 Viewing history
+
+| Operation | git command |
+|---|---|
+| History list | `git log --graph --date-order --format=<delimited format> -n 500 --skip=<n> [<range>]` (graph characters, hash, parents, author, time, subject, ref names) |
+| File history | `git log --follow --format=... -- <path>` |
+| Compare with a past version | Read `git cat-file --filters <commit>:<path>` into a read-only document and compare it with the current document in a diff view |
+| blame | `git blame --porcelain --contents - -- <path>` (the current text is passed on standard input) |
+| Switch to a past commit | `git switch --detach <commit>` |
+
+- **History list**: Read 500 entries at a time. When scrolled to the bottom, read the next 500 in the background. The graph uses the characters git prints (`*`, `|`, `/`, `\`) one column each, with a color per column.
+- **blame**: Because the text is passed in, lines not yet committed show as "Uncommitted". While editing, the previous result is mapped with change sets, and edited lines become "Uncommitted". It is computed again on save and 1 second after editing stops. Not available for documents over 2MB (same as ADR-0055).
+- **Detached HEAD**: A confirmation box says that HEAD will become detached. The status bar shows a short hash (as §2.8 does now).
+
+#### 10.7.5 v0.6.2 Managing repositories
+
+| Operation | git command |
+|---|---|
+| Tag list | `git for-each-ref --format=... refs/tags` |
+| Create a tag | `git tag <name> [<commit>]`. With a message, an annotated tag (`git tag -a <name> -F <temporary file>`). Signing follows `tag.gpgSign` |
+| Delete a tag | `git tag -d <name>`. From a remote, `git push <remote> --delete refs/tags/<name>` |
+| Push a tag | `git push <remote> refs/tags/<name>` |
+| Remote list | `git remote -v` |
+| Add, remove, rename, change URL | `git remote add`, `git remote remove`, `git remote rename`, `git remote set-url` |
+| Fetch from all remotes | `git fetch --all --progress` |
+| clone | `git clone --progress -- <URL> <folder>` |
+| init | `git init` |
+| Submodule status | The submodule field of the `git status` output (`S...`) |
+| Update submodules | `git submodule update --init --recursive --progress` |
+| Add a submodule | `git submodule add -- <URL> <path>` |
+
+- **Handling URLs**: A URL containing a password or token (`https://user:secret@...`) is refused when adding, and the credential mechanism (ADR-0071) is suggested. When shown, the part after the user name is masked.
+- **clone input**: A URL, or GitHub's short form `owner/repo` (made into `https://github.com/owner/repo.git`). The location is asked in the input box, and the default folder name comes from the URL. After clone, the folder is opened as the tree root and the trust confirmation screen is shown.
+- **Submodules**: The tree shows an `S` mark on submodule folders (plus `*` if there are changes inside). In the change list, a submodule row has kind `S`, and Enter opens the change list of that submodule. Staging and committing files inside a submodule are done in the submodule's repository (§10.7.1). Trust reuses the trust of the outer repository's folder (because it is inside).
+
+#### 10.7.6 v0.6.3 Rewriting history
+
+| Operation | git command |
+|---|---|
+| rebase | `git rebase <onto>` |
+| Interactive rebase | evoeditor makes the todo list (`git log --reverse --format=... <base>..HEAD`), the user edits it in a document, and then `git rebase -i <base>` runs with evoeditor itself in `GIT_SEQUENCE_EDITOR` (`--git-sequence-editor <edited list file>`) |
+| cherry-pick | `git cherry-pick <commit>` |
+| revert | `git revert --no-edit <commit>`. For a merge commit, `-m 1` (the first parent is the mainline) |
+| reset | `git reset --soft`, `--mixed`, `--hard <commit>` |
+| Undo the last commit | `git reset --soft HEAD~1` |
+
+- **Interactive rebase list**: One line is `pick <short hash> <subject>`. The words allowed are `pick`, `reword`, `edit`, `squash`, `fixup`, and `drop`. Reordering lines changes the order. Confirm with Ctrl+Enter or Ctrl+D (same as the commit document). evoeditor's own `--git-sequence-editor` entry only copies the given file over git's todo file and shows no screen (built like the `--git-credential` entry. ADR-0071).
+- **reword**: evoeditor changes `reword` in the todo list to `edit` before passing it, and when git stops there, opens a commit document with that commit's message. When confirmed, it amends and continues automatically.
+- **squash and fixup**: git's default message (for squash, both joined) is used as is (`GIT_EDITOR=:`). It can be fixed later with amend.
+- **Pushed commits**: When rebase, reset, or amend rewrites commits that are in the upstream, a confirmation box says that a force push will be needed.
+- **`reset --hard`**: Files with changes to be discarded are copied to the local history first (ADR-0075).
+
+#### 10.7.7 Tests
+
+- Use a repository in a temporary folder with a bare repository as the remote, and check the result of each operation by reading it back with `git` (no network). CI has git.
+- Create conflicts with each of merge, pull, applying a stash, rebase, cherry-pick, and revert, and run finding blocks, `conflict.take_*`, marking resolved, continue, and abort. Also test the diff3 style and a changed `merge.conflictMarkerSize`.
+- For finding conflict blocks, check with arbitrary text and edits that the mapped block positions equal the result of searching again (proptest).
+- With `FakeSpawner`, test the arguments and environment variables passed (`GIT_EDITOR=:`, `GIT_SEQUENCE_EDITOR`), how refusals are reported, and when confirmation boxes appear.
+- With unsaved documents present, test that operations rewriting the working tree ask, and that "Cancel" changes nothing.
+- Test that the original contents can be restored from what was copied to the local history before a discard.
+- Test reading blame and the history graph with sample git output (made in a temporary repository).
+
+#### 10.7.8 Additional everyday operations (addendum to ADR-0074)
+
+**Confirmed** (2026-12-20. The user decided to add them and confirmed the details).
+
+| Operation | git command | Version |
+|---|---|---|
+| Stage all | `git add -A` | v0.6.0 |
+| Unstage all | `git restore --staged -- .` (before the first commit, `git rm --cached -r -q -- .`) | v0.6.0 |
+| Remove untracked files at once | Read the list of targets with `git clean -n`, and show the count and the first few files in a confirmation box. When allowed, send each file to the recycle bin (git does not delete them). Ignored files (`-x`) and other repositories inside folders are not targets | v0.6.0 |
+| Add to `.gitignore` | Add one line at the end of `.gitignore` at the repository root. Choose the form from "This file" (`/path`), "Same extension" (`*.ext`), and "This folder" (`/path/`). If it is open, edit the document (undo reverts it); otherwise write it with the save procedure (04 §5.1). If the file is already tracked, also ask whether to stop tracking it with `git rm --cached` | v0.6.0 |
+| Merge method | `git merge --no-ff --no-edit <branch>`, `git merge --squash <branch>`. After squash, open a commit document filled with `.git/SQUASH_MSG` | v0.6.0 |
+| Delete a remote branch | `git push <remote> --delete <branch>` (shows a confirmation box) | v0.6.0 |
+| Compare ranges | `git diff --name-status -z <A>..<B>` (comparison from the fork point with `<A>...<B>` can also be chosen). The result has the same form as the commit contents tab; Enter on a file row opens a diff view of the two versions (both sides read-only) | v0.6.1 |
+| Filter the history | `git log --grep=<word> --author=<word> --regexp-ignore-case [-- <path>]`. Words are fixed strings, not regular expressions (`--fixed-strings`) | v0.6.1 |
+| Ignore whitespace | git is not used. Before comparing, the diff job normalizes whitespace differences in lines (trailing whitespace, the number of spaces, tabs vs. spaces). Display and taking changes use the original lines | v0.6.1 |
+| Line-level staging | Written the same way as hunk staging (§10.6): only the changes of the selected lines are applied to the index content | v0.6.1 |
+| prune | `git fetch --prune` (when the setting `git.fetch_prune` is true. Even when it is false, git does so if git's `fetch.prune` is true) | v0.6.2 |
+| Name and email | `git config [--global] user.name <name>`, `git config [--global] user.email <email>` | v0.6.2 |
+
+- **Unstage all**: Removes all staged changes from the index. The working tree contents do not change.
+- **clean**: For files in places that cannot use the recycle bin (06 §6.7), the confirmation box says so, and asks separately whether to delete them completely.
+- **Ignore whitespace**: `diff.toggle_ignore_whitespace` switches it per diff view. The default is the setting `diff.ignore_whitespace` (false by default). While ignoring, lines that differ only in whitespace are not shown as changes. While ignoring in a Git diff view, hunk and line staging are disabled and using them is reported (because whitespace differences that are not visible would be staged too).
+- **Line-level staging**: In a Git diff view (index vs. working tree), the targets are the aligned rows (rows of §2.6) touched by the selection. Only selected added lines are added, and only selected removed lines are removed. Removed lines that were not selected stay. If the selection does not touch any changed row, report it. In the diff view of HEAD vs. index, by the same rule, only the selected lines are returned to the HEAD contents (unstaging by line).
+- **Name and email**: Ask for the name and email in the input box, and choose "This repository only" or "All repositories (global)". When a commit is refused because the name or email is missing (§10.3), suggest this command.
+- **Tests**: Test stage all and unstage all (also before the first commit), that clean sends files to the recycle bin and keeps ignored files, the three forms of `.gitignore` and the case of stopping tracking, `--no-ff` and `--squash`, deleting a branch and prune with a bare remote, the two forms of range comparison, combinations of filters, comparison ignoring whitespace (proptest: text changed only in whitespace shows no changed rows), line-level staging (proptest: selecting all lines gives the same result as hunk staging, and selecting nothing leaves the index unchanged), and setting the name and email.
+
 ## 11. LSP (v0.5)
 
 **Confirmed** (ADR-0068, FR-402). The screens are in 05 §2.9. Communication with language servers is confined to the new crate evo-lsp (layer 3 in 02).
