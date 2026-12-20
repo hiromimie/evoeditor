@@ -335,3 +335,9 @@ fn service_checks_once_a_day_on_start_and_installs_the_checked_version() {
     assert_eq!(e.id, "notice-update-not-signed");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn embedded_public_key_is_valid() {
+    let key = PUBLIC_KEY.expect("公開鍵が埋め込まれている");
+    assert!(minisign_verify::PublicKey::from_base64(key).is_ok());
+}
