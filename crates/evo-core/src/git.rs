@@ -349,9 +349,11 @@ impl Core {
             d.git = None;
             return;
         }
+        // 印は前から並び、重ならないので、1つの窓口で写す (04 §1.3、ADR-0072)
+        let mut m = cs.mapper();
         for (r, _) in &mut g.marks {
-            let start = cs.map_pos(r.start, Assoc::Before);
-            let end = cs.map_pos(r.end, Assoc::Before).max(start);
+            let start = m.map(r.start, Assoc::Before);
+            let end = m.map(r.end, Assoc::Before).max(start);
             *r = start..end;
         }
         self.set_timer(TimerPurpose::GitMarks(doc), env.now + MARKS_DELAY);

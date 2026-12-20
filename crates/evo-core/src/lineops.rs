@@ -331,22 +331,20 @@ impl Core {
 /// 変更の後の選択 (範囲の始まりは前に、終わりは後ろに寄せる。カーソルだけなら後ろに)。
 pub(crate) fn map_selection(sel: &Selection, cs: &ChangeSet) -> Selection {
     use evo_text::Assoc;
+    // 範囲は前から並んでいるので、1つの窓口で前の端から写す (04 §1.3、ADR-0072)
+    let mut m = cs.mapper();
     Selection::new(
         sel.ranges()
             .iter()
             .map(|r| {
                 if r.is_empty() {
-                    Range::point(cs.map_pos(r.head, Assoc::After))
+                    Range::point(m.map(r.head, Assoc::After))
                 } else if r.anchor <= r.head {
-                    Range::new(
-                        cs.map_pos(r.anchor, Assoc::Before),
-                        cs.map_pos(r.head, Assoc::After),
-                    )
+                    let a = m.map(r.anchor, Assoc::Before);
+                    Range::new(a, m.map(r.head, Assoc::After))
                 } else {
-                    Range::new(
-                        cs.map_pos(r.anchor, Assoc::After),
-                        cs.map_pos(r.head, Assoc::Before),
-                    )
+                    let h = m.map(r.head, Assoc::Before);
+                    Range::new(m.map(r.anchor, Assoc::After), h)
                 }
             })
             .collect(),
