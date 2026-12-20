@@ -570,7 +570,7 @@ v0.2 は文脈を2つ足す (**確定**。ADR-0053)。`palette` はパレット�
 
 v0.3 は文脈を1つ足す (**確定**。ADR-0054)。`tree` はファイルツリーにフォーカスがあるとき。
 
-**提案** (v0.5.1、ADR-0072)。エディタにフォーカスがあるとき、文脈は優先の順に並べて解決する。補完とホバーの一覧 (v0.5)、差分のビュー (`diff`)、結果のタブ (`results`)、Git の変更の一覧かコミットの文書 (`changes`、`commit`)、`editor` の順で、先に割り当てが見つかったものを使う。ツリー (`tree`) は `tree` の後に、Ctrl、Alt、ファンクションキーの組だけ `editor` を見る。この順番は Core の1つの関数で決め、文脈を足すときはそこだけを直す。
+**確定** (v0.5.1、ADR-0072)。エディタにフォーカスがあるとき、文脈は優先の順に並べて解決する。補完とホバーの一覧 (v0.5)、差分のビュー (`diff`)、結果のタブ (`results`)、Git の変更の一覧かコミットの文書 (`changes`、`commit`)、`editor` の順で、先に割り当てが見つかったものを使う。ツリー (`tree`) は `tree` の後に、Ctrl、Alt、ファンクションキーの組だけ `editor` を見る。この順番は Core の1つの関数で決め、文脈を足すときはそこだけを直す。
 
 v0.4 は文脈を3つ足す (**確定**、2026-12-18 にユーザーが確認。v0.4 の実装で決めた)。`results` はプロジェクト全体の検索の結果のタブ、`changes` は Git の変更の一覧のタブ、`commit` は Git のコミットのメッセージの文書。どれも `editor` の中の文脈で、割り当てがなければ `editor` の割り当てで解決する。v0.4.8 で `results` に R (`search.replace_in_project`)、Space (`search.toggle_replace_line`)、Ctrl+Enter (`search.replace_in_project_apply`) を足す (ADR-0065)。v0.4.9 で `results` と `commit` の Ctrl+D にも確定を割り当てる (Ctrl+Enter が届かない端末のため。ADR-0066)。 v0.4.10 で、フォルダ単位の一括変換の一覧 (`file.convert_folder`) も `results` の文脈で開き、Space・Ctrl+Enter・Ctrl+D・Esc を置換と同じ意味で使う (ADR-0067)。
 
