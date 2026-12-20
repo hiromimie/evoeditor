@@ -124,38 +124,322 @@ enum Scope {
     Workspace(bool),
 }
 
-/// ワークスペースの設定で、信頼しなくても使える節 (06 §6.5)。
-const WORKSPACE_SECTIONS: &[&str] = &["editor", "display"];
-/// ワークスペースの設定で、信頼が要る節 (外部のコマンドを動かす。NFR-302)。
-const TRUST_SECTIONS: &[&str] = &["lsp", "git"];
-/// ユーザーの設定にだけ書けるキー (外部のコマンドを指す。リポジトリから動かさせない。
-/// v0.5。ADR-0068、ADR-0069)。`*` は言語の名前。
-const USER_ONLY_KEYS: &[&str] = &[
-    "git.path",
-    "lsp.*.command",
-    "lsp.*.args",
-    "lsp.*.enabled",
-    "update.*",
+/// キーを書ける場所 (06 §6.4、§6.5。ADR-0072)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// ユーザーの設定と、信頼していないワークスペースの設定にも書ける (`editor`、`display`)
+    Workspace,
+    /// ワークスペースの設定には、信頼したときだけ書ける (外部のコマンドを動かす節。NFR-302)
+    Trusted,
+    /// ユーザーの設定にだけ書ける。ワークスペースでは節ごと受けない
+    User,
+    /// ユーザーの設定にだけ書ける。信頼が要る節の中でも、ワークスペースでは受けない (外部の
+    /// コマンドを指す。リポジトリから動かさせない。v0.5。ADR-0068、ADR-0069)
+    UserOnly,
+}
+
+/// 設定の1つのキー (06 §6.4。ADR-0072)。読み方、書ける場所、言語ごとの表に書けるかを
+/// ここだけで決める。
+struct KeyDef {
+    key: &'static str,
+    place: Place,
+    /// `[language.<名前>]` に書けるか (06 §6.5)
+    per_language: bool,
+    /// 値を読んで当てる。値の形が不正なら偽 (既定の値のまま)
+    set: fn(&mut Settings, &Toml) -> bool,
+}
+
+/// 真偽のキー。
+macro_rules! flag {
+    ($f:ident) => {
+        |s: &mut Settings, v: &Toml| v.as_bool().map(|b| s.$f = b).is_some()
+    };
+}
+
+/// 整数のキー。`$ok` は受ける値の範囲。
+macro_rules! number {
+    ($f:ident, $ty:ty, $ok:pat) => {
+        |s: &mut Settings, v: &Toml| match int(v) {
+            Some(n @ $ok) => {
+                s.$f = n as $ty;
+                true
+            }
+            _ => false,
+        }
+    };
+}
+
+/// 大きさのキー (`"64MB"` か整数)。`$ok` は受けるバイト数の範囲。
+macro_rules! bytes {
+    ($f:ident, $ok:pat) => {
+        |s: &mut Settings, v: &Toml| match size(v) {
+            Some(n @ $ok) => {
+                s.$f = n;
+                true
+            }
+            _ => false,
+        }
+    };
+}
+
+/// 文字列の列のキー。
+macro_rules! strings {
+    ($f:ident) => {
+        |s: &mut Settings, v: &Toml| match v.as_array() {
+            Some(a) if a.iter().all(|x| x.is_str()) => {
+                s.$f = a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect();
+                true
+            }
+            _ => false,
+        }
+    };
+}
+
+const fn def(
+    key: &'static str,
+    place: Place,
+    per_language: bool,
+    set: fn(&mut Settings, &Toml) -> bool,
+) -> KeyDef {
+    KeyDef {
+        key,
+        place,
+        per_language,
+        set,
+    }
+}
+
+/// 設定のキーの表 (06 §6.4)。`[lsp.<言語>]` の中は [`LSP_KEYS`]。
+const KEYS: &[KeyDef] = &[
+    def("editor.eol_default", Place::Workspace, true, |s, v| {
+        match v.as_str().map(str::to_ascii_lowercase).as_deref() {
+            Some("crlf") => s.eol_default = Eol::CrLf,
+            Some("lf") => s.eol_default = Eol::Lf,
+            Some("cr") => s.eol_default = Eol::Cr,
+            _ => return false,
+        }
+        true
+    }),
+    def(
+        "editor.tab_width",
+        Place::Workspace,
+        true,
+        number!(tab_width, u32, 1..=16),
+    ),
+    def(
+        "editor.insert_spaces",
+        Place::Workspace,
+        true,
+        flag!(insert_spaces),
+    ),
+    def(
+        "display.ambiguous_width",
+        Place::Workspace,
+        false,
+        |s, v| {
+            match v.as_str() {
+                Some("narrow") => s.ambiguous_width = AmbiguousWidth::Narrow,
+                Some("wide") => s.ambiguous_width = AmbiguousWidth::Wide,
+                _ => return false,
+            }
+            true
+        },
+    ),
+    def(
+        "display.show_bidi_controls",
+        Place::Workspace,
+        false,
+        flag!(show_bidi_controls),
+    ),
+    def(
+        "display.show_zero_width",
+        Place::Workspace,
+        false,
+        flag!(show_zero_width),
+    ),
+    def("display.wrap", Place::Workspace, true, flag!(wrap)),
+    def("display.kinsoku", Place::Workspace, true, flag!(kinsoku)),
+    def(
+        "display.show_whitespace",
+        Place::Workspace,
+        true,
+        flag!(show_whitespace),
+    ),
+    def(
+        "display.show_unencodable",
+        Place::Workspace,
+        false,
+        flag!(show_unencodable),
+    ),
+    def("display.theme", Place::Workspace, false, |s, v| {
+        match v.as_str() {
+            Some(name) if is_theme_name(name) => {
+                s.theme = name.to_owned();
+                true
+            }
+            _ => false,
+        }
+    }),
+    def("files.auto_reload", Place::User, false, flag!(auto_reload)),
+    def(
+        "session.restore",
+        Place::User,
+        false,
+        flag!(session_restore),
+    ),
+    def(
+        "history.enabled",
+        Place::User,
+        false,
+        flag!(history_enabled),
+    ),
+    def(
+        "history.max_versions",
+        Place::User,
+        false,
+        |s, v| match int(v) {
+            Some(n @ 1..) => {
+                s.history_max_versions = n.min(1000) as u32;
+                true
+            }
+            _ => false,
+        },
+    ),
+    def(
+        "history.max_total",
+        Place::User,
+        false,
+        bytes!(history_max_total, 1..),
+    ),
+    def(
+        "undo.max_entries",
+        Place::User,
+        false,
+        number!(undo_max_entries, usize, 1..),
+    ),
+    def(
+        "undo.max_bytes",
+        Place::User,
+        false,
+        bytes!(undo_max_bytes, 1..),
+    ),
+    def(
+        "swap.delay_ms",
+        Place::User,
+        false,
+        number!(swap_delay_ms, u64, 100..),
+    ),
+    def("swap.exclude", Place::User, false, strings!(swap_exclude)),
+    def(
+        "swap.expire_days",
+        Place::User,
+        false,
+        number!(swap_expire_days, u64, 1..),
+    ),
+    def(
+        "swap.large_interval_s",
+        Place::User,
+        false,
+        number!(swap_large_interval_s, u64, 1..),
+    ),
+    def(
+        "cache.layout_screens",
+        Place::User,
+        false,
+        number!(cache_layout_screens, u32, 1..=64),
+    ),
+    def(
+        "cache.regex_bytes",
+        Place::User,
+        false,
+        bytes!(cache_regex_bytes, 1024..),
+    ),
+    def("syntax.enabled", Place::User, false, flag!(syntax_enabled)),
+    def(
+        "tree.width",
+        Place::User,
+        false,
+        number!(tree_width, u32, 10..=200),
+    ),
+    def(
+        "tree.show_ignored",
+        Place::User,
+        false,
+        flag!(tree_show_ignored),
+    ),
+    def("tree.exclude", Place::User, false, strings!(tree_exclude)),
+    def("git.path", Place::UserOnly, false, |s, v| {
+        v.as_str().map(|p| s.git_path = p.to_string()).is_some()
+    }),
+    def(
+        "lsp.auto_completion",
+        Place::Trusted,
+        false,
+        flag!(lsp_auto_completion),
+    ),
+    def(
+        "update.check_on_start",
+        Place::UserOnly,
+        false,
+        flag!(update_check_on_start),
+    ),
+    def("ui.language", Place::User, false, |s, v| {
+        match v.as_str() {
+            Some("auto") => s.ui_language = UiLanguage::Auto,
+            Some("ja") => s.ui_language = UiLanguage::Ja,
+            Some("en") => s.ui_language = UiLanguage::En,
+            _ => return false,
+        }
+        true
+    }),
 ];
+
+/// `[lsp.<言語>]` の中のキーと、書ける場所 (04 §11.1)。
+const LSP_KEYS: &[(&str, Place)] = &[
+    ("command", Place::UserOnly),
+    ("args", Place::UserOnly),
+    ("enabled", Place::UserOnly),
+    ("initialization_options", Place::Trusted),
+];
+
+fn key_def(key: &str) -> Option<&'static KeyDef> {
+    KEYS.iter().find(|d| d.key == key)
+}
+
+/// 外部のコマンドを動かす節。ワークスペースの設定では、信頼したときだけ読む (NFR-302)。
+const COMMAND_SECTIONS: &[&str] = &["lsp", "git"];
+
+/// 節 (`editor` など) をワークスペースの設定に書ける場所 (06 §6.5)。
+fn section_place(section: &str) -> Place {
+    if KEYS
+        .iter()
+        .any(|d| d.place == Place::Workspace && d.key.split('.').next() == Some(section))
+    {
+        Place::Workspace
+    } else if COMMAND_SECTIONS.contains(&section) {
+        Place::Trusted
+    } else {
+        Place::User
+    }
+}
 
 /// `key` がユーザーの設定にだけ書けるキーか。
 fn user_only(key: &str) -> bool {
-    USER_ONLY_KEYS.iter().any(|pat| {
-        let mut p = pat.split('.');
-        let mut k = key.split('.');
-        loop {
-            match (p.next(), k.next()) {
-                (None, None) => return true,
-                (Some("*"), Some(_)) => {
-                    if p.clone().next().is_none() {
-                        return true;
-                    }
-                }
-                (Some(a), Some(b)) if a == b => {}
-                _ => return false,
-            }
-        }
-    })
+    if let Some(d) = key_def(key) {
+        return d.place == Place::UserOnly;
+    }
+    let parts: Vec<&str> = key.split('.').collect();
+    match parts[..] {
+        ["lsp", _, k] => LSP_KEYS
+            .iter()
+            .any(|(name, p)| *name == k && *p == Place::UserOnly),
+        // 更新の節は、知らないキーも外から変えさせない
+        ["update", _] => true,
+        _ => false,
+    }
 }
 
 /// 設定を `base` に重ねる。
@@ -173,12 +457,13 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
         }
     };
     for (k, v) in &table {
+        let place = section_place(k);
         if let Scope::Workspace(trusted) = scope
             && !matches!(k.as_str(), "version" | "pro" | "language")
-            && !WORKSPACE_SECTIONS.contains(&k.as_str())
-            && !(trusted && TRUST_SECTIONS.contains(&k.as_str()))
+            && place != Place::Workspace
+            && !(trusted && place == Place::Trusted)
         {
-            if TRUST_SECTIONS.contains(&k.as_str()) && !trusted {
+            if place == Place::Trusted && !trusted {
                 warnings.push(Message::new("config-workspace-untrusted").arg("key", k.as_str()));
             } else {
                 warnings.push(Message::new("config-workspace-key").arg("key", k.as_str()));
@@ -233,152 +518,12 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
     (s, warnings)
 }
 
-/// 1つのキーを当てる。知らないキーなら偽。
+/// 1つのキーを当てる。知らないキーなら偽。値の形が不正なら警告する。
 fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
-    let mut bad = false;
-    match key {
-        "editor.eol_default" => match v.as_str().map(str::to_ascii_lowercase).as_deref() {
-            Some("crlf") => s.eol_default = Eol::CrLf,
-            Some("lf") => s.eol_default = Eol::Lf,
-            Some("cr") => s.eol_default = Eol::Cr,
-            _ => bad = true,
-        },
-        "editor.tab_width" => match int(v) {
-            Some(n @ 1..=16) => s.tab_width = n as u32,
-            _ => bad = true,
-        },
-        "editor.insert_spaces" => match v.as_bool() {
-            Some(b) => s.insert_spaces = b,
-            None => bad = true,
-        },
-        "display.ambiguous_width" => match v.as_str() {
-            Some("narrow") => s.ambiguous_width = AmbiguousWidth::Narrow,
-            Some("wide") => s.ambiguous_width = AmbiguousWidth::Wide,
-            _ => bad = true,
-        },
-        "display.show_bidi_controls" => match v.as_bool() {
-            Some(b) => s.show_bidi_controls = b,
-            None => bad = true,
-        },
-        "display.show_zero_width" => match v.as_bool() {
-            Some(b) => s.show_zero_width = b,
-            None => bad = true,
-        },
-        "display.wrap" => match v.as_bool() {
-            Some(b) => s.wrap = b,
-            None => bad = true,
-        },
-        "display.kinsoku" => match v.as_bool() {
-            Some(b) => s.kinsoku = b,
-            None => bad = true,
-        },
-        "display.show_whitespace" => match v.as_bool() {
-            Some(b) => s.show_whitespace = b,
-            None => bad = true,
-        },
-        "files.auto_reload" => match v.as_bool() {
-            Some(b) => s.auto_reload = b,
-            None => bad = true,
-        },
-        "display.show_unencodable" => match v.as_bool() {
-            Some(b) => s.show_unencodable = b,
-            None => bad = true,
-        },
-        "session.restore" => match v.as_bool() {
-            Some(b) => s.session_restore = b,
-            None => bad = true,
-        },
-        "history.enabled" => match v.as_bool() {
-            Some(b) => s.history_enabled = b,
-            None => bad = true,
-        },
-        "history.max_versions" => match int(v) {
-            Some(n) if n >= 1 => s.history_max_versions = n.min(1000) as u32,
-            _ => bad = true,
-        },
-        "history.max_total" => match size(v) {
-            Some(n) if n > 0 => s.history_max_total = n,
-            _ => bad = true,
-        },
-        "undo.max_entries" => match int(v) {
-            Some(n) if n >= 1 => s.undo_max_entries = n as usize,
-            _ => bad = true,
-        },
-        "undo.max_bytes" => match size(v) {
-            Some(n) if n > 0 => s.undo_max_bytes = n,
-            _ => bad = true,
-        },
-        "swap.delay_ms" => match int(v) {
-            Some(n) if n >= 100 => s.swap_delay_ms = n as u64,
-            _ => bad = true,
-        },
-        "swap.exclude" => match v.as_array() {
-            Some(a) if a.iter().all(|x| x.is_str()) => {
-                s.swap_exclude = a
-                    .iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect();
-            }
-            _ => bad = true,
-        },
-        "swap.expire_days" => match int(v) {
-            Some(n) if n >= 1 => s.swap_expire_days = n as u64,
-            _ => bad = true,
-        },
-        "swap.large_interval_s" => match int(v) {
-            Some(n) if n >= 1 => s.swap_large_interval_s = n as u64,
-            _ => bad = true,
-        },
-        "cache.layout_screens" => match int(v) {
-            Some(n @ 1..=64) => s.cache_layout_screens = n as u32,
-            _ => bad = true,
-        },
-        "cache.regex_bytes" => match size(v) {
-            Some(n) if n >= 1024 => s.cache_regex_bytes = n,
-            _ => bad = true,
-        },
-        "display.theme" => match v.as_str() {
-            Some(name) if is_theme_name(name) => s.theme = name.to_owned(),
-            _ => bad = true,
-        },
-        "syntax.enabled" => match v.as_bool() {
-            Some(b) => s.syntax_enabled = b,
-            None => bad = true,
-        },
-        "tree.width" => match int(v) {
-            Some(n @ 10..=200) => s.tree_width = n as u32,
-            _ => bad = true,
-        },
-        "tree.show_ignored" => match v.as_bool() {
-            Some(b) => s.tree_show_ignored = b,
-            None => bad = true,
-        },
-        "tree.exclude" => match v.as_array() {
-            Some(a) if a.iter().all(|x| x.is_str()) => {
-                s.tree_exclude = a
-                    .iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect();
-            }
-            _ => bad = true,
-        },
-        "git.path" => match v.as_str() {
-            Some(p) => s.git_path = p.to_string(),
-            None => bad = true,
-        },
-        "update.check_on_start" => match v.as_bool() {
-            Some(b) => s.update_check_on_start = b,
-            None => bad = true,
-        },
-        "ui.language" => match v.as_str() {
-            Some("auto") => s.ui_language = UiLanguage::Auto,
-            Some("ja") => s.ui_language = UiLanguage::Ja,
-            Some("en") => s.ui_language = UiLanguage::En,
-            _ => bad = true,
-        },
-        _ => return false,
-    }
-    if bad {
+    let Some(d) = key_def(key) else {
+        return false;
+    };
+    if !(d.set)(s, v) {
         w.push(warn_bad(key));
     }
     true
@@ -388,11 +533,8 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
 fn parse_lsp(s: &mut Settings, t: &Table, scope: Scope, w: &mut Vec<Message>) {
     for (k, v) in t {
         let key = format!("lsp.{k}");
-        if k == "auto_completion" {
-            match v.as_bool() {
-                Some(b) => s.lsp_auto_completion = b,
-                None => w.push(warn_bad(&key)),
-            }
+        if key_def(&key).is_some() {
+            apply(s, &key, v, w);
             continue;
         }
         if evo_core::language::by_id(k).is_none() {
@@ -478,15 +620,8 @@ fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSett
             // 同じ検査をするため、既定の設定に一度当ててから取り出す
             let mut tmp = Settings::default();
             let mut tw = Vec::new();
-            let known = matches!(
-                key.as_str(),
-                "editor.eol_default"
-                    | "editor.tab_width"
-                    | "editor.insert_spaces"
-                    | "display.wrap"
-                    | "display.kinsoku"
-                    | "display.show_whitespace"
-            ) && apply(&mut tmp, &key, v, &mut tw);
+            let known =
+                key_def(&key).is_some_and(|d| d.per_language) && apply(&mut tmp, &key, v, &mut tw);
             if !known {
                 w.push(warn_unknown(&full));
                 continue;
@@ -829,6 +964,40 @@ pub fn load_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 表のキーは、06 §6.4 の表と設定の雛形にすべて書いてある (ADR-0072)。
+    #[test]
+    fn key_table_matches_docs_and_template() {
+        let docs = include_str!("../../../docs/06-platform.md");
+        let mut section = "";
+        let template: Vec<String> = CONFIG_TEMPLATE
+            .lines()
+            .filter_map(|l| {
+                if let Some(name) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                    section = name;
+                    return None;
+                }
+                let k = l.strip_prefix("# ")?.split([' ', '=']).next()?;
+                Some(format!("{section}.{k}"))
+            })
+            .collect();
+        for d in KEYS {
+            assert!(
+                docs.contains(&format!("| `{}` |", d.key)),
+                "06 §6.4 にない: {}",
+                d.key
+            );
+            if !d.key.starts_with("lsp.") {
+                assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
+            }
+        }
+        // 言語ごとの表に書けるキーは6つ (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 6);
+        // 同じキーを2度書かない
+        for (i, d) in KEYS.iter().enumerate() {
+            assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);
+        }
+    }
 
     #[test]
     fn template_is_default() {
