@@ -1041,6 +1041,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
   - v0.6.1: comparing the list of changed files between branches or commits, filtering the history (message, author, path), ignoring whitespace differences in diff views, line-level staging (some lines inside a hunk).
   - v0.6.2: cleaning up remote branches that disappeared on fetch (prune), setting the name and email (`user.name`, `user.email`).
   - Line-level staging is put in v0.6.1 so that how selected lines are handled in diff views is decided together with the ignore-whitespace display.
+- **Addendum** (2026-12-20): The user checked it on real hardware and decided to release v0.6.0 (the v0.6.0 scope of ADR-0074, ADR-0077 and ADR-0078). v0.6.1 to v0.6.3 follow.
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
