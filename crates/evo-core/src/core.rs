@@ -656,6 +656,37 @@ impl Core {
         r
     }
 
+    /// キーを解決する文脈を、優先の順に返す (05 §3.5、ADR-0072)。文脈を足すときはここだけを直す。
+    fn key_contexts(&self, ctx: Context, k: &evo_ui::KeyEvent) -> Vec<Context> {
+        let mut out = Vec::with_capacity(5);
+        match ctx {
+            Context::Editor => {
+                // 補完の一覧とホバー (v0.5。05 §2.9)
+                out.extend(self.popup_context());
+                // 差分のビュー (05 §3.5)
+                if self.cur_doc().is_diff() {
+                    out.push(Context::Diff);
+                }
+                // 結果のタブ (04 §7.2)
+                if self.cur_doc().is_results() {
+                    out.push(Context::Results);
+                }
+                // Git の変更の一覧とコミットの文書 (05 §2.8)
+                out.extend(self.git_context());
+                out.push(Context::Editor);
+            }
+            Context::Tree => {
+                out.push(Context::Tree);
+                // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
+                if k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_)) {
+                    out.push(Context::Editor);
+                }
+            }
+            other => out.push(other),
+        }
+        out
+    }
+
     fn handle_ui(&mut self, e: Event, env: &Env<'_>) {
         match e {
             Event::Key(mut k) => {
@@ -668,39 +699,10 @@ impl Core {
                     k.code = evo_ui::KeyCode::Char(' ');
                 }
                 let chord = KeyChord::from_event(&k);
-                // 差分のビューでは、文脈 diff の割り当てを先に見る (05 §3.5)
-                let in_diff = ctx == Context::Editor && self.cur_doc().is_diff();
-                // 結果のタブでは、文脈 results の割り当てを先に見る (04 §7.2)
-                let in_results = ctx == Context::Editor && self.cur_doc().is_results();
-                // Git の変更の一覧とコミットの文書の文脈 (05 §2.8)
-                let git_ctx = (ctx == Context::Editor)
-                    .then(|| self.git_context())
-                    .flatten();
-                // 補完の一覧とホバーの文脈 (v0.5。05 §2.9)
-                let popup_ctx = (ctx == Context::Editor)
-                    .then(|| self.popup_context())
-                    .flatten();
-                // ツリーでは、割り当てのない Ctrl、Alt、ファンクションキーを editor で解決する
-                let global = k.mods.ctrl || k.mods.alt || matches!(k.code, evo_ui::KeyCode::F(_));
-                let bound = popup_ctx
-                    .and_then(|p| self.keymap.resolve(p, &chord).cloned())
-                    .or_else(|| {
-                        in_diff
-                            .then(|| self.keymap.resolve(Context::Diff, &chord).cloned())
-                            .flatten()
-                    })
-                    .or_else(|| {
-                        in_results
-                            .then(|| self.keymap.resolve(Context::Results, &chord).cloned())
-                            .flatten()
-                    })
-                    .or_else(|| git_ctx.and_then(|g| self.keymap.resolve(g, &chord).cloned()))
-                    .or_else(|| self.keymap.resolve(ctx, &chord).cloned())
-                    .or_else(|| {
-                        (ctx == Context::Tree && global)
-                            .then(|| self.keymap.resolve(Context::Editor, &chord).cloned())
-                            .flatten()
-                    });
+                let bound = self
+                    .key_contexts(ctx, &k)
+                    .into_iter()
+                    .find_map(|c| self.keymap.resolve(c, &chord).cloned());
                 if let Some(b) = bound {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
