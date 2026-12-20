@@ -1,0 +1,303 @@
+# 08. Roadmap
+
+[English](08-roadmap.md) | [日本語](../08-roadmap.md)
+
+> This is an English translation of the Japanese document [../08-roadmap.md](../08-roadmap.md). If the two differ, the Japanese version is correct (ADR-0073).
+
+This document summarizes what each version reaches and the open questions to decide before it. Development is done by one person, so there are no dates; progress is judged by the "exit criteria" of each stage.
+
+The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. The split between v0.4 and v0.5 was confirmed in ADR-0056. The split and order of the other stages are **Proposed**.
+
+## 1. Overall flow
+
+| Stage | Content | Exit criteria | Status |
+|---|---|---|---|
+| M0 Preparation | First drafts of the specifications, the base of the repository and CI | §2 | Proposed |
+| M1 Prototype | Build a minimal core and boundary, and draw the same view model in the TUI and a throwaway GUI | §3 | Proposed |
+| M2 v0.1 features | Implement the requirements of ADR-0020 | §4 | Proposed |
+| M3 v0.1 finishing | Safety and speed checks, pre-publication checks, the first release | §5 | Proposed |
+| v0.2 | Layout of the editing screen (ADR-0052) | §6 | Confirmed |
+| v0.3 | Syntax highlighting, file tree, Linux (ADR-0054) | §6 | Confirmed |
+| v0.4 | Workspace settings and trust, delete and move in the tree, project-wide search, editing in the diff view, local Git operations (ADR-0056) | §6 | Confirmed |
+| v0.4.1 | Internal rework as the base for v0.5. No change in behavior (ADR-0057) | §6.6.1 | Confirmed |
+| v0.5 | LSP, sign-in to GitHub, push and fetch, multiple cursors (ADR-0056) | §6 | Confirmed |
+| First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
+
+## 2. M0 Preparation
+
+- Complete the first drafts of specifications 01 to 09 (ADR-0017).
+- OQ-01, 03, 09 and 12, the open questions to decide before implementing v0.1, have been decided (ADR-0019, 0026 to 0028). For OQ-11 (whether to allow editing while a large file is loading), after measurement we decided that v0.1 stays read-only (ADR-0046, ADR-0051).
+- Create the Cargo workspace and place empty skeletons of the first seven crates (evo-text, evo-ui, evo-core, evo-app, evo-tui, evo-platform, evo-testkit) and bins/evoeditor (02 §1, ADR-0035). Keep the rule of confining crossterm and windows-sys to evo-platform from day one. evo-app is a separate crate from M1 (ADR-0045).
+- Version numbers are kept in step across the workspace crates (ADR-0037). Until v0.1 is published, commit directly to main, and at milestone boundaries add unpublished marker tags `v0.1.0-alpha.N` (ADR-0047).
+- Pin the Rust toolchain to 1.97 with `rust-toolchain.toml`. The MSRV is 1.88 or later (required by encoding_rs and proptest. ADR-0046). From v0.3, 1.91 or later (ADR-0054). From v0.4, 1.95 or later (ADR-0056).
+- Set up the local working environment: create `tmp\` at the same level as the project, and point the build output and working data there with `.cargo\config.toml` outside the repository. Keep only the minimum files and a minimal `.gitignore` in the repository (ADR-0042).
+- Build the base of CI. The items follow 09 §4 (ADR-0046). Add BSL-1.0 (xxhash-rust) to the allow list in deny.toml (07 §3).
+
+**Exit criteria**: The open questions above are decided, and the empty workspace passes CI.
+
+## 3. M1 Prototype
+
+Check whether the boundary is sufficient, following the steps in 02 §7.
+
+0. First, check on a real machine whether crossterm can receive bracketed paste in Windows Terminal. If it cannot, evo-platform gets its own implementation that interprets VT input with `ENABLE_VIRTUAL_TERMINAL_INPUT` (06 §4.2, ADR-0034).
+1. Build minimal versions of evo-text, evo-ui and evo-core, and a headless frontend (evo-testkit).
+2. Draw the view model with evo-tui.
+3. Place a throwaway GUI prototype (GPUI) outside the public workspace, and draw the same view model (ADR-0045). Check Windows IME, accessibility and stability (OQ-05). Depending on the result, switch to iced (ADR-0010). **This step is done after v0.1, before starting the paid version (§7)** (ADR-0048).
+4. Fix what was missing at the boundary, and decide the first version of the boundary types (split into major and minor. ADR-0037). Keep it at 0.x until the GUI prototype; make it 1.0 after the GUI prototype (ADR-0048).
+5. Measure speed and memory, and review the provisional targets. The targets are NFR-201 to 205 (ADR-0026), the NFR-205 limits (10 MB per file, 100,000 bytes per line. ADR-0033), and the NFR-204 memory (20 MB with an empty document; right after opening, about 1.5 times the UTF-8 size plus 20 MB. The estimate while editing is text × 1.5 + 20 MB + undo limit + cache limits. Review the limits with each version. ADR-0039, ADR-0044). Also measure "a 100 MB file on one line" (09 §5). The reviewed values are added to ADR-0026 and others before M2.
+6. Measure editing while a large file is loading and decide OQ-11 (v0.1 is read-only. ADR-0046). Check on a real machine whether the menu can be opened with the Alt key alone (05 §3.3).
+
+**Exit criteria**: The TUI handles Japanese input and display through the view model (the GUI prototype and OQ-05 come after v0.1. ADR-0048). Editing while a large file is loading (OQ-11) has been measured and decided. Whether the menu can be opened with the Alt key alone has been checked on a real machine (05 §3.3). The paste input method (ADR-0034) and the review of the speed and memory targets are done. The GUI prototype code is not brought into evoeditor-pro.
+
+## 4. M2 v0.1 features
+
+Implement the requirements of ADR-0020 in the order below. Each item is the base for the later ones.
+
+| Order | Content | Requirement |
+|---|---|---|
+| 1 | Holding text, editing, selection. The types for change-set origins and semantic queries (ADR-0043) | The editing part of FR-101 (04 §1 to §3) |
+| 2 | Undo / redo (linear history, count and byte limits. Even beyond the limits, the last one is kept. ADR-0044) | FR-102, NFR-206, ADR-0023 |
+| 3 | Character width and display (graphemes, ambiguous width) | FR-303 |
+| 4 | Locations (the settings location next to the executable and the per-PC location), creating folders when missing, behavior in places that cannot be written to. The base for where save-in-progress markers and swap files go | NFR-503, 504, 06 §6.1, ADR-0038, ADR-0041 |
+| 5 | Loading and encodings (loading in chunks, detection, round-trip check) | FR-301, 302, NFR-107, 04 §4, ADR-0032 |
+| 6 | Saving (atomic save, the direct-write procedure and the "saving" marker, refusing characters that cannot be represented in the encoding, one save job per document, writing the version without asking) | The saving part of FR-101, NFR-101 to 104, 04 §5, 06 §3.3, ADR-0029 |
+| 7 | Detecting external changes (comparison values including the file ID, checking just before replacing, taking values again after saving) | NFR-106, ADR-0029 |
+| 8 | Swap and recovery (writing from a handed-over clone, confidentiality, conditions and order of deletion, per-process names and double starts, recovery of leftover `.tmp` and `.bak`) | NFR-105, 108, 04 §5.5, §6, ADR-0030, ADR-0044 |
+| 9 | diff (show two files, or a buffer and its saved content, line by line in a read-only temporary view. imara-diff, `DiffLine`. Built before search and replace. ADR-0046) | The line-level part of FR-502, 04 §7.1, 05 §5.2 |
+| 10 | Search and replace, regular expressions (line-ending rules, multiple lines, converting line endings in replacements, replace all as one undo. ADR-0046) | FR-201, 202, NFR-303, 04 §7 |
+| 11 | IME (met by the terminal's display) | FR-304, 06 §4.2 |
+| 12 | Output to the terminal (once per frame, minimal SGR, synchronized output) and checking control characters before output | NFR-306, 06 §4.4, ADR-0031, ADR-0040 |
+| 13 | Settings file (TOML, version number, warnings for unknown keys, atomic writes. Keys and defaults are in 06 §6.4) | NFR-501, 502, ADR-0036, ADR-0046 |
+| 14 | Key bindings (default bindings and changes in `keymap.toml`), menus, F1 help | 05 §3, §7.1.1, ADR-0036, ADR-0046 |
+| 15 | Startup and opening (startup order, command line, paths that do not exist, folders and missing permissions) | 04 §8, ADR-0036, ADR-0046 |
+| 16 | Exit confirmation (save / don't save / cancel. If saving fails, do not exit) | ADR-0036 |
+| 17 | UI language (Japanese and English. Chosen from the OS language and changeable in the settings. Strings are in `locales\*.ftl`, and CI checks that the keys match) | ADR-0012, ADR-0036, ADR-0046 |
+| 18 | Logging (only with `--log`, written to the per-PC location. Text and tokens are not written) | ADR-0036 |
+
+**Exit criteria**: All the requirements above are implemented and confirmed by evo-testkit tests.
+
+## 5. M3 v0.1 finishing
+
+- Safety tests: behavior when the editor crashes in the middle of saving, when the disk is full, when the file is read-only, and on network drives (defined in 09).
+- Run fuzzing of encoding round trips and editing operations (defined in 09).
+- Check the speed targets (ADR-0026, the values reviewed after M1) with benchmarks.
+- Distribution: a `+crt-static` build, SHA256SUMS and a signature (06 §7). v0.1 is not code-signed (ADR-0051).
+- Make the portable version (a zip containing an empty `evoeditor-config\`), and check by hand that settings are written next to the executable. The installed version is on hold (ADR-0041).
+- Write the SmartScreen warning and how to get past it in the README and on the download page (ADR-0051).
+- Set the version number to 0.1.0 and add the tag `v0.1.0`. CI creates a draft on GitHub Releases, and it is published after checking the zip locally (ADR-0037, ADR-0047). After that, bug fixes raise the patch number by one (v0.1.1, …).
+- The reporting channel in SECURITY.md is GitHub's private vulnerability reporting (ADR-0051). Enable it when the repository is made public.
+- Pass the pre-publication checks (07 §7), make the repository public and release v0.1 (ADR-0017). After making it public, protect main and go through PRs from `feat/…` and `fix/…` branches (ADR-0037, ADR-0047).
+
+**Exit criteria**: v0.1 is published.
+
+## 6. v0.2 and later
+
+This section is authoritative for which version each requirement from v0.2 on goes into (features not in 01, such as soft wrap, visible whitespace and multiple cursors, are also assigned here). The scope of v0.2 is confirmed (ADR-0052). The scope of v0.3 was confirmed in ADR-0054. v0.4 and v0.5 were confirmed in ADR-0056. v0.6 and later are proposals, and the order of their contents may be changed based on feedback from v0.1 users.
+
+### 6.1 Specifications to decide before v0.2
+
+Of the ADR-0040 policies, the following three needed within the v0.2 scope are written into 04 and 05 before implementation, and confirmed by the user (ADR-0052). Where they were written: views of multiple documents in 05 §2.5 and §2.6, the command registry in 05 §3.2.2, §3.3 and §3.5, file watching in 04 §5.6, 05 §3.2 and 06 §2. The user confirmed them on 2026-12-17 (ADR-0053).
+
+| Item | Content |
+|---|---|
+| Views of multiple documents | How the Workspace is held (a table of documents, a table of views, the split tree, the tab order). Move state that was single in the Core in v0.1, such as screen size, search state and pending saves, to each view or document. A type that represents a side-by-side diff (and a future three-way merge) as a composite view with several source documents. Scrolling by aligned lines |
+| Command registry | Namespaced IDs (`edit.undo`; `pro.*` for the paid version), the name shown in the palette (a string ID), category, enabling conditions, argument schema. The TOML for key bindings and context conditions. One registry in the Core, with a mechanism that leaves running extension-registered IDs to evo-app. Reserving `edit.apply` (ADR-0045) |
+| Shell notifications (for file watching) | The event type that passes watch results to the Core (in the terms of ADR-0045). Only open documents are watched. In places that cannot be watched (network drives and the like), check on focus and before saving, as in v0.1 |
+
+Deferred (ADR-0052):
+
+| Item | Content | When to decide |
+|---|---|---|
+| Layering of settings | Layer in the order default, user, workspace, per language. Separate the workspace settings keys that need trust (NFR-302) | Before v0.3 (together with the file tree). Confirmed in ADR-0054 (06 §6.5) |
+| Extension points | The list of evo-app extension-point traits (commands, views, jobs, shell regions, external input sources, decoration providers). The generic public elements for expressing paid screens (named decorations, panels, floating elements, blocks between lines) | Before starting the paid version (§7) |
+| Public API | What the paid version may use. Re-exported from the entry-point crate evo-api (tentative name) and checked by cargo-semver-checks (ADR-0045). `#[non_exhaustive]` and CI | Before starting the paid version (§7) |
+| Remaining shell notifications | LSP diagnostics, changes in Git status, job progress | Changes in Git status and job progress before v0.4 (04 §10), LSP diagnostics before v0.5 (ADR-0056) |
+
+### 6.2 Content and order of v0.2
+
+Confirmed (ADR-0052). Each item is the base for the later ones.
+
+| Order | Content | Requirement |
+|---|---|---|
+| 0 | Reworking the base: drop the Core's "one document" assumption. Make command execution a pair of registry entry and function. Align the scroll anchor with 05 §4.3 (together with soft wrap) | ADR-0035, ADR-0040, ADR-0045, 05 §4.3 |
+| 1 | Multiple documents and tabs. Return the memory of closed documents at once | FR-104, NFR-206 |
+| 2 | Splitting the screen (the same document with different cursors) | FR-105, 05 §2.3 |
+| 3 | Soft wrap and line-breaking rules (no wrap by default; push-out only). Use wrap markers so the first movement in a very long line is within 16 ms | FR-106, ADR-0026, ADR-0033, ADR-0052 |
+| 4 | Visible spaces, full-width spaces and line endings | FR-107 |
+| 5 | Command palette | FR-404 |
+| 6 | The rest of diff (side-by-side display, in-line diff, taking in and reverting hunks) | FR-502, 503 |
+| 7 | Search ignoring full-width/half-width and hiragana/katakana differences | FR-203 |
+| 8 | Watching the files of open documents (notify) | NFR-106, 06 §2 |
+
+**Exit criteria**: All the requirements above are implemented and confirmed by evo-testkit and pseudo-console tests (ADR-0050). The speed and memory targets (NFR-2xx) are met with several documents open.
+
+### 6.3 Specifications to decide before v0.3
+
+**Confirmed** (ADR-0054). The following four needed within the v0.3 scope were written into 04, 05 and 06 before implementation. The user confirmed them on 2026-12-18.
+
+| Item | Where written |
+|---|---|
+| Syntax highlighting and themes (OQ-13) | 04 §9, 05 §5.3 |
+| File tree | 05 §2.7, §3.3, §7.1, 04 §8.3 |
+| Layering of settings | 06 §6.5 |
+| Linux support (OQ-20) | 06 §1, §6.1, §9 |
+
+### 6.4 Content and order of v0.3
+
+**Confirmed** (ADR-0054). Each item is the base for the later ones.
+
+| Order | Content | Requirement |
+|---|---|---|
+| 0 | Base: raise the MSRV to 1.91. Fix tests that fail on Linux (ones that assume Windows), and run the Linux tests in CI (09 §4). Re-measure movement in very long lines on a real machine, and close the gap to 16 ms | ADR-0033, ADR-0046 |
+| 1 | Layering of settings (default, user, per language). A command to open the settings file | 06 §6.5, ADR-0040 |
+| 2 | Themes (TOML files and `display.theme`) | 05 §5.3, OQ-13 |
+| 3 | Syntax highlighting (evo-syntax. 16 languages) | FR-401, 04 §9, ADR-0018 |
+| 4 | File tree (evo-workspace. View, open, new, rename) | FR-403, 05 §2.7 |
+| 5 | Linux support (locations, saving, clipboard, signals, reading keys, tar.gz distribution) | 06 §9, OQ-20 |
+
+**Exit criteria**: All the requirements above are implemented and confirmed by evo-testkit and pseudo-console tests (ADR-0050). All tests pass in CI on Linux too. The speed and memory targets (NFR-2xx) are met with syntax highlighting enabled.
+
+### 6.5 Specifications to decide before v0.4
+
+**Confirmed** (ADR-0056). The following specifications needed within the v0.4 scope were written into 04, 05 and 06 before implementation.
+
+| Item | Where written |
+|---|---|
+| Workspace settings and trust (NFR-302) | 06 §6.5, §6.6 |
+| .gitignore, delete and move, drive list | 05 §2.7 |
+| Project-wide search (FR-204) | 04 §7.2 |
+| Direct editing in the diff view and automatic re-comparison | 05 §2.6 |
+| Git changed lines, status, stage, commit (FR-501, FR-601) | 04 §10, 05 §2.8 |
+| Remaining shell notifications (changes in Git status, job progress. §6.1) | 04 §10 |
+
+### 6.6 Content and order of v0.4
+
+**Confirmed** (ADR-0056). Each item is the base for the later ones.
+
+| Order | Content | Requirement |
+|---|---|---|
+| 0 | Base: raise the MSRV to 1.95 (required by gix 0.91). Add changes in Git status and job progress to the shell notifications | ADR-0056 |
+| 1 | Workspace settings and trust | NFR-302, 06 §6.5, §6.6 |
+| 2 | .gitignore (shared matching for the tree and search) | FR-204, 05 §2.7 |
+| 3 | Delete and move in the tree, drive list | FR-403, 05 §2.7 |
+| 4 | Project-wide search | FR-204, 04 §7.2 |
+| 5 | Direct editing in the diff view and automatic re-comparison | FR-502, 05 §2.6 |
+| 6 | Git changed lines | FR-501, 04 §10 |
+| 7 | Git status, diff, stage, commit (excluding push) | FR-601, 04 §10, 05 §2.8 |
+
+**Exit criteria**: All the requirements above are implemented and confirmed by evo-testkit and pseudo-console tests (ADR-0050). All Windows and Linux tests pass in CI. v0.4 does no networking and runs no external processes. The speed and memory targets (NFR-2xx) are met with a Git repository open.
+
+### 6.6.1 Content of v0.4.1
+
+**Confirmed** (ADR-0057). After v0.4.0 and before v0.5, rework that does not change user-visible behavior is released as a patch (addendum to ADR-0047).
+
+| Order | Content | Where written |
+|---|---|---|
+| 1 | Combine the special tabs into a single type for the document's role | 04 §1.4 |
+| 2 | Put the way paths are compared in one place | 04 §1.5 |
+| 3 | An entry point for starting child processes (`ProcessSpawner`) and its fake | 06 §6.3 |
+| 4 | Combine the joints for document loaded, changed, saved and closed into four functions | 04 §1.4 |
+| 5 | Add folder and Git, highlighting and project-wide search scenarios to the measurements | 09 §5 |
+
+**Exit criteria**: All existing tests pass as they are (tests are not changed). Windows and Linux CI pass. Settings, keys, screens, file formats and boundary types (`CONTRACT_VERSION`) are unchanged. The editor runs no external processes.
+
+### 6.6.2 Content of v0.4.2
+
+**Confirmed** (ADR-0058). Add simple highlighting (04 §9.5) for documents over 2 MB up to 10 MB, released as a patch (addendum to ADR-0047). Built in the following order, by groups that can reuse the same structure.
+
+| Order | Content | Where written |
+|---|---|---|
+| 1 | Base (markers, jobs, switching at 2 MB and 10 MB, "(simple)" in the status bar, measurement) and JSON | 04 §9.5, 05 §7.3, 09 §5 |
+| 2 | The C family: C, C++, C#, JavaScript, TypeScript, TSX, Rust, CSS | 04 §9.5 |
+| 3 | The `#`-comment family: Python, YAML, TOML, Bash, PowerShell | 04 §9.5 |
+| 4 | Markup: XML, HTML, Markdown | 04 §9.5 |
+
+**Exit criteria**: Documents over 2 MB in the 16 languages are colored, and the tests in 04 §9.5 pass. Highlighting up to 2 MB is unchanged (existing tests are not changed). For a 10 MB file, the first colors within 100 ms, each input within 1 ms, and memory growth within 1 MB (proposal. 09 §5). Boundary types (`CONTRACT_VERSION`), the settings format and keys are unchanged. Windows and Linux CI pass.
+
+### 6.6.3 Content of v0.4.3
+
+**Confirmed** (ADR-0059, ADR-0060. On 2026-12-19 the user decided to release it as v0.4.3). Released as a patch (addendum to ADR-0047).
+
+| Order | Content | Where written |
+|---|---|---|
+| 1 | Make the default color scheme a calm, purple-leaning dark scheme, and keep the previous look as `terminal` | 05 §5.1, §5.3, §5.4 |
+| 2 | Show a vertical scroll bar at the right edge of the editing pane (display only) | 05 §4.7 |
+
+**Exit criteria**: The contrast test for the `default` colors (NFR-403) passes. Boundary types (`CONTRACT_VERSION`), settings keys and the theme file format are unchanged. Windows and Linux CI pass. The user checked the look on a real machine.
+
+### 6.6.4 Content of v0.4.4 to v0.4.6
+
+**Confirmed** (ADR-0061, ADR-0062, ADR-0063. Decided by the user on 2026-12-19). Of the features missing compared with other editors, those with small effort and large effect are released split into patches (addendum to ADR-0047).
+
+| Version | Content | Requirement | Where written |
+|---|---|---|---|
+| v0.4.4 | Open by file name (Ctrl+P) | FR-405 | 05 §3.2.3 |
+| v0.4.5 | Go to line (Ctrl+G), toggle comment (Ctrl+/), duplicate and move lines (Alt+Shift+↑↓, Alt+↑↓) | FR-108 | 04 §2.1, 05 §3.3 |
+| v0.4.6 | Session restore | FR-109 | 04 §8.7, 06 §6.4 |
+
+**Exit criteria** (for each version): Tests for the added features (evo-testkit) pass, and existing tests pass as they are. Windows and Linux CI pass. Boundary types (`CONTRACT_VERSION`) are unchanged. It has been checked on a real machine that the keys reach the editor in Windows Terminal. For v0.4.6, the startup time (NFR-201) and memory (NFR-204) targets are met even when many tabs are restored.
+
+### 6.6.5 Content of v0.4.7 and v0.4.8
+
+**Confirmed** (ADR-0064, ADR-0065. Decided by the user on 2026-12-19). Features that build on evoeditor's strengths (Japanese encodings, safe saving, the diff view) are released split into patches (addendum to ADR-0047).
+
+| Version | Content | Where to write |
+|---|---|---|
+| v0.4.7 | Information about the character at the cursor, conversion between full-width and half-width and between hiragana and katakana, marking characters that cannot be saved, comparison with the clipboard | 04 §2.1, §4.5, 05 §2.6, §3.3 |
+| v0.4.8 | Local history, project-wide replace | 04 §5, §7.2, 06 §6.1, §6.4 |
+
+**Exit criteria** (for each version): Tests for the added features (evo-testkit) pass, and existing tests pass as they are. Windows and Linux CI pass. Boundary types (`CONTRACT_VERSION`) are unchanged. For v0.4.7, the drawing time target (NFR-202) is met even with marks for unsavable characters. For v0.4.8, copying to the history does not noticeably lengthen saving, and the test that skips files with unrepresentable characters or external changes in 1,000 replacements passes.
+
+Batch conversion of encoding and line endings per folder is deferred until after v0.4.8 (ADR-0064).
+
+### 6.7 Specifications to decide before v0.5
+
+**Confirmed** (ADR-0068 to ADR-0071). The following specifications needed within the v0.5 scope were written before implementation.
+
+| Item | Where written |
+|---|---|
+| Trust prompt (NFR-302) | 06 §6.6 |
+| Replace Git with the PC's git, push and fetch (FR-601) | 04 §10.6, 05 §2.8 |
+| HTTP entry point and root certificates (OQ-18) | 06 §6.8 |
+| Checking for and installing updates (NFR-305) | 06 §6.9 |
+| Sign-in to GitHub and where the token is kept (FR-602) | 06 §6.10 |
+| Multiple cursors and multiple selections (FR-103) | 04 §2.2 |
+| LSP (FR-402) | 04 §11, 05 §2.9 |
+
+### 6.8 Content and order of v0.5
+
+**Confirmed** (ADR-0068). Each item is the base for the later ones.
+
+| Order | Content | Requirement |
+|---|---|---|
+| 0 | Base: put the settings keys in a table, align the dispatch of `tree.` and `git.` commands, property tests for Core editing, the HTTP entry point | ADR-0068, ADR-0071 |
+| 1 | The trust prompt, and putting trust checks in one place in the Core | NFR-302 |
+| 2 | Replace Git with the PC's git (same features as v0.4. Remove gix) | ADR-0069 |
+| 3 | Fetch and push | FR-601 |
+| 4 | Sign-in to GitHub | FR-602 |
+| 5 | Checking for and installing updates | NFR-305, ADR-0070 |
+| 6 | Multiple cursors and multiple selections | FR-103 |
+| 7 | LSP (diagnostics → completion → go to definition, references, hover → rename) | FR-402 |
+
+**Exit criteria**: The requirements above are implemented and confirmed by evo-testkit and pseudo-console tests. git and language servers are tested both with fakes (`FakeSpawner`) and with real ones installed in CI (git, and at least one such as rust-analyzer). HTTP is tested with a local fake server; CI does not talk to GitHub. All Windows and Linux tests pass in CI. The v0.4 Git tests pass as they are with the external git implementation. The speed and memory targets (NFR-2xx) are met while using a Git repository and a language server (the language server process's memory is counted separately). Update replacement is tested on both Windows and Linux with a fake server and a temporary folder. Sign-in and push are checked on a real machine. Updating from a real release is checked when the version after v0.5.0 is released.
+
+### 6.9 Assignment after v0.5
+
+| Version | Content | Requirement | To decide first |
+|---|---|---|---|
+| After v0.5 | pull, switching branches, merge, stash, LSP code actions and formatting, rectangular selection | The rest of FR-601, the rest of FR-402 | Handling conflicts, encodings and line endings when formatting |
+
+- The timing of macOS is decided in OQ-07.
+- AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.
+
+## 7. First paid version
+
+- First, do the GUI prototype moved from M1 (step 3 of §3, OQ-05), and make the boundary types 1.0 (ADR-0048).
+- Build evo-gui in evoeditor-pro on top of the boundary types decided in M1 (ADR-0010).
+- Start after the free version has released v0.1 and the boundary types are stable. Until then, keep only the results of the M1 prototype.
+- Scope of the first version: the GUI, with the same editing features as the free version (01 §4). Paid-only features (FR-902) are added from the next version.
+- Preparing for sales: the sales site, the EULA, license key checking (FR-903), and a similar-code check before release (ADR-0015).
+
+## 8. Open questions
+
+No new open questions were added in this document. The open questions to decide before each stage are written in the sections above.
