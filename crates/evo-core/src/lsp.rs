@@ -580,12 +580,12 @@ pub(crate) fn line_severity(
 }
 
 /// 範囲に重なる診断のうち一番重いもの (下線)。
-pub(crate) fn range_severity(
-    diags: &[Diag],
+pub(crate) fn range_severity<'a>(
+    diags: impl IntoIterator<Item = &'a Diag>,
     range: &std::ops::Range<usize>,
 ) -> Option<DiagSeverity> {
     diags
-        .iter()
+        .into_iter()
         .filter(|x| x.range.start < range.end && range.start < x.range.end.max(x.range.start + 1))
         .map(|x| x.severity)
         .max()
