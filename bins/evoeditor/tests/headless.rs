@@ -2523,9 +2523,7 @@ fn git_cherry_pick_revert_reset_and_rebase() {
     h.command("git.log", Value::Null);
     h.pump();
     assert!(h.all().contains("取り込む"), "{}", h.all());
-    h.command("cursor.doc_start", Value::Null);
-    h.key(Key::Down, KeyMods::default());
-    h.key(Key::Down, KeyMods::default());
+    // 開いたときのカーソルは、最初のコミットの行にある
     h.key(Key::Char('v'), KeyMods::default());
     h.pump();
     assert!(h.all().contains("コミットを打ち消しました"), "{}", h.all());

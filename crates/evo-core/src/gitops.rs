@@ -485,7 +485,28 @@ impl Core {
             d.role = DocRole::GitList(Box::new(GitList { kind, rows, limit }));
         }
         self.keep_list_lines(doc, &old_lines);
+        self.git_list_first_row(doc);
         self.redraw = true;
+    }
+
+    /// カーソルが1行目 (キーの案内) にあれば、最初の項目の行へ移す
+    /// (開いてすぐ文字のキーがその行に効くように。v0.6.3)。
+    fn git_list_first_row(&mut self, doc: DocId) {
+        let Some(d) = self.docs.get(&doc) else {
+            return;
+        };
+        let DocRole::GitList(l) = &d.role else {
+            return;
+        };
+        let Some(line) = l.rows.iter().position(Option::is_some) else {
+            return;
+        };
+        let p = d.text.line_start(line);
+        for v in self.views.values_mut().filter(|v| v.doc == doc) {
+            if d.text.line_of(v.selection.primary().head) == 0 {
+                v.selection = Selection::point(p);
+            }
+        }
     }
 
     /// 一覧のタブの1行目に出すキーの案内 (今のキー割り当てから作る。ADR-0077)。
