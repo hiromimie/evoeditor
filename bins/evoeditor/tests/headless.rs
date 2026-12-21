@@ -2724,6 +2724,18 @@ fn file_tree_hint_and_context_menu() {
     // 区画の一番下にキーの案内
     assert!(all.contains("Ctrl+K . メニュー"), "{all}");
     assert!(all.contains(".env"), "{all}");
+    // フォーカスがあれば見出しと選んでいる行を反転、なければ選んでいる行は下線 (16 色)
+    let look = |h: &Harness| {
+        let s = h.fe.screen().unwrap();
+        [(28, 0), (28, 1)].map(|(x, y)| {
+            let st = s.cell(x, y).unwrap().style;
+            (st.reverse, st.underline)
+        })
+    };
+    assert_eq!(look(&h), [(true, false), (true, false)]);
+    h.key(Key::Esc, KeyMods::default());
+    assert_eq!(look(&h), [(false, false), (false, true)]);
+    h.command("tree.toggle", Value::Null);
     // 隠しファイルを隠す
     h.command("tree.toggle_hidden", Value::Null);
     h.pump();

@@ -794,14 +794,30 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
 }
 
 /// ファイルツリーを左の `width` 列に描く (05 §2.7)。1行目は根の名前。
+/// フォーカスがあるときは、見出しを帯にし、地の色と選んでいる行の色も変える (05 §2.7.1)。
 fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows: u16) {
-    let base = ui(scr, "ui.tree", Style::default());
+    let ground = if t.focused {
+        "ui.tree.focused"
+    } else {
+        "ui.tree"
+    };
+    let base = ui(scr, ground, Style::default());
     for y in 0..=rows {
         scr.fill(y, 0, width, base);
     }
-    let head = Style {
-        underline: t.focused,
-        ..ui(scr, "ui.tree.title", Style { bold: true, ..base })
+    let head = if t.focused {
+        let st = ui(
+            scr,
+            "ui.tree.title.focused",
+            Style {
+                bold: true,
+                ..Style::reversed()
+            },
+        );
+        scr.fill(0, 0, width, st);
+        st
+    } else {
+        ui(scr, "ui.tree.title", Style { bold: true, ..base })
     };
     let title = if t.drives {
         tr.id("tui-tree-drives")
@@ -901,10 +917,14 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
         let mut st = if r.selected && t.focused {
             ui(scr, "ui.tree.selected", Style::reversed())
         } else if r.selected {
-            Style {
-                underline: true,
-                ..base
-            }
+            ui(
+                scr,
+                "ui.tree.selected.inactive",
+                Style {
+                    underline: true,
+                    ..base
+                },
+            )
         } else if dim {
             ui(
                 scr,
