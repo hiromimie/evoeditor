@@ -92,7 +92,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Confirmed | 2026-12-20 |
 | [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Confirmed | 2026-12-21 |
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
-| [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Proposed | 2026-12-21 |
+| [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1202,7 +1202,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0081 Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2
 
-**Proposed** (2026-12-21. The user decides whether to confirm after trying it on the PC). Sets the details of the v0.6.2 scope of ADR-0074. Details in 04 §10.7.1, §10.7.5 and 05 §2.8, §2.8.1, §3.3, §5.4.
+**Confirmed** (2026-12-21. Decided by the user after trying it on the PC). Sets the details of the v0.6.2 scope of ADR-0074. Details in 04 §10.7.1, §10.7.5 and 05 §2.8, §2.8.1, §3.3, §5.4.
 
 - **Tags**: `git.tags` opens a list tab (context `tags`). Annotated tags get `@`. Keys: Enter opens the commit, N creates, H pushes to the remote, Delete deletes. In the history (context `log`), T creates a tag on the selected commit. The create input has two fields, name and message. With a message the tag is annotated (`git tag -a -m`); without one it is lightweight. Deleting a remote tag (`git.tag_delete_remote`) asks first.
 - **Target remote**: Pushing a tag or deleting a remote tag uses the upstream remote of the current branch, else `origin`, else the first remote. With no remote, a notice is shown.
