@@ -52,6 +52,8 @@ pub enum Context {
     Remotes,
     /// 対話の rebase の予定の文書 (`editor` の中の文脈。v0.6.3)
     RebaseTodo,
+    /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.8)
+    FolderCompare,
 }
 
 impl Context {
@@ -78,6 +80,7 @@ impl Context {
             "tags" => Some(Context::Tags),
             "remotes" => Some(Context::Remotes),
             "rebase_todo" => Some(Context::RebaseTodo),
+            "folder_compare" => Some(Context::FolderCompare),
             _ => None,
         }
     }
@@ -105,6 +108,7 @@ impl Context {
             Context::Tags => "tags",
             Context::Remotes => "remotes",
             Context::RebaseTodo => "rebase_todo",
+            Context::FolderCompare => "folder_compare",
         }
     }
 }
@@ -318,6 +322,7 @@ const WHEN: &[(&str, Conditions)] = &[
         Conditions::HAS_TREE.and(Conditions::DESKTOP),
     ),
     ("tree.info", Conditions::HAS_TREE),
+    ("tree.compare", Conditions::HAS_TREE),
     ("tree.sort", Conditions::HAS_TREE),
     ("tree.sort_name", Conditions::HAS_TREE),
     ("tree.sort_kind", Conditions::HAS_TREE),
@@ -778,6 +783,12 @@ const BUILTINS: &[Builtin] = &[
     ("tree.bookmarks", Some(MT), None, true),
     ("tree.add_bookmark", Some(MT), None, true),
     ("tree.remove_bookmark", Some(MT), None, true),
+    // v0.6.8 (05 §2.7.1)
+    ("tree.compare", Some(MT), None, true),
+    ("tree.compare_open", None, None, false),
+    ("tree.compare_toggle_same", None, None, false),
+    ("tree.compare_refresh", None, None, false),
+    ("tree.compare_stop", None, None, false),
     ("tree.git_stage", Some(MT), None, true),
     ("tree.git_unstage", Some(MT), None, true),
     ("tree.git_discard", Some(MT), None, true),
@@ -885,6 +896,7 @@ pub(crate) const TREE_MENU: &[&str] = &[
     "tree.reveal_in_os",
     "tree.open_with_default",
     "tree.info",
+    "tree.compare",
     "file.open_folder",
     "tree.parent",
     "tree.set_root",
@@ -1238,6 +1250,12 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+k [", "tree.back"),
     (Context::Tree, "ctrl+k ]", "tree.forward"),
     (Context::Tree, "ctrl+k j", "tree.bookmarks"),
+    (Context::Tree, "ctrl+k =", "tree.compare"),
+    (Context::FolderCompare, "enter", "tree.compare_open"),
+    (Context::FolderCompare, "h", "tree.compare_toggle_same"),
+    (Context::FolderCompare, "r", "tree.compare_refresh"),
+    (Context::FolderCompare, "f5", "tree.compare_refresh"),
+    (Context::FolderCompare, "esc", "tree.compare_stop"),
     (Context::Tree, "f5", "tree.refresh"),
     (Context::Tree, "ctrl+k r", "tree.refresh"),
     (Context::Tree, "ctrl+k left", "tree.collapse_all"),

@@ -1295,6 +1295,8 @@ impl Core {
                 let long = l.max_line_len >= crate::jobs::PREBUILD_MIN_LINE;
                 self.apply_loaded(*l);
                 self.on_doc_loaded(doc, long, env);
+                // ツリーで2つのファイルを比べる途中 (v0.6.8)
+                self.tree_compare_loaded();
             }
             (JobPurpose::Open, JobOutcome::LoadFailed(e)) => self.load_failed(e),
             (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {

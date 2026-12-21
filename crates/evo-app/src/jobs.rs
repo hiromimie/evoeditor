@@ -249,6 +249,25 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             JobOutcome::Listed(r)
         }
         JobKind::FileInfo(path) => JobOutcome::FileInfo(file_info(fs, path, cancel)),
+        JobKind::CompareFolders {
+            left,
+            right,
+            exclude,
+            with_ignored,
+            limit,
+        } => {
+            let rules = (!with_ignored).then(|| {
+                (
+                    evo_workspace::IgnoreRules::for_dir(fs, left, env.global_ignores),
+                    evo_workspace::IgnoreRules::for_dir(fs, right, env.global_ignores),
+                )
+            });
+            let stop = || cancel.load(Ordering::Relaxed);
+            match evo_workspace::compare_folders(fs, left, right, exclude, rules, *limit, &stop) {
+                _ if stop() => JobOutcome::Cancelled,
+                r => JobOutcome::FoldersCompared(r.map(Box::new)),
+            }
+        }
         JobKind::WriteBookmarks { bookmarks, recent } => JobOutcome::Written(
             crate::config::write_bookmarks(fs, &env.config, bookmarks, recent),
         ),

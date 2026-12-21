@@ -190,6 +190,111 @@ pub fn walk_files(
     true
 }
 
+/// フォルダ同士を比べる (v0.6.8。05 §2.7.1)。ファイルだけを比べ、空のフォルダは出さない。
+/// 大きさが違えば「違う」、大きさと変えた日時が同じなら「同じ」、大きさが同じで日時が違えば
+/// 中身のハッシュ (xxh3) で確かめる。`stop` が真を返したらやめる (`Err`)。
+/// 両方の件数の和が `limit` を超えたら、そこまでで止める。
+pub fn compare_folders(
+    fs: &dyn FileSystem,
+    left: &Path,
+    right: &Path,
+    exclude: &[String],
+    rules: Option<(IgnoreRules, IgnoreRules)>,
+    limit: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<evo_core::jobs::FolderComparison, String> {
+    use evo_core::jobs::{FolderComparison, FolderDiff};
+    use std::collections::BTreeMap;
+    let (rl, rr) = match rules {
+        Some((a, b)) => (Some(a), Some(b)),
+        None => (None, None),
+    };
+    let mut stopped = false;
+    let mut collect = |root: &Path, rules: Option<IgnoreRules>, out: &mut Vec<PathBuf>| {
+        walk_files(fs, root, exclude, rules, &mut |p| {
+            if stop() {
+                return false;
+            }
+            if out.len() >= limit {
+                stopped = true;
+                return false;
+            }
+            if let Ok(rel) = p.strip_prefix(root) {
+                out.push(rel.to_path_buf());
+            }
+            true
+        });
+    };
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    collect(left, rl, &mut a);
+    collect(right, rr, &mut b);
+    if stop() {
+        return Err("cancelled".into());
+    }
+    // 比べるときは大文字と小文字を OS に合わせる (paths の比べ方)
+    let mut map: BTreeMap<PathBuf, (Option<PathBuf>, Option<PathBuf>)> = BTreeMap::new();
+    for r in a {
+        let k = evo_core::paths::key(&r);
+        map.entry(k).or_default().0 = Some(r);
+    }
+    for r in b {
+        let k = evo_core::paths::key(&r);
+        map.entry(k).or_default().1 = Some(r);
+    }
+    let mut items = Vec::with_capacity(map.len());
+    for (_, pair) in map {
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let item = match pair {
+            (Some(l), None) => (l, FolderDiff::LeftOnly),
+            (None, Some(r)) => (r, FolderDiff::RightOnly),
+            (Some(l), Some(r)) => {
+                let (pl, pr) = (left.join(&l), right.join(&r));
+                let same = match (fs.metadata(&pl), fs.metadata(&pr)) {
+                    (Ok(x), Ok(y)) if x.size != y.size => false,
+                    (Ok(x), Ok(y)) if x.modified.is_some() && x.modified == y.modified => true,
+                    _ => matches!((digest(fs, &pl), digest(fs, &pr)), (Ok(x), Ok(y)) if x == y),
+                };
+                (
+                    l,
+                    if same {
+                        FolderDiff::Same
+                    } else {
+                        FolderDiff::Differ
+                    },
+                )
+            }
+            (None, None) => continue,
+        };
+        items.push(item);
+    }
+    items.sort_by(|x, y| natural_path_cmp(&x.0, &y.0));
+    Ok(FolderComparison { items, stopped })
+}
+
+/// パスの順 (部品ごとに名前の順で比べる)。
+fn natural_path_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
+    let mut x = a.components();
+    let mut y = b.components();
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(p), Some(q)) => {
+                let o = natural_cmp(
+                    &p.as_os_str().to_string_lossy(),
+                    &q.as_os_str().to_string_lossy(),
+                );
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+        }
+    }
+}
+
 /// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
 fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
     let mut h = fs.open_read(path).ok()?;
@@ -477,6 +582,40 @@ mod tests {
         assert_eq!(names, [("src", true), ("A.txt", false), ("b.txt", false)]);
         assert_eq!(l.more, 0);
         assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true, true).is_err());
+    }
+
+    #[test]
+    fn folders_are_compared() {
+        use evo_core::jobs::FolderDiff;
+        let fs = FakeFs::new();
+        let r = root();
+        let (a, b) = (r.join("a"), r.join("b"));
+        fs.put(a.join("same.txt"), b"x");
+        fs.put(b.join("same.txt"), b"x");
+        fs.put(a.join("diff.txt"), b"one");
+        fs.put(b.join("diff.txt"), b"two");
+        fs.put(a.join("sub").join("left.txt"), b"");
+        fs.put(b.join("right.txt"), b"");
+        fs.put(a.join(".git").join("HEAD"), b"");
+        let c = compare_folders(&fs, &a, &b, &[".git".to_owned()], None, 100, &|| false).unwrap();
+        let got: Vec<_> = c
+            .items
+            .iter()
+            .map(|(p, d)| (p.to_string_lossy().replace('\\', "/"), *d))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("diff.txt".to_string(), FolderDiff::Differ),
+                ("right.txt".to_string(), FolderDiff::RightOnly),
+                ("same.txt".to_string(), FolderDiff::Same),
+                ("sub/left.txt".to_string(), FolderDiff::LeftOnly),
+            ]
+        );
+        assert!(!c.stopped);
+        let c = compare_folders(&fs, &a, &b, &[], None, 1, &|| false).unwrap();
+        assert!(c.stopped);
+        assert!(compare_folders(&fs, &a, &b, &[], None, 100, &|| true).is_err());
     }
 
     #[test]

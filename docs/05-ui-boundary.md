@@ -254,8 +254,8 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - 根の戻る・進む `tree.back`、`tree.forward` (Ctrl+K [、Ctrl+K ])。親へ、根にする、ドライブやよく使うフォルダを選ぶ、フォルダを開く、で根が変わるたびに記録する (起動の間、50 件まで)。戻ると、それまでの根の行を選ぶ。
   - よく使うフォルダ `tree.bookmarks` (Ctrl+K J): ドライブの一覧と同じ区画に、登録したフォルダと最近根にしたフォルダ (10 件) を出し、Enter で根にする。`tree.add_bookmark` (選んでいるフォルダ、ファイルならその親)、`tree.remove_bookmark` (一覧の中では選んでいる行。最近のフォルダからも外せる) はメニューとパレットから。登録したフォルダと最近のフォルダは、設定のフォルダの `bookmarks.toml` に evoeditor が書く (信頼の一覧と同じく原子的に)。
 - v0.6.8 比べる:
-  - `tree.compare` (Ctrl+K =): 印の付いたファイルが2つなら、その2つを差分のビュー (§2.6) で比べる。印がなく前に出ている文書があれば、その文書と選んでいる行のファイルを比べる。
-  - 印の付いたフォルダが2つなら、フォルダ同士を比べる一覧のタブ (文脈 `folder_compare`) を開く。行は「左だけ」「右だけ」「違う」「同じ」(「同じ」は既定で隠し、`H` で出す)。まず大きさと変えた日時で比べ、大きさが同じで日時が違うものだけ中身のハッシュ (xxh3) で確かめる。.gitignore と `tree.exclude` に当たるものは既定で除く。Enter でその組の差分のビューを開く。読むだけで、ファイルを書き換えない。10 万件を超えたら止めて知らせる。比べるのは裏のジョブで、Esc でやめられる。
+  - `tree.compare` (Ctrl+K =。文脈メニューとパレットにも): 印の付いたファイルが2つなら、その2つを差分のビュー (§2.6) で比べる。見えている順で上が左 (古い側)、下が右。右のファイルをタブで開き (開いていればそれを使い)、読めたら左のファイルと比べる (`diff.with_file` と同じ形)。印がなく前に出ている文書があれば、その文書と選んでいる行のファイルを比べる。印が2つでないとき、ファイルとフォルダの組のときは知らせる。
+  - 印の付いたフォルダが2つなら、フォルダ同士を比べる一覧のタブ (文脈 `folder_compare`) を開く。行は「左だけ」「右だけ」「違う」「同じ」(「同じ」は既定で隠し、`H` で出す)。まず大きさと変えた日時で比べ、大きさが同じで日時が違うものだけ中身のハッシュ (xxh3) で確かめる。.gitignore と `tree.exclude` に当たるものは除く。比べるのはファイルだけで、空のフォルダは出さない。大文字と小文字はパスの比べ方 (ADR-0057) に合わせる。Enter (`tree.compare_open`) で、違うものと同じものはその組の差分のビュー、片方だけのものはそのファイルを開く。R か F5 (`tree.compare_refresh`) で比べ直す。読むだけで、ファイルを書き換えない。両方の件数の和が 10 万件を超えたら止めて知らせる。比べるのは裏のジョブで、Esc (`tree.compare_stop`) でやめられる。一覧の1行目にキーの案内、2〜3行目に左右のフォルダ、4行目に種類ごとの件数を出す。
 
 ### 2.8 Git (v0.4)
 
@@ -705,6 +705,7 @@ v0.6.0 で組み直すキー (**確定**。ADR-0078):
 | ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | — |
 | ツリーの文脈メニュー、新しいフォルダ、複製、パスのコピー、読み直し、すべて閉じる、幅 | Ctrl+K .、Ctrl+K N、Ctrl+K D、Ctrl+K C、Ctrl+K R、Ctrl+K ←、Ctrl+K Shift+←→ (文脈 `tree`。v0.6.5) | `tree.context_menu` など (§2.7.1) | Shift+F10、F5 |
 | ツリーの OS のファイラー、既定のアプリ、情報、根の戻る・進む、よく使うフォルダ | Ctrl+K E、Ctrl+K O、Ctrl+K I、Ctrl+K [、Ctrl+K ]、Ctrl+K J (文脈 `tree`。v0.6.7) | `tree.reveal_in_os` など (§2.7.1) | — |
+| ツリーで比べる、フォルダの比較の一覧 | Ctrl+K = (文脈 `tree`)、Enter、H、R、F5、Esc (文脈 `folder_compare`。v0.6.8) | `tree.compare`、`tree.compare_open` など (§2.7.1) | — |
 
 OS と端末ごとに取られるキー (ADR-0078 の調べ。各端末の既定の設定と公式の資料から。実機で確かめたのは Windows Terminal だけ):
 
@@ -767,7 +768,7 @@ v0.6.0 で広げること (**確定**。ADR-0078):
 |---|---|
 | `key` | 2つ続けて押すキーも書ける。間を空白で区切る (`"ctrl+k g"`)。前置きにできるのは Ctrl か Alt つきのキーだけ。続けるキーを `ctrl+` つきで押しても、割り当てがなければ `ctrl+` なしの割り当てを使う |
 | `os` | その割り当てを使う OS。`"windows"`、`"linux"`、`"macos"` か、その配列。省くとどの OS でも使う。知らない名前は警告して、その割り当てを使わない |
-| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1)、`tags`、`remotes` (v0.6.2)、`rebase_todo` (v0.6.3) |
+| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1)、`tags`、`remotes` (v0.6.2)、`rebase_todo` (v0.6.3)、`folder_compare` (v0.6.8) |
 
 - 前置きのキーに割り当てた組があると、そのキーだけの割り当て (同じ文脈) より前置きが勝つ。
 - `help.keys` (Ctrl+K K) は、今効いているキーを `keymap.toml` にそのまま貼れる形 (`bind = [ { key = …, command = …, when = … }, … ]`) で新しいタブに出す。届かない端末があるキーには、行の終わりに印のコメントを付ける。端末から `evoeditor --keys` でも同じものを標準出力に書く。

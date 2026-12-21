@@ -14,7 +14,10 @@ use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
+mod compare;
 mod places;
+
+pub(crate) use compare::FolderCompareList;
 
 /// フォルダの中身の状態。
 #[derive(Debug, Clone)]
@@ -52,6 +55,8 @@ pub(crate) enum TreeJob {
     Info(PathBuf),
     /// `bookmarks.toml` を書いた (v0.6.7)
     Places,
+    /// フォルダ同士を比べた (一覧のタブの文書。v0.6.8)
+    FolderCompare(crate::jobs::DocId),
 }
 
 /// 戻せる操作 (v0.6.6。05 §2.7.1)。
@@ -111,6 +116,8 @@ pub(crate) struct Filer {
     pub(crate) desktop: bool,
     /// 情報を読んでいるジョブ
     info: Option<JobId>,
+    /// 読み終えたら比べる (右のファイル、左のファイル。v0.6.8)
+    compare_after: Option<(PathBuf, PathBuf)>,
 }
 
 /// ドライブの一覧の1件。
@@ -573,6 +580,9 @@ impl Core {
             },
             (TreeJob::Volumes, JobOutcome::Volumes(list)) => self.drives_listed(list),
             (TreeJob::Info(path), JobOutcome::FileInfo(r)) => self.tree_info_done(&path, r),
+            (TreeJob::FolderCompare(doc), JobOutcome::FoldersCompared(r)) => {
+                self.folder_compare_done(doc, r);
+            }
             (TreeJob::Places, JobOutcome::Written(Err(e))) => {
                 self.notify(Notice::error(
                     Message::new("notice-tree-places-write-failed").arg("reason", sanitize(&e)),
@@ -776,6 +786,12 @@ impl Core {
             "tree.bookmarks" => self.tree_bookmarks(),
             "tree.add_bookmark" => self.tree_add_bookmark(),
             "tree.remove_bookmark" => self.tree_remove_bookmark(),
+            // v0.6.8 (05 §2.7.1)
+            "tree.compare" => self.tree_compare(env),
+            "tree.compare_open" => self.folder_compare_open(env),
+            "tree.compare_toggle_same" => self.folder_compare_toggle_same(),
+            "tree.compare_refresh" => self.folder_compare_refresh(),
+            "tree.compare_stop" => self.folder_compare_stop(),
             "tree.git_stage" => {
                 let t = self.tree_targets();
                 self.tree_git(t, crate::gitops::TreeGitOp::Stage);
@@ -1795,7 +1811,12 @@ impl Core {
     /// `tree.context_menu`: 選んでいる行で使える操作を、決まった並びで枠に出す (05 §2.7.1)。
     fn tree_context_menu(&mut self) {
         let ids: &[&str] = if self.in_drives() {
-            &["tree.open", "tree.refresh"]
+            &[
+                "tree.open",
+                "tree.add_bookmark",
+                "tree.remove_bookmark",
+                "tree.refresh",
+            ]
         } else {
             match self.tree_selected() {
                 Some((_, true)) => &[
@@ -1810,6 +1831,10 @@ impl Core {
                     "tree.delete",
                     "tree.move",
                     "tree.copy_path",
+                    "tree.compare",
+                    "tree.info",
+                    "tree.reveal_in_os",
+                    "tree.add_bookmark",
                     "tree.git_stage",
                     "tree.git_unstage",
                     "tree.git_discard",
@@ -1829,6 +1854,10 @@ impl Core {
                     "tree.delete",
                     "tree.move",
                     "tree.copy_path",
+                    "tree.compare",
+                    "tree.info",
+                    "tree.reveal_in_os",
+                    "tree.open_with_default",
                     "tree.git_stage",
                     "tree.git_unstage",
                     "tree.git_discard",
@@ -2103,6 +2132,14 @@ pub(crate) const HINT_LABELS: &[&str] = &[
     "tree-info-files",
     "tree-info-folders",
     "tree-info-stopped",
+    "tree-compare-left",
+    "tree-compare-right",
+    "tree-compare-running",
+    "tree-compare-differ",
+    "tree-compare-left-only",
+    "tree-compare-right-only",
+    "tree-compare-same",
+    "tree-compare-same-hidden",
 ];
 
 /// パスを写す形 (`tree.copy_path`)。

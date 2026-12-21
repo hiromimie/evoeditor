@@ -3193,3 +3193,98 @@ fn tree_filer_info_sort_history_places() {
             .any(|r| matches!(r.kind, evo_ui::TreeRowKind::Place { recent: true }))
     );
 }
+
+#[test]
+fn tree_filer_compare_files_and_folders() {
+    use evo_core::jobs::{DiffSource, DirListing, FolderComparison, FolderDiff, TreeEntry};
+    let entry = |name: &str, is_dir: bool| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size: None,
+        modified: None,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("d1", true),
+                entry("d2", true),
+                entry("a.txt", false),
+                entry("b.txt", false),
+            ],
+            more: 0,
+        })),
+    );
+    // 印が1つでは比べない
+    h.cmd("tree.mark");
+    h.cmd("tree.compare");
+    assert!(h.effects.iter().all(|e| !matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::Job(j)) if matches!(j.kind, JobKind::CompareFolders { .. })
+    )));
+    // フォルダ2つ: 一覧のタブで比べる
+    h.cmd("tree.mark");
+    let out = h.cmd("tree.compare");
+    let job = job_of(&out, |k| matches!(k, JobKind::CompareFolders { .. })).expect("比べる");
+    let JobKind::CompareFolders { left, right, .. } = &job.kind else {
+        unreachable!()
+    };
+    assert_eq!((left, right), (&root.join("d1"), &root.join("d2")));
+    h.done(
+        &job,
+        JobOutcome::FoldersCompared(Ok(Box::new(FolderComparison {
+            items: vec![
+                ("x.txt".into(), FolderDiff::Differ),
+                ("y.txt".into(), FolderDiff::Same),
+                ("z.txt".into(), FolderDiff::LeftOnly),
+            ],
+            stopped: false,
+        }))),
+    );
+    let text = h.text();
+    assert!(text.contains("x.txt") && text.contains("z.txt"), "{text}");
+    assert!(!text.contains("y.txt"), "同じものは既定で隠す: {text}");
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
+    assert!(h.text().contains("y.txt"));
+    // Enter: 違うものは右を開いて、読めたら左と比べる
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("右を開く");
+    let JobKind::Load(r) = &load.kind else {
+        unreachable!()
+    };
+    assert_eq!(r.path, root.join("d2").join("x.txt"));
+    let out = h.done(&load, loaded("new\n"));
+    let diff = job_of(&out, |k| matches!(k, JobKind::Diff { .. })).expect("比べる");
+    let JobKind::Diff { other, .. } = &diff.kind else {
+        unreachable!()
+    };
+    assert!(
+        matches!(other, DiffSource::File(p) if *p == root.join("d1").join("x.txt")),
+        "{other:?}"
+    );
+    // ファイル2つ: 印を付け直して比べる
+    h.cmd("tree.toggle");
+    h.cmd("tree.unmark_all");
+    h.cmd("tree.end");
+    h.cmd("tree.mark");
+    h.cmd("tree.up");
+    h.cmd("tree.mark");
+    let out = h.cmd("tree.compare");
+    let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("右を開く");
+    let JobKind::Load(r) = &load.kind else {
+        unreachable!()
+    };
+    // 見えている順の上が左 (古い側)、下が右
+    assert_eq!(r.path, root.join("b.txt"));
+}

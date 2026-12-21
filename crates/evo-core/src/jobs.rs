@@ -493,6 +493,19 @@ pub enum JobKind {
     },
     /// ファイルの情報 (`tree.info`。v0.6.7)。フォルダは中を数える
     FileInfo(PathBuf),
+    /// フォルダ同士を比べる (v0.6.8。05 §2.7.1)。読むだけで書き換えない
+    CompareFolders {
+        /// 左
+        left: PathBuf,
+        /// 右
+        right: PathBuf,
+        /// 隠す名前 (`tree.exclude`)
+        exclude: Vec<String>,
+        /// .gitignore などに当たるものも比べる
+        with_ignored: bool,
+        /// 件数の上限
+        limit: usize,
+    },
     /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.7)
     WriteBookmarks {
         /// 登録したフォルダ
@@ -1548,6 +1561,28 @@ pub struct TreeEntry {
     pub modified: Option<u64>,
 }
 
+/// フォルダ同士を比べた1件の結果 (v0.6.8。05 §2.7.1)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderDiff {
+    /// 左だけにある
+    LeftOnly,
+    /// 右だけにある
+    RightOnly,
+    /// 中身が違う
+    Differ,
+    /// 同じ
+    Same,
+}
+
+/// フォルダ同士を比べた結果 (v0.6.8)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderComparison {
+    /// 根からの相対のパスと結果 (パスの順)
+    pub items: Vec<(PathBuf, FolderDiff)>,
+    /// 上限で止めた
+    pub stopped: bool,
+}
+
 /// ファイルの情報 (`tree.info`。v0.6.7。05 §2.7.1)。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileInfo {
@@ -1914,6 +1949,8 @@ pub enum JobOutcome {
     Listed(Result<DirListing, String>),
     /// ファイルの情報 (v0.6.7)。`Err` は読めなかった理由 (OS の文)
     FileInfo(Result<Box<FileInfo>, String>),
+    /// フォルダ同士を比べた結果 (v0.6.8)
+    FoldersCompared(Result<Box<FolderComparison>, String>),
     /// ファイルの操作の結果
     FileOpDone(Result<(), FileOpError>),
     /// 設定などのファイルを書いた結果。`Err` は OS の文

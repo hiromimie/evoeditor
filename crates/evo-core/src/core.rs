@@ -690,6 +690,7 @@ impl Core {
                 out.extend(self.git_list_context());
                 out.extend(self.conflict_context());
                 out.extend(self.git_todo_context());
+                out.extend(self.folder_compare_context());
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -952,6 +953,7 @@ impl Core {
             | Context::Tags
             | Context::Remotes
             | Context::RebaseTodo
+            | Context::FolderCompare
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
@@ -1228,6 +1230,7 @@ impl Core {
             .filter(|c| *c == Context::Changes)
             .or(self.git_list_context())
             .or(self.git_todo_context())
+            .or(self.folder_compare_context())
     }
 
     /// 一覧で使わない文字を押した (日本語入力がオンのことが多い。v0.6.4)。

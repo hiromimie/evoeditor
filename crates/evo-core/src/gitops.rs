@@ -585,6 +585,12 @@ impl Core {
                 ("git.todo_move_down", "Down"),
                 ("git.todo_undo", "Undo"),
             ],
+            Context::FolderCompare => &[
+                ("tree.compare_open", "Open"),
+                ("tree.compare_toggle_same", "Show same"),
+                ("tree.compare_refresh", "Compare again"),
+                ("tree.compare_stop", "Stop"),
+            ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
                 ("git.stash_apply", "Apply"),
@@ -673,6 +679,14 @@ impl Core {
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
         .collect();
+        for c in [
+            "tree.compare_open",
+            "tree.compare_toggle_same",
+            "tree.compare_refresh",
+            "tree.compare_stop",
+        ] {
+            ids.push(format!("hint-{}", c.replace(['.', '_'], "-")));
+        }
         ids.push("hint-git-ime".into());
         ids
     }
