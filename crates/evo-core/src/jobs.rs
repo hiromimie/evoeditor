@@ -565,6 +565,8 @@ pub enum JobKind {
     GitFetch {
         /// 作業ツリーの一番上
         workdir: PathBuf,
+        /// remote で消えたブランチも片付けるか (`--prune`。v0.6.2)
+        prune: bool,
     },
     /// push する (v0.5。04 §10.6)
     GitPush {
@@ -786,6 +788,108 @@ pub enum GitCmd {
         /// 求めたときの文書の版番号
         version: u64,
     },
+    /// タグの一覧 (v0.6.2。04 §10.7.5)
+    Tags,
+    /// タグを作る (`message` があれば注釈付き。`target` がなければ HEAD)
+    TagCreate {
+        /// 名前
+        name: String,
+        /// 注釈のメッセージ
+        message: Option<String>,
+        /// 指すコミット
+        target: Option<String>,
+    },
+    /// タグを消す (手元)
+    TagDelete(String),
+    /// タグを push する
+    TagPush(String),
+    /// remote からタグを消す
+    TagDeleteRemote(String),
+    /// remote の一覧
+    Remotes,
+    /// remote を足す
+    RemoteAdd {
+        /// 名前
+        name: String,
+        /// URL
+        url: String,
+    },
+    /// remote を消す
+    RemoteRemove(String),
+    /// remote の名前を変える
+    RemoteRename {
+        /// 今の名前
+        old: String,
+        /// 新しい名前
+        new: String,
+    },
+    /// remote の URL を変える
+    RemoteSetUrl {
+        /// 名前
+        name: String,
+        /// URL
+        url: String,
+    },
+    /// すべての remote から fetch する
+    FetchAll {
+        /// remote で消えたブランチも片付けるか
+        prune: bool,
+    },
+    /// clone する (作業ツリーには置く先の親のフォルダを渡す)。結果は作ったフォルダ (`Paths`)
+    Clone {
+        /// URL
+        url: String,
+        /// 作るフォルダの名前
+        name: String,
+    },
+    /// フォルダを新しいリポジトリにする (作業ツリーにそのフォルダを渡す)
+    Init,
+    /// サブモジュールを取ってきて記録した版にする
+    SubmoduleUpdate,
+    /// サブモジュールを足す
+    SubmoduleAdd {
+        /// URL
+        url: String,
+        /// リポジトリの中の相対パス
+        path: String,
+    },
+    /// 名前とメールの今の値 (`Identity`)
+    Identity,
+    /// 名前とメールを設定する (`global` ならすべてのリポジトリ)
+    SetIdentity {
+        /// 名前
+        name: String,
+        /// メール
+        email: String,
+        /// すべてのリポジトリか
+        global: bool,
+    },
+}
+
+/// タグ (v0.6.2)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitTag {
+    /// 名前
+    pub name: String,
+    /// 指すコミットの短いハッシュ
+    pub hash: String,
+    /// 時刻
+    pub date: String,
+    /// 注釈付きか
+    pub annotated: bool,
+    /// 注釈のメッセージの1行目 (軽量ならコミットの件名)
+    pub subject: String,
+}
+
+/// remote (v0.6.2)。URL は表示用 (パスワードを伏せたもの)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemote {
+    /// 名前
+    pub name: String,
+    /// fetch の URL
+    pub fetch_url: String,
+    /// push の URL (fetch と違うときだけ)
+    pub push_url: Option<String>,
 }
 
 /// 履歴の絞り込み (v0.6.1)。空の欄は使わない。
@@ -948,6 +1052,12 @@ pub enum GitReply {
     Files(Vec<(char, PathBuf)>, Option<String>),
     /// blame (本文の行ごと)
     Blame(Vec<GitBlameLine>),
+    /// タグの一覧 (v0.6.2)
+    Tags(Vec<GitTag>),
+    /// remote の一覧 (v0.6.2)
+    Remotes(Vec<GitRemote>),
+    /// 名前とメール (v0.6.2)
+    Identity(String, String),
 }
 
 /// Git のリポジトリの場所 (04 §10.1)。
@@ -1009,6 +1119,8 @@ pub struct GitInfo {
     pub operation: Option<GitOperation>,
     /// 競合のうち、片側か両側がファイルを消したもの (v0.6)
     pub conflict_deleted: Vec<PathBuf>,
+    /// サブモジュールのフォルダ (v0.6.2。`.gitmodules` から)
+    pub submodules: Vec<PathBuf>,
 }
 
 /// Git の操作の失敗 (04 §10.3)。
@@ -1036,6 +1148,8 @@ pub enum GitError {
     Diverged,
     /// マージしていないブランチ (v0.6)
     NotMerged,
+    /// remote がない (v0.6.2)
+    NoRemote,
     /// その他
     Other(String),
 }

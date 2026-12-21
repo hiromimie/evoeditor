@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use super::{Error, Git, Output, Result, join, rela};
 
 /// git にエディタを開かせない環境 (ADR-0075)。
-const NO_EDITOR: &[(&str, &str)] = &[("GIT_EDITOR", ":"), ("GIT_MERGE_AUTOEDIT", "no")];
+pub(super) const NO_EDITOR: &[(&str, &str)] = &[("GIT_EDITOR", ":"), ("GIT_MERGE_AUTOEDIT", "no")];
 
 /// 止まっている操作 (04 §10.7.1)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,14 +142,14 @@ pub struct BlameLine {
 }
 
 /// 結果を読む区切り (git の出力に出ない文字)。
-const SEP: char = '\u{1f}';
+pub(super) const SEP: char = '\u{1f}';
 
-fn text(out: &Output) -> String {
+pub(super) fn text(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 /// 標準エラー出力と標準出力をまとめた文 (git はどちらにも書くことがある)。
-fn all_text(out: &Output) -> String {
+pub(super) fn all_text(out: &Output) -> String {
     let mut s = String::from_utf8_lossy(&out.stderr).into_owned();
     s.push('\n');
     s.push_str(&String::from_utf8_lossy(&out.stdout));
@@ -157,7 +157,7 @@ fn all_text(out: &Output) -> String {
 }
 
 /// 失敗の文から、よくある理由を見分ける。
-fn classify(out: &Output) -> Error {
+pub(super) fn classify(out: &Output) -> Error {
     let s = all_text(out);
     if s.contains("index.lock") {
         return Error::Locked;
@@ -187,7 +187,7 @@ impl Git {
     }
 
     /// 動かして、失敗なら理由を見分ける。
-    fn run_op(&self, workdir: &Path, args: &[&str]) -> Result<String> {
+    pub(super) fn run_op(&self, workdir: &Path, args: &[&str]) -> Result<String> {
         let out = self.run_env(workdir, args, NO_EDITOR)?;
         if !out.ok() {
             return Err(classify(&out));
@@ -380,7 +380,7 @@ impl Git {
     }
 
     /// 遠くと通信し、エディタを開かせず、失敗の理由を見分ける。
-    fn run_remote_env(
+    pub(super) fn run_remote_env(
         &self,
         workdir: &Path,
         args: &[&str],

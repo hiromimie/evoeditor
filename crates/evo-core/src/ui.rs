@@ -72,6 +72,20 @@ pub(crate) enum InputPurpose {
     GitLogFilter,
     /// 版の名前 (使い道。v0.6.1)
     GitRevision(crate::gitlog::RevPurpose),
+    /// タグの名前とメッセージ (付けるコミット。v0.6.2)
+    GitTagCreate(Option<String>),
+    /// remote の名前と URL (v0.6.2)
+    GitRemoteAdd,
+    /// remote の新しい名前 (今の名前)
+    GitRemoteRename(String),
+    /// remote の新しい URL (名前)
+    GitRemoteSetUrl(String),
+    /// clone の URL、置く場所、フォルダの名前
+    GitClone,
+    /// サブモジュールの URL とパス
+    GitSubmoduleAdd,
+    /// 名前とメール
+    GitIdentity,
 }
 
 /// 入力欄の状態。
@@ -476,6 +490,16 @@ impl Core {
             InputPurpose::GitLogFilter | InputPurpose::GitRevision(_) => {
                 let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
                 self.git_rev_input_accept(input.purpose.clone(), &fields, env);
+            }
+            InputPurpose::GitTagCreate(_)
+            | InputPurpose::GitRemoteAdd
+            | InputPurpose::GitRemoteRename(_)
+            | InputPurpose::GitRemoteSetUrl(_)
+            | InputPurpose::GitClone
+            | InputPurpose::GitSubmoduleAdd
+            | InputPurpose::GitIdentity => {
+                let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
+                self.git_repo_input_accept(&input.purpose, &fields);
             }
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {

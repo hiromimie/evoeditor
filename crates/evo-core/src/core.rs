@@ -891,6 +891,8 @@ impl Core {
             | Context::Stashes
             | Context::CommitView
             | Context::Log
+            | Context::Tags
+            | Context::Remotes
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)

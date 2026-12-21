@@ -311,11 +311,11 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             git_or_fail(env)
                 .and_then(|g| crate::git::commit(g, workdir, message, *verify, *amend).map(Some)),
         ),
-        JobKind::GitFetch { workdir } => {
+        JobKind::GitFetch { workdir, prune } => {
             let mut progress = remote_progress(env, req);
             JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
                 let g = g.clone().with_remote_auth(env.github.git_auth());
-                crate::git::fetch(&g, workdir, &mut progress, cancel).map(Some)
+                crate::git::fetch(&g, workdir, *prune, &mut progress, cancel).map(Some)
             }))
         }
         JobKind::GitPush {

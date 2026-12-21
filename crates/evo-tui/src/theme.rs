@@ -305,6 +305,7 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("tree.git.untracked", Some(0xa3bf8a), None, 0),
     ("tree.git.conflicted", Some(0xde8686), None, 0),
     ("tree.git.contains", Some(0xc9a46a), None, 0),
+    ("tree.git.submodule", Some(0x8fb3c9), None, 0),
     ("suggestion", Some(0x756f84), None, 0),
     // 競合の塊 (v0.6。ADR-0076)。行の地の色で側を分ける
     ("conflict.marker", Some(0xd8cdf0), Some(0x4a3d66), BOLD),

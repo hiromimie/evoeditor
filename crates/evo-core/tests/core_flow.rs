@@ -1580,6 +1580,7 @@ fn git_marks_branch_and_watch() {
             unstaged: vec![],
             operation: None,
             conflict_deleted: vec![],
+            submodules: vec![],
         })),
     );
     let status = h.core.shell().status;

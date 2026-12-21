@@ -248,6 +248,10 @@ pub enum GitMark {
     Conflicted,
     /// フォルダの中に変更がある
     Contains,
+    /// サブモジュール (v0.6.2)
+    Submodule,
+    /// 中に変更があるサブモジュール (v0.6.2)
+    SubmoduleModified,
 }
 
 /// ドライブの種類 (06 §6.7)。

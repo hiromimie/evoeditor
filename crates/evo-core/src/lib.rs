@@ -26,6 +26,7 @@ pub mod git;
 pub(crate) mod github;
 mod gitlog;
 mod gitops;
+mod gitrepo;
 pub mod history;
 pub mod jobs;
 pub mod keys;
