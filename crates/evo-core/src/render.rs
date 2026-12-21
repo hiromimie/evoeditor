@@ -137,6 +137,8 @@ struct LineCtx<'a> {
     unencodable: Option<crate::encoding::TextEncoding>,
     /// 見えている範囲に重なる診断 (前から順。ADR-0072)
     diags: Vec<&'a crate::jobs::Diag>,
+    /// blame の欄 (v0.6.1)
+    blame: Option<(&'a Core, &'a crate::blame::DocBlame)>,
 }
 
 /// 書記素の装飾を決めるもの。前の書記素と同じなら、装飾の列を作り直さない (ADR-0072)。
@@ -431,6 +433,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     number: number.map(|n| n as u64),
                     diff: dk,
                     diag: None,
+                    blame: None,
                 },
             )
         }
@@ -454,12 +457,25 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     c.doc.text.line_start(line),
                     c.doc.text.line_end(line),
                 ),
+                // blame の欄 (v0.6.1)
+                blame: c.blame.map(|(core, b)| {
+                    let start = c.doc.text.line_start(line);
+                    if line > 0 && start == c.doc.text.len_bytes() {
+                        // 最後の改行の後ろの空の行 (git は行として数えない)
+                        return String::new();
+                    }
+                    let prev = line.checked_sub(1).map(|l| c.doc.text.line_start(l));
+                    core.blame_text(b, start, prev)
+                }),
             },
         ),
     };
     if !r.first {
         // 折り返した続きの表示行には行番号を出さない
         gutter.number = None;
+        if gutter.blame.is_some() {
+            gutter.blame = Some(String::new());
+        }
     }
     if let Some(k) = line_decorations.first() {
         k.hash(&mut hasher);
@@ -544,6 +560,11 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         opts_h: opts_hash.finish(),
         unencodable,
         diags,
+        blame: doc
+            .blame
+            .as_deref()
+            .filter(|_| !doc.is_diff())
+            .map(|b| (core, b)),
     };
 
     let mut lines = Vec::new();
@@ -663,6 +684,12 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             primary: i == sel.primary_index(),
         })
         .collect();
+    // blame の欄の幅 (設定 `git.blame_width` と区切りの1桁。v0.6.1)
+    let blame_width = if ctx.blame.is_some() {
+        core.settings.git_blame_width.clamp(8, 80) + 1
+    } else {
+        0
+    };
     ViewModel {
         view: view.id,
         version: doc.version,
@@ -678,9 +705,10 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             first_line: first as u64,
         },
         // 言語サーバーが付いていれば、行番号の左に診断の印の1桁を取る
-        gutter_digits: digits(total) + u32::from(doc.lsp.is_some()),
+        gutter_digits: digits(total) + u32::from(doc.lsp.is_some()) + blame_width,
         columns,
         diag_column: doc.lsp.is_some(),
+        blame_width,
     }
 }
 
@@ -738,6 +766,15 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         ));
     }
     items.extend(core.git_status_items());
+    // blame の欄: カーソルの行のコミットの件名 (v0.6.1。05 §2.8.1)
+    if let Some(c) = core.blame_cursor_commit() {
+        let short: String = c.hash.chars().take(7).collect();
+        items.push(StatusItem::Job(
+            Message::new("status-git-blame")
+                .arg("hash", short)
+                .arg("summary", crate::sanitize::sanitize(&c.summary)),
+        ));
+    }
     items.extend(core.update_status_items());
     items.extend(core.github_status_items());
     if core.cur_view().search_highlight
@@ -905,11 +942,7 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
                 .into_iter()
                 .map(|id| MenuItem {
                     label: Message::new(command_label_id(&id)),
-                    key: core
-                        .keymap
-                        .keys_for(Context::Editor, &id)
-                        .first()
-                        .map(ToString::to_string),
+                    key: core.display_keys(&id).into_iter().next(),
                     enabled: enabled(core, &id),
                     separator: crate::commands::MENU_SEPARATORS.contains(&id.as_str()),
                     command: id,
@@ -924,6 +957,29 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
     })
 }
 
+impl Core {
+    /// メニュー、パレット、ヘルプに出すキー (どこでも届くキーを先に)。メニューの見出しを開く
+    /// コマンドは、メニューを開くキーの後に押す頭文字を `F10 → G` の形で出す (ADR-0080)。
+    pub(crate) fn display_keys(&self, id: &str) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .keymap
+            .keys_for(Context::Editor, id)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        if id.starts_with("menu.open_")
+            && let Some(letter) = self.keymap.keys_for(Context::Menu, id).first()
+        {
+            for open in self.keymap.keys_for(Context::Editor, "menu.open") {
+                if open.to_string() != "Alt" {
+                    keys.push(format!("{open} → {letter}"));
+                }
+            }
+        }
+        keys
+    }
+}
+
 fn help_model(core: &Core) -> Option<HelpModel> {
     let h = core.help?;
     let rows = core
@@ -934,12 +990,7 @@ fn help_model(core: &Core) -> Option<HelpModel> {
         .map(|s| HelpRow {
             label: Message::new(command_label_id(&s.id)),
             command: s.id.clone(),
-            keys: core
-                .keymap
-                .keys_for(Context::Editor, &s.id)
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            keys: core.display_keys(&s.id),
         })
         .collect();
     Some(HelpModel {
@@ -1051,5 +1102,38 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         help: help_model(core),
         tree: core.tree_model(),
         popup: core.lsp_popup(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Core;
+    use crate::commands::Keymap;
+    use crate::settings::Settings;
+    use evo_ui::Capabilities;
+
+    #[test]
+    fn menu_heading_keys_show_opener_and_letter_without_alt() {
+        let core = Core::new(
+            Settings::default(),
+            Keymap::defaults(),
+            Capabilities::default(),
+        );
+        let keys = core.display_keys("menu.open_git");
+        assert!(keys.iter().any(|k| k == "F10 → G"), "{keys:?}");
+        assert!(keys.iter().any(|k| k == "Ctrl+K M → G"), "{keys:?}");
+        assert!(keys.iter().all(|k| !k.contains("Alt")), "{keys:?}");
+        // どの既定のキーにも Alt を使わない (Alt だけを押して離すのは除く。ADR-0080)。
+        for id in [
+            "palette.open",
+            "view.toggle_wrap",
+            "cursor.back",
+            "edit.move_lines_up",
+        ] {
+            assert!(
+                core.display_keys(id).iter().all(|k| !k.contains("Alt+")),
+                "{id}"
+            );
+        }
     }
 }

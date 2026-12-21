@@ -463,14 +463,8 @@ fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
 }
 
 /// 1行を描く。
-fn draw_line(
-    scr: &mut Screen,
-    y: u16,
-    lay: &PaneRect,
-    line: &DisplayLine,
-    digits: u32,
-    diag_column: bool,
-) {
+fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &ViewModel) {
+    let (digits, diag_column) = (vm.gutter_digits, vm.diag_column);
     let gstyle = ui(scr, "ui.gutter", fg(Color::Gray));
     let num = line
         .gutter
@@ -498,7 +492,18 @@ fn draw_line(
     };
     let gend = lay.x + lay.gutter;
     let x = scr.put_str(lay.x, y, &num, gstyle, gend);
-    // 診断の印 (05 §2.9)。行番号の欄の一番左の1桁
+    // blame の欄 (v0.6.1。05 §2.8.1)。行番号の欄の一番左。最後の1桁は区切り
+    let bw = u16::try_from(vm.blame_width).unwrap_or(0).min(lay.gutter);
+    if bw > 0 {
+        let bstyle = ui(scr, "ui.gutter.blame", fg(Color::Gray));
+        let bend = lay.x + bw - 1;
+        scr.fill(y, lay.x, lay.x + bw, gstyle);
+        if let Some(t) = &line.gutter.blame {
+            scr.put_str(lay.x, y, t, bstyle, bend);
+        }
+    }
+    let dx = lay.x + bw;
+    // 診断の印 (05 §2.9)。行番号の欄の一番左の1桁 (blame の欄があればその右)
     if diag_column && let Some(sev) = line.gutter.diag {
         let (m, color) = match sev {
             DiagSeverity::Error => ("E", Color::Red),
@@ -516,7 +521,7 @@ fn draw_line(
         {
             t.apply(&mut st);
         }
-        scr.put_str(lay.x, y, m, st, gend);
+        scr.put_str(dx, y, m, st, gend);
     }
     let x = scr.put_str(x, y, mark, mstyle, gend);
     scr.fill(y, x, gend, Style::default());
@@ -674,7 +679,7 @@ fn draw_lines(
     for row in 0..lay.rows {
         let y = lay.y + row;
         match lines.get(row as usize) {
-            Some(line) => draw_line(scr, y, lay, line, vm.gutter_digits, vm.diag_column),
+            Some(line) => draw_line(scr, y, lay, line, vm),
             None => {
                 scr.fill(y, lay.x, end, Style::default());
                 let st = ui(scr, "ui.nontext", fg(Color::Gray));

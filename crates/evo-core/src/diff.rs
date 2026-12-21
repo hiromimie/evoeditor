@@ -42,6 +42,54 @@ pub fn diff_lines(before: &Text, after: &Text) -> Vec<LineHunk> {
         .collect()
 }
 
+/// 行の空白の違い (行末の空白と改行、空白の数、タブと空白) をそろえた形 (v0.6.1。04 §10.7.8)。
+pub fn normalize_whitespace(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut space = false;
+    for c in line.trim_end_matches(['\r', '\n']).trim_end().chars() {
+        if c == ' ' || c == '\t' {
+            space = true;
+            continue;
+        }
+        if space {
+            out.push(' ');
+        }
+        space = false;
+        out.push(c);
+    }
+    out
+}
+
+/// 行の空白の違いを無視した行単位の差分 (v0.6.1)。行の数と番号は元の本文と同じ。
+pub fn diff_lines_ignoring_whitespace(before: &Text, after: &Text) -> Vec<LineHunk> {
+    struct Norm<'a>(&'a [String]);
+    impl<'a> TokenSource for Norm<'a> {
+        type Token = &'a str;
+        type Tokenizer = Box<dyn Iterator<Item = &'a str> + 'a>;
+        fn tokenize(&self) -> Self::Tokenizer {
+            Box::new(self.0.iter().map(String::as_str))
+        }
+        fn estimate_tokens(&self) -> u32 {
+            u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+        }
+    }
+    let norm = |t: &Text| -> Vec<String> {
+        t.line_tokens()
+            .map(|l| normalize_whitespace(&l.to_string_lossless()))
+            .collect()
+    };
+    let (a, b) = (norm(before), norm(after));
+    let input = InternedInput::new(Norm(&a), Norm(&b));
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_no_heuristic(&input);
+    diff.hunks()
+        .map(|h| LineHunk {
+            before: h.before.start as usize..h.before.end as usize,
+            after: h.after.start as usize..h.after.end as usize,
+        })
+        .collect()
+}
+
 /// 差分から、`before` を `after` に変える変更セットを作る (触っていない行は残す。ADR-0040)。
 pub fn changeset_from_hunks(
     before: &Text,
@@ -194,7 +242,19 @@ pub struct DiffView {
 
 /// 差分の表示を作る。
 pub fn build_view(before: &Text, after: &Text) -> DiffView {
-    let hunks = diff_lines(before, after);
+    build_view_from(before, after, &diff_lines(before, after))
+}
+
+/// 空白の違いを無視した差分の表示を作る (v0.6.1)。同じとみなした行は後の本文の形で出す。
+pub fn build_view_ignoring_whitespace(before: &Text, after: &Text) -> DiffView {
+    build_view_from(
+        before,
+        after,
+        &diff_lines_ignoring_whitespace(before, after),
+    )
+}
+
+fn build_view_from(before: &Text, after: &Text, hunks: &[LineHunk]) -> DiffView {
     let mut out = String::new();
     let mut kinds = Vec::new();
     let mut numbers = Vec::new();
@@ -214,7 +274,7 @@ pub fn build_view(before: &Text, after: &Text) -> DiffView {
     };
     let (mut ia, mut ib) = (0usize, 0usize);
     let total_after = after.line_tokens().count();
-    for h in &hunks {
+    for h in hunks {
         while ib < h.after.start {
             push(
                 after,
@@ -289,6 +349,25 @@ mod tests {
         // 触っていない行は残る
         assert_eq!(cs.map_pos(0, evo_text::Assoc::After), 0);
         assert_eq!(cs.map_pos(6, evo_text::Assoc::After), 6);
+    }
+
+    #[test]
+    fn ignoring_whitespace() {
+        assert_eq!(normalize_whitespace("  a\t\tb  \r\n"), " a b");
+        assert_eq!(normalize_whitespace("a b"), "a b");
+        assert_eq!(normalize_whitespace("   \n"), "");
+        let a = Text::from_str("fn a() {\r\n    x;\r\n}\r\n");
+        let b = Text::from_str("fn a() {\n\tx;  \n}\ny\n");
+        let v = build_view_ignoring_whitespace(&a, &b);
+        assert_eq!(v.added, 1);
+        assert_eq!(v.removed, 0);
+        // 同じとみなした行は後の本文の形
+        assert_eq!(
+            v.text
+                .slice_to_string(v.text.line_start(1)..v.text.line_end(1)),
+            "\tx;  "
+        );
+        assert_eq!(build_view(&a, &b).removed, 3);
     }
 
     #[test]

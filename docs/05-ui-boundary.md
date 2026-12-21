@@ -261,7 +261,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 
 ### 2.8.1 Git の操作を足す (v0.6)
 
-**確定** (ADR-0074〜ADR-0076)。git のコマンドは 04 §10.7。どれも信頼したフォルダでだけ動く。メニューの「Git」とパレットから使い、入口のキー (Ctrl+Shift+G、Alt+G)、一覧のタブの文字のキー、競合の Alt+数字もある (ADR-0077。§3.3)。一覧のタブは、変更の一覧 (§2.8) と同じく見出しの行とデータの行を並べ、閉じられ、Git の状態の変化で読み直す。
+**確定** (ADR-0074〜ADR-0076)。git のコマンドは 04 §10.7。どれも信頼したフォルダでだけ動く。メニューの「Git」とパレットから使い、入口のキー (Ctrl+K G、Ctrl+Shift+G)、一覧のタブの文字のキー、競合の Ctrl+K 数字もある (ADR-0077、ADR-0078、ADR-0080。§3.3)。一覧のタブは、変更の一覧 (§2.8) と同じく見出しの行とデータの行を並べ、閉じられ、Git の状態の変化で読み直す。
 
 | 項目 | 内容 | 版 |
 |---|---|---|
@@ -279,9 +279,9 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | amend | `git.commit_amend`。HEAD のメッセージを入れたコミットの文書を開く。確定は今のコミットの文書と同じ | v0.6.0 |
 | 強制の push | `git.push_force` (確認の枠を出す)。普通の push が「先に進んでいる」と断られたら、pull か強制の push を案内する | v0.6.0 |
 | コミットの中身 | 読み取り専用のタブ。上にハッシュ、作者、時刻、親、メッセージ、下に変更したファイルの行 (`M`、`A`、`D`、`R`)。文脈 `commit_view`: ファイルの行で Enter を押すと、親とそのコミットの差分のビュー (両側とも読み取り専用) | v0.6.0 |
-| 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く | v0.6.1 |
-| 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる) | v0.6.1 |
-| blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁) | v0.6.1 |
+| 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く。最後の行「… 続きを読む」で Enter を押すと次の 500 件を読む。キーは Enter、F、N、C、D、R (ADR-0079。確定) | v0.6.1 |
+| 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる)。入力欄の初期値は `HEAD`。ファイルの履歴の行で使うと、そのファイルを開いて比べる (ADR-0079。確定) | v0.6.1 |
+| blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁)。欄は「短いハッシュ 日付 作者」の順、スタイル `ui.gutter.blame` (ADR-0079。確定) | v0.6.1 |
 | タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Delete で削除。`git.tag_push`、`git.tag_delete_remote` | v0.6.2 |
 | remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url`、文脈 `remotes`: Delete で削除。`git.fetch_all` | v0.6.2 |
 | clone、init | `git.clone` (URL と置く場所を尋ねる)、`git.init` (ツリーの根のフォルダ。リポジトリの中なら断る) | v0.6.2 |
@@ -293,14 +293,14 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | `.gitignore` に足す | `git.ignore`。変更の一覧の行、ツリーの行、今の文書に効く。枠で「このファイル」「同じ拡張子」「このフォルダ」を選ぶ | v0.6.0 |
 | マージのやり方 | `git.merge_no_ff`、`git.merge_squash` (選び方は `git.merge` と同じ) | v0.6.0 |
 | remote のブランチを消す | ブランチの一覧の remote の行で Delete (`git.branch_delete`。確認の枠を出す) | v0.6.0 |
-| 範囲の比較 | `git.compare_revisions`。2つの版 (ブランチ、タグ、`HEAD~3` など) を尋ねる。ブランチの一覧の行で使うと、その行と今のブランチを比べる。結果はコミットの中身と同じ形のタブ | v0.6.1 |
+| 範囲の比較 | `git.compare_revisions`。2つの版 (ブランチ、タグ、`HEAD~3` など) を尋ねる。ブランチの一覧の行で使うと、その行と今のブランチを比べる。結果はコミットの中身と同じ形のタブ。1つ目の欄に `A..B`、`A...B` (分かれた所から) と書いてもよい。履歴の行でも使える (ADR-0079。確定) | v0.6.1 |
 | 履歴の絞り込み | 履歴の一覧のタブで `git.log_filter`。入力欄でメッセージ、作者、パスの語を尋ねる (空の欄は使わない)。絞り込んでいる間は、タブの見出しに条件を出す | v0.6.1 |
-| 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す | v0.6.1 |
+| 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す。無視している間はハンクと行のステージを断る (ADR-0079。確定) | v0.6.1 |
 | 行単位のステージ | Git の差分のビューで行を選び、`git.stage_lines` (index と作業ツリーの差分) か `git.unstage_lines` (HEAD と index の差分) | v0.6.1 |
 | prune、名前とメール | 設定 `git.fetch_prune`。`git.set_identity` で名前とメールを設定する | v0.6.2 |
 
 - 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
-- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Alt+1 今の側  Alt+2 取り込む側  Alt+3 両方  Alt+4 元  F7 次` を出す (ADR-0077)。
+- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Ctrl+K 1 今の側  Ctrl+K 2 取り込む側  Ctrl+K 3 両方  Ctrl+K 4 元  F7 次` を出す (ADR-0077、ADR-0080)。
 - 確認の枠の選択肢が1行に入らないときは、折り返して全部を見せる。
 - 今使えない Git のコマンドは、パレットとメニューで薄く出し、選ぶとわけを知らせる。信頼していないフォルダなら信頼の確認 (§2.10) を出す (ADR-0077)。
 - 確認の枠の既定のボタンは「やめる」にする (ADR-0075)。
@@ -439,6 +439,8 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 ### 3.3 既定のキー割り当て
 
 **確定** (ADR-0036)。Windows の一般的なエディタに合わせる。キー割り当ては設定 (TOML) で変えられ、文脈の条件を書ける (ADR-0040)。コマンド ID は名前空間つきで、有償版は `pro.*` を使う (ADR-0040)。ID の綴りは実装の前に登録簿で確定する。
+
+v0.6.1 で変えること (**確定**。ADR-0080): Alt を含む既定のキー (Alt+文字、Alt+数字、Alt+矢印、Alt+Shift+…、Ctrl+Alt+…) はすべて外した。この節の表に残る Alt のキーは、v0.6.0 までの既定のキー。どれも「どこでも届くキー」(下の ADR-0078 の表) で使える。Alt だけを押して離すとメニューを開く動きと、Alt+クリックは残す。Alt のキーは `keymap.toml` (§3.5) で足せる。
 
 | 操作 | キー | コマンド ID (案) | 補足 |
 |---|---|---|---|
@@ -600,20 +602,20 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 
 | 操作 | キー | コマンド ID | 補足 |
 |---|---|---|---|
-| 変更の一覧 (入口) | Ctrl+Shift+G | `git.changes` | ADR-0077。届かない端末では Alt+G、Enter |
-| メニューの見出しを開く | Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H | `menu.open_file`、`menu.open_edit`、`menu.open_search`、`menu.open_view`、`menu.open_git`、`menu.open_help` | ADR-0077 |
+| 変更の一覧 (入口) | Ctrl+K G、Ctrl+Shift+G | `git.changes` | ADR-0077、ADR-0078。メニューからは F10、G、Enter |
+| メニューの見出しを開く | メニューを開いた後 (F10、Ctrl+K M) に F、E、S、V、G、H。Alt+F などは ADR-0080 で外した | `menu.open_file`、`menu.open_edit`、`menu.open_search`、`menu.open_view`、`menu.open_git`、`menu.open_help` | ADR-0077 |
 | その他の Git の操作 | なし | `git.more` | パレットを `git` で絞って開く。メニューの「Git」の最後 |
 | ブランチの一覧、作る、切り替える | なし (一覧で Enter、N) | `git.branches`、`git.branch_create`、`git.switch` | 文脈 `branches`。v0.6.0 |
 | ブランチの名前の変更、削除 | 一覧で F2、Delete | `git.branch_rename`、`git.branch_delete` | |
 | pull、マージ | なし (一覧で P、M) | `git.pull`、`git.merge`、`git.merge_selected` | `git.merge_selected` はブランチの一覧の行だけ (パレットに出さない) |
 | 続ける、やめる、飛ばす | なし | `git.continue`、`git.abort`、`git.skip` | |
-| 競合の塊を選ぶ | Alt+1、Alt+2、Alt+3、Alt+4 | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
+| 競合の塊を選ぶ | Ctrl+K 1、Ctrl+K 2、Ctrl+K 3、Ctrl+K 4 (Alt+1〜Alt+4 は ADR-0080 で外した) | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
 | 次の競合、前の競合 | F7、Shift+F7 | `conflict.next`、`conflict.previous` | 文脈 `conflict` (競合の塊がある文書だけ。割り当てがなければ `editor` で解決する) |
 | ファイル全体を片側に、比べる | 変更の一覧の競合の行で O、T | `git.take_ours_file`、`git.take_theirs_file`、`git.compare_conflict` | 変更の一覧の競合の行 |
 | stash、一覧、適用、取り出し | 変更の一覧で S。stash の一覧で S、A、P、Enter、Delete | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes`。Enter は `git.stash_show` (中身のタブ。パレットには出さない) |
 | 変更を捨てる | 変更の一覧で D | `git.discard`、`git.discard_all` | |
 | amend、強制の push | なし | `git.commit_amend`、`git.push_force` | |
-| 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1 |
+| 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1。履歴の一覧の文字のキー: Enter 開く、F 絞り込み (`git.log_filter`)、N ブランチを作る、C 切り替える (`git.checkout_revision`)、D 比べる (`git.diff_with_revision`)、R 範囲の比較 (`git.compare_revisions`) (ADR-0079。確定) |
 | 過去の版と比べる、切り替える | なし | `git.diff_with_revision`、`git.checkout_revision` | |
 | blame | なし | `git.blame`、`git.blame_open_commit` | |
 | タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2 |
@@ -637,36 +639,36 @@ v0.6.0 で組み直すキー (**確定**。ADR-0078):
 
 | 操作 | どこでも届くキー | コマンド ID | 別名 (届かない端末がある) |
 |---|---|---|---|
-| コマンドパレット | F1、Ctrl+K P | `palette.open` | Ctrl+Shift+P、Alt+P |
+| コマンドパレット | F1、Ctrl+K P | `palette.open` | Ctrl+Shift+P |
 | ヘルプ | Ctrl+K H | `help.show` | — (F1 はパレットへ) |
 | 効いているキーの一覧 | Ctrl+K K | `help.keys` | — |
 | キーの設定を開く | なし | `settings.open_keymap` | — |
-| メニュー | F10、Ctrl+K M。開いた後は F、E、S、V、G、H で見出しへ | `menu.open`、`menu.open_*` | Alt、Alt+F など |
+| メニュー | F10、Ctrl+K M。開いた後は F、E、S、V、G、H で見出しへ | `menu.open`、`menu.open_*` | Alt (押して離す) |
 | 名前を付けて保存 | Ctrl+K S | `file.save_as` | Ctrl+Shift+S |
 | やり直し | Ctrl+Y | `edit.redo` | Ctrl+Shift+Z |
-| プロジェクト全体の検索 | Ctrl+K F | `search.in_project` | Ctrl+Shift+F、Alt+Shift+F |
+| プロジェクト全体の検索 | Ctrl+K F | `search.in_project` | Ctrl+Shift+F |
 | 変更の一覧 | Ctrl+K G | `git.changes` | Ctrl+Shift+G |
 | 次のタブ、前のタブ | Ctrl+K Tab、Ctrl+K Shift+Tab | `tab.next`、`tab.previous` | Ctrl+Tab、Ctrl+Shift+Tab、Ctrl+PageDown、Ctrl+PageUp、Ctrl+F6、Ctrl+Shift+F6 |
 | ツリーを出す・隠す | Ctrl+B、Ctrl+K T | `tree.toggle` | — |
-| 折り返し | Ctrl+K Z | `view.toggle_wrap` | Alt+Z |
+| 折り返し | Ctrl+K Z | `view.toggle_wrap` | — |
 | 単語ごとに移る | Ctrl+K ←、Ctrl+K → | `cursor.word_left`、`cursor.word_right` | Ctrl+←、Ctrl+→ |
 | 単語ごとに選ぶ | Ctrl+K Shift+←、Ctrl+K Shift+→ | `select.word_left`、`select.word_right` | Ctrl+Shift+←、Ctrl+Shift+→ |
 | 文書の頭、終わりへ | Ctrl+K Home、Ctrl+K End | `cursor.doc_start`、`cursor.doc_end` | Ctrl+Home、Ctrl+End |
 | 文書の頭、終わりまで選ぶ | Ctrl+K Shift+Home、Ctrl+K Shift+End | `select.doc_start`、`select.doc_end` | Ctrl+Shift+Home、Ctrl+Shift+End |
 | 単語ごとに消す | Ctrl+K Backspace、Ctrl+K Delete | `edit.delete_word_backward`、`edit.delete_word_forward` | Ctrl+Backspace、Ctrl+Delete |
-| 前の位置へ戻る | Ctrl+K B | `cursor.back` | Alt+← |
-| 行を上へ、下へ移す | Ctrl+K ↑、Ctrl+K ↓ | `edit.move_lines_up`、`edit.move_lines_down` | Alt+↑、Alt+↓ |
-| 行を下へ、上へ複製する | Ctrl+K D、Ctrl+K Shift+D | `edit.duplicate_lines_down`、`edit.duplicate_lines_up` | Alt+Shift+↓、Alt+Shift+↑ |
+| 前の位置へ戻る | Ctrl+K B | `cursor.back` | — |
+| 行を上へ、下へ移す | Ctrl+K ↑、Ctrl+K ↓ | `edit.move_lines_up`、`edit.move_lines_down` | — |
+| 行を下へ、上へ複製する | Ctrl+K D、Ctrl+K Shift+D | `edit.duplicate_lines_down`、`edit.duplicate_lines_up` | — |
 | コメントの切り替え | Ctrl+K / | `edit.toggle_comment` | Ctrl+/ |
 | すべての一致を選ぶ | Ctrl+K L | `selection.select_all_matches` | Ctrl+Shift+L |
-| 上、下にカーソルを足す | Ctrl+K Shift+↑、Ctrl+K Shift+↓ | `cursor.add_above`、`cursor.add_below` | Ctrl+Alt+↑、Ctrl+Alt+↓ |
+| 上、下にカーソルを足す | Ctrl+K Shift+↑、Ctrl+K Shift+↓ | `cursor.add_above`、`cursor.add_below` | — |
 | 補完 | Ctrl+K Space | `lsp.complete` | Ctrl+Space |
 | ホバー | Ctrl+K I | `lsp.hover` | — (Ctrl+K は前置きに使う) |
-| 競合の塊を選ぶ | Ctrl+K 1〜Ctrl+K 4 (文脈 `conflict`) | `conflict.take_*` | Alt+1〜Alt+4 |
-| 検索の条件の切り替え | Ctrl+K C、W、K、R、I (文脈 `input`) | `search.toggle_*` | Alt+C、Alt+W、Alt+K、Alt+R、Alt+I |
-| すべて置換 | Ctrl+K A (文脈 `input`) | `search.replace_all` | Ctrl+Alt+Enter、Alt+A |
+| 競合の塊を選ぶ | Ctrl+K 1〜Ctrl+K 4 (文脈 `conflict`) | `conflict.take_*` | — |
+| 検索の条件の切り替え | Ctrl+K C、W、K、R、I (文脈 `input`) | `search.toggle_*` | — |
+| すべて置換 | Ctrl+K A (文脈 `input`) | `search.replace_all` | — |
 | 確定 (コミット、置換、一括変換) | Ctrl+D | `git.commit_confirm` など | Ctrl+Enter |
-| ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | Alt+↑、Alt+↓ |
+| ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | — |
 
 OS と端末ごとに取られるキー (ADR-0078 の調べ。各端末の既定の設定と公式の資料から。実機で確かめたのは Windows Terminal だけ):
 
@@ -729,7 +731,7 @@ v0.6.0 で広げること (**確定**。ADR-0078):
 |---|---|
 | `key` | 2つ続けて押すキーも書ける。間を空白で区切る (`"ctrl+k g"`)。前置きにできるのは Ctrl か Alt つきのキーだけ。続けるキーを `ctrl+` つきで押しても、割り当てがなければ `ctrl+` なしの割り当てを使う |
 | `os` | その割り当てを使う OS。`"windows"`、`"linux"`、`"macos"` か、その配列。省くとどの OS でも使う。知らない名前は警告して、その割り当てを使わない |
-| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict` |
+| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1) |
 
 - 前置きのキーに割り当てた組があると、そのキーだけの割り当て (同じ文脈) より前置きが勝つ。
 - `help.keys` (Ctrl+K K) は、今効いているキーを `keymap.toml` にそのまま貼れる形 (`bind = [ { key = …, command = …, when = … }, … ]`) で新しいタブに出す。届かない端末があるキーには、行の終わりに印のコメントを付ける。端末から `evoeditor --keys` でも同じものを標準出力に書く。
@@ -762,7 +764,7 @@ os = ["linux", "macos"]
 | 折り返し | コアは折り返さない。フロントエンドが evo-layout で論理行を表示行に分ける。長い行は折り返しの目印から途中の位置で計算を始める (ADR-0033) |
 | 選択とカーソル | 範囲の列、主カーソル、カーソルの形 (挿入、上書き)、二次カーソル |
 | 装飾 | §5 |
-| 行番号の欄 (gutter) | 行番号、差分の印、診断の印 |
+| 行番号の欄 (gutter) | 行番号、差分の印、診断の印、blame の欄の文字 (v0.6.1。`Gutter::blame`。欄の桁数は `ViewModel::blame_width` で、`gutter_digits` に含む。ADR-0079。確定) |
 | スクロールの情報 | 全体の行数 (概算でよい)、現在の位置。スクロールバーに使う (TUI の描き方は §4.7) |
 
 - 行の版番号は「その行の内容か、その行に効く表示の設定が変わったら変わる値」であればよい。求め方 (行が最後に変わった文書の版番号、行の内容のハッシュなど) は実装の前に決める。
@@ -802,7 +804,7 @@ os = ["linux", "macos"]
 
 ### 4.5 折り返しと禁則
 
-**確定** (ADR-0052)。折り返すかはビューごとに切り替え (`view.toggle_wrap`、Alt+Z)、新しいビューの既定は `display.wrap` (false)。分割で作ったビューは元のビューに合わせる。
+**確定** (ADR-0052)。折り返すかはビューごとに切り替え (`view.toggle_wrap`、Ctrl+K Z。ADR-0078、ADR-0080)、新しいビューの既定は `display.wrap` (false)。分割で作ったビューは元のビューに合わせる。
 
 | 項目 | 規則 |
 |---|---|
@@ -913,6 +915,7 @@ inherits = "default"
 |---|---|---|
 | `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#cdc8d6` / `#221f2b` |
 | `ui.gutter` | 行番号 | `#756f84` |
+| `ui.gutter.blame` | blame の欄 (v0.6.1。ADR-0079。確定) | `#958fa3` |
 | `ui.nontext` | 文書の後ろの `~` | `#403a4d` |
 | `ui.separator` | 区画と左右の差分の区切りの線 | `#3d3749` |
 | `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#958fa3` / `#2a2633`、`#e2dee9` / `#221f2b` |
@@ -1008,6 +1011,10 @@ evo-app が実行し、結果は §3.2 のイベントで戻る。フロント�
 
 v0.6.0 で足すこと (ADR-0077。確定): Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H で各見出しを直接開く。見出しの中に区切り線を置ける (上下の移動では飛ばす)。「Git」は次の順に絞る: 変更の一覧、コミット、amend / fetch、pull、push / ブランチの一覧、作る、切り替える、マージする / stash する、stash の一覧 / 続ける、やめる / その他の Git の操作… (`git.more`)。外した操作はパレットから使う。
 
+v0.6.1 で足すこと (ADR-0079。確定): 「Git」の「ブランチの一覧」の前 (区切り線の後) に「履歴」(`git.log`)。「表示」に「差分で空白の違いを無視する」(`diff.toggle_ignore_whitespace`)。
+
+v0.6.1 で変えること (ADR-0080。確定): 見出しを直接開く Alt+F〜Alt+H の既定のキーは外す。Alt だけを押して離すと開く動きは残す。ヘルプ、メニュー、パレットでは、見出しを開くコマンドのキーを「F10 → G」「Ctrl+K M → G」の形で出す。
+
 v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、Ctrl+K M、Alt) は、見出しの頭文字 F、E、S、V、G、H でその見出しへ移る (Alt を押したままでなくてよい)。見出しには頭文字を `ファイル(F)` のように添える。F1 はヘルプではなくパレットを開く。ヘルプは Ctrl+K H とメニューの「ヘルプ」から。
 
 ### 7.2 汎用の要素
@@ -1036,6 +1043,7 @@ v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、C
 | upstream との差 | `↑2 ↓1` の形。git がない、信頼していないときはその旨 (§2.8) | v0.5 |
 | カーソルの数 | 2つ以上のとき「3 か所」(04 §2.2) | v0.5 |
 | 診断の数 | `E2 W5` の形 (§2.9) | v0.5 |
+| blame の行のコミット | blame の欄を出しているとき、カーソルの行の短いハッシュと件名 (§2.8.1。ADR-0079。確定) | v0.6.1 |
 
 状態表示 (ADR-0046) には、上の項目を次の形で出す: ファイル名 (名前がなければ「新規」)、変更あり、文字コードと BOM、改行、読み取り専用または読み込み中、文字コードの推定の確度が低いときの警告 (04 §4.2)、カーソルの位置。
 

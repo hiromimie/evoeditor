@@ -93,6 +93,54 @@ pub enum MergeMode {
     Squash,
 }
 
+/// 履歴の1行 (04 §10.7.4)。グラフだけの行は `commit` が `None`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogLine {
+    /// グラフの文字 (`*`、`|`、`/`、`\`、空白)
+    pub graph: String,
+    /// コミット
+    pub commit: Option<LogCommit>,
+}
+
+/// 履歴の1つのコミット。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogCommit {
+    /// ハッシュ
+    pub hash: String,
+    /// 作者の名前
+    pub author: String,
+    /// 時刻 (`2026-12-20 16:00`)
+    pub date: String,
+    /// ref の名前 (`HEAD -> main, origin/main, tag: v1`)
+    pub refs: String,
+    /// 件名
+    pub subject: String,
+}
+
+/// 履歴の絞り込み (ADR-0074 の追記)。空の欄は使わない。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct LogFilter {
+    /// メッセージに含む語
+    pub message: String,
+    /// 作者に含む語
+    pub author: String,
+    /// パス (リポジトリの中の相対か絶対)
+    pub path: String,
+}
+
+/// blame の1行 (04 §10.7.4)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlameLine {
+    /// ハッシュ (まだコミットしていない行は `None`)
+    pub hash: Option<String>,
+    /// 作者の名前
+    pub author: String,
+    /// 日付 (`2026-12-20`)
+    pub date: String,
+    /// 件名
+    pub summary: String,
+}
+
 /// 結果を読む区切り (git の出力に出ない文字)。
 const SEP: char = '\u{1f}';
 
@@ -546,6 +594,79 @@ impl Git {
         .is_ok_and(|o| o.ok())
     }
 
+    /// 履歴 (04 §10.7.4)。`file` があればそのファイルの履歴 (`--follow`、グラフなし)。
+    /// 新しい順に `limit` 件まで。
+    pub fn log(
+        &self,
+        workdir: &Path,
+        file: Option<&Path>,
+        filter: &LogFilter,
+        limit: usize,
+    ) -> Result<Vec<LogLine>> {
+        let fmt = format!("--format={SEP}%H{SEP}%an{SEP}%ad{SEP}%D{SEP}%s");
+        let n = format!("-n{limit}");
+        let mut args: Vec<String> =
+            vec!["log".into(), fmt, "--date=format:%Y-%m-%d %H:%M".into(), n];
+        if file.is_some() {
+            args.push("--follow".into());
+        } else {
+            args.push("--graph".into());
+            args.push("--date-order".into());
+        }
+        if !filter.message.is_empty() || !filter.author.is_empty() {
+            args.push("--regexp-ignore-case".into());
+            args.push("--fixed-strings".into());
+        }
+        if !filter.message.is_empty() {
+            args.push(format!("--grep={}", filter.message));
+        }
+        if !filter.author.is_empty() {
+            args.push(format!("--author={}", filter.author));
+        }
+        args.push("--".into());
+        if let Some(f) = file {
+            args.push(rela(workdir, f)?);
+        } else if !filter.path.is_empty() {
+            args.push(filter.path.clone());
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = self.run(workdir, &refs)?;
+        if !out.ok() {
+            // まだコミットのないブランチ
+            if all_text(&out).contains("does not have any commits") {
+                return Ok(Vec::new());
+            }
+            return Err(out.fail());
+        }
+        Ok(parse_log(&text(&out)))
+    }
+
+    /// 2つの版の分かれた所のコミット。
+    pub fn merge_base(&self, workdir: &Path, a: &str, b: &str) -> Result<String> {
+        let out = self.run_ok(workdir, &["merge-base", "--end-of-options", a, b])?;
+        Ok(text(&out).trim().to_string())
+    }
+
+    /// 過去のコミットへ切り替える (切り離した HEAD。04 §10.7.4)。
+    pub fn switch_detach(&self, workdir: &Path, rev: &str) -> Result<String> {
+        self.run_op(workdir, &["switch", "--detach", "--end-of-options", rev])
+    }
+
+    /// 本文 `content` の各行を、どのコミットで入ったか (04 §10.7.4)。まだコミットしていない
+    /// 行は `hash` が `None`。
+    pub fn blame(&self, workdir: &Path, path: &Path, content: &[u8]) -> Result<Vec<BlameLine>> {
+        let rel = rela(workdir, path)?;
+        let args: Vec<OsString> = ["blame", "--porcelain", "--contents", "-", "--", &rel]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let out = self.run_raw(Some(workdir), &args, Some(content), &[], None)?;
+        if !out.ok() {
+            return Err(out.fail());
+        }
+        Ok(parse_blame(&text(&out)))
+    }
+
     /// コミットの中身。`rev` は `HEAD`、ハッシュ、`stash@{0}` など。
     pub fn show_commit(&self, workdir: &Path, rev: &str) -> Result<CommitInfo> {
         let fmt = format!("--format=%H{SEP}%an <%ae>{SEP}%ad{SEP}%P{SEP}%B");
@@ -725,6 +846,110 @@ fn parse_name_status(workdir: &Path, out: &[u8]) -> Vec<(char, PathBuf)> {
     v
 }
 
+/// `git log` の出力を読む。
+fn parse_log(s: &str) -> Vec<LogLine> {
+    let mut v = Vec::new();
+    for line in s.lines() {
+        match line.split_once(SEP) {
+            None => v.push(LogLine {
+                graph: line.trim_end().to_string(),
+                commit: None,
+            }),
+            Some((graph, rest)) => {
+                let f: Vec<&str> = rest.splitn(5, SEP).collect();
+                if f.len() < 5 {
+                    continue;
+                }
+                v.push(LogLine {
+                    graph: graph.trim_end().to_string(),
+                    commit: Some(LogCommit {
+                        hash: f[0].to_string(),
+                        author: f[1].to_string(),
+                        date: f[2].to_string(),
+                        refs: f[3].to_string(),
+                        subject: f[4].to_string(),
+                    }),
+                });
+            }
+        }
+    }
+    v
+}
+
+/// `git blame --porcelain` の出力を読む。
+fn parse_blame(s: &str) -> Vec<BlameLine> {
+    use std::collections::HashMap;
+    let mut info: HashMap<String, (String, String, String)> = HashMap::new();
+    let mut out = Vec::new();
+    let mut cur: Option<String> = None;
+    let mut author = String::new();
+    let mut time = 0i64;
+    let mut tz = 0i64;
+    let mut summary = String::new();
+    for line in s.lines() {
+        if let Some(rest) = line.strip_prefix('\t') {
+            let _ = rest;
+            let Some(h) = cur.take() else { continue };
+            if !info.contains_key(&h) {
+                info.insert(
+                    h.clone(),
+                    (author.clone(), date_of(time, tz), summary.clone()),
+                );
+            }
+            let (a, d, sm) = info[&h].clone();
+            let uncommitted = h.bytes().all(|b| b == b'0');
+            out.push(BlameLine {
+                hash: (!uncommitted).then_some(h),
+                author: a,
+                date: d,
+                summary: sm,
+            });
+            continue;
+        }
+        let mut parts = line.split(' ');
+        let first = parts.next().unwrap_or("");
+        if first.len() == 40
+            && first.bytes().all(|b| b.is_ascii_hexdigit())
+            && parts.next().is_some()
+        {
+            cur = Some(first.to_string());
+            author.clear();
+            summary.clear();
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("author ") {
+            author = v.to_string();
+        } else if let Some(v) = line.strip_prefix("author-time ") {
+            time = v.parse().unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("author-tz ") {
+            // +0900 の形
+            let sign = if v.starts_with('-') { -1 } else { 1 };
+            let d: i64 = v.trim_start_matches(['+', '-']).parse().unwrap_or(0);
+            tz = sign * ((d / 100) * 3600 + (d % 100) * 60);
+        } else if let Some(v) = line.strip_prefix("summary ") {
+            summary = v.to_string();
+        }
+    }
+    out
+}
+
+/// UNIX 時刻と時差 (秒) から日付 (`2026-12-20`)。
+fn date_of(time: i64, tz: i64) -> String {
+    let days = (time + tz).div_euclid(86_400);
+    // 1970-01-01 からの日数を年月日に (Howard Hinnant の方法)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,5 +969,31 @@ mod tests {
                 ('D', w.join("x"))
             ]
         );
+    }
+
+    #[test]
+    fn log_and_blame_parsing() {
+        let s = format!(
+            "* {SEP}abc{SEP}A{SEP}2026-12-20 10:00{SEP}HEAD -> main{SEP}first\n|\\\n| * {SEP}def{SEP}B{SEP}2026-12-19 09:00{SEP}{SEP}x{SEP}y\n"
+        );
+        let v = parse_log(&s);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0].graph, "*");
+        assert_eq!(v[0].commit.as_ref().unwrap().refs, "HEAD -> main");
+        assert!(v[1].commit.is_none());
+        assert_eq!(v[2].commit.as_ref().unwrap().subject, "x\u{1f}y");
+        assert_eq!(date_of(0, 0), "1970-01-01");
+        assert_eq!(date_of(1_798_243_200, 9 * 3600), "2026-12-26");
+        let h = "a".repeat(40);
+        let z = "0".repeat(40);
+        let b = format!(
+            "{h} 1 1 2\nauthor Ann\nauthor-time 0\nauthor-tz +0900\nsummary s1\nfilename f\n\tline1\n{h} 2 2\n\tline2\n{z} 3 3 1\nauthor Not Committed Yet\nauthor-time 0\nauthor-tz +0000\nsummary new\n\tline3\n"
+        );
+        let v = parse_blame(&b);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[1].hash.as_deref(), Some(h.as_str()));
+        assert_eq!(v[1].author, "Ann");
+        assert_eq!(v[0].date, "1970-01-01");
+        assert!(v[2].hash.is_none());
     }
 }

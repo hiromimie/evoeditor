@@ -319,11 +319,9 @@ fn tabs_and_split_are_drawn() {
 #[test]
 fn wrap_toggle_draws_rows_and_cursor() {
     let mut h = Harness::new(Lang::Ja, 12, 6);
-    let alt = KeyMods {
-        alt: true,
-        ..KeyMods::default()
-    };
-    h.key(Key::Char('z'), alt);
+    // Ctrl+K Z で折り返す (Alt のキーは既定にない。ADR-0080)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('z'), KeyMods::default());
     // 行番号の欄 3 列、本文 9 列。句点は行頭に来ないので「え」と一緒に追い出す
     h.typ("あいうえ。かきく");
     assert!(h.row(0).starts_with("1  あいう"), "{}", h.all());
@@ -585,16 +583,19 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("a.txt"), "{}", h.all());
-    // Alt+↓ で選んだフォルダ (proj) を根にし、Alt+↑ で戻る
-    h.key(Key::Down, KeyMods::ALT);
+    // Ctrl+K ↓ で選んだフォルダ (proj) を根にし、Ctrl+K ↑ で戻る
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Down, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains("proj"), "{}", h.all());
     assert!(!h.all().contains("other.txt"), "{}", h.all());
-    h.key(Key::Up, KeyMods::ALT);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains("work"), "{}", h.all());
-    // Alt+↑ でも上へ
-    h.key(Key::Up, KeyMods::ALT);
+    // Ctrl+K ↑ でも上へ
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains(&wp("C:\\")), "{}", h.all());
     // 一番上ではドライブの一覧を出す。ラベルは後から読む
@@ -1087,15 +1088,6 @@ fn line_operations_and_go_to_line() {
         ctrl: true,
         ..KeyMods::default()
     };
-    let alt = KeyMods {
-        alt: true,
-        ..KeyMods::default()
-    };
-    let alt_shift = KeyMods {
-        alt: true,
-        shift: true,
-        ..KeyMods::default()
-    };
     // Ctrl+G で行番号を入れて移る (入力欄には今の行が入っている)
     h.key(Key::Char('g'), ctrl);
     assert!(h.all().contains("Line[:Column]"), "{}", h.all());
@@ -1111,8 +1103,10 @@ fn line_operations_and_go_to_line() {
     assert!(h.all().contains("Line[:Column]"), "{}", h.all());
     h.key(Key::Esc, KeyMods::default());
     // 行を上へ移す、下へ複製する、コメントにする
-    h.key(Key::Up, alt);
-    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::default());
     h.key(Key::Char('/'), ctrl);
     h.key(Key::Char('s'), ctrl);
     h.pump();
@@ -1132,12 +1126,15 @@ fn line_operations_and_go_to_line() {
         Value::object([("line", Value::from(2i64)), ("column", Value::from(2i64))]),
     );
     assert!(h.all().contains("Ln 2, Col 2"), "{}", h.all());
-    h.key(Key::Up, alt);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.key(Key::Char('s'), ctrl);
     h.pump();
     assert_eq!(h.fs.get_string(&path).unwrap(), "y\nx");
-    h.key(Key::Down, alt);
-    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::default());
     h.key(Key::Char('s'), ctrl);
     h.pump();
     assert_eq!(h.fs.get_string(&path).unwrap(), "x\ny\ny");
@@ -1559,14 +1556,9 @@ fn git_merge_conflict_resolve_in_document_and_continue() {
     assert!(!h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
     h.key(Key::F(7), KeyMods::default());
     assert!(h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
-    // Alt+2: 取り込む側を残す (ADR-0077)
-    h.key(
-        Key::Char('2'),
-        KeyMods {
-            alt: true,
-            ..KeyMods::default()
-        },
-    );
+    // Ctrl+K 2: 取り込む側を残す (ADR-0078)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('2'), KeyMods::default());
     h.command("file.save", Value::Null);
     h.pump();
     assert_eq!(
@@ -2052,14 +2044,9 @@ fn git_keyboard_only_keys_menu_and_discard() {
     let st = git(&repo, &["status", "--porcelain"]).unwrap();
     assert!(st.contains(" M a.txt") && st.contains("?? b.txt"), "{st}");
 
-    // Alt+G で Git のメニュー。区切り線と「その他」
-    h.key(
-        Key::Char('g'),
-        KeyMods {
-            alt: true,
-            ..KeyMods::default()
-        },
-    );
+    // F10 の後に G で Git のメニュー。区切り線と「その他」(ADR-0080)
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('g'), KeyMods::default());
     let all = h.all();
     assert!(all.contains("その他の Git の操作"), "{all}");
     assert!(all.contains("───"), "{all}");
@@ -2076,5 +2063,171 @@ fn git_keyboard_only_keys_menu_and_discard() {
         "{}",
         h.all()
     );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_history_compare_blame_and_lines() {
+    // v0.6.1: 履歴の一覧、絞り込み、コミットの中身、過去の版と比べる、範囲の比較、blame、
+    // 空白を無視、行単位のステージ、過去のコミットへ切り替える
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-gitlog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "l1\nl2\nl3\nl4\nl5\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "l1\nl2\nl3\nl4 four\nl5\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "second"]);
+    let first = git(&repo, &["rev-parse", "--short=7", "HEAD~1"]).unwrap();
+    let first = first.trim();
+
+    let mut h = Harness::os(&base, 120, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+
+    // 履歴の一覧: グラフ、ref の名前、件名。1行目にキーの案内
+    h.command("git.log", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("Enter 開く"), "{all}");
+    assert!(all.contains("履歴 (2)"), "{all}");
+    assert!(all.contains("(HEAD -> main) second"), "{all}");
+    assert!(all.contains(&format!("* {first}")), "{all}");
+    // 絞り込み (F): メッセージの語
+    h.key(Key::Char('f'), KeyMods::default());
+    h.typ("FIRST");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("履歴 (1)  [絞り込み: \"FIRST\"]"), "{all}");
+    assert!(!all.contains("second"), "{all}");
+    // コミットの行で Enter: コミットの中身
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains(&format!("コミット {first}")), "{all}");
+    assert!(all.contains("A  a.txt"), "{all}");
+
+    // 範囲の比較: 1つ目の欄に A..B
+    h.command("git.compare_revisions", Value::Null);
+    h.typ("HEAD~1..HEAD");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("比べる HEAD~1..HEAD"), "{all}");
+    assert!(all.contains("M  a.txt"), "{all}");
+
+    // 文書を開き、過去の版と比べる
+    std::fs::write(repo.join("a.txt"), "l1\nL2\nl3\nl4 four\nl5   \n").unwrap();
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    h.pump();
+    h.command("git.diff_with_revision", Value::Null);
+    h.typ("~1");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("a.txt (HEAD~1 と今の文書)"), "{all}");
+    assert!(all.contains("l4 four"), "{all}");
+    // 空白を無視: 行末の空白だけの l5 は変更に数えない
+    h.command("diff.toggle_ignore_whitespace", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("(空白を無視)"), "{all}");
+    h.command("view.close_diff", Value::Null);
+
+    // blame: 行番号の左に短いハッシュ、日付、作者。未コミットの行
+    h.command("git.blame", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains(&format!("{first} ")), "{all}");
+    assert!(all.contains("Tester"), "{all}");
+    assert!(all.contains("未コミット"), "{all}");
+    // カーソルの行 (1行目) のコミットの件名を状態表示に出す
+    assert!(all.contains(&format!("{first} first")), "{all}");
+    h.command("git.blame", Value::Null);
+    h.pump();
+    assert!(!h.all().contains("未コミット"), "{}", h.all());
+
+    // 行単位のステージ: index と作業中の差分で、L2 の追加の行だけ
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..4 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.command("diff.next_hunk", Value::Null);
+    // ハンクの頭は削除の行 (l2)。1行下の追加の行 (L2) を選ぶ
+    h.key(Key::Down, KeyMods::default());
+    h.command("git.stage_lines", Value::Null);
+    h.pump();
+    let cached = git(&repo, &["diff", "--cached", "-U0"]).unwrap();
+    assert!(cached.contains("+L2"), "{cached}");
+    assert!(!cached.contains("-l2"), "{cached}");
+    assert!(!cached.contains("l5"), "{cached}");
+    git(&repo, &["reset", "-q"]);
+    git(&repo, &["checkout", "--", "a.txt"]);
+    h.command("view.close_diff", Value::Null);
+    h.pump();
+
+    // 過去のコミットへ切り替える: 履歴の行で C、確認で切り替える
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('c'), KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("切り離した HEAD"), "{}", h.all());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    assert_eq!(
+        git(&repo, &["rev-parse", "--short=7", "HEAD"])
+            .unwrap()
+            .trim(),
+        first
+    );
+    // ブランチにいない (切り離した HEAD)
+    let on_branch = std::process::Command::new("git")
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success();
+    assert!(!on_branch);
+    assert!(h.all().contains(&format!("git:{first}")), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
 }

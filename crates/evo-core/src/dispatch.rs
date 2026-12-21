@@ -30,6 +30,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("diff.revert_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.take_left", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.take_right", |c, _, e| c.diff_take_hunk(true, e)),
+    ("diff.toggle_ignore_whitespace", |c, _, e| {
+        c.diff_toggle_ignore_whitespace(e)
+    }),
     ("diff.toggle_layout", |c, _, e| c.diff_toggle_layout(e)),
     ("diff.with_clipboard", |c, _, _| {
         c.clipboard_diff = true;

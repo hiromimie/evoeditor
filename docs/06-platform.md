@@ -209,7 +209,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `history.max_total` | `"200MB"` | ローカルの履歴の全体の大きさ。超えたら古い版から消す |
 | `git.path` | `""` | git の場所 (v0.5。空なら PATH から探す。ユーザーの設定だけ。ADR-0069) |
 | `git.pull_divergent` | `"ask"` | pull で手元と remote が分かれ、git の設定 (`pull.rebase`、`pull.ff`) がないときの扱い。`"ask"`、`"merge"`、`"rebase"` (v0.6.0。04 §10.7.2) |
-| `git.blame_width` | 28 | blame の欄の幅 (桁。v0.6.1。05 §2.8.1) |
+| `git.blame_width` | 28 | blame の欄の幅 (桁。8〜80。区切りの1桁は別。v0.6.1。05 §2.8.1) |
 | `git.fetch_prune` | false | fetch のときに、remote で消えたブランチを手元からも片付ける (v0.6.2。04 §10.7.8) |
 | `diff.ignore_whitespace` | false | 差分のビューで空白の違いを無視する既定 (v0.6.1。04 §10.7.8) |
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |

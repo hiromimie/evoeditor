@@ -69,7 +69,7 @@ version = 1
 # ambiguous_width = "narrow"  # "narrow" | "wide"
 # show_bidi_controls = true
 # show_zero_width = true
-# wrap = false              # 折り返すか (Alt+Z でビューごとに切り替え) / wrap long lines (toggle per view with Alt+Z)
+# wrap = false              # 折り返すか (Ctrl+K Z でビューごとに切り替え) / wrap long lines (toggle per view with Ctrl+K Z)
 # kinsoku = true
 # show_whitespace = false
 # show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
@@ -114,6 +114,7 @@ version = 1
 [git]
 # path = ""                 # git の場所 (空なら PATH から探す) / path to git (empty: search PATH)
 # pull_divergent = "ask"     # pull で分かれたとき: "ask"、"merge"、"rebase" / when pull diverges
+# blame_width = 28          # blame の欄の桁数 (8〜80) / width of the blame column (8-80)
 
 [update]
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
@@ -420,6 +421,12 @@ const KEYS: &[KeyDef] = &[
             _ => false,
         }
     }),
+    def(
+        "git.blame_width",
+        Place::User,
+        false,
+        number!(git_blame_width, u32, 8..=80),
+    ),
     def(
         "lsp.auto_completion",
         Place::Trusted,

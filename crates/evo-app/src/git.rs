@@ -5,9 +5,9 @@ use std::sync::atomic::AtomicBool;
 
 use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
 use evo_core::jobs::{
-    DiffResult, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError, GitHead,
-    GitInfo, GitMergeMode, GitMissing, GitOperation, GitPullMode, GitReply, GitRepo, GitStash,
-    HistoryLimits, JobOutcome,
+    DiffResult, GitBlameLine, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError,
+    GitHead, GitInfo, GitLogCommit, GitLogLine, GitMergeMode, GitMissing, GitOperation,
+    GitPullMode, GitReply, GitRepo, GitStash, HistoryLimits, JobOutcome,
 };
 use evo_text::Text;
 use evo_ui::Message;
@@ -226,6 +226,39 @@ pub fn diff(
         title: Message::new(title).arg("path", show),
         left,
         right,
+    }))
+}
+
+/// 過去の版 (左) と文書 (右) の差分 (v0.6.1。05 §2.8.1)。版にファイルがなければ左は空。
+pub fn diff_revision(
+    git: &Git,
+    workdir: &Path,
+    path: &Path,
+    rev: &str,
+    encoding: TextEncoding,
+    text: &Text,
+) -> JobOutcome {
+    let rel = evo_core::paths::relative(path, workdir).unwrap_or_else(|| path.to_path_buf());
+    let show = evo_core::sanitize::sanitize(&rel.to_string_lossy());
+    let left = match git.blob_at(workdir, rev, path) {
+        Ok(b) => b.map(|b| decode(&b, encoding)).unwrap_or_default(),
+        Err(e) => {
+            return JobOutcome::DiffFailed(
+                Message::new("diff-failed")
+                    .arg("path", show)
+                    .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+            );
+        }
+    };
+    let left = match_eol(left, text);
+    let view = evo_core::diff::build_view(&left, text);
+    JobOutcome::Diff(Box::new(DiffResult {
+        view,
+        title: Message::new("diff-title-git-revision")
+            .arg("path", show)
+            .arg("rev", evo_core::sanitize::sanitize(rev)),
+        left,
+        right: None,
     }))
 }
 
@@ -525,6 +558,78 @@ pub fn run(
             Ok(GitReply::Done(String::new()))
         }
         GitCmd::IsTracked(p) => Ok(GitReply::Bool(git.is_tracked(workdir, p))),
+        GitCmd::Log {
+            file,
+            filter,
+            limit,
+        } => {
+            let f = evo_vcs::LogFilter {
+                message: filter.message.clone(),
+                author: filter.author.clone(),
+                path: filter.path.clone(),
+            };
+            git.log(workdir, file.as_deref(), &f, *limit)
+                .map(|v| {
+                    GitReply::Log(
+                        v.into_iter()
+                            .map(|l| GitLogLine {
+                                graph: l.graph,
+                                commit: l.commit.map(|c| GitLogCommit {
+                                    hash: c.hash,
+                                    author: c.author,
+                                    date: c.date,
+                                    refs: c.refs,
+                                    subject: c.subject,
+                                }),
+                            })
+                            .collect(),
+                    )
+                })
+                .map_err(error)
+        }
+        GitCmd::SwitchDetach(rev) => done(git.switch_detach(workdir, rev)),
+        GitCmd::Compare {
+            left,
+            right,
+            three_dot,
+        } => {
+            if *three_dot {
+                let base = git.merge_base(workdir, left, right).map_err(error)?;
+                let files = git
+                    .name_status(workdir, &[&format!("{left}...{right}")])
+                    .map_err(error)?;
+                Ok(GitReply::Files(files, Some(base)))
+            } else {
+                git.name_status(workdir, &[left.as_str(), right.as_str()])
+                    .map(|f| GitReply::Files(f, None))
+                    .map_err(error)
+            }
+        }
+        GitCmd::Blame {
+            path,
+            text,
+            encoding,
+            ..
+        } => {
+            let mut content = Vec::with_capacity(text.len_bytes());
+            StreamEncoder::new(*encoding)
+                .encode(&text.to_string_lossless(), true, &mut content)
+                .map_err(|_| GitError::Unencodable)?;
+            git.blame(workdir, path, &content)
+                .map(|v| {
+                    GitReply::Blame(
+                        v.into_iter()
+                            .map(|b| GitBlameLine {
+                                hash: b.hash,
+                                author: b.author,
+                                date: b.date,
+                                summary: b.summary,
+                            })
+                            .collect(),
+                    )
+                })
+                .map_err(error)
+        }
     }
 }
 

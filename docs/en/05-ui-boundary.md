@@ -263,7 +263,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.8.1 Adding Git operations (v0.6)
 
-**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+Shift+G, Alt+G), letter keys in list tabs, and Alt+digit for conflicts (ADR-0077. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+K G, Ctrl+Shift+G), letter keys in list tabs, and Ctrl+K digit for conflicts (ADR-0077, ADR-0078, ADR-0080. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
 
 | Item | Content | Version |
 |---|---|---|
@@ -281,9 +281,9 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | amend | `git.commit_amend`. Opens a commit document with the HEAD message. Confirming works like the existing commit document | v0.6.0 |
 | Force push | `git.push_force` (shows a confirmation box). When a normal push is refused because the remote is ahead, suggest pull or force push | v0.6.0 |
 | Commit contents | A read-only tab. At the top, hash, author, time, parents, message; below, rows of changed files (`M`, `A`, `D`, `R`). Context `commit_view`: Enter on a file row opens a diff view between the parent and that commit (both sides read-only) | v0.6.0 |
-| History list | `git.log` (whole repository), `git.log_file` (the current document's file). One row has the graph, short hash, time, author, subject, and ref names (branches and tags, colored). Context `log`: Enter opens the commit contents. On the selected row, `git.branch_create`, `git.tag_create`, `git.checkout_revision`, `git.cherry_pick`, `git.revert`, `git.reset`, and `git.rebase_interactive` (using that row as the base) work | v0.6.1 |
-| Compare with a past version | `git.diff_with_revision`. Compares the current document with the version of the chosen commit (chosen in the file history box, or entered as `HEAD~3`, `main`, and so on in the input box) in a diff view. The left is read-only; the right is the current document (editable) | v0.6.1 |
-| blame | `git.blame` shows or hides a column to the left of the line numbers in the current view. Each row shows the short hash, author, and date (only on the first of consecutive rows from the same commit). Uncommitted rows show "Uncommitted". The subject of the cursor row's commit is shown in the status bar. `git.blame_open_commit` opens that commit's contents. The column width is the setting `git.blame_width` (28 columns by default) | v0.6.1 |
+| History list | `git.log` (whole repository), `git.log_file` (the current document's file). One row has the graph, short hash, time, author, subject, and ref names (branches and tags, colored). Context `log`: Enter opens the commit contents. On the selected row, `git.branch_create`, `git.tag_create`, `git.checkout_revision`, `git.cherry_pick`, `git.revert`, `git.reset`, and `git.rebase_interactive` (using that row as the base) work. Enter on the last row "… read more" reads the next 500. Keys are Enter, F, N, C, D, R (ADR-0079. Confirmed) | v0.6.1 |
+| Compare with a past version | `git.diff_with_revision`. Compares the current document with the version of the chosen commit (chosen in the file history box, or entered as `HEAD~3`, `main`, and so on in the input box) in a diff view. The left is read-only; the right is the current document (editable). The input box starts with `HEAD`. Used on a file history row, it opens that file and compares (ADR-0079. Confirmed) | v0.6.1 |
+| blame | `git.blame` shows or hides a column to the left of the line numbers in the current view. Each row shows the short hash, author, and date (only on the first of consecutive rows from the same commit). Uncommitted rows show "Uncommitted". The subject of the cursor row's commit is shown in the status bar. `git.blame_open_commit` opens that commit's contents. The column width is the setting `git.blame_width` (28 columns by default). The column shows "short hash, date, author" in that order, with style `ui.gutter.blame` (ADR-0079. Confirmed) | v0.6.1 |
 | Tags | `git.tags` opens a list tab (name, commit, time, annotation message). `git.tag_create` (asks for a name and a message; with a message, an annotated tag); context `tags`: Delete deletes. `git.tag_push`, `git.tag_delete_remote` | v0.6.2 |
 | Remotes | `git.remotes` opens a list tab (name, fetch and push URLs). `git.remote_add`, `git.remote_rename`, `git.remote_set_url`; context `remotes`: Delete deletes. `git.fetch_all` | v0.6.2 |
 | clone, init | `git.clone` (asks for the URL and the location), `git.init` (the tree root folder; refused inside a repository) | v0.6.2 |
@@ -295,14 +295,14 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Add to `.gitignore` | `git.ignore`. Works on a row of the change list, a row of the tree, or the current document. Choose "This file", "Same extension", or "This folder" in a box | v0.6.0 |
 | Merge method | `git.merge_no_ff`, `git.merge_squash` (chosen the same way as `git.merge`) | v0.6.0 |
 | Delete a remote branch | Delete on a remote row of the branch list (`git.branch_delete`; shows a confirmation box) | v0.6.0 |
-| Compare ranges | `git.compare_revisions`. Asks for two versions (branch, tag, `HEAD~3`, and so on). Used on a row of the branch list, it compares that row with the current branch. The result is a tab in the same form as the commit contents | v0.6.1 |
+| Compare ranges | `git.compare_revisions`. Asks for two versions (branch, tag, `HEAD~3`, and so on). Used on a row of the branch list, it compares that row with the current branch. The result is a tab in the same form as the commit contents. The first field may also hold `A..B` or `A...B` (from the fork point). Also works on a history row (ADR-0079. Confirmed) | v0.6.1 |
 | Filter the history | `git.log_filter` in the history list tab. Asks for words for message, author, and path in the input box (empty fields are not used). While filtered, the conditions are shown in the tab title | v0.6.1 |
-| Ignore whitespace | `diff.toggle_ignore_whitespace` in a diff view. While ignoring, the view title shows "Ignoring whitespace" | v0.6.1 |
+| Ignore whitespace | `diff.toggle_ignore_whitespace` in a diff view. While ignoring, the view title shows "Ignoring whitespace". Hunk and line staging are refused while ignoring (ADR-0079. Confirmed) | v0.6.1 |
 | Line-level staging | Select lines in a Git diff view and use `git.stage_lines` (diff of index vs. working tree) or `git.unstage_lines` (diff of HEAD vs. index) | v0.6.1 |
 | prune, name and email | Setting `git.fetch_prune`. `git.set_identity` sets the name and email | v0.6.2 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
-- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Alt+1 current  Alt+2 incoming  Alt+3 both  Alt+4 base  F7 next` (ADR-0077).
+- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080).
 - When the choices of a confirmation box do not fit on one line, they wrap so that all are visible.
 - Git commands that cannot be used now are shown dim in the palette and menus, and choosing one reports why. In an untrusted folder, the trust confirmation (§2.10) is shown (ADR-0077).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
@@ -441,6 +441,8 @@ Enable conditions (those used in v0.2; there is no expression language, only com
 ### 3.3 Default key bindings
 
 **Confirmed** (ADR-0036). They follow common Windows editors. Key bindings can be changed in the settings (TOML), and context conditions can be written (ADR-0040). Command IDs are namespaced, and the paid edition uses `pro.*` (ADR-0040). The spelling of IDs is fixed in the registry before implementation.
+
+Changed in v0.6.1 (**Confirmed**. ADR-0080): Every default key that includes Alt (Alt+letter, Alt+digit, Alt+arrows, Alt+Shift+…, Ctrl+Alt+…) has been removed. Alt keys still listed in the tables of this section are the defaults up to v0.6.0. Each operation can be used with a key that arrives everywhere (the ADR-0078 table below). Pressing and releasing Alt alone to open the menu, and Alt+click, stay. Alt keys can be added in `keymap.toml` (§3.5).
 
 | Operation | Key | Command ID (draft) | Notes |
 |---|---|---|---|
@@ -602,20 +604,20 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
-| Change list (entry) | Ctrl+Shift+G | `git.changes` | ADR-0077. In terminals where it does not arrive, Alt+G, Enter |
-| Open a menu heading | Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, Alt+H | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
+| Change list (entry) | Ctrl+K G, Ctrl+Shift+G | `git.changes` | ADR-0077, ADR-0078. From the menu: F10, G, Enter |
+| Open a menu heading | F, E, S, V, G, H after the menu opens (F10, Ctrl+K M). Alt+F and the like were removed by ADR-0080 | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
 | Other Git operations | None | `git.more` | Opens the palette filtered by `git`. Last item of the "Git" menu |
 | Branch list, create, switch | None (Enter, N in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
 | Rename, delete a branch | F2, Delete in the list | `git.branch_rename`, `git.branch_delete` | |
 | pull, merge | None (P, M in the list) | `git.pull`, `git.merge`, `git.merge_selected` | `git.merge_selected` only on rows of the branch list (not shown in the palette) |
 | Continue, abort, skip | None | `git.continue`, `git.abort`, `git.skip` | |
-| Choose in a conflict block | Alt+1, Alt+2, Alt+3, Alt+4 | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
+| Choose in a conflict block | Ctrl+K 1, Ctrl+K 2, Ctrl+K 3, Ctrl+K 4 (Alt+1 to Alt+4 were removed by ADR-0080) | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
 | Next conflict, previous conflict | F7, Shift+F7 | `conflict.next`, `conflict.previous` | Context `conflict` (only documents with conflict blocks; falls back to `editor` when unbound) |
 | Whole file to one side, compare | O, T on a conflict row of the change list | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
 | stash, list, apply, pop | S in the change list. S, A, P, Enter, Delete in the stash list | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
 | Discard changes | D in the change list | `git.discard`, `git.discard_all` | |
 | amend, force push | None | `git.commit_amend`, `git.push_force` | |
-| History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1 |
+| History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1. Letter keys in the history list: Enter open, F filter (`git.log_filter`), N create a branch, C switch (`git.checkout_revision`), D compare (`git.diff_with_revision`), R compare ranges (`git.compare_revisions`) (ADR-0079. Confirmed) |
 | Compare with a past version, switch to it | None | `git.diff_with_revision`, `git.checkout_revision` | |
 | blame | None | `git.blame`, `git.blame_open_commit` | |
 | Tags | None (Delete in the list) | `git.tags`, `git.tag_create`, `git.tag_delete`, `git.tag_push`, `git.tag_delete_remote` | Context `tags`. v0.6.2 |
@@ -639,36 +641,36 @@ Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 
 | Operation | Key that arrives everywhere | Command ID | Aliases (do not arrive in some terminals) |
 |---|---|---|---|
-| Command palette | F1, Ctrl+K P | `palette.open` | Ctrl+Shift+P, Alt+P |
+| Command palette | F1, Ctrl+K P | `palette.open` | Ctrl+Shift+P |
 | Help | Ctrl+K H | `help.show` | — (F1 goes to the palette) |
 | List of keys in effect | Ctrl+K K | `help.keys` | — |
 | Open the key settings | none | `settings.open_keymap` | — |
-| Menu | F10, Ctrl+K M. Once open, F, E, S, V, G, H move to a heading | `menu.open`, `menu.open_*` | Alt, Alt+F and so on |
+| Menu | F10, Ctrl+K M. Once open, F, E, S, V, G, H move to a heading | `menu.open`, `menu.open_*` | Alt (press and release) |
 | Save as | Ctrl+K S | `file.save_as` | Ctrl+Shift+S |
 | Redo | Ctrl+Y | `edit.redo` | Ctrl+Shift+Z |
-| Search the whole project | Ctrl+K F | `search.in_project` | Ctrl+Shift+F, Alt+Shift+F |
+| Search the whole project | Ctrl+K F | `search.in_project` | Ctrl+Shift+F |
 | Change list | Ctrl+K G | `git.changes` | Ctrl+Shift+G |
 | Next tab, previous tab | Ctrl+K Tab, Ctrl+K Shift+Tab | `tab.next`, `tab.previous` | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp, Ctrl+F6, Ctrl+Shift+F6 |
 | Show or hide the tree | Ctrl+B, Ctrl+K T | `tree.toggle` | — |
-| Wrap | Ctrl+K Z | `view.toggle_wrap` | Alt+Z |
+| Wrap | Ctrl+K Z | `view.toggle_wrap` | — |
 | Move by word | Ctrl+K Left, Ctrl+K Right | `cursor.word_left`, `cursor.word_right` | Ctrl+Left, Ctrl+Right |
 | Select by word | Ctrl+K Shift+Left, Ctrl+K Shift+Right | `select.word_left`, `select.word_right` | Ctrl+Shift+Left, Ctrl+Shift+Right |
 | Go to the start, end of the document | Ctrl+K Home, Ctrl+K End | `cursor.doc_start`, `cursor.doc_end` | Ctrl+Home, Ctrl+End |
 | Select to the start, end of the document | Ctrl+K Shift+Home, Ctrl+K Shift+End | `select.doc_start`, `select.doc_end` | Ctrl+Shift+Home, Ctrl+Shift+End |
 | Delete by word | Ctrl+K Backspace, Ctrl+K Delete | `edit.delete_word_backward`, `edit.delete_word_forward` | Ctrl+Backspace, Ctrl+Delete |
-| Go back to the previous position | Ctrl+K B | `cursor.back` | Alt+Left |
-| Move lines up, down | Ctrl+K Up, Ctrl+K Down | `edit.move_lines_up`, `edit.move_lines_down` | Alt+Up, Alt+Down |
-| Duplicate lines down, up | Ctrl+K D, Ctrl+K Shift+D | `edit.duplicate_lines_down`, `edit.duplicate_lines_up` | Alt+Shift+Down, Alt+Shift+Up |
+| Go back to the previous position | Ctrl+K B | `cursor.back` | — |
+| Move lines up, down | Ctrl+K Up, Ctrl+K Down | `edit.move_lines_up`, `edit.move_lines_down` | — |
+| Duplicate lines down, up | Ctrl+K D, Ctrl+K Shift+D | `edit.duplicate_lines_down`, `edit.duplicate_lines_up` | — |
 | Toggle comment | Ctrl+K / | `edit.toggle_comment` | Ctrl+/ |
 | Select all matches | Ctrl+K L | `selection.select_all_matches` | Ctrl+Shift+L |
-| Add a cursor above, below | Ctrl+K Shift+Up, Ctrl+K Shift+Down | `cursor.add_above`, `cursor.add_below` | Ctrl+Alt+Up, Ctrl+Alt+Down |
+| Add a cursor above, below | Ctrl+K Shift+Up, Ctrl+K Shift+Down | `cursor.add_above`, `cursor.add_below` | — |
 | Completion | Ctrl+K Space | `lsp.complete` | Ctrl+Space |
 | Hover | Ctrl+K I | `lsp.hover` | — (Ctrl+K is the prefix) |
-| Choose a conflict block | Ctrl+K 1 to Ctrl+K 4 (context `conflict`) | `conflict.take_*` | Alt+1 to Alt+4 |
-| Toggle search conditions | Ctrl+K C, W, K, R, I (context `input`) | `search.toggle_*` | Alt+C, Alt+W, Alt+K, Alt+R, Alt+I |
-| Replace all | Ctrl+K A (context `input`) | `search.replace_all` | Ctrl+Alt+Enter, Alt+A |
+| Choose a conflict block | Ctrl+K 1 to Ctrl+K 4 (context `conflict`) | `conflict.take_*` | — |
+| Toggle search conditions | Ctrl+K C, W, K, R, I (context `input`) | `search.toggle_*` | — |
+| Replace all | Ctrl+K A (context `input`) | `search.replace_all` | — |
 | Confirm (commit, replacement, bulk conversion) | Ctrl+D | `git.commit_confirm` and others | Ctrl+Enter |
-| In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | Alt+Up, Alt+Down |
+| In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | — |
 
 Keys taken by each OS and terminal (the ADR-0078 survey, from each terminal's default settings and official documentation. Only Windows Terminal was checked on real hardware):
 
@@ -731,7 +733,7 @@ Widened in v0.6.0 (**Confirmed**. ADR-0078):
 |---|---|
 | `key` | Two keys pressed in sequence can be written, separated by a space (`"ctrl+k g"`). Only a key with Ctrl or Alt can be a prefix. If the second key is pressed with `ctrl+` and has no binding, the binding without `ctrl+` is used |
 | `os` | The OSes the binding is used on: `"windows"`, `"linux"`, `"macos"`, or an array of them. When omitted, every OS. An unknown name is warned about, and the binding is not used |
-| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict` |
+| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`, `log` (v0.6.1) |
 
 - When a sequence starts with a key, the prefix wins over a binding of that key alone (in the same context).
 - `help.keys` (Ctrl+K K) shows the keys in effect in a new tab, in a form that can be pasted into `keymap.toml` as is (`bind = [ { key = …, command = …, when = … }, … ]`). Keys that do not arrive in some terminals get a marker comment at the end of the line. `evoeditor --keys` writes the same to standard output from a terminal.
@@ -764,7 +766,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 | Wrapping | The core does not wrap. The frontend splits logical lines into display lines with evo-layout. For long lines, computation starts at an intermediate position from wrap markers (ADR-0033) |
 | Selections and cursors | List of ranges, primary cursor, cursor shape (insert, overwrite), secondary cursors |
 | Decorations | §5 |
-| Gutter | Line numbers, diff marks, diagnostic marks |
+| Gutter | Line numbers, diff marks, diagnostic marks, blame column text (v0.6.1. `Gutter::blame`. The column width is `ViewModel::blame_width`, included in `gutter_digits`. ADR-0079. Confirmed) |
 | Scroll information | Total line count (an estimate is fine), current position. Used for the scrollbar (how the TUI draws it is in §4.7) |
 
 - The line version number only needs to be "a value that changes when the line's content or a display setting affecting the line changes". How it is computed (the document version number at which the line last changed, a hash of the line content, etc.) is decided before implementation.
@@ -804,7 +806,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 
 ### 4.5 Wrapping and line-breaking rules
 
-**Confirmed** (ADR-0052). Whether to wrap is toggled per view (`view.toggle_wrap`, Alt+Z), and the default for new views is `display.wrap` (false). A view created by splitting follows the original view.
+**Confirmed** (ADR-0052). Whether to wrap is toggled per view (`view.toggle_wrap`, Ctrl+K Z. ADR-0078, ADR-0080), and the default for new views is `display.wrap` (false). A view created by splitting follows the original view.
 
 | Item | Rule |
 |---|---|
@@ -915,6 +917,7 @@ The built-in `default` is a calm dark color scheme in 24-bit color. Saturation i
 |---|---|---|
 | `ui.text` | Base of the whole screen and the text. The terminal's default color (`default`) is replaced with this color | `#cdc8d6` / `#221f2b` |
 | `ui.gutter` | Line numbers | `#756f84` |
+| `ui.gutter.blame` | Blame column (v0.6.1. ADR-0079. Confirmed) | `#958fa3` |
 | `ui.nontext` | `~` after the document | `#403a4d` |
 | `ui.separator` | Lines separating panes and the left and right of diffs | `#3d3749` |
 | `ui.tabbar`, `ui.tab.active` | The tab row and the front tab | `#958fa3` / `#2a2633`, `#e2dee9` / `#221f2b` |
@@ -1010,6 +1013,10 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 
 Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
+Added in v0.6.1 (ADR-0079. Confirmed): "History" (`git.log`) in "Git", before "Branch list" (after a separator). "Toggle Ignore Whitespace in Diff" (`diff.toggle_ignore_whitespace`) in "View".
+
+Changed in v0.6.1 (ADR-0080. Confirmed): The Alt+F to Alt+H default keys that open a heading directly are removed. Pressing and releasing Alt alone still opens the menu. Help, menus and the palette show the keys of the heading commands as "F10 → G" and "Ctrl+K M → G".
+
 Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
 
 ### 7.2 Generic elements
@@ -1038,6 +1045,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Difference from upstream | In the form `↑2 ↓1`. Indicates when there is no git or the folder is not trusted (§2.8) | v0.5 |
 | Cursor count | "3 places" when there are two or more (04 §2.2) | v0.5 |
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
+| Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

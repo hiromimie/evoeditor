@@ -68,6 +68,10 @@ pub(crate) enum InputPurpose {
     GitBranchRename(String),
     /// stash のメッセージ (未追跡も含めるか。v0.6)
     GitStash(bool),
+    /// 履歴の絞り込み (メッセージ、作者、パス。v0.6.1)
+    GitLogFilter,
+    /// 版の名前 (使い道。v0.6.1)
+    GitRevision(crate::gitlog::RevPurpose),
 }
 
 /// 入力欄の状態。
@@ -469,6 +473,10 @@ impl Core {
             InputPurpose::GitBranchCreate(start) => self.git_branch_create_accept(start, &text),
             InputPurpose::GitBranchRename(old) => self.git_branch_rename_accept(old, &text),
             InputPurpose::GitStash(untracked) => self.git_stash_accept(untracked, &text),
+            InputPurpose::GitLogFilter | InputPurpose::GitRevision(_) => {
+                let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
+                self.git_rev_input_accept(input.purpose.clone(), &fields, env);
+            }
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {
                     input

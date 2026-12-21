@@ -157,6 +157,8 @@ pub(crate) enum TimerPurpose {
     DiffRefresh(ViewId),
     /// Git の変更行を比べ直す (04 §10.2)
     GitMarks(DocId),
+    /// blame を求め直す (v0.6.1)
+    GitBlame(DocId),
     /// Git の監視の通知をまとめてから読み直す (04 §10.1)
     GitChanged,
     /// 起動のときに更新を調べる (v0.5。06 §6.9)
@@ -888,6 +890,7 @@ impl Core {
             | Context::Branches
             | Context::Stashes
             | Context::CommitView
+            | Context::Log
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
@@ -1408,6 +1411,7 @@ impl Core {
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
+            TimerPurpose::GitBlame(doc) => self.blame_job(doc),
             TimerPurpose::GitChanged => self.git_changed(),
             TimerPurpose::UpdateCheck => self.update_check(true),
             TimerPurpose::LspComplete => self.lsp_auto_timer(),

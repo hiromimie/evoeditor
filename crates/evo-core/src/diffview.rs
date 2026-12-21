@@ -213,3 +213,98 @@ pub(crate) fn hunk_edit(
     }
     (start, end, from)
 }
+
+/// 行単位のステージ (v0.6.1。04 §10.7.8): 選んだ行の変更だけを index に当てた、新しい index の本文。
+/// `stage` が真なら index (左) と文書 (右) の差分で、選んだ削除を消し、選んだ追加を入れる。
+/// 偽なら HEAD (左) と index (右) の差分で、選んだ削除を戻し、選んだ追加を消す。
+/// `selected` は差分のビューの行が選ばれているか。`left`、`right` は比べた2つの本文。
+pub(crate) fn lines_into_index(
+    dtext: &evo_text::Text,
+    lines: &[crate::document::DiffLineInfo],
+    selected: &dyn Fn(usize) -> bool,
+    left: &evo_text::Text,
+    right: &evo_text::Text,
+    stage: bool,
+    eol: evo_text::Eol,
+) -> String {
+    let ends_eol = |t: &evo_text::Text| {
+        let n = t.len_bytes();
+        n > 0 && matches!(t.byte(n - 1), b'\n' | b'\r')
+    };
+    let (ltotal, rtotal) = (left.line_tokens().count(), right.line_tokens().count());
+    let (leol, reol) = (ends_eol(left), ends_eol(right));
+    let mut out = String::new();
+    let mut open_end = false;
+    for (l, (kind, (a, b))) in lines.iter().enumerate() {
+        let take = match kind {
+            LineKind::Same => true,
+            LineKind::Removed => selected(l) != stage,
+            LineKind::Added => selected(l) == stage,
+        };
+        if !take {
+            continue;
+        }
+        if open_end {
+            // 改行のない最後の行の後ろに行が続く: 改行を足す
+            out.push_str(eol.as_str());
+        }
+        let s = dtext.slice_to_string(dtext.line_start(l)..dtext.line_end_with_eol(l));
+        // 改行のない最後の行は、差分のビューで足した改行を外す
+        let last_no_eol = match kind {
+            LineKind::Removed => *a == Some(ltotal) && !leol,
+            _ => *b == Some(rtotal) && !reol,
+        };
+        if last_no_eol {
+            out.push_str(s.trim_end_matches(['\r', '\n']));
+            open_end = true;
+        } else {
+            out.push_str(&s);
+            open_end = false;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+    use evo_text::{Eol, Text};
+
+    fn info(v: &crate::diff::DiffView) -> Vec<crate::document::DiffLineInfo> {
+        v.kinds
+            .iter()
+            .copied()
+            .zip(v.numbers.iter().copied())
+            .collect()
+    }
+
+    #[test]
+    fn stage_and_unstage_lines() {
+        let index = Text::from_str("a\nb\nc\n");
+        let doc = Text::from_str("a\nB\nc\nd");
+        let v = crate::diff::build_view(&index, &doc);
+        let lines = info(&v);
+        // 並び: a, -b, +B, c, +d
+        let pick = |want: &'static [usize]| move |l: usize| want.contains(&l);
+        // B の追加だけ: b は残り、B が入る
+        let s = lines_into_index(&v.text, &lines, &pick(&[2]), &index, &doc, true, Eol::Lf);
+        assert_eq!(s, "a\nb\nB\nc\n");
+        // b の削除と B の追加
+        let s = lines_into_index(&v.text, &lines, &pick(&[1, 2]), &index, &doc, true, Eol::Lf);
+        assert_eq!(s, "a\nB\nc\n");
+        // 改行のない最後の行
+        let s = lines_into_index(&v.text, &lines, &pick(&[4]), &index, &doc, true, Eol::Lf);
+        assert_eq!(s, "a\nb\nc\nd");
+        // 外す: HEAD (左) と index (右)
+        let head = Text::from_str("a\nb\n");
+        let idx = Text::from_str("a\nx\ny\n");
+        let v = crate::diff::build_view(&head, &idx);
+        let lines = info(&v);
+        // 並び: a, -b, +x, +y。y だけ外す
+        let s = lines_into_index(&v.text, &lines, &pick(&[3]), &head, &idx, false, Eol::Lf);
+        assert_eq!(s, "a\nx\n");
+        // b の削除を戻す
+        let s = lines_into_index(&v.text, &lines, &pick(&[1]), &head, &idx, false, Eol::Lf);
+        assert_eq!(s, "a\nb\nx\ny\n");
+    }
+}

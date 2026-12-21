@@ -3,6 +3,7 @@
 //! フロントエンドからの入力とサービスからのイベントを受け、効果を返す。
 //! 文字コード (evo-encoding) と行単位の差分 (evo-diff) は、切り出すまでここに置く (02 §1.2)。
 
+mod blame;
 pub mod chars;
 pub mod commands;
 pub mod conflict;
@@ -23,6 +24,7 @@ mod finder;
 pub mod fold;
 pub mod git;
 pub(crate) mod github;
+mod gitlog;
 mod gitops;
 pub mod history;
 pub mod jobs;

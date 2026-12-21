@@ -755,6 +755,92 @@ pub enum GitCmd {
     },
     /// 追跡しているファイルか
     IsTracked(PathBuf),
+    /// 履歴 (v0.6.1。04 §10.7.4)。`file` があればそのファイルの履歴
+    Log {
+        /// ファイル
+        file: Option<PathBuf>,
+        /// 絞り込み
+        filter: GitLogFilter,
+        /// 読む数
+        limit: usize,
+    },
+    /// 過去のコミットへ切り替える (切り離した HEAD)
+    SwitchDetach(String),
+    /// 2つの版の間で変わったファイル (`three_dot` なら分かれた所から)
+    Compare {
+        /// 左の版
+        left: String,
+        /// 右の版
+        right: String,
+        /// `A...B` の形か
+        three_dot: bool,
+    },
+    /// 本文の各行を、どのコミットで入ったか (blame)
+    Blame {
+        /// ファイル
+        path: PathBuf,
+        /// 今の本文
+        text: Text,
+        /// 文字コード
+        encoding: TextEncoding,
+        /// 求めたときの文書の版番号
+        version: u64,
+    },
+}
+
+/// 履歴の絞り込み (v0.6.1)。空の欄は使わない。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GitLogFilter {
+    /// メッセージに含む語
+    pub message: String,
+    /// 作者に含む語
+    pub author: String,
+    /// パス
+    pub path: String,
+}
+
+impl GitLogFilter {
+    /// 何も絞り込んでいないか。
+    pub fn is_empty(&self) -> bool {
+        self.message.is_empty() && self.author.is_empty() && self.path.is_empty()
+    }
+}
+
+/// 履歴の1行 (グラフだけの行は `commit` が `None`)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitLogLine {
+    /// グラフの文字
+    pub graph: String,
+    /// コミット
+    pub commit: Option<GitLogCommit>,
+}
+
+/// 履歴のコミット。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitLogCommit {
+    /// ハッシュ
+    pub hash: String,
+    /// 作者
+    pub author: String,
+    /// 時刻
+    pub date: String,
+    /// ref の名前 (`HEAD -> main, origin/main, tag: v1`)
+    pub refs: String,
+    /// 件名
+    pub subject: String,
+}
+
+/// blame の1行。まだコミットしていない行は `hash` が `None`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBlameLine {
+    /// ハッシュ
+    pub hash: Option<String>,
+    /// 作者
+    pub author: String,
+    /// 日付
+    pub date: String,
+    /// 件名
+    pub summary: String,
 }
 
 /// pull のやり方 (04 §10.7.2)。
@@ -856,6 +942,12 @@ pub enum GitReply {
     Message(String, bool),
     /// はい、いいえ
     Bool(bool),
+    /// 履歴 (v0.6.1)
+    Log(Vec<GitLogLine>),
+    /// 変わったファイル (種類の1文字、絶対パス) と、分かれた所のコミット (`A...B` のとき)
+    Files(Vec<(char, PathBuf)>, Option<String>),
+    /// blame (本文の行ごと)
+    Blame(Vec<GitBlameLine>),
 }
 
 /// Git のリポジトリの場所 (04 §10.1)。
@@ -1334,6 +1426,17 @@ pub enum DiffSource {
         encoding: TextEncoding,
         /// 写した時刻 (見出し用)
         when: String,
+    },
+    /// Git の過去の版 (v0.6.1。05 §2.8.1)。左は読み取り専用
+    Revision {
+        /// 作業ツリーの一番上
+        workdir: PathBuf,
+        /// ファイル
+        path: PathBuf,
+        /// 版 (`HEAD~3`、ハッシュなど)
+        rev: String,
+        /// 文書の文字コード
+        encoding: TextEncoding,
     },
     /// Git (v0.4。05 §2.8)。`staged` が偽なら index と文書、真なら HEAD と index を比べる
     Git {
