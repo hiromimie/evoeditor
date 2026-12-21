@@ -70,14 +70,14 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.0-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.1-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.6.0-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.0-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.1-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.1-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
