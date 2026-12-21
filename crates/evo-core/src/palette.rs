@@ -2,7 +2,7 @@
 
 use evo_ui::{CommandRequest, Invoker, Message, PaletteItem, PaletteModel};
 
-use crate::commands::{Context, command_label_id};
+use crate::commands::command_label_id;
 use crate::core::{Core, Env};
 use crate::fold::{fold, fuzzy_match};
 
@@ -134,11 +134,7 @@ impl Core {
                     command: s.id.clone(),
                     label: Message::new(command_label_id(&s.id)),
                     category: Message::new(format!("category-{ns}")),
-                    key: self
-                        .keymap
-                        .keys_for(Context::Editor, &s.id)
-                        .first()
-                        .map(ToString::to_string),
+                    key: self.display_keys(&s.id).into_iter().next(),
                     matched,
                     enabled,
                 },

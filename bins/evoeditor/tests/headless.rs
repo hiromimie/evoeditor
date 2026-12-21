@@ -319,11 +319,9 @@ fn tabs_and_split_are_drawn() {
 #[test]
 fn wrap_toggle_draws_rows_and_cursor() {
     let mut h = Harness::new(Lang::Ja, 12, 6);
-    let alt = KeyMods {
-        alt: true,
-        ..KeyMods::default()
-    };
-    h.key(Key::Char('z'), alt);
+    // Ctrl+K Z で折り返す (Alt のキーは既定にない。ADR-0080)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('z'), KeyMods::default());
     // 行番号の欄 3 列、本文 9 列。句点は行頭に来ないので「え」と一緒に追い出す
     h.typ("あいうえ。かきく");
     assert!(h.row(0).starts_with("1  あいう"), "{}", h.all());
@@ -585,16 +583,19 @@ fn file_tree_moves_to_parent_and_other_drive() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.all().contains("a.txt"), "{}", h.all());
-    // Alt+↓ で選んだフォルダ (proj) を根にし、Alt+↑ で戻る
-    h.key(Key::Down, KeyMods::ALT);
+    // Ctrl+K ↓ で選んだフォルダ (proj) を根にし、Ctrl+K ↑ で戻る
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Down, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains("proj"), "{}", h.all());
     assert!(!h.all().contains("other.txt"), "{}", h.all());
-    h.key(Key::Up, KeyMods::ALT);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains("work"), "{}", h.all());
-    // Alt+↑ でも上へ
-    h.key(Key::Up, KeyMods::ALT);
+    // Ctrl+K ↑ でも上へ
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.pump();
     assert!(h.row(0).contains(&wp("C:\\")), "{}", h.all());
     // 一番上ではドライブの一覧を出す。ラベルは後から読む
@@ -1087,15 +1088,6 @@ fn line_operations_and_go_to_line() {
         ctrl: true,
         ..KeyMods::default()
     };
-    let alt = KeyMods {
-        alt: true,
-        ..KeyMods::default()
-    };
-    let alt_shift = KeyMods {
-        alt: true,
-        shift: true,
-        ..KeyMods::default()
-    };
     // Ctrl+G で行番号を入れて移る (入力欄には今の行が入っている)
     h.key(Key::Char('g'), ctrl);
     assert!(h.all().contains("Line[:Column]"), "{}", h.all());
@@ -1111,8 +1103,10 @@ fn line_operations_and_go_to_line() {
     assert!(h.all().contains("Line[:Column]"), "{}", h.all());
     h.key(Key::Esc, KeyMods::default());
     // 行を上へ移す、下へ複製する、コメントにする
-    h.key(Key::Up, alt);
-    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::default());
     h.key(Key::Char('/'), ctrl);
     h.key(Key::Char('s'), ctrl);
     h.pump();
@@ -1132,12 +1126,15 @@ fn line_operations_and_go_to_line() {
         Value::object([("line", Value::from(2i64)), ("column", Value::from(2i64))]),
     );
     assert!(h.all().contains("Ln 2, Col 2"), "{}", h.all());
-    h.key(Key::Up, alt);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Up, KeyMods::default());
     h.key(Key::Char('s'), ctrl);
     h.pump();
     assert_eq!(h.fs.get_string(&path).unwrap(), "y\nx");
-    h.key(Key::Down, alt);
-    h.key(Key::Down, alt_shift);
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('d'), KeyMods::default());
     h.key(Key::Char('s'), ctrl);
     h.pump();
     assert_eq!(h.fs.get_string(&path).unwrap(), "x\ny\ny");
@@ -1559,14 +1556,9 @@ fn git_merge_conflict_resolve_in_document_and_continue() {
     assert!(!h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
     h.key(Key::F(7), KeyMods::default());
     assert!(h.all().contains("競合: Ctrl+K 1 今の側"), "{}", h.all());
-    // Alt+2: 取り込む側を残す (ADR-0077)
-    h.key(
-        Key::Char('2'),
-        KeyMods {
-            alt: true,
-            ..KeyMods::default()
-        },
-    );
+    // Ctrl+K 2: 取り込む側を残す (ADR-0078)
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('2'), KeyMods::default());
     h.command("file.save", Value::Null);
     h.pump();
     assert_eq!(
@@ -2052,14 +2044,9 @@ fn git_keyboard_only_keys_menu_and_discard() {
     let st = git(&repo, &["status", "--porcelain"]).unwrap();
     assert!(st.contains(" M a.txt") && st.contains("?? b.txt"), "{st}");
 
-    // Alt+G で Git のメニュー。区切り線と「その他」
-    h.key(
-        Key::Char('g'),
-        KeyMods {
-            alt: true,
-            ..KeyMods::default()
-        },
-    );
+    // F10 の後に G で Git のメニュー。区切り線と「その他」(ADR-0080)
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('g'), KeyMods::default());
     let all = h.all();
     assert!(all.contains("その他の Git の操作"), "{all}");
     assert!(all.contains("───"), "{all}");

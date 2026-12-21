@@ -21,26 +21,26 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - File tree: open a folder to view, open, create and rename files (v0.3).
 - Runs in Linux (x86_64) terminals (v0.3).
 - In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
-- Project-wide search (Ctrl+Shift+F, Alt+Shift+F) (v0.4).
+- Project-wide search (Ctrl+Shift+F, Ctrl+K F) (v0.4).
 - Edit directly inside the diff view, with automatic re-comparison. You can also compare two open documents (v0.4).
 - Git: changed-line markers, branch name, tree markers, a list of changes, staging by file and by hunk, and commits. Does not run an external git or hooks (v0.4; see v0.5 below).
 - Per-folder settings (`.evoeditor\config.toml`) and folder trust (v0.4).
 - Lightweight syntax highlighting for files larger than 2 MB, up to 10 MB. The status bar shows "(simple)" (v0.4.2).
 - The default color scheme is a calm, purple-leaning dark scheme. To follow the terminal's 16 colors, choose `theme = "terminal"`. A vertical scroll bar is shown at the right edge of the editing pane (v0.4.3).
 - Open files under a folder by typing part of the file name (Ctrl+P) (v0.4.4).
-- Go to line (Ctrl+G), toggle comment (Ctrl+/), move lines (Alt+↑ / Alt+↓) and duplicate lines (Alt+Shift+↓ / Alt+Shift+↑) (v0.4.5).
+- Go to line (Ctrl+G), toggle comment (Ctrl+/), move lines (Ctrl+K ↑ / Ctrl+K ↓) and duplicate lines (Ctrl+K D / Ctrl+K Shift+D) (v0.4.5).
 - When started without a file, restores the tabs, splits and cursor positions from the last exit. Unsaved content is not restored (you are asked at exit, as before). Write `restore = false` under `[session]` in the settings to turn this off (v0.4.6).
 - Better character handling (v0.4.7). Characters that cannot be represented in Shift_JIS and similar encodings are underlined, and you can find them with "Next unsavable character". You can inspect the code point and bytes of the character at the cursor. You can convert the selection between full-width and half-width, and between hiragana and katakana. You can compare with the clipboard contents. All of these are available from the menu and the command palette.
 - Local history: before a save replaces a file, the previous file is kept in the per-PC location, up to 20 versions per file. "Compare with local history" lets you pick a version and see the diff (v0.4.8).
 - Project-wide replace: in the search results tab, press R and enter the replacement text to see the lines after replacement. Press Space to exclude a line, and Ctrl+Enter or Ctrl+D to replace. Files that are not open are saved keeping their encoding and line endings, and the previous version is kept in the local history (v0.4.8).
-- Make the folder selected in the tree the root with Alt+↓. You can choose the target of project-wide search and replace from the tree (v0.4.8).
+- Make the folder selected in the tree the root with Ctrl+K ↓. You can choose the target of project-wide search and replace from the tree (v0.4.8).
 - Opening a result from project-wide search selects that match and highlights the other matches in the file (v0.4.8).
 - Batch conversion of encoding and line endings per folder: converts the files under the folder selected in the tree to the chosen encoding and line ending. Check the list of files that will change, and of files that cannot be converted because they contain characters that cannot be represented (`[!]`), then press Ctrl+Enter or Ctrl+D. The previous version is kept in the local history. Available from the "File" menu and the command palette (v0.4.10).
 - Folder trust prompt: the first time you open a folder, the editor asks whether you trust it. git and language servers run only in trusted folders (v0.5).
 - Git now uses the git installed on the PC (2.30 or later). Commit hooks run too (use `git.commit_no_verify` to skip them). If git is not installed, Git features show "not supported". Fetch and push are supported (git's own credentials are used as is) (v0.5).
 - Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows) (v0.5).
-- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K), go to definition (F12, Alt+← to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
-- Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+Alt+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
+- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
+- Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+K Shift+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
 - Updates: "Check for updates" in the "Help" menu, or `evoeditor --update`, downloads the new version and replaces the current one. The signature and hashes in `SHA256SUMS` are verified before replacing. The editor does not check on its own (set `check_on_start = true` under `[update]` in the settings to check once a day at startup) (v0.5).
 
 ## Requirements
@@ -87,7 +87,7 @@ The executable is not code-signed, so the first time you run it you may see "Win
 
 ## Usage
 
-The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter and F keys, many operations use **Ctrl+K followed by one key**: press Ctrl+K, release it, then press the next key (for example Ctrl+K G). Press F1 for the command palette, F10 or Ctrl+K M for the menu, and Ctrl+K H for a list of all keys. Many operations also keep their older keys (such as Ctrl+Shift+P or Alt+Z) as aliases; they work where the terminal passes them through.
+The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter and F keys, many operations use **Ctrl+K followed by one key**: press Ctrl+K, release it, then press the next key (for example Ctrl+K G). Press F1 for the command palette, F10 or Ctrl+K M for the menu, and Ctrl+K H for a list of all keys. Many operations also keep their older keys (such as Ctrl+Shift+P) as aliases; they work where the terminal passes them through. No default key uses Alt (Alt is often taken by the OS or other apps, and does not reach on macOS); you can add Alt keys in `keymap.toml` (v0.6.1). Pressing and releasing Alt alone still opens the menu.
 
 | Key | Action |
 |---|---|

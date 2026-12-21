@@ -91,6 +91,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Confirmed | 2026-12-20 |
 | [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Confirmed | 2026-12-20 |
 | [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Proposed | 2026-12-21 |
+| [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1096,6 +1097,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Reason**: Operations that can be done with the mouse must also be reachable with the keyboard alone, in few key presses (the reason for choosing a TUI). One-letter operations do not clash with editing in a read-only list. Alt+letter menus match the Windows convention. With hint lines, the keys can be used without memorizing them.
 - Rejected options: Alt+letter for keys in list tabs (arrives even with Japanese input on, but clashes with the Alt+letter menu headings and takes more effort). Nested Git menus (a large change to how menus are built). Only Ctrl+Shift+G (does not arrive in many Linux terminals).
 - → ADR-0078 adds keys that arrive on every OS and terminal (Ctrl+Shift+G becomes Ctrl+K G, Alt+letter keys become aliases, Alt+digit for conflicts becomes Ctrl+K digit).
+- → ADR-0080 removes the Alt+letter and conflict Alt+digit default keys.
 
 ## ADR-0078 Using the same keys on every OS and terminal (reworking the default keys and widening the key settings)
 
@@ -1162,6 +1164,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (Mac)**: Keys are built so that they also arrive in Mac terminals (Cmd is not used, because the terminal app takes it). No setting that sends Option as Alt is needed (every Alt key is an alias). When to start distributing a Mac build stays OQ-07.
 - **Reason**: One rule (Ctrl+letter, F keys, keys after Ctrl+K) gives the same steps on every OS and terminal. The current keys stay as aliases, so current habits keep working. With few free Ctrl+letter keys, a prefix key lets operations grow without changing how they are remembered.
 - Rejected options: Different default keys per OS (the steps would differ). Building around Alt+letter (does not arrive on a Mac or with Chrome). Esc as the prefix (Esc is used to cancel, and some terminals make it hard to tell from Alt). Removing the current keys (current habits would change). Using Cmd (taken by the terminal app).
+- → ADR-0080 removes every default alias key that uses Alt.
 
 ## ADR-0079 Details of the v0.6.1 history operations
 
@@ -1181,6 +1184,19 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (boundary)**: Add `ViewModel::blame_width` and `Gutter::blame` to the view model (additions only. Following ADR-0002, the paid edition keeps drawing as before with the default values).
 - **Reason**: Reading more automatically runs git every time the view reaches the bottom and moves the cursor. Reading with Enter does the same with the keyboard alone. Applying a hunk of a whitespace-ignoring diff to the index would also bring in the ignored whitespace differences.
 - Rejected options: Reading the history with `--all` (differs from the spec and changes what the filter means). Coloring blame by commit boundaries (hard to tell apart with few terminal colors).
+
+
+## ADR-0080 Removing every default key that uses Alt (revises ADR-0077 and ADR-0078)
+
+**Confirmed** (2026-12-21. Chosen by the user). Revises the default keys with Alt that ADR-0077 and ADR-0078 kept as aliases. Details in 05 §2.8.1, §3.3, §7.1.1.
+
+- **Background**: On Windows, Alt+G and others are taken by another app (an AI launcher) and never reach evoeditor. The v0.6.1 test steps also wrongly used Alt+G. Alt keys do not arrive on a Mac or with Chrome either (ADR-0078).
+- **Decision (keys removed)**: Remove every default key that includes Alt (Alt+letter, Alt+digit, Alt+arrows, Alt+Shift+…, Ctrl+Alt+…). This covers Alt+F, Alt+E, Alt+S, Alt+V, Alt+G and Alt+H for menu headings, Alt+P for the palette, Alt+Shift+F for project search, Alt+Z for wrap, moving and duplicating lines, Ctrl+Alt+↑↓ to add cursors, Alt+← to go back, Alt+↑↓ in the tree, Alt+1 to 4 for conflicts, Alt+C, W, K, R and I for search options in input fields, and Alt+A and Ctrl+Alt+Enter for replace all. Each still has a key that arrives everywhere under ADR-0078 (a key after Ctrl+K, an F key, or a letter after the menu opens).
+- **Decision (kept)**: Pressing and releasing Alt alone still opens the menu (05 §3.3). It is not combined with another key, so other apps rarely take it. Alt+click to add a cursor (a mouse operation) also stays.
+- **Decision (hints)**: Key labels in help, menus and the palette are built from the current key bindings. Commands that open a menu heading are shown as "F10 → G" and "Ctrl+K M → G" (the menu key followed by the heading letter). Alt alone is not shown in these pairs.
+- **Decision (settings)**: Anyone who wants Alt keys can add them in `keymap.toml` (ADR-0046, ADR-0078). The removed keys do nothing by default, even in terminals where they arrive.
+- **Reason**: Using aliases that some terminals never receive in hints or test steps leads to the same mistake again. With only keys that arrive as defaults, the steps are the same on every OS.
+- Rejected options: Removing only Alt+G (other Alt keys can fail to arrive for the same reason). Keeping them as aliases but hiding them from hints (they would still appear in help and the key list, and not work when tried).
 
 ## Open questions
 

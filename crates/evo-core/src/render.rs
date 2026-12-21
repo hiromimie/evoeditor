@@ -942,11 +942,7 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
                 .into_iter()
                 .map(|id| MenuItem {
                     label: Message::new(command_label_id(&id)),
-                    key: core
-                        .keymap
-                        .keys_for(Context::Editor, &id)
-                        .first()
-                        .map(ToString::to_string),
+                    key: core.display_keys(&id).into_iter().next(),
                     enabled: enabled(core, &id),
                     separator: crate::commands::MENU_SEPARATORS.contains(&id.as_str()),
                     command: id,
@@ -961,6 +957,29 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
     })
 }
 
+impl Core {
+    /// メニュー、パレット、ヘルプに出すキー (どこでも届くキーを先に)。メニューの見出しを開く
+    /// コマンドは、メニューを開くキーの後に押す頭文字を `F10 → G` の形で出す (ADR-0080)。
+    pub(crate) fn display_keys(&self, id: &str) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .keymap
+            .keys_for(Context::Editor, id)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        if id.starts_with("menu.open_")
+            && let Some(letter) = self.keymap.keys_for(Context::Menu, id).first()
+        {
+            for open in self.keymap.keys_for(Context::Editor, "menu.open") {
+                if open.to_string() != "Alt" {
+                    keys.push(format!("{open} → {letter}"));
+                }
+            }
+        }
+        keys
+    }
+}
+
 fn help_model(core: &Core) -> Option<HelpModel> {
     let h = core.help?;
     let rows = core
@@ -971,12 +990,7 @@ fn help_model(core: &Core) -> Option<HelpModel> {
         .map(|s| HelpRow {
             label: Message::new(command_label_id(&s.id)),
             command: s.id.clone(),
-            keys: core
-                .keymap
-                .keys_for(Context::Editor, &s.id)
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            keys: core.display_keys(&s.id),
         })
         .collect();
     Some(HelpModel {
@@ -1088,5 +1102,38 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         help: help_model(core),
         tree: core.tree_model(),
         popup: core.lsp_popup(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Core;
+    use crate::commands::Keymap;
+    use crate::settings::Settings;
+    use evo_ui::Capabilities;
+
+    #[test]
+    fn menu_heading_keys_show_opener_and_letter_without_alt() {
+        let core = Core::new(
+            Settings::default(),
+            Keymap::defaults(),
+            Capabilities::default(),
+        );
+        let keys = core.display_keys("menu.open_git");
+        assert!(keys.iter().any(|k| k == "F10 → G"), "{keys:?}");
+        assert!(keys.iter().any(|k| k == "Ctrl+K M → G"), "{keys:?}");
+        assert!(keys.iter().all(|k| !k.contains("Alt")), "{keys:?}");
+        // どの既定のキーにも Alt を使わない (Alt だけを押して離すのは除く。ADR-0080)。
+        for id in [
+            "palette.open",
+            "view.toggle_wrap",
+            "cursor.back",
+            "edit.move_lines_up",
+        ] {
+            assert!(
+                core.display_keys(id).iter().all(|k| !k.contains("Alt+")),
+                "{id}"
+            );
+        }
     }
 }

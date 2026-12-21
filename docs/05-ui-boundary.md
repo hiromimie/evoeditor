@@ -261,7 +261,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 
 ### 2.8.1 Git の操作を足す (v0.6)
 
-**確定** (ADR-0074〜ADR-0076)。git のコマンドは 04 §10.7。どれも信頼したフォルダでだけ動く。メニューの「Git」とパレットから使い、入口のキー (Ctrl+Shift+G、Alt+G)、一覧のタブの文字のキー、競合の Alt+数字もある (ADR-0077。§3.3)。一覧のタブは、変更の一覧 (§2.8) と同じく見出しの行とデータの行を並べ、閉じられ、Git の状態の変化で読み直す。
+**確定** (ADR-0074〜ADR-0076)。git のコマンドは 04 §10.7。どれも信頼したフォルダでだけ動く。メニューの「Git」とパレットから使い、入口のキー (Ctrl+K G、Ctrl+Shift+G)、一覧のタブの文字のキー、競合の Ctrl+K 数字もある (ADR-0077、ADR-0078、ADR-0080。§3.3)。一覧のタブは、変更の一覧 (§2.8) と同じく見出しの行とデータの行を並べ、閉じられ、Git の状態の変化で読み直す。
 
 | 項目 | 内容 | 版 |
 |---|---|---|
@@ -300,7 +300,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | prune、名前とメール | 設定 `git.fetch_prune`。`git.set_identity` で名前とメールを設定する | v0.6.2 |
 
 - 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
-- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Alt+1 今の側  Alt+2 取り込む側  Alt+3 両方  Alt+4 元  F7 次` を出す (ADR-0077)。
+- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Ctrl+K 1 今の側  Ctrl+K 2 取り込む側  Ctrl+K 3 両方  Ctrl+K 4 元  F7 次` を出す (ADR-0077、ADR-0080)。
 - 確認の枠の選択肢が1行に入らないときは、折り返して全部を見せる。
 - 今使えない Git のコマンドは、パレットとメニューで薄く出し、選ぶとわけを知らせる。信頼していないフォルダなら信頼の確認 (§2.10) を出す (ADR-0077)。
 - 確認の枠の既定のボタンは「やめる」にする (ADR-0075)。
@@ -439,6 +439,8 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 ### 3.3 既定のキー割り当て
 
 **確定** (ADR-0036)。Windows の一般的なエディタに合わせる。キー割り当ては設定 (TOML) で変えられ、文脈の条件を書ける (ADR-0040)。コマンド ID は名前空間つきで、有償版は `pro.*` を使う (ADR-0040)。ID の綴りは実装の前に登録簿で確定する。
+
+v0.6.1 で変えること (**確定**。ADR-0080): Alt を含む既定のキー (Alt+文字、Alt+数字、Alt+矢印、Alt+Shift+…、Ctrl+Alt+…) はすべて外した。この節の表に残る Alt のキーは、v0.6.0 までの既定のキー。どれも「どこでも届くキー」(下の ADR-0078 の表) で使える。Alt だけを押して離すとメニューを開く動きと、Alt+クリックは残す。Alt のキーは `keymap.toml` (§3.5) で足せる。
 
 | 操作 | キー | コマンド ID (案) | 補足 |
 |---|---|---|---|
@@ -600,14 +602,14 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 
 | 操作 | キー | コマンド ID | 補足 |
 |---|---|---|---|
-| 変更の一覧 (入口) | Ctrl+Shift+G | `git.changes` | ADR-0077。届かない端末では Alt+G、Enter |
-| メニューの見出しを開く | Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H | `menu.open_file`、`menu.open_edit`、`menu.open_search`、`menu.open_view`、`menu.open_git`、`menu.open_help` | ADR-0077 |
+| 変更の一覧 (入口) | Ctrl+K G、Ctrl+Shift+G | `git.changes` | ADR-0077、ADR-0078。メニューからは F10、G、Enter |
+| メニューの見出しを開く | メニューを開いた後 (F10、Ctrl+K M) に F、E、S、V、G、H。Alt+F などは ADR-0080 で外した | `menu.open_file`、`menu.open_edit`、`menu.open_search`、`menu.open_view`、`menu.open_git`、`menu.open_help` | ADR-0077 |
 | その他の Git の操作 | なし | `git.more` | パレットを `git` で絞って開く。メニューの「Git」の最後 |
 | ブランチの一覧、作る、切り替える | なし (一覧で Enter、N) | `git.branches`、`git.branch_create`、`git.switch` | 文脈 `branches`。v0.6.0 |
 | ブランチの名前の変更、削除 | 一覧で F2、Delete | `git.branch_rename`、`git.branch_delete` | |
 | pull、マージ | なし (一覧で P、M) | `git.pull`、`git.merge`、`git.merge_selected` | `git.merge_selected` はブランチの一覧の行だけ (パレットに出さない) |
 | 続ける、やめる、飛ばす | なし | `git.continue`、`git.abort`、`git.skip` | |
-| 競合の塊を選ぶ | Alt+1、Alt+2、Alt+3、Alt+4 | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
+| 競合の塊を選ぶ | Ctrl+K 1、Ctrl+K 2、Ctrl+K 3、Ctrl+K 4 (Alt+1〜Alt+4 は ADR-0080 で外した) | `conflict.take_ours`、`conflict.take_theirs`、`conflict.take_both`、`conflict.take_base` | |
 | 次の競合、前の競合 | F7、Shift+F7 | `conflict.next`、`conflict.previous` | 文脈 `conflict` (競合の塊がある文書だけ。割り当てがなければ `editor` で解決する) |
 | ファイル全体を片側に、比べる | 変更の一覧の競合の行で O、T | `git.take_ours_file`、`git.take_theirs_file`、`git.compare_conflict` | 変更の一覧の競合の行 |
 | stash、一覧、適用、取り出し | 変更の一覧で S。stash の一覧で S、A、P、Enter、Delete | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes`。Enter は `git.stash_show` (中身のタブ。パレットには出さない) |
@@ -637,36 +639,36 @@ v0.6.0 で組み直すキー (**確定**。ADR-0078):
 
 | 操作 | どこでも届くキー | コマンド ID | 別名 (届かない端末がある) |
 |---|---|---|---|
-| コマンドパレット | F1、Ctrl+K P | `palette.open` | Ctrl+Shift+P、Alt+P |
+| コマンドパレット | F1、Ctrl+K P | `palette.open` | Ctrl+Shift+P |
 | ヘルプ | Ctrl+K H | `help.show` | — (F1 はパレットへ) |
 | 効いているキーの一覧 | Ctrl+K K | `help.keys` | — |
 | キーの設定を開く | なし | `settings.open_keymap` | — |
-| メニュー | F10、Ctrl+K M。開いた後は F、E、S、V、G、H で見出しへ | `menu.open`、`menu.open_*` | Alt、Alt+F など |
+| メニュー | F10、Ctrl+K M。開いた後は F、E、S、V、G、H で見出しへ | `menu.open`、`menu.open_*` | Alt (押して離す) |
 | 名前を付けて保存 | Ctrl+K S | `file.save_as` | Ctrl+Shift+S |
 | やり直し | Ctrl+Y | `edit.redo` | Ctrl+Shift+Z |
-| プロジェクト全体の検索 | Ctrl+K F | `search.in_project` | Ctrl+Shift+F、Alt+Shift+F |
+| プロジェクト全体の検索 | Ctrl+K F | `search.in_project` | Ctrl+Shift+F |
 | 変更の一覧 | Ctrl+K G | `git.changes` | Ctrl+Shift+G |
 | 次のタブ、前のタブ | Ctrl+K Tab、Ctrl+K Shift+Tab | `tab.next`、`tab.previous` | Ctrl+Tab、Ctrl+Shift+Tab、Ctrl+PageDown、Ctrl+PageUp、Ctrl+F6、Ctrl+Shift+F6 |
 | ツリーを出す・隠す | Ctrl+B、Ctrl+K T | `tree.toggle` | — |
-| 折り返し | Ctrl+K Z | `view.toggle_wrap` | Alt+Z |
+| 折り返し | Ctrl+K Z | `view.toggle_wrap` | — |
 | 単語ごとに移る | Ctrl+K ←、Ctrl+K → | `cursor.word_left`、`cursor.word_right` | Ctrl+←、Ctrl+→ |
 | 単語ごとに選ぶ | Ctrl+K Shift+←、Ctrl+K Shift+→ | `select.word_left`、`select.word_right` | Ctrl+Shift+←、Ctrl+Shift+→ |
 | 文書の頭、終わりへ | Ctrl+K Home、Ctrl+K End | `cursor.doc_start`、`cursor.doc_end` | Ctrl+Home、Ctrl+End |
 | 文書の頭、終わりまで選ぶ | Ctrl+K Shift+Home、Ctrl+K Shift+End | `select.doc_start`、`select.doc_end` | Ctrl+Shift+Home、Ctrl+Shift+End |
 | 単語ごとに消す | Ctrl+K Backspace、Ctrl+K Delete | `edit.delete_word_backward`、`edit.delete_word_forward` | Ctrl+Backspace、Ctrl+Delete |
-| 前の位置へ戻る | Ctrl+K B | `cursor.back` | Alt+← |
-| 行を上へ、下へ移す | Ctrl+K ↑、Ctrl+K ↓ | `edit.move_lines_up`、`edit.move_lines_down` | Alt+↑、Alt+↓ |
-| 行を下へ、上へ複製する | Ctrl+K D、Ctrl+K Shift+D | `edit.duplicate_lines_down`、`edit.duplicate_lines_up` | Alt+Shift+↓、Alt+Shift+↑ |
+| 前の位置へ戻る | Ctrl+K B | `cursor.back` | — |
+| 行を上へ、下へ移す | Ctrl+K ↑、Ctrl+K ↓ | `edit.move_lines_up`、`edit.move_lines_down` | — |
+| 行を下へ、上へ複製する | Ctrl+K D、Ctrl+K Shift+D | `edit.duplicate_lines_down`、`edit.duplicate_lines_up` | — |
 | コメントの切り替え | Ctrl+K / | `edit.toggle_comment` | Ctrl+/ |
 | すべての一致を選ぶ | Ctrl+K L | `selection.select_all_matches` | Ctrl+Shift+L |
-| 上、下にカーソルを足す | Ctrl+K Shift+↑、Ctrl+K Shift+↓ | `cursor.add_above`、`cursor.add_below` | Ctrl+Alt+↑、Ctrl+Alt+↓ |
+| 上、下にカーソルを足す | Ctrl+K Shift+↑、Ctrl+K Shift+↓ | `cursor.add_above`、`cursor.add_below` | — |
 | 補完 | Ctrl+K Space | `lsp.complete` | Ctrl+Space |
 | ホバー | Ctrl+K I | `lsp.hover` | — (Ctrl+K は前置きに使う) |
-| 競合の塊を選ぶ | Ctrl+K 1〜Ctrl+K 4 (文脈 `conflict`) | `conflict.take_*` | Alt+1〜Alt+4 |
-| 検索の条件の切り替え | Ctrl+K C、W、K、R、I (文脈 `input`) | `search.toggle_*` | Alt+C、Alt+W、Alt+K、Alt+R、Alt+I |
-| すべて置換 | Ctrl+K A (文脈 `input`) | `search.replace_all` | Ctrl+Alt+Enter、Alt+A |
+| 競合の塊を選ぶ | Ctrl+K 1〜Ctrl+K 4 (文脈 `conflict`) | `conflict.take_*` | — |
+| 検索の条件の切り替え | Ctrl+K C、W、K、R、I (文脈 `input`) | `search.toggle_*` | — |
+| すべて置換 | Ctrl+K A (文脈 `input`) | `search.replace_all` | — |
 | 確定 (コミット、置換、一括変換) | Ctrl+D | `git.commit_confirm` など | Ctrl+Enter |
-| ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | Alt+↑、Alt+↓ |
+| ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | — |
 
 OS と端末ごとに取られるキー (ADR-0078 の調べ。各端末の既定の設定と公式の資料から。実機で確かめたのは Windows Terminal だけ):
 
@@ -802,7 +804,7 @@ os = ["linux", "macos"]
 
 ### 4.5 折り返しと禁則
 
-**確定** (ADR-0052)。折り返すかはビューごとに切り替え (`view.toggle_wrap`、Alt+Z)、新しいビューの既定は `display.wrap` (false)。分割で作ったビューは元のビューに合わせる。
+**確定** (ADR-0052)。折り返すかはビューごとに切り替え (`view.toggle_wrap`、Ctrl+K Z。ADR-0078、ADR-0080)、新しいビューの既定は `display.wrap` (false)。分割で作ったビューは元のビューに合わせる。
 
 | 項目 | 規則 |
 |---|---|
@@ -1010,6 +1012,8 @@ evo-app が実行し、結果は §3.2 のイベントで戻る。フロント�
 v0.6.0 で足すこと (ADR-0077。確定): Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H で各見出しを直接開く。見出しの中に区切り線を置ける (上下の移動では飛ばす)。「Git」は次の順に絞る: 変更の一覧、コミット、amend / fetch、pull、push / ブランチの一覧、作る、切り替える、マージする / stash する、stash の一覧 / 続ける、やめる / その他の Git の操作… (`git.more`)。外した操作はパレットから使う。
 
 v0.6.1 で足すこと (ADR-0079。提案): 「Git」の「ブランチの一覧」の前 (区切り線の後) に「履歴」(`git.log`)。「表示」に「差分で空白の違いを無視する」(`diff.toggle_ignore_whitespace`)。
+
+v0.6.1 で変えること (ADR-0080。確定): 見出しを直接開く Alt+F〜Alt+H の既定のキーは外す。Alt だけを押して離すと開く動きは残す。ヘルプ、メニュー、パレットでは、見出しを開くコマンドのキーを「F10 → G」「Ctrl+K M → G」の形で出す。
 
 v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、Ctrl+K M、Alt) は、見出しの頭文字 F、E、S、V、G、H でその見出しへ移る (Alt を押したままでなくてよい)。見出しには頭文字を `ファイル(F)` のように添える。F1 はヘルプではなくパレットを開く。ヘルプは Ctrl+K H とメニューの「ヘルプ」から。
 

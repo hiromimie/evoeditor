@@ -263,7 +263,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.8.1 Adding Git operations (v0.6)
 
-**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+Shift+G, Alt+G), letter keys in list tabs, and Alt+digit for conflicts (ADR-0077. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
+**Confirmed** (ADR-0074–ADR-0076). The git commands are in 04 §10.7. All of them run only in trusted folders. They are used from the "Git" menu and the palette, and there are also entry keys (Ctrl+K G, Ctrl+Shift+G), letter keys in list tabs, and Ctrl+K digit for conflicts (ADR-0077, ADR-0078, ADR-0080. §3.3). List tabs, like the change list (§2.8), show heading rows and data rows, can be closed, and are reread on Git status changes.
 
 | Item | Content | Version |
 |---|---|---|
@@ -302,7 +302,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | prune, name and email | Setting `git.fetch_prune`. `git.set_identity` sets the name and email | v0.6.2 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
-- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Alt+1 current  Alt+2 incoming  Alt+3 both  Alt+4 base  F7 next` (ADR-0077).
+- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080).
 - When the choices of a confirmation box do not fit on one line, they wrap so that all are visible.
 - Git commands that cannot be used now are shown dim in the palette and menus, and choosing one reports why. In an untrusted folder, the trust confirmation (§2.10) is shown (ADR-0077).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
@@ -441,6 +441,8 @@ Enable conditions (those used in v0.2; there is no expression language, only com
 ### 3.3 Default key bindings
 
 **Confirmed** (ADR-0036). They follow common Windows editors. Key bindings can be changed in the settings (TOML), and context conditions can be written (ADR-0040). Command IDs are namespaced, and the paid edition uses `pro.*` (ADR-0040). The spelling of IDs is fixed in the registry before implementation.
+
+Changed in v0.6.1 (**Confirmed**. ADR-0080): Every default key that includes Alt (Alt+letter, Alt+digit, Alt+arrows, Alt+Shift+…, Ctrl+Alt+…) has been removed. Alt keys still listed in the tables of this section are the defaults up to v0.6.0. Each operation can be used with a key that arrives everywhere (the ADR-0078 table below). Pressing and releasing Alt alone to open the menu, and Alt+click, stay. Alt keys can be added in `keymap.toml` (§3.5).
 
 | Operation | Key | Command ID (draft) | Notes |
 |---|---|---|---|
@@ -602,14 +604,14 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
-| Change list (entry) | Ctrl+Shift+G | `git.changes` | ADR-0077. In terminals where it does not arrive, Alt+G, Enter |
-| Open a menu heading | Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, Alt+H | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
+| Change list (entry) | Ctrl+K G, Ctrl+Shift+G | `git.changes` | ADR-0077, ADR-0078. From the menu: F10, G, Enter |
+| Open a menu heading | F, E, S, V, G, H after the menu opens (F10, Ctrl+K M). Alt+F and the like were removed by ADR-0080 | `menu.open_file`, `menu.open_edit`, `menu.open_search`, `menu.open_view`, `menu.open_git`, `menu.open_help` | ADR-0077 |
 | Other Git operations | None | `git.more` | Opens the palette filtered by `git`. Last item of the "Git" menu |
 | Branch list, create, switch | None (Enter, N in the list) | `git.branches`, `git.branch_create`, `git.switch` | Context `branches`. v0.6.0 |
 | Rename, delete a branch | F2, Delete in the list | `git.branch_rename`, `git.branch_delete` | |
 | pull, merge | None (P, M in the list) | `git.pull`, `git.merge`, `git.merge_selected` | `git.merge_selected` only on rows of the branch list (not shown in the palette) |
 | Continue, abort, skip | None | `git.continue`, `git.abort`, `git.skip` | |
-| Choose in a conflict block | Alt+1, Alt+2, Alt+3, Alt+4 | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
+| Choose in a conflict block | Ctrl+K 1, Ctrl+K 2, Ctrl+K 3, Ctrl+K 4 (Alt+1 to Alt+4 were removed by ADR-0080) | `conflict.take_ours`, `conflict.take_theirs`, `conflict.take_both`, `conflict.take_base` | |
 | Next conflict, previous conflict | F7, Shift+F7 | `conflict.next`, `conflict.previous` | Context `conflict` (only documents with conflict blocks; falls back to `editor` when unbound) |
 | Whole file to one side, compare | O, T on a conflict row of the change list | `git.take_ours_file`, `git.take_theirs_file`, `git.compare_conflict` | Conflict rows of the change list |
 | stash, list, apply, pop | S in the change list. S, A, P, Enter, Delete in the stash list | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
@@ -639,36 +641,36 @@ Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 
 | Operation | Key that arrives everywhere | Command ID | Aliases (do not arrive in some terminals) |
 |---|---|---|---|
-| Command palette | F1, Ctrl+K P | `palette.open` | Ctrl+Shift+P, Alt+P |
+| Command palette | F1, Ctrl+K P | `palette.open` | Ctrl+Shift+P |
 | Help | Ctrl+K H | `help.show` | — (F1 goes to the palette) |
 | List of keys in effect | Ctrl+K K | `help.keys` | — |
 | Open the key settings | none | `settings.open_keymap` | — |
-| Menu | F10, Ctrl+K M. Once open, F, E, S, V, G, H move to a heading | `menu.open`, `menu.open_*` | Alt, Alt+F and so on |
+| Menu | F10, Ctrl+K M. Once open, F, E, S, V, G, H move to a heading | `menu.open`, `menu.open_*` | Alt (press and release) |
 | Save as | Ctrl+K S | `file.save_as` | Ctrl+Shift+S |
 | Redo | Ctrl+Y | `edit.redo` | Ctrl+Shift+Z |
-| Search the whole project | Ctrl+K F | `search.in_project` | Ctrl+Shift+F, Alt+Shift+F |
+| Search the whole project | Ctrl+K F | `search.in_project` | Ctrl+Shift+F |
 | Change list | Ctrl+K G | `git.changes` | Ctrl+Shift+G |
 | Next tab, previous tab | Ctrl+K Tab, Ctrl+K Shift+Tab | `tab.next`, `tab.previous` | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp, Ctrl+F6, Ctrl+Shift+F6 |
 | Show or hide the tree | Ctrl+B, Ctrl+K T | `tree.toggle` | — |
-| Wrap | Ctrl+K Z | `view.toggle_wrap` | Alt+Z |
+| Wrap | Ctrl+K Z | `view.toggle_wrap` | — |
 | Move by word | Ctrl+K Left, Ctrl+K Right | `cursor.word_left`, `cursor.word_right` | Ctrl+Left, Ctrl+Right |
 | Select by word | Ctrl+K Shift+Left, Ctrl+K Shift+Right | `select.word_left`, `select.word_right` | Ctrl+Shift+Left, Ctrl+Shift+Right |
 | Go to the start, end of the document | Ctrl+K Home, Ctrl+K End | `cursor.doc_start`, `cursor.doc_end` | Ctrl+Home, Ctrl+End |
 | Select to the start, end of the document | Ctrl+K Shift+Home, Ctrl+K Shift+End | `select.doc_start`, `select.doc_end` | Ctrl+Shift+Home, Ctrl+Shift+End |
 | Delete by word | Ctrl+K Backspace, Ctrl+K Delete | `edit.delete_word_backward`, `edit.delete_word_forward` | Ctrl+Backspace, Ctrl+Delete |
-| Go back to the previous position | Ctrl+K B | `cursor.back` | Alt+Left |
-| Move lines up, down | Ctrl+K Up, Ctrl+K Down | `edit.move_lines_up`, `edit.move_lines_down` | Alt+Up, Alt+Down |
-| Duplicate lines down, up | Ctrl+K D, Ctrl+K Shift+D | `edit.duplicate_lines_down`, `edit.duplicate_lines_up` | Alt+Shift+Down, Alt+Shift+Up |
+| Go back to the previous position | Ctrl+K B | `cursor.back` | — |
+| Move lines up, down | Ctrl+K Up, Ctrl+K Down | `edit.move_lines_up`, `edit.move_lines_down` | — |
+| Duplicate lines down, up | Ctrl+K D, Ctrl+K Shift+D | `edit.duplicate_lines_down`, `edit.duplicate_lines_up` | — |
 | Toggle comment | Ctrl+K / | `edit.toggle_comment` | Ctrl+/ |
 | Select all matches | Ctrl+K L | `selection.select_all_matches` | Ctrl+Shift+L |
-| Add a cursor above, below | Ctrl+K Shift+Up, Ctrl+K Shift+Down | `cursor.add_above`, `cursor.add_below` | Ctrl+Alt+Up, Ctrl+Alt+Down |
+| Add a cursor above, below | Ctrl+K Shift+Up, Ctrl+K Shift+Down | `cursor.add_above`, `cursor.add_below` | — |
 | Completion | Ctrl+K Space | `lsp.complete` | Ctrl+Space |
 | Hover | Ctrl+K I | `lsp.hover` | — (Ctrl+K is the prefix) |
-| Choose a conflict block | Ctrl+K 1 to Ctrl+K 4 (context `conflict`) | `conflict.take_*` | Alt+1 to Alt+4 |
-| Toggle search conditions | Ctrl+K C, W, K, R, I (context `input`) | `search.toggle_*` | Alt+C, Alt+W, Alt+K, Alt+R, Alt+I |
-| Replace all | Ctrl+K A (context `input`) | `search.replace_all` | Ctrl+Alt+Enter, Alt+A |
+| Choose a conflict block | Ctrl+K 1 to Ctrl+K 4 (context `conflict`) | `conflict.take_*` | — |
+| Toggle search conditions | Ctrl+K C, W, K, R, I (context `input`) | `search.toggle_*` | — |
+| Replace all | Ctrl+K A (context `input`) | `search.replace_all` | — |
 | Confirm (commit, replacement, bulk conversion) | Ctrl+D | `git.commit_confirm` and others | Ctrl+Enter |
-| In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | Alt+Up, Alt+Down |
+| In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | — |
 
 Keys taken by each OS and terminal (the ADR-0078 survey, from each terminal's default settings and official documentation. Only Windows Terminal was checked on real hardware):
 
@@ -804,7 +806,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 
 ### 4.5 Wrapping and line-breaking rules
 
-**Confirmed** (ADR-0052). Whether to wrap is toggled per view (`view.toggle_wrap`, Alt+Z), and the default for new views is `display.wrap` (false). A view created by splitting follows the original view.
+**Confirmed** (ADR-0052). Whether to wrap is toggled per view (`view.toggle_wrap`, Ctrl+K Z. ADR-0078, ADR-0080), and the default for new views is `display.wrap` (false). A view created by splitting follows the original view.
 
 | Item | Rule |
 |---|---|
@@ -1012,6 +1014,8 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
 Added in v0.6.1 (ADR-0079. Proposed): "History" (`git.log`) in "Git", before "Branch list" (after a separator). "Toggle Ignore Whitespace in Diff" (`diff.toggle_ignore_whitespace`) in "View".
+
+Changed in v0.6.1 (ADR-0080. Confirmed): The Alt+F to Alt+H default keys that open a heading directly are removed. Pressing and releasing Alt alone still opens the menu. Help, menus and the palette show the keys of the heading commands as "F10 → G" and "Ctrl+K M → G".
 
 Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
 

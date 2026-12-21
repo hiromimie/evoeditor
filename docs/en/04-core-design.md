@@ -97,7 +97,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Adding**:
   - `selection.add_next_match` (Ctrl+D): if the primary selection is empty, select the word at the cursor. Otherwise, add the next match of the same string as the primary selection (case-sensitive) to the selections and make it primary. After reaching the end, continue from the beginning.
   - `selection.select_all_matches` (Ctrl+Shift+L): select all matches of the same string as the primary selection.
-  - `cursor.add_above`, `cursor.add_below` (Ctrl+Alt+↑↓): add one on the line above or below the primary cursor, at the same display column.
+  - `cursor.add_above`, `cursor.add_below` (Ctrl+K Shift+↑↓): add one on the line above or below the primary cursor, at the same display column.
   - Alt+click: add a cursor at that position. If there is already a cursor there, remove it.
 - **Going back**: Esc (`view.cancel`) leaves only the primary cursor. Pressing it again clears the selection and highlights as before.
 - **Editing**: typing, deleting, pasting, IME commit, indentation, toggling comments, duplicating and moving lines, and full-width/half-width conversion apply to all selections. One operation is one transaction, undone with one undo. Undo and redo also restore the list of selections. Overlapping ranges are merged as before. Line operations are done once on the combined range of lines the selections cover.
@@ -399,7 +399,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
   - **v0.2 implementation** (2026-12-17, proposal. The memory goal of ADR-0039 is unchanged): make neither a copy nor a map; instead, expand each character of the pattern into an alternation of "equivalent spellings" (for example `が` → `が|ガ|ｶﾞ`) and search the text as is with regex-cursor. Positions stay those of the original text, so the chunk-boundary problem does not arise, and memory does not grow.
   - What is treated as equivalent: full-width and half-width letters, digits and symbols, full-width and normal spaces, hiragana, katakana and half-width katakana (including half-width voiced and semi-voiced mark pairs), and full-width and half-width forms of the long vowel mark, punctuation and corner brackets. Upper and lower case follow the "case sensitive" toggle.
   - In regex search, only non-ASCII characters outside character classes (`[...]`), repetition counts (`{...}`) and right after `(?` are expanded. ASCII characters cannot be told apart from syntax, so they are not expanded (to also match full-width letters, use plain-text search).
-  - Toggled with Alt+K (`search.toggle_width_insensitive`) in the input field.
+  - Toggled with Ctrl+K K (`search.toggle_width_insensitive`) in the input field.
 
 ### 7.1 Diff in v0.1
 
@@ -410,7 +410,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 **Confirmed** (ADR-0056, FR-204). Searches under the opened folder (05 §2.7).
 
 - `search.in_project` shows the input field. The conditions are the same as for search in §7 (case, word, regex, full-width/half-width, and so on), plus a file-name filter (glob, several separated by `,`; a leading `!` excludes).
-- The list of files is made with the ignore crate, and files matched by .gitignore and the like are excluded (the same decision as 05 §2.7). Alt+I in the input field (`search.toggle_include_ignored`) includes them.
+- The list of files is made with the ignore crate, and files matched by .gitignore and the like are excluded (the same decision as 05 §2.7). Ctrl+K I in the input field (`search.toggle_include_ignored`) includes them.
 - The search runs as a background job. Files are read one at a time, and files over 2 MB (ADR-0055) and files judged not to be text (§4.3) are skipped. The encoding is detected as in §4.2. Open documents are searched in their unsaved text rather than in the file.
 - Results are shown in a read-only results tab, grouped by file, with line numbers and part of the line. Enter opens the match's position in that file. The limit on results is 10,000 (proposal). Beyond that, the search stops and shows "10,000 or more".
 - Editing remains possible during the search. Esc or `search.cancel_project` stops it. Even when stopped, the results so far are kept.
@@ -815,7 +815,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 |---|---|
 | Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
 | Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name, requested after 150 ms of no input (setting `lsp.auto_completion`, default true). Snippets are inserted as strings with the placeholder markers removed. `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
-| Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Alt+←) returns to it |
+| Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Ctrl+K B) returns to it |
 | References | Listed in a results tab (the same form as project-wide search) |
 | Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
 | Rename | Ask for the new name, and list the `WorkspaceEdit` in a results tab. Space excludes a line, and Ctrl+Enter or Ctrl+D performs it. Open documents have their text changed (one undo per document), and files not open are written with the save procedure, keeping the previous version in the local history (the same as project-wide replace. ADR-0065). If it includes file renames (`RenameFile`), it is refused |

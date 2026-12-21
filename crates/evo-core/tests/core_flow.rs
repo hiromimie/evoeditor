@@ -2087,17 +2087,14 @@ fn multi_cursor_add_type_paste_and_escape() {
         source: evo_ui::PasteSource::Clipboard,
     });
     assert_eq!(h.text(), "1 x 2\n3 y\nbar\n");
-    // Ctrl+Alt+↓: 下の行の同じ桁にカーソルを足す
+    // Ctrl+K Shift+↓: 下の行の同じ桁にカーソルを足す (Alt のキーは既定にない。ADR-0080)
     h.key(KeyCode::Esc, Modifiers::NONE);
     h.key(KeyCode::Esc, Modifiers::NONE);
     h.key(KeyCode::Home, Modifiers::CTRL);
-    let ctrl_alt = Modifiers {
-        ctrl: true,
-        alt: true,
-        shift: false,
-    };
-    h.key(KeyCode::Down, ctrl_alt);
-    h.key(KeyCode::Down, ctrl_alt);
+    for _ in 0..2 {
+        h.key(KeyCode::Char('k'), Modifiers::CTRL);
+        h.key(KeyCode::Down, Modifiers::SHIFT);
+    }
     h.typ("> ");
     assert_eq!(h.text(), "> 1 x 2\n> 3 y\n> bar\n");
     // 行の操作は、まとめた行に1回だけ
@@ -2546,7 +2543,9 @@ fn hover_definition_references_and_back() {
     let j = H::jobs(&out).pop().expect("開く");
     h.done(&j, loaded("a\nfn x() {}\n"));
     assert_eq!(h.text(), "a\nfn x() {}\n");
-    h.key(KeyCode::Left, Modifiers::ALT);
+    // Ctrl+K B で戻る (ADR-0078)
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('b'), Modifiers::NONE);
     assert_eq!(h.core.main_document(), doc);
     let head = h
         .core
