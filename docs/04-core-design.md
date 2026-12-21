@@ -749,8 +749,8 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 | reset | `git reset -q --soft`、`--mixed`、`--hard <コミット> --` (`reset` は `--end-of-options` の後の版を受け付けないので、`-` で始まる版を断る。ADR-0082) |
 | 直前のコミットを取り消す | `git reset --soft HEAD~1` |
 
-- **対話の rebase の一覧**: 1行に `pick <短いハッシュ> <件名>`。使える言葉は `pick`、`reword`、`edit`、`squash`、`fixup`、`drop`。行の順を変えれば順が変わる。確定は Ctrl+Enter か Ctrl+D (コミットの文書と同じ)。evoeditor 自身の `--git-sequence-editor` の口は、渡されたファイルを git の予定のファイルに写すだけで、画面を出さない (`--git-credential` の口と同じ作り。ADR-0071)。
-- **reword**: evoeditor は予定の一覧の `reword` を `edit` にして渡し、git がそこで止まったら、そのコミットのメッセージを入れたコミットの文書を開く。確定したら amend して自動で続ける。
+- **対話の rebase の一覧**: v0.6.4 から、予定は読み取り専用の一覧 (文脈 `rebase_todo`) で、行ごとのやり方 (`pick`、`reword`、`edit`、`squash`、`fixup`、`drop`) を文字のキーで変え、Shift+↑↓ で並べ替える (ADR-0083。v0.6.3 は文字の文書で言葉を書き換えた)。始めるのは Ctrl+D か Ctrl+Enter で、確認の枠で結果のコミットの数を見せる。evoeditor 自身の `--git-sequence-editor` の口は、渡されたファイルを git の予定のファイルに写すだけで、画面を出さない (`--git-credential` の口と同じ作り。ADR-0071)。
+- **reword**: 件名は予定の一覧で R を押したときに入力欄で決める。evoeditor は `reword` を `edit` にして渡し、git がそこで止まったら HEAD の件名を直して (`commit --amend`、2行目からは元のまま) 自動で `rebase --continue` する (ADR-0083。v0.6.3 はコミットの文書を開いた)。
 - **squash と fixup**: git の既定のメッセージ (squash は両方をつないだもの) をそのまま使う (`GIT_EDITOR=:`)。後で amend で直せる。
 - **push 済みのコミット**: rebase、reset、amend で upstream にあるコミットを書き換えるときは、確認の枠で強制の push が要ることを知らせる。
 - **reset の `--hard`**: 捨てる変更があるファイルを、先にローカルの履歴に写す (ADR-0075)。
