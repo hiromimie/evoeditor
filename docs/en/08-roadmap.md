@@ -22,6 +22,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.4.1 | Internal rework as the base for v0.5. No change in behavior (ADR-0057) | §6.6.1 | Confirmed |
 | v0.5 | LSP, sign-in to GitHub, push and fetch, multiple cursors (ADR-0056) | §6 | Confirmed |
 | v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
+| v0.6.5–v0.6.8 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -306,6 +307,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 | v0.6.3 | rebase (including interactive rebase), cherry-pick, revert, reset | FR-609 |
 
 **Exit criteria** (every version): The tests of the added operations (04 §10.7.7) pass with temporary repositories and a bare remote (no network). Arguments, environment variables, and confirmation cases are tested with `FakeSpawner`. The existing Git tests pass unchanged. Windows and Linux CI pass. The speed and memory targets (NFR-2xx) are met with a Git repository open. On a real machine (Windows), the operations of that version are checked on a real repository (the steps are added to manual-checks during implementation). For v0.6.0, check that operations rewriting the working tree always ask when there are unsaved documents, and that a conflict can be resolved to the end with markers. For v0.6.1, check that the history list does not freeze on a repository with 100,000 commits. For v0.6.3, check that a confirmation always appears when rewriting pushed commits.
+
+### 6.10.1 Content of v0.6.5–v0.6.8 (the tree as a file manager)
+
+**Confirmed** (ADR-0084. Decided by the user on 2026-12-21). Released as patches (addendum to ADR-0047). Details are in 05 §2.7.1.
+
+| Version | Content |
+|---|---|
+| v0.6.5 | Context menu, the heading "Tree(T)", key guide, keys for new items and intermediate folders, duplicate, copy path, display toggles, reload, collapse all, width |
+| v0.6.6 | Marks and bulk operations, jump by first letters, open while staying in the tree, choices when the same name exists, undo, mouse |
+| v0.6.7 | Show in the OS file manager, open with the default app, file information, sort, back and forward for the root, favorite folders |
+| v0.6.8 | Compare two files, compare two folders (viewing only) |
+
+**Exit criteria** (every version): tests for the added operations pass in a temporary folder (under `EVO_TMP`). Existing tests pass unchanged. CI passes on Windows and Linux. Every operation is reachable from the menu and the palette, and no default key uses Alt or Ctrl+Shift+letter. The version's operations are checked on real hardware (Windows). For v0.6.6, check that bulk deletion and overwriting leave the old versions in the recycle bin. For v0.6.8, check that comparing folders with 10,000 items does not freeze.
 
 ### 6.11 Assignment after v0.6
 
