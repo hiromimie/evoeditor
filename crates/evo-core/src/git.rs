@@ -1113,6 +1113,11 @@ impl Core {
             return;
         };
         let crate::document::DiffData { lines, extra } = diff;
+        if extra.ignore_ws {
+            // 空白を無視した差分は、index に当てる行と合わない (v0.6.1)
+            self.info("notice-git-ignore-ws-stage");
+            return;
+        }
         let DiffSource::Git {
             workdir,
             path,
@@ -1154,6 +1159,77 @@ impl Core {
                 workdir,
                 path,
                 text: index,
+                encoding,
+                bom,
+            },
+            JobPurpose::Git(GitJob::Op(GitOp::Stage)),
+        );
+    }
+
+    /// `git.stage_lines` (`stage` が真) と `git.unstage_lines` (v0.6.1。04 §10.7.8)。
+    /// 差分のビューで選んだ行の変更だけを、index に当てるか、index から戻す。
+    pub(crate) fn git_lines(&mut self, stage: bool) {
+        let view = self.cur_view().clone();
+        let (Some(right), Some(diff)) = (view.source, self.cur_doc().diff().cloned()) else {
+            self.info("notice-git-hunk-view");
+            return;
+        };
+        let crate::document::DiffData { lines, extra } = diff;
+        let DiffSource::Git {
+            workdir,
+            path,
+            encoding,
+            staged,
+        } = extra.other.clone()
+        else {
+            self.info("notice-git-hunk-view");
+            return;
+        };
+        if staged == stage {
+            self.info("notice-git-hunk-view");
+            return;
+        }
+        if extra.ignore_ws {
+            self.info("notice-git-ignore-ws-stage");
+            return;
+        }
+        let dtext = self.cur_doc().text.clone();
+        // 選んだ行 (範囲の終わりが行の頭なら、その行は含めない)
+        let mut picked: Vec<std::ops::Range<usize>> = Vec::new();
+        for r in view.selection.ranges() {
+            let (a, b) = (r.start(), r.end().min(dtext.len_bytes()));
+            let first = dtext.line_of(a);
+            let mut last = dtext.line_of(b);
+            if b > a && last > first && dtext.line_start(last) == b {
+                last -= 1;
+            }
+            picked.push(first..last + 1);
+        }
+        let selected = |l: usize| picked.iter().any(|r| r.contains(&l));
+        if !(0..lines.len()).any(|l| selected(l) && lines[l].0 != crate::diff::LineKind::Same) {
+            self.notice_info(Message::new("notice-git-no-lines"));
+            return;
+        }
+        let Some(rdoc) = self.docs.get(&right) else {
+            return;
+        };
+        let (eol, bom) = (rdoc.eol, rdoc.bom);
+        let index = crate::diffview::lines_into_index(
+            &dtext,
+            &lines,
+            &selected,
+            &extra.left,
+            &rdoc.text,
+            stage,
+            eol,
+        );
+        let bom = bom && encoding.supports_bom();
+        self.start_job(
+            right,
+            JobKind::GitStageText {
+                workdir,
+                path,
+                text: evo_text::Text::from_str(&index),
                 encoding,
                 bom,
             },

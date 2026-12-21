@@ -30,6 +30,8 @@ pub struct DiffExtra {
     pub other: crate::jobs::DiffSource,
     /// 左の本文 (開いている文書と比べるときは、その文書の本文を使う)
     pub left: evo_text::Text,
+    /// 行の空白の違いを無視して比べているか (v0.6.1)
+    pub ignore_ws: bool,
 }
 
 pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
@@ -222,6 +224,10 @@ pub struct Document {
     pub(crate) conflicts: Option<Vec<crate::conflict::Block>>,
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
+    /// 読み終えたら、この版と比べる (ファイルの履歴から。v0.6.1)
+    pub(crate) pending_revision: Option<String>,
+    /// blame の欄 (v0.6.1)
+    pub(crate) blame: Option<Box<crate::blame::DocBlame>>,
     /// 読み終えたら表示の一番上にする行 (セッションの復元。04 §8.7)
     pub(crate) pending_top: Option<usize>,
     /// まだ読んでいない (セッションの復元で、前に出したときに読む。04 §8.7)
@@ -275,6 +281,8 @@ impl Document {
             git: None,
             conflicts: None,
             pending_git_diff: false,
+            pending_revision: None,
+            blame: None,
             pending_top: None,
             deferred: None,
             lsp: None,

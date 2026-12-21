@@ -17,8 +17,14 @@ impl Core {
         self.git_refresh_doc(doc);
         // 競合の印 (v0.6。ADR-0076)
         self.conflict_refresh(doc);
+        // 読み直した: blame も求め直す (v0.6.1)
+        self.blame_after_save(doc);
         if std::mem::take(&mut self.main_mut().pending_git_diff) {
             self.git_diff_doc(doc);
+        }
+        if let Some(rev) = self.main_mut().pending_revision.take() {
+            // ファイルの履歴から開いた: その版と比べる (v0.6.1)
+            self.git_diff_revision_doc(doc, rev, env);
         }
         if let Some((line, column)) = self.main_mut().pending_goto.take() {
             // 結果のタブから開いた: 一致の位置へ動かす (04 §7.2)
@@ -62,6 +68,7 @@ impl Core {
         self.map_matches(cs, env);
         self.schedule_diff_refresh(doc, env);
         self.git_after_change(doc, cs, env);
+        self.blame_after_change(doc, cs, env);
         self.conflict_refresh(doc);
         self.lsp_after_change(doc, cs);
         self.schedule_swap(env);
@@ -80,6 +87,7 @@ impl Core {
         // 作業ツリーが変わったので Git の状態を求め直す (04 §10.1)
         self.git_refresh_status();
         self.lsp_after_save(doc, renamed);
+        self.blame_after_save(doc);
     }
 
     /// 閉じた (文書を捨てた後)。走っているジョブと時機を止める。

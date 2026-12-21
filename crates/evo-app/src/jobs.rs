@@ -388,6 +388,19 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             Ok(g) => crate::git::diff(g, workdir, path, *encoding, *staged, text),
             Err(_) => JobOutcome::DiffFailed(Message::new("notice-git-missing")),
         },
+        JobKind::Diff {
+            text,
+            other:
+                DiffSource::Revision {
+                    workdir,
+                    path,
+                    rev,
+                    encoding,
+                },
+        } => match env.git.get() {
+            Ok(g) => crate::git::diff_revision(g, workdir, path, rev, *encoding, text),
+            Err(_) => JobOutcome::DiffFailed(Message::new("notice-git-missing")),
+        },
         JobKind::Diff { text, other } => {
             let (path, enc, title) = match other {
                 DiffSource::Saved { path, encoding } => {

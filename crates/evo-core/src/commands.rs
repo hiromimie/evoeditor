@@ -44,6 +44,8 @@ pub enum Context {
     CommitView,
     /// 競合の印がある文書 (`editor` の中の文脈。v0.6)
     Conflict,
+    /// 履歴の一覧のタブ (`editor` の中の文脈。v0.6.1)
+    Log,
 }
 
 impl Context {
@@ -66,6 +68,7 @@ impl Context {
             "stashes" => Some(Context::Stashes),
             "commit_view" => Some(Context::CommitView),
             "conflict" => Some(Context::Conflict),
+            "log" => Some(Context::Log),
             _ => None,
         }
     }
@@ -89,6 +92,7 @@ impl Context {
             Context::Stashes => "stashes",
             Context::CommitView => "commit_view",
             Context::Conflict => "conflict",
+            Context::Log => "log",
         }
     }
 }
@@ -334,6 +338,28 @@ const WHEN: &[(&str, Conditions)] = &[
     ("git.take_theirs_file", Conditions::HAS_REPO),
     ("git.compare_conflict", Conditions::HAS_REPO),
     ("git.stash_show", Conditions::HAS_REPO),
+    // v0.6.1 (05 §2.8.1、ADR-0074)
+    ("git.log", Conditions::HAS_REPO),
+    (
+        "git.log_file",
+        Conditions::HAS_REPO.and(Conditions::HAS_PATH),
+    ),
+    ("git.log_filter", Conditions::HAS_REPO),
+    ("git.log_open", Conditions::HAS_REPO),
+    ("git.checkout_revision", Conditions::HAS_REPO),
+    ("git.diff_with_revision", Conditions::HAS_REPO),
+    ("git.compare_revisions", Conditions::HAS_REPO),
+    ("git.blame", Conditions::HAS_REPO.and(Conditions::HAS_PATH)),
+    ("git.blame_open_commit", Conditions::HAS_REPO),
+    (
+        "git.stage_lines",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    (
+        "git.unstage_lines",
+        Conditions::HAS_REPO.and(Conditions::IN_DIFF),
+    ),
+    ("diff.toggle_ignore_whitespace", Conditions::IN_DIFF),
     ("conflict.next", Conditions::HAS_REPO),
     ("conflict.previous", Conditions::HAS_REPO),
     ("conflict.take_ours", Conditions::HAS_REPO),
@@ -461,6 +487,7 @@ const BUILTINS: &[Builtin] = &[
     ("diff.take_left", Some(MV), None, true),
     ("diff.take_right", Some(MV), None, true),
     ("diff.refresh", Some(MV), None, true),
+    ("diff.toggle_ignore_whitespace", Some(MV), None, true),
     ("diff.with_document", Some(MV), Some(PATH_ARGS), true),
     ("diff.toggle_layout", Some(MV), None, true),
     ("diff.with_clipboard", Some(MV), None, true),
@@ -483,6 +510,7 @@ const BUILTINS: &[Builtin] = &[
     ("git.fetch", Some(MG), None, true),
     ("git.pull", Some(MG), None, true),
     ("git.push", Some(MG), None, true),
+    ("git.log", Some(MG), None, true),
     ("git.branches", Some(MG), None, true),
     ("git.branch_create", Some(MG), None, true),
     ("git.switch", Some(MG), None, true),
@@ -522,6 +550,17 @@ const BUILTINS: &[Builtin] = &[
     ("git.stash_drop", None, None, true),
     ("git.open_change", None, None, false),
     ("git.stash_show", None, None, false),
+    // v0.6.1 (05 §2.8.1)
+    ("git.log_file", None, None, true),
+    ("git.log_filter", None, None, true),
+    ("git.log_open", None, None, false),
+    ("git.checkout_revision", None, None, true),
+    ("git.diff_with_revision", None, None, true),
+    ("git.compare_revisions", None, None, true),
+    ("git.blame", None, None, true),
+    ("git.blame_open_commit", None, None, true),
+    ("git.stage_lines", None, None, true),
+    ("git.unstage_lines", None, None, true),
     ("conflict.next", None, None, true),
     ("conflict.previous", None, None, true),
     ("conflict.take_ours", None, None, true),
@@ -648,7 +687,7 @@ const BUILTINS: &[Builtin] = &[
 /// メニューで、上に区切り線を引く項目 (v0.6.0。ADR-0077)。
 pub(crate) const MENU_SEPARATORS: &[&str] = &[
     "git.fetch",
-    "git.branches",
+    "git.log",
     "git.stash",
     "git.continue",
     "git.more",
@@ -713,6 +752,13 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Stashes, "p", "git.stash_pop"),
     (Context::Stashes, "s", "git.stash"),
     (Context::CommitView, "enter", "git.open_change"),
+    // 履歴の一覧 (v0.6.1)
+    (Context::Log, "enter", "git.log_open"),
+    (Context::Log, "f", "git.log_filter"),
+    (Context::Log, "n", "git.branch_create"),
+    (Context::Log, "c", "git.checkout_revision"),
+    (Context::Log, "d", "git.diff_with_revision"),
+    (Context::Log, "r", "git.compare_revisions"),
     (Context::Conflict, "f7", "conflict.next"),
     (Context::Conflict, "shift+f7", "conflict.previous"),
     (Context::Conflict, "alt+1", "conflict.take_ours"),

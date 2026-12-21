@@ -42,6 +42,9 @@ pub struct ViewModel {
     /// 行番号の左に診断の印の1桁を取るか (言語サーバーが付いている文書。v0.5)。
     /// 真なら `gutter_digits` はその1桁を含み、印は欄の一番左に描く
     pub diag_column: bool,
+    /// 行番号の左に取る blame の欄の桁数 (区切りの1桁を含む。0 は出さない。v0.6.1)。
+    /// `gutter_digits` はこの桁を含み、欄は行番号の欄の一番左に描く
+    pub blame_width: u32,
 }
 
 /// 表示行。
@@ -90,6 +93,8 @@ pub struct Gutter {
     pub diff: Option<DiffKind>,
     /// その行の一番重い診断 (v0.5。05 §2.9)。`ViewModel::diag_column` のときだけ
     pub diag: Option<DiagSeverity>,
+    /// blame の欄の文字 (v0.6.1。05 §2.8.1)。`ViewModel::blame_width` が 0 でないときだけ
+    pub blame: Option<String>,
 }
 
 /// 診断の重さ (v0.5。05 §2.9)。

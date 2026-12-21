@@ -355,6 +355,7 @@ impl Core {
                 o @ (DiffSource::Saved { .. }
                 | DiffSource::File(_)
                 | DiffSource::Git { .. }
+                | DiffSource::Revision { .. }
                 | DiffSource::History { .. }),
             ) => {
                 let text = self.docs[&right].text.clone();
@@ -369,7 +370,7 @@ impl Core {
     }
 
     /// 比べ直した結果を、差分のビューに入れる。カーソルは元の文書の同じ位置に保つ。
-    pub(crate) fn diff_update(&mut self, vid: ViewId, r: DiffResult) {
+    pub(crate) fn diff_update(&mut self, vid: ViewId, mut r: DiffResult) {
         let Some((ddoc, right, left)) = self.diff_info(vid) else {
             return;
         };
@@ -380,6 +381,16 @@ impl Core {
             // HEAD と index の差分: 右の index の内容を入れ替える
             d.set_text(t);
         }
+        // 空白を無視しているなら、ここで比べ直す (v0.6.1。04 §10.7.8)
+        let ignore_ws = self.docs[&ddoc].diff().is_some_and(|d| d.extra.ignore_ws);
+        if ignore_ws {
+            let l = match left.and_then(|l| self.docs.get(&l)) {
+                Some(d) => d.text.clone(),
+                None => r.left.clone(),
+            };
+            r.view = crate::diff::build_view_ignoring_whitespace(&l, &self.docs[&right].text);
+        }
+        r.title = ws_title(r.title, ignore_ws);
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
             (
@@ -413,6 +424,7 @@ impl Core {
             row_of,
             other,
             left: if left.is_some() { Text::new() } else { r.left },
+            ignore_ws,
         });
         let new_lines: Vec<DiffLineInfo> = r
             .view
@@ -521,5 +533,55 @@ impl Core {
             },
             JobPurpose::Diff(DiffSource::Clipboard, None),
         );
+    }
+}
+
+/// 空白を無視しているときの見出し (前の包みは外してから包む)。
+fn ws_title(t: evo_ui::Message, on: bool) -> evo_ui::Message {
+    let base = if t.id == WS_TITLE {
+        match t.get("title") {
+            Some(evo_ui::MessageArg::Message(m)) => (**m).clone(),
+            _ => t,
+        }
+    } else {
+        t
+    };
+    if on {
+        evo_ui::Message::new(WS_TITLE).arg("title", base)
+    } else {
+        base
+    }
+}
+
+const WS_TITLE: &str = "diff-title-ignore-ws";
+
+impl Core {
+    /// `diff.toggle_ignore_whitespace` (v0.6.1)。
+    pub(crate) fn diff_toggle_ignore_whitespace(&mut self, env: &Env<'_>) {
+        let vid = self.active_view();
+        let Some(ddoc) = self
+            .views
+            .get(&vid)
+            .filter(|v| v.source.is_some())
+            .map(|v| v.doc)
+        else {
+            return;
+        };
+        let Some(on) = self.docs.get_mut(&ddoc).and_then(|d| match &mut d.role {
+            DocRole::Diff(x) => {
+                x.extra.ignore_ws = !x.extra.ignore_ws;
+                Some(x.extra.ignore_ws)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        self.rebuild_diff_now(vid);
+        self.ensure_visible(env);
+        self.info(if on {
+            "notice-diff-ignore-ws-on"
+        } else {
+            "notice-diff-ignore-ws-off"
+        });
     }
 }

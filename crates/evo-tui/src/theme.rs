@@ -242,6 +242,7 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     // 画面の部品
     ("ui.text", Some(0xcdc8d6), Some(0x221f2b), 0),
     ("ui.gutter", Some(0x756f84), None, 0),
+    ("ui.gutter.blame", Some(0x958fa3), None, 0),
     ("ui.nontext", Some(0x403a4d), None, 0),
     ("ui.separator", Some(0x3d3749), None, 0),
     ("ui.tabbar", Some(0x958fa3), Some(0x2a2633), 0),
@@ -519,7 +520,7 @@ mod tests {
             let min = match name.as_str() {
                 // 目立たせないもの
                 "ui.nontext" | "ui.separator" | "whitespace" => continue,
-                "ui.gutter" | "ui.tree.dim" | "suggestion" => 3.0,
+                "ui.gutter" | "ui.gutter.blame" | "ui.tree.dim" | "suggestion" => 3.0,
                 _ => 4.5,
             };
             let c = contrast(fg, bg);

@@ -15,8 +15,8 @@ use crate::core::{Core, Env, JobPurpose};
 use crate::document::{DocRole, ReadOnly};
 use crate::git::{GitJob, RemoteOp};
 use crate::jobs::{
-    DiffSource, DocId, GitBranch, GitChangeKind, GitCmd, GitCommitInfo, GitError, GitMergeMode,
-    GitOperation, GitPullMode, GitReply, GitStash, JobId, JobKind,
+    DiffSource, DocId, GitBranch, GitChangeKind, GitCmd, GitCommitInfo, GitError, GitLogFilter,
+    GitMergeMode, GitOperation, GitPullMode, GitReply, GitStash, JobId, JobKind,
 };
 use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
@@ -35,6 +35,16 @@ pub(crate) enum GitRow {
     Stash(String),
     /// コミットの中身のファイル (パス、種類)
     File(PathBuf, char),
+    /// 履歴のコミット (ハッシュ。v0.6.1)
+    Commit(String),
+    /// 履歴の続きを読む行 (v0.6.1)
+    More,
+    /// 2つの版で比べるファイル (範囲の比較。v0.6.1)
+    RevFile {
+        path: PathBuf,
+        left: String,
+        right: String,
+    },
 }
 
 /// 一覧のタブの種類。
@@ -46,6 +56,17 @@ pub(crate) enum GitListKind {
     Stashes,
     /// コミットの中身 (版、親)
     Commit { rev: String, parent: Option<String> },
+    /// 履歴 (ファイル、絞り込み。v0.6.1)
+    Log {
+        file: Option<PathBuf>,
+        filter: GitLogFilter,
+    },
+    /// 2つの版の間で変わったファイル (`three_dot` なら分かれた所から。v0.6.1)
+    Compare {
+        left: String,
+        right: String,
+        three_dot: bool,
+    },
 }
 
 /// 一覧のタブ。
@@ -53,6 +74,8 @@ pub(crate) enum GitListKind {
 pub(crate) struct GitList {
     pub kind: GitListKind,
     pub rows: Vec<Option<GitRow>>,
+    /// 履歴で読んだ数 (v0.6.1)
+    pub limit: usize,
 }
 
 /// 操作が終わった後の続き。
@@ -105,6 +128,7 @@ pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
             | GitCmd::StashApply { .. }
             | GitCmd::Discard { .. }
             | GitCmd::TakeSide { .. }
+            | GitCmd::SwitchDetach(_)
     )
 }
 
@@ -120,7 +144,7 @@ fn remote_op(cmd: &GitCmd) -> Option<RemoteOp> {
 
 impl Core {
     /// 確認の枠を出す。既定は「やめる」(ADR-0075)。
-    fn git_ask(
+    pub(crate) fn git_ask(
         &mut self,
         message: Message,
         details: Vec<String>,
@@ -310,6 +334,17 @@ impl Core {
             "git.take_ours_file" => self.git_take_side(true),
             "git.take_theirs_file" => self.git_take_side(false),
             "git.compare_conflict" => self.git_compare_conflict(),
+            "git.log" => self.git_log_open(false, GitLogFilter::default()),
+            "git.log_file" => self.git_log_open(true, GitLogFilter::default()),
+            "git.log_filter" => self.git_log_filter(),
+            "git.log_open" => self.git_log_enter(),
+            "git.checkout_revision" => self.git_checkout_revision(),
+            "git.diff_with_revision" => self.git_diff_with_revision(env),
+            "git.compare_revisions" => self.git_compare_revisions(),
+            "git.blame" => self.blame_toggle(env),
+            "git.blame_open_commit" => self.blame_open_commit(),
+            "git.stage_lines" => self.git_lines(true),
+            "git.unstage_lines" => self.git_lines(false),
             _ => return false,
         }
         let _ = env;
@@ -319,7 +354,7 @@ impl Core {
     // ---- 一覧のタブ ----
 
     /// 一覧のタブを開き、中身を求める。
-    fn git_list_open(&mut self, kind: GitListKind) {
+    pub(crate) fn git_list_open(&mut self, kind: GitListKind) {
         let existing = self
             .docs
             .values()
@@ -332,41 +367,62 @@ impl Core {
                 d.role = DocRole::GitList(Box::new(GitList {
                     kind: kind.clone(),
                     rows: Vec::new(),
+                    limit: crate::gitlog::LOG_PAGE,
                 }));
             }
         }
-        match kind {
-            GitListKind::Branches => self.git_run(GitCmd::Branches, GitAfter::None),
-            GitListKind::Stashes => self.git_run(GitCmd::Stashes, GitAfter::None),
-            GitListKind::Commit { rev, .. } => {
-                self.git_run(GitCmd::ShowCommit(rev), GitAfter::None)
-            }
-        }
+        self.git_list_load(kind, crate::gitlog::LOG_PAGE);
+    }
+
+    /// 一覧のタブの中身を求める (`limit` は履歴で読む数)。
+    pub(crate) fn git_list_load(&mut self, kind: GitListKind, limit: usize) {
+        let cmd = match kind {
+            GitListKind::Branches => GitCmd::Branches,
+            GitListKind::Stashes => GitCmd::Stashes,
+            GitListKind::Commit { rev, .. } => GitCmd::ShowCommit(rev),
+            GitListKind::Log { file, filter } => GitCmd::Log {
+                file,
+                filter,
+                limit,
+            },
+            GitListKind::Compare {
+                left,
+                right,
+                three_dot,
+            } => GitCmd::Compare {
+                left,
+                right,
+                three_dot,
+            },
+        };
+        self.git_run(cmd, GitAfter::None);
     }
 
     /// 開いている一覧のタブを読み直す (状態が変わった)。
     pub(crate) fn git_lists_refresh(&mut self) {
-        let kinds: Vec<GitListKind> = self
+        // コミットの中身と範囲の比較は変わらないので読み直さない
+        let kinds: Vec<(GitListKind, usize)> = self
             .docs
             .values()
             .filter_map(|d| match &d.role {
-                DocRole::GitList(l) if !matches!(l.kind, GitListKind::Commit { .. }) => {
-                    Some(l.kind.clone())
+                DocRole::GitList(l)
+                    if !matches!(
+                        l.kind,
+                        GitListKind::Commit { .. } | GitListKind::Compare { .. }
+                    ) =>
+                {
+                    Some((l.kind.clone(), l.limit))
                 }
                 _ => None,
             })
             .collect();
-        for k in kinds {
-            match k {
-                GitListKind::Branches => self.git_run(GitCmd::Branches, GitAfter::None),
-                GitListKind::Stashes => self.git_run(GitCmd::Stashes, GitAfter::None),
-                GitListKind::Commit { .. } => {}
-            }
+        for (k, limit) in kinds {
+            self.git_list_load(k, limit);
         }
     }
 
     /// 一覧のタブの本文を入れる。
-    fn git_list_fill(
+    pub(crate) fn git_list_fill(
         &mut self,
         kind: GitListKind,
         title: Message,
@@ -383,11 +439,15 @@ impl Core {
         };
         let old_lines = self.list_lines(doc);
         if let Some(d) = self.docs.get_mut(&doc) {
+            let limit = match &d.role {
+                DocRole::GitList(l) => l.limit,
+                _ => crate::gitlog::LOG_PAGE,
+            };
             d.set_text(evo_text::Text::from_str(&out));
             d.version += 1;
             d.read_only = Some(ReadOnly::GitList);
             d.title = Some(title);
-            d.role = DocRole::GitList(Box::new(GitList { kind, rows }));
+            d.role = DocRole::GitList(Box::new(GitList { kind, rows, limit }));
         }
         self.keep_list_lines(doc, &old_lines);
         self.redraw = true;
@@ -421,6 +481,14 @@ impl Core {
                 ("git.branch_delete", "Delete"),
                 ("git.fetch", "Fetch"),
                 ("git.pull", "Pull"),
+            ],
+            Context::Log => &[
+                ("git.log_open", "Open"),
+                ("git.log_filter", "Filter"),
+                ("git.branch_create", "Branch"),
+                ("git.checkout_revision", "Checkout"),
+                ("git.diff_with_revision", "Compare"),
+                ("git.compare_revisions", "Compare range"),
             ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
@@ -477,6 +545,11 @@ impl Core {
             "git.stash_apply",
             "git.stash_pop",
             "git.stash_drop",
+            "git.log_open",
+            "git.log_filter",
+            "git.checkout_revision",
+            "git.diff_with_revision",
+            "git.compare_revisions",
         ]
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
@@ -485,7 +558,7 @@ impl Core {
         ids
     }
 
-    fn label_or(&self, id: &str, fallback: &str) -> String {
+    pub(crate) fn label_or(&self, id: &str, fallback: &str) -> String {
         self.labels
             .get(id)
             .cloned()
@@ -645,7 +718,7 @@ impl Core {
     }
 
     /// 一覧のタブの、カーソルのある行。
-    fn git_list_row(&self) -> Option<(GitListKind, GitRow)> {
+    pub(crate) fn git_list_row(&self) -> Option<(GitListKind, GitRow)> {
         let doc = self.cur_doc();
         let DocRole::GitList(list) = &doc.role else {
             return None;
@@ -661,7 +734,8 @@ impl Core {
             DocRole::GitList(l) => Some(match l.kind {
                 GitListKind::Branches => Context::Branches,
                 GitListKind::Stashes => Context::Stashes,
-                GitListKind::Commit { .. } => Context::CommitView,
+                GitListKind::Commit { .. } | GitListKind::Compare { .. } => Context::CommitView,
+                GitListKind::Log { .. } => Context::Log,
             }),
             _ => None,
         }
@@ -685,7 +759,10 @@ impl Core {
     }
 
     fn git_branch_create(&mut self) {
-        let start = self.git_branch_row().map(|(n, ..)| n);
+        let start = self
+            .git_branch_row()
+            .map(|(n, ..)| n)
+            .or_else(|| self.git_log_row());
         self.open_input(InputState::new(
             evo_ui::InputKind::Name,
             InputPurpose::GitBranchCreate(start),
@@ -1486,6 +1563,9 @@ impl Core {
                 | GitCmd::GitFileMessage(_)
                 | GitCmd::Untracked
                 | GitCmd::IsTracked(_)
+                | GitCmd::Log { .. }
+                | GitCmd::Compare { .. }
+                | GitCmd::Blame { .. }
         );
         match r {
             Ok(reply) => self.git_reply(cmd, after, reply, env),
@@ -1509,6 +1589,34 @@ impl Core {
                 }
             }
             (GitCmd::Stashes, GitReply::Stashes(list)) => self.git_fill_stashes(list),
+            (
+                GitCmd::Log {
+                    file,
+                    filter,
+                    limit,
+                },
+                GitReply::Log(lines),
+            ) => {
+                self.git_fill_log(file, filter, limit, lines);
+            }
+            (
+                GitCmd::Compare {
+                    left,
+                    right,
+                    three_dot,
+                },
+                GitReply::Files(files, base),
+            ) => {
+                self.git_fill_compare(left, right, three_dot, base, files);
+            }
+            (GitCmd::Blame { path, version, .. }, GitReply::Blame(lines)) => {
+                self.blame_done(&path, version, lines);
+            }
+            (GitCmd::SwitchDetach(rev), _) => {
+                self.notify(Notice::info(
+                    Message::new("notice-git-detached").arg("rev", sanitize(&rev)),
+                ));
+            }
             (GitCmd::ShowCommit(rev), GitReply::Commit(info)) => self.git_fill_commit(rev, *info),
             (
                 GitCmd::Blobs {
@@ -1637,6 +1745,9 @@ impl Core {
         if matches!(cmd, GitCmd::Branches) {
             self.git.pick = None;
         }
+        if let GitCmd::Blame { path, .. } = &cmd {
+            self.blame_failed(path);
+        }
         match (cmd, e) {
             (_, GitError::Cancelled) => {}
             (_, GitError::Conflicts) => {
@@ -1758,12 +1869,13 @@ impl Core {
 
     /// コミットの中身のファイルの行で Enter: 親とそのコミットを比べる。
     pub(crate) fn git_commit_file_open(&mut self) -> bool {
-        let Some((GitListKind::Commit { rev, parent }, GitRow::File(path, _))) =
-            self.git_list_row()
-        else {
-            return false;
+        let (left, rev, path) = match self.git_list_row() {
+            Some((GitListKind::Commit { rev, parent }, GitRow::File(path, _))) => {
+                (parent.unwrap_or_else(|| format!("{rev}^")), rev, path)
+            }
+            Some((_, GitRow::RevFile { path, left, right })) => (left, right, path),
+            _ => return false,
         };
-        let left = parent.unwrap_or_else(|| format!("{rev}^"));
         let encoding = crate::encoding::TextEncoding::Utf8;
         self.git_run(
             GitCmd::Blobs {

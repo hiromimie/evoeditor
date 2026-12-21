@@ -50,6 +50,13 @@ impl Core {
             "git-branches-remote",
             "git-stashes-heading",
             "git-commit-files",
+            // v0.6.1
+            "git-log-heading",
+            "git-log-heading-file",
+            "git-log-filtered",
+            "git-log-more",
+            "git-compare-heading",
+            "git-blame-uncommitted",
         ] {
             ids.push(id.into());
         }

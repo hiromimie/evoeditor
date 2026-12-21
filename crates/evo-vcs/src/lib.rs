@@ -18,7 +18,10 @@ use std::time::Duration;
 use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
 
 mod ops;
-pub use ops::{Branch, CommitInfo, MergeMode, Operation, PullMode, Stash};
+pub use ops::{
+    BlameLine, Branch, CommitInfo, LogCommit, LogFilter, LogLine, MergeMode, Operation, PullMode,
+    Stash,
+};
 
 /// 使える git の一番古い版 (04 §10.6)。
 pub const MIN_VERSION: (u32, u32) = (2, 30);

@@ -1150,6 +1150,7 @@ impl Core {
                 r.left.clone()
             },
             other,
+            ignore_ws: false,
         });
         let lines: Vec<_> = r
             .view

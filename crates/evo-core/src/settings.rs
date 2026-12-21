@@ -97,6 +97,8 @@ pub struct Settings {
     pub git_path: String,
     /// `git.pull_divergent` (v0.6。`"ask"`、`"merge"`、`"rebase"`。04 §10.7.2)
     pub git_pull_divergent: String,
+    /// `git.blame_width` (v0.6.1。blame の欄の桁数。05 §2.8.1)
+    pub git_blame_width: u32,
     /// `update.check_on_start` (v0.5。ADR-0070)
     pub update_check_on_start: bool,
     /// `lsp.auto_completion` (v0.5。04 §11.3)
@@ -187,6 +189,7 @@ impl Default for Settings {
             tree_exclude: vec![".git".into()],
             git_path: String::new(),
             git_pull_divergent: "ask".into(),
+            git_blame_width: 28,
             update_check_on_start: false,
             lsp_auto_completion: true,
             lsp: BTreeMap::new(),

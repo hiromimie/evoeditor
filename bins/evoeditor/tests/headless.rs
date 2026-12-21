@@ -2078,3 +2078,169 @@ fn git_keyboard_only_keys_menu_and_discard() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn git_history_compare_blame_and_lines() {
+    // v0.6.1: 履歴の一覧、絞り込み、コミットの中身、過去の版と比べる、範囲の比較、blame、
+    // 空白を無視、行単位のステージ、過去のコミットへ切り替える
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-gitlog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo = std::path::absolute(&repo).unwrap();
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "l1\nl2\nl3\nl4\nl5\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "l1\nl2\nl3\nl4 four\nl5\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "second"]);
+    let first = git(&repo, &["rev-parse", "--short=7", "HEAD~1"]).unwrap();
+    let first = first.trim();
+
+    let mut h = Harness::os(&base, 120, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+
+    // 履歴の一覧: グラフ、ref の名前、件名。1行目にキーの案内
+    h.command("git.log", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("Enter 開く"), "{all}");
+    assert!(all.contains("履歴 (2)"), "{all}");
+    assert!(all.contains("(HEAD -> main) second"), "{all}");
+    assert!(all.contains(&format!("* {first}")), "{all}");
+    // 絞り込み (F): メッセージの語
+    h.key(Key::Char('f'), KeyMods::default());
+    h.typ("FIRST");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("履歴 (1)  [絞り込み: \"FIRST\"]"), "{all}");
+    assert!(!all.contains("second"), "{all}");
+    // コミットの行で Enter: コミットの中身
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains(&format!("コミット {first}")), "{all}");
+    assert!(all.contains("A  a.txt"), "{all}");
+
+    // 範囲の比較: 1つ目の欄に A..B
+    h.command("git.compare_revisions", Value::Null);
+    h.typ("HEAD~1..HEAD");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("比べる HEAD~1..HEAD"), "{all}");
+    assert!(all.contains("M  a.txt"), "{all}");
+
+    // 文書を開き、過去の版と比べる
+    std::fs::write(repo.join("a.txt"), "l1\nL2\nl3\nl4 four\nl5   \n").unwrap();
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    h.pump();
+    h.command("git.diff_with_revision", Value::Null);
+    h.typ("~1");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("a.txt (HEAD~1 と今の文書)"), "{all}");
+    assert!(all.contains("l4 four"), "{all}");
+    // 空白を無視: 行末の空白だけの l5 は変更に数えない
+    h.command("diff.toggle_ignore_whitespace", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("(空白を無視)"), "{all}");
+    h.command("view.close_diff", Value::Null);
+
+    // blame: 行番号の左に短いハッシュ、日付、作者。未コミットの行
+    h.command("git.blame", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains(&format!("{first} ")), "{all}");
+    assert!(all.contains("Tester"), "{all}");
+    assert!(all.contains("未コミット"), "{all}");
+    // カーソルの行 (1行目) のコミットの件名を状態表示に出す
+    assert!(all.contains(&format!("{first} first")), "{all}");
+    h.command("git.blame", Value::Null);
+    h.pump();
+    assert!(!h.all().contains("未コミット"), "{}", h.all());
+
+    // 行単位のステージ: index と作業中の差分で、L2 の追加の行だけ
+    h.command("git.changes", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..4 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.command("diff.next_hunk", Value::Null);
+    // ハンクの頭は削除の行 (l2)。1行下の追加の行 (L2) を選ぶ
+    h.key(Key::Down, KeyMods::default());
+    h.command("git.stage_lines", Value::Null);
+    h.pump();
+    let cached = git(&repo, &["diff", "--cached", "-U0"]).unwrap();
+    assert!(cached.contains("+L2"), "{cached}");
+    assert!(!cached.contains("-l2"), "{cached}");
+    assert!(!cached.contains("l5"), "{cached}");
+    git(&repo, &["reset", "-q"]);
+    git(&repo, &["checkout", "--", "a.txt"]);
+    h.command("view.close_diff", Value::Null);
+    h.pump();
+
+    // 過去のコミットへ切り替える: 履歴の行で C、確認で切り替える
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('c'), KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("切り離した HEAD"), "{}", h.all());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    assert_eq!(
+        git(&repo, &["rev-parse", "--short=7", "HEAD"])
+            .unwrap()
+            .trim(),
+        first
+    );
+    // ブランチにいない (切り離した HEAD)
+    let on_branch = std::process::Command::new("git")
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success();
+    assert!(!on_branch);
+    assert!(h.all().contains(&format!("git:{first}")), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
