@@ -94,7 +94,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 | [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
 | [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
-| [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Proposed | 2026-12-21 |
+| [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1050,6 +1050,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.1 (the v0.6.1 scope of ADR-0074, ADR-0079 and ADR-0080).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.3 (the v0.6.3 scope of ADR-0074, and ADR-0082).
+- **Addendum** (2026-12-21): The user checked it on real hardware and decided to release v0.6.4 (ADR-0083).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1241,7 +1242,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0083 Make the interactive rebase plan a list (v0.6.4)
 
-**Proposed** (2026-12-21. The user chose the form; whether to confirm the details is decided after trying it on the PC). Revises "todo list document" and "reword" in ADR-0082. Details in 04 §10.7.6 and 05 §2.8.1, §3.3.
+**Confirmed** (2026-12-21. The user chose the form and confirmed it after trying it on the PC). Revises "todo list document" and "reword" in ADR-0082. Details in 04 §10.7.6 and 05 §2.8.1, §3.3.
 
 - **Why**: In v0.6.3 the plan was a text document, and the word at the start of a line was retyped by hand. The check on the PC found that typing the words is tedious, that with Japanese input on they become full-width, that it is not visible what squash or fixup melds into, and that reordering, starting, and cancelling are hard to find (2026-12-21, the user). Review: https://claude.ai/artifact/YZRdAtuvCoC6E4YbXu9drv . The user chose option A (a list).
 - **List form**: The plan is a read-only list like the other Git lists (context `rebase_todo`). The first line is the key guide, the second the heading "Rebase plan (after <base>): N → M commits" (M is the number of commits afterward). Plan lines are "action hash subject". Lines that meld into the line above are indented with `└`, and dropped lines are dimmed. When it opens, the cursor is on the first plan line.

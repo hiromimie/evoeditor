@@ -287,7 +287,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL。パスワードは `***`)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url` (入力欄は空から)、文脈 `remotes`: N 足す、E URL を変える、F2 名前を変える、Delete で削除 (確かめる)、F `git.fetch_all` (ADR-0081。確定) | v0.6.2 |
 | clone、init | `git.clone` (URL、置く親のフォルダ、フォルダ名の3欄)、`git.init` (ツリーで選んでいるフォルダ。ツリーを出していなければ根。確認の枠にフルパスを出す。リポジトリの中なら断る)。どちらもリポジトリなしで使え、メニューの「その他」もリポジトリなしで開く (ADR-0081。確定) | v0.6.2 |
 | サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。一覧の S の行で Enter を押すとツリーの根をサブモジュールに移す。`git.submodule_update`、`git.submodule_add`。状態表示は、ツリーの根がサブモジュールなら `git:<サブモジュールの名前>:<ブランチ>` (ADR-0081。確定) | v0.6.2 |
-| rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧を開く (文脈 `rebase_todo`。v0.6.4 から読み取り専用の一覧で、P 使う、R 件名を直す、E 止める、S 上とまとめる、F 上とまとめる (メッセージは捨てる)、D 外す、Space 切り替え、Shift+↑↓ 並べ替え、Ctrl+Z 戻す、Enter コミットの中身、Ctrl+D 始める、Esc やめる。ADR-0083。提案)。履歴の一覧の外では元を入力欄で尋ねる (既定は上流があれば `@{upstream}`、なければ `HEAD~3`)。reword の件名は一覧で R を押して入れ、止まった所で自動で直して続ける (ADR-0082、ADR-0083) | v0.6.3 |
+| rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧を開く (文脈 `rebase_todo`。v0.6.4 から読み取り専用の一覧で、P 使う、R 件名を直す、E 止める、S 上とまとめる、F 上とまとめる (メッセージは捨てる)、D 外す、Space 切り替え、Shift+↑↓ 並べ替え、Ctrl+Z 戻す、Enter コミットの中身、Ctrl+D 始める、Esc やめる。ADR-0083。確定)。履歴の一覧の外では元を入力欄で尋ねる (既定は上流があれば `@{upstream}`、なければ `HEAD~3`)。reword の件名は一覧で R を押して入れ、止まった所で自動で直して続ける (ADR-0082、ADR-0083) | v0.6.3 |
 | cherry-pick、revert、reset | 履歴の一覧の行で `git.cherry_pick`、`git.revert`、`git.reset` (確認の枠で `soft`、`mixed`、`hard` を選ぶ)。`git.undo_last_commit` は直前のコミットを取り消し、変更はステージしたまま残す。履歴の一覧の外では入力欄でコミットを尋ねる。push 済みのコミットを書き換えるときは確かめる (ADR-0082。確定) | v0.6.3 |
 | 全部ステージ、全部外す | `git.stage_all`、`git.unstage_all`。変更の一覧の見出しの行で Space を押しても、その見出しの下を全部ステージする (外す) (ADR-0074 の追記) | v0.6.0 |
 | 未追跡をまとめて消す | `git.clean`。確認の枠に件数と先頭の数件を出し、ごみ箱へ送る | v0.6.0 |
@@ -622,7 +622,7 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 | タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2。タグの一覧の文字のキー: Enter 開く、N 作る、H push、Delete 消す。履歴の一覧で T タグを作る (ADR-0081。確定) |
 | remote | なし (一覧で Delete) | `git.remotes`、`git.remote_add`、`git.remote_remove`、`git.remote_rename`、`git.remote_set_url`、`git.fetch_all` | 文脈 `remotes`。N 足す、E URL を変える、F2 名前を変える、Delete 消す、F すべてから fetch (ADR-0081。確定) |
 | clone、init、サブモジュール | なし | `git.clone`、`git.init`、`git.submodule_update`、`git.submodule_add` | |
-| rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧は文脈 `rebase_todo`。v0.6.3 (ADR-0082。確定)。v0.6.4 の一覧の文字のキー: P、R、E、S、F、D、Space、Shift+↑↓ (Ctrl+K ↑↓ も)、Ctrl+Z、Enter、Ctrl+D (Ctrl+Enter も)、Esc (ADR-0083。提案) |
+| rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧は文脈 `rebase_todo`。v0.6.3 (ADR-0082。確定)。v0.6.4 の一覧の文字のキー: P、R、E、S、F、D、Space、Shift+↑↓ (Ctrl+K ↑↓ も)、Ctrl+Z、Enter、Ctrl+D (Ctrl+Enter も)、Esc (ADR-0083。確定) |
 | cherry-pick、revert、reset、直前のコミットを取り消す | なし | `git.cherry_pick`、`git.revert`、`git.reset`、`git.undo_last_commit` | |
 | 全部ステージ、全部外す | 変更の一覧で A、U (見出しの行で Space も) | `git.stage_all`、`git.unstage_all` | ADR-0074 の追記。v0.6.0 |
 | 未追跡をまとめて消す、`.gitignore` に足す | 変更の一覧で I (`.gitignore`) | `git.clean`、`git.ignore` | |
