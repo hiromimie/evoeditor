@@ -368,7 +368,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.11 Version information (v0.6.6)
 
-**Proposed** (ADR-0085). `help.about` shows the following in the confirmation frame (`confirm.*`). The heading is "evoeditor <version>".
+**Proposed** (ADR-0085. The user decided to show it in a tab). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>". Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
 
 | Line | Contents |
 |---|---|
@@ -376,10 +376,10 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Build | `release` or `debug`, the target (such as `x86_64-pc-windows-msvc`), and the rustc version |
 | OS | In the form `Windows 11 (10.0.26100)` or `Ubuntu 24.04 LTS (Linux 6.8.0)` (06 §2) |
 | Terminal | The name of the terminal app and the number of colors. The name is looked up in the order `TERM_PROGRAM` (with `TERM_PROGRAM_VERSION`), `WT_SESSION` (Windows Terminal), `TERM` |
-| License | The license and the repository URL |
-| Executable, settings folder, swap and log folder | Paths. Only shown on the screen, not copied |
+| License, repository | The name of the license, and the repository URL |
+| Executable, settings folder, swap and log folder | Paths. They may contain the user's name, so they are put together after a blank line and the heading "Locations on this PC" |
 
-The choices are "Copy" and "Close". "Close" is selected first, and Esc also means "Close". "Copy" writes the heading and the lines other than the locations to the clipboard, and reports that the locations were left out.
+Selecting and copying work as in other read-only documents.
 
 ## 3. Input (Event)
 

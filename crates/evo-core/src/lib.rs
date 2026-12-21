@@ -58,7 +58,6 @@ mod update;
 mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
-pub use about::{AboutInfo, AboutRow};
 pub use document::{DocState, Document, ReadOnly, View};
 pub use files::LONG_LINE_BYTES;
 pub use query::{DocumentInfo, Query, QueryResult};

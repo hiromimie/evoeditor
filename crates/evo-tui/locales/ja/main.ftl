@@ -1182,14 +1182,15 @@ notice-git-list-ime = 日本語入力がオンのようです。一覧の文字�
 
 # バージョン情報 (05 §2.11、ADR-0085)
 cmd-help-about = バージョン情報
-confirm-about = { $name } { $version }
-choice-copy = コピー
-notice-about-copied = バージョン情報をコピーしました (場所の行は除いています)
+title-about = バージョン情報
+status-readonly-about = 読み取り専用
 about-commit = コミット: { $value }
 about-build = ビルド: { $value }
 about-os = OS: { $value }
 about-terminal = 端末: { $value }
 about-license = ライセンス: { $value }
+about-repository = リポジトリ: { $value }
+about-places = この PC での場所 (ユーザー名を含むことがあります)
 about-exe = 実行ファイル: { $value }
 about-config = 設定の場所: { $value }
 about-local = スワップとログの場所: { $value }

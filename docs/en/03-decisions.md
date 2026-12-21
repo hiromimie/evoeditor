@@ -1277,15 +1277,16 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0085 Show detailed version information in the Help menu (v0.6.6)
 
-**Proposed** (2026-12-22. The user decided to add detailed version information to the "Help" menu. Details such as the items shown, the form of the box, and the wording are proposals). Details are in 05 §2.11.
+**Proposed** (2026-12-22. The user decided to add detailed version information to the "Help" menu and to show it in a new tab in the editing area. Details such as the items shown and the wording are proposals). Details are in 05 §2.11.
 
 - **Reason**: There was no way to see the version from inside the screen. `--version` also shows only the version number and the settings folder, not which commit it was built from or which environment it runs in. This is a problem when trying a local build and when reporting a bug.
 - **Decision (entry)**: The command `help.about` ("Version Information"). It is shown at the end of the "Help" menu and in the palette. It has no default key (it can be reached with H and the arrow keys after opening the menu).
-- **Decision (contents)**: The version number, commit (short hash and date, with a mark if there are uncommitted changes), build (release or debug, target, rustc version), OS, terminal and number of colors, license and repository URL, executable location, settings folder, and swap and log folder. They fit in 8 lines so that all are visible on a 24-line terminal.
-- **Decision (copy)**: "Copy" in the box copies the information to the clipboard. The three location lines may contain the user's name, so they are only shown on the screen and are not copied (so that the text can be pasted into a public issue as is). "Close" is selected first, so Enter alone does not change the clipboard.
+- **Decision (where)**: Shown in the editing area by adding a read-only tab (2026-12-22, at the user's direction. The first proposal was the confirmation frame at the bottom of the screen). If it is already open, that tab is brought to the front. It is closed like any other tab, without asking to save. It is not included in session restore.
+- **Decision (contents)**: The version number, commit (short hash and date, with a mark if there are uncommitted changes), build (release or debug, target, rustc version), OS, terminal and number of colors, license, repository URL, executable location, settings folder, and swap and log folder.
+- **Decision (copy)**: There is no dedicated copy operation; the text is selected and copied like any other document. The three location lines may contain the user's name, so they are put together at the end under a heading, so that they can be left out when pasting into a public issue.
 - **Decision (build information)**: The build script of the executable's crate asks git and rustc and embeds the answers. Without git, or when built outside this repository, it shows "unknown" and does not stop the build. The build time is not included (so that the same source gives the same executable; the commit date is shown instead).
-- **Boundary**: The boundary types (evo-ui) do not change. The executable passes the contents through evo-app, so other executables can show their own version.
-- Rejected options: Showing it in a new tab (more work to close, and it looks like an unsaved document). Also checking online for a new version (no silent communication; "Check for Updates" is right next to it). Also showing the versions of git and language servers (this would start child processes, which fits neither the rule of not running them in untrusted folders (ADR-0068) nor showing the box at once).
+- **Boundary**: The boundary types (evo-ui) do not change. The executable passes the text through evo-app, so other executables can show their own version.
+- Rejected options: Showing it in the confirmation frame with a "Copy" choice that leaves out the locations (the first proposal; the user decided on a tab). Also checking online for a new version (no silent communication; "Check for Updates" is right next to it). Also showing the versions of git and language servers (this would start child processes, which fits neither the rule of not running them in untrusted folders (ADR-0068) nor showing the information at once).
 
 ## Open questions
 

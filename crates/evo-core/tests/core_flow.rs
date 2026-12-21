@@ -627,22 +627,15 @@ fn edit_apply_rejects_stale_version() {
     assert_eq!(h.text(), "aXc");
 }
 
-/// バージョン情報の枠 (v0.6.6。ADR-0085)。
+/// バージョン情報のタブ (v0.6.6。ADR-0085)。
 #[test]
-fn about_shows_rows_and_copies_without_places() {
-    let row = |text: &str, private| evo_core::AboutRow {
-        text: text.into(),
-        private,
-    };
+fn about_opens_one_read_only_tab() {
     let mut h = H::new();
-    h.core.set_about(evo_core::AboutInfo {
-        name: "evoeditor".into(),
-        version: "9.8.7".into(),
-        rows: vec![
-            row("OS: Windows 11", false),
-            row("設定の場所: C:\\Users\\me", true),
-        ],
-    });
+    h.core
+        .set_about("evoeditor 9.8.7\n\nOS: Windows 11\n".into());
+    h.typ("abc");
+    let tabs = |h: &H| h.core.shell().panes[0].tabs.len();
+    assert_eq!(tabs(&h), 1);
     // メニューの「ヘルプ」の最後にある
     h.key(KeyCode::F(10), Modifiers::NONE);
     let menu = h.core.shell().menu.expect("メニュー");
@@ -651,30 +644,27 @@ fn about_shows_rows_and_copies_without_places() {
     h.key(KeyCode::Char('h'), Modifiers::NONE);
     h.key(KeyCode::Up, Modifiers::NONE);
     h.key(KeyCode::Enter, Modifiers::NONE);
-    let c = h.core.shell().confirm.expect("バージョン情報の枠");
     assert!(h.core.shell().menu.is_none());
-    assert_eq!(c.message.id, "confirm-about");
-    assert_eq!(c.details.len(), 2);
-    // Enter は「閉じる」。クリップボードは変えない
-    let copied = |out: &[CoreEffect]| {
-        out.iter().find_map(|e| match e {
-            CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) => {
-                Some(t.clone())
-            }
-            _ => None,
-        })
-    };
-    let out = h.key(KeyCode::Enter, Modifiers::NONE);
-    assert!(copied(&out).is_none());
-    assert!(h.core.shell().confirm.is_none());
-    // 「コピー」は場所の行を除く
+    assert_eq!(tabs(&h), 2);
+    assert_eq!(h.text(), "evoeditor 9.8.7\n\nOS: Windows 11\n");
+    // 書き換えられない
+    h.typ("x");
+    assert_eq!(h.text(), "evoeditor 9.8.7\n\nOS: Windows 11\n");
+    // 選んでコピーできる
+    h.key(KeyCode::Char('a'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('c'), Modifiers::CTRL);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t.contains("OS:")
+    )));
+    // もう一度選んでも、タブは増えない
     h.cmd("help.about");
-    let out = h.key(KeyCode::Char('1'), Modifiers::NONE);
-    assert_eq!(
-        copied(&out).as_deref(),
-        Some("evoeditor 9.8.7\nOS: Windows 11\n")
-    );
+    assert_eq!(tabs(&h), 2);
+    // 閉じるときに保存を尋ねない
+    h.key(KeyCode::Char('w'), Modifiers::CTRL);
     assert!(h.core.shell().confirm.is_none());
+    assert_eq!(tabs(&h), 1);
+    assert_eq!(h.text(), "abc");
 }
 
 #[test]

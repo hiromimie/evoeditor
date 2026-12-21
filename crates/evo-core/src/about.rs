@@ -1,75 +1,39 @@
-//! バージョン情報の枠 (`help.about`。05 §2.11、ADR-0085)。
+//! バージョン情報のタブ (`help.about`。05 §2.11、ADR-0085)。
 //!
-//! 中身は実行ファイルが起動のときに渡す。コアは枠に出すことと、コピーだけを受け持つ。
+//! 中身は実行ファイルが起動のときに渡す。コアは読み取り専用のタブに出すことだけを受け持つ。
 
-use evo_ui::{ClipboardRequest, Effect, Message};
+use evo_text::{Selection, Text};
+use evo_ui::Message;
 
 use crate::core::Core;
-use crate::ui::{ConfirmAction, ConfirmState};
-
-/// バージョン情報の1行。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AboutRow {
-    /// 訳した後の文字 (制御文字を除いたもの)
-    pub text: String,
-    /// 利用者の名前を含みうる (パスなど)。画面には出すが、コピーしない
-    pub private: bool,
-}
-
-/// バージョン情報。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AboutInfo {
-    /// 製品の名前
-    pub name: String,
-    /// 版番号 (`0.6.5` の形)
-    pub version: String,
-    /// 見出しの下に出す行
-    pub rows: Vec<AboutRow>,
-}
-
-impl Default for AboutInfo {
-    fn default() -> Self {
-        Self {
-            name: "evoeditor".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            rows: Vec::new(),
-        }
-    }
-}
+use crate::document::{DocRole, ReadOnly};
 
 impl Core {
-    /// バージョン情報の中身を決める。
-    pub fn set_about(&mut self, about: AboutInfo) {
-        self.about = about;
+    /// バージョン情報の本文 (訳して、制御文字を除いた後のもの) を決める。
+    pub fn set_about(&mut self, text: String) {
+        self.about = text;
     }
 
-    /// `help.about`。
+    /// `help.about`。もう開いていれば、そのタブを前に出す。
     pub(crate) fn show_about(&mut self) {
-        let a = &self.about;
-        let mut c = ConfirmState::new(
-            Message::new("confirm-about")
-                .arg("name", a.name.clone())
-                .arg("version", a.version.clone()),
-            vec![
-                ("choice-copy", ConfirmAction::CopyAbout),
-                ("choice-close", ConfirmAction::Cancel),
-            ],
-        )
-        .details(a.rows.iter().map(|r| r.text.clone()).collect());
-        // Enter だけでクリップボードを書き換えない
-        c.selected = 1;
-        self.push_confirm(c);
-    }
-
-    /// 枠の「コピー」。不具合の報告に貼れるよう、場所の行は除く。
-    pub(crate) fn copy_about(&mut self) {
-        let a = &self.about;
-        let mut text = format!("{} {}\n", a.name, a.version);
-        for r in a.rows.iter().filter(|r| !r.private) {
-            text.push_str(&r.text);
-            text.push('\n');
+        let existing = self
+            .docs
+            .values()
+            .find(|d| matches!(d.role, DocRole::About))
+            .map(|d| d.id);
+        let doc = self.git_tab(existing);
+        if existing != Some(doc)
+            && let Some(d) = self.docs.get_mut(&doc)
+        {
+            d.set_text(Text::from_str(&self.about));
+            d.read_only = Some(ReadOnly::About);
+            d.title = Some(Message::new("title-about"));
+            d.role = DocRole::About;
+            // 長いパスも、横に動かさずに読めるようにする
+            let view = self.cur_view_mut();
+            view.wrap = true;
+            view.selection = Selection::point(0);
         }
-        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
-        self.info("notice-about-copied");
+        self.redraw = true;
     }
 }

@@ -1,12 +1,13 @@
 //! ヘルプの「バージョン情報」に出す中身 (05 §2.11、ADR-0085)。
 
+use evo_app::sanitize;
 use evo_app::ui::{ColorDepth, Message};
-use evo_app::{AboutInfo, AboutRow, sanitize};
 use evo_platform::Dirs;
 use evo_tui::Translator;
 
-/// 今の版、ビルド、動いている環境を集める。
-pub(crate) fn info(tr: &Translator, dirs: &Dirs, colors: ColorDepth) -> AboutInfo {
+/// 今の版、ビルド、動いている環境を集めて、タブの本文にする。利用者の名前を含みうる場所は、
+/// 報告に貼るときに除きやすいよう、最後にまとめる。
+pub(crate) fn text(tr: &Translator, dirs: &Dirs, colors: ColorDepth) -> String {
     let unknown = || tr.id("about-unknown");
     let or_unknown = |s: &str| {
         if s.is_empty() {
@@ -35,36 +36,27 @@ pub(crate) fn info(tr: &Translator, dirs: &Dirs, colors: ColorDepth) -> AboutInf
         evo_platform::terminal_name().unwrap_or_else(unknown)
     );
     let exe = std::env::current_exe().map_or_else(|_| unknown(), |p| p.display().to_string());
-    let row = |label: &str, value: String, private: bool| AboutRow {
-        text: tr.tr(&Message::new(label).arg("value", sanitize(&value))),
-        private,
-    };
-    AboutInfo {
-        name: env!("CARGO_PKG_NAME").to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        rows: vec![
-            row("about-commit", commit, false),
-            row("about-build", build, false),
-            row(
-                "about-os",
-                evo_platform::os_version().unwrap_or_else(unknown),
-                false,
-            ),
-            row("about-terminal", terminal, false),
-            row(
-                "about-license",
-                format!(
-                    "{} / {}",
-                    env!("CARGO_PKG_LICENSE"),
-                    env!("CARGO_PKG_REPOSITORY")
-                ),
-                false,
-            ),
-            row("about-exe", exe, true),
-            row("about-config", dirs.config.display().to_string(), true),
-            row("about-local", dirs.local.display().to_string(), true),
-        ],
-    }
+    let row =
+        |label: &str, value: String| tr.tr(&Message::new(label).arg("value", sanitize(&value)));
+    let os = evo_platform::os_version().unwrap_or_else(unknown);
+    let mut out = [
+        format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")),
+        String::new(),
+        row("about-commit", commit),
+        row("about-build", build),
+        row("about-os", os),
+        row("about-terminal", terminal),
+        row("about-license", env!("CARGO_PKG_LICENSE").to_owned()),
+        row("about-repository", env!("CARGO_PKG_REPOSITORY").to_owned()),
+        String::new(),
+        tr.id("about-places"),
+        row("about-exe", exe),
+        row("about-config", dirs.config.display().to_string()),
+        row("about-local", dirs.local.display().to_string()),
+    ]
+    .join("\n");
+    out.push('\n');
+    out
 }
 
 #[cfg(test)]
@@ -73,25 +65,20 @@ mod tests {
     use evo_tui::Lang;
 
     #[test]
-    fn rows_have_values_and_only_places_are_private() {
+    fn every_line_has_a_value_and_places_come_last() {
         for lang in [Lang::Ja, Lang::En] {
             let dirs = Dirs::at("/home/me/config", "/home/me/state");
-            let a = info(&Translator::new(lang), &dirs, ColorDepth::TrueColor);
-            assert_eq!(a.version, env!("CARGO_PKG_VERSION"));
-            for r in &a.rows {
+            let tr = Translator::new(lang);
+            let t = text(&tr, &dirs, ColorDepth::TrueColor);
+            assert!(t.starts_with(&format!("evoeditor {}\n", env!("CARGO_PKG_VERSION"))));
+            for l in t.lines() {
                 // 文言が見つからないと ID がそのまま出る
-                assert!(!r.text.starts_with("about-"), "{r:?}");
-                assert!(!r.text.trim_end().ends_with(':'), "値が空: {r:?}");
-                assert_eq!(
-                    r.private,
-                    r.text.contains("/home/me") || r.text.contains(&exe())
-                );
+                assert!(!l.contains("about-"), "{l}");
+                assert!(!l.trim_end().ends_with(':'), "値が空: {l}");
             }
-            assert_eq!(a.rows.iter().filter(|r| r.private).count(), 3);
+            let (top, places) = t.split_once(&tr.id("about-places")).unwrap();
+            assert!(!top.contains("/home/me"), "{top}");
+            assert_eq!(places.trim().lines().count(), 3);
         }
-    }
-
-    fn exe() -> String {
-        sanitize(&std::env::current_exe().unwrap().display().to_string())
     }
 }

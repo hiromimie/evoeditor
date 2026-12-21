@@ -211,28 +211,19 @@ fn menu_and_help_are_drawn_from_registry() {
 #[test]
 fn about_is_drawn_from_help_menu() {
     let mut h = Harness::new(Lang::Ja, 80, 24);
-    h.app.set_about(evo_app::AboutInfo {
-        name: "evoeditor".into(),
-        version: "9.8.7".into(),
-        rows: (1..=8)
-            .map(|i| evo_app::AboutRow {
-                text: format!("行{i}"),
-                private: false,
-            })
-            .collect(),
-    });
+    h.app
+        .set_about("evoeditor 9.8.7\n\nOS: Windows 11\n".into());
     h.key(Key::F(10), KeyMods::default());
     h.key(Key::Char('h'), KeyMods::default());
     assert!(h.all().contains("バージョン情報"), "{}", h.all());
     h.key(Key::Up, KeyMods::default());
     h.key(Key::Enter, KeyMods::default());
-    // 24 行の画面で、8行がすべて見える
+    // 編集の領域の新しいタブに出る
     let all = h.all();
-    for s in ["evoeditor 9.8.7", "行1", "行8", "1:コピー", "2:閉じる"] {
+    for s in ["evoeditor 9.8.7", "OS: Windows 11", "読み取り専用"] {
         assert!(all.contains(s), "{s}: {all}");
     }
-    h.key(Key::Esc, KeyMods::default());
-    assert!(!h.all().contains("行1"), "{}", h.all());
+    assert!(h.row(0).contains("バージョン情報"), "{}", h.row(0));
 }
 
 #[test]

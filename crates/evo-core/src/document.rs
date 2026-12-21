@@ -78,6 +78,8 @@ pub enum ReadOnly {
     GitList,
     /// フォルダ同士を比べた一覧のタブ (v0.6.5)
     FolderCompare,
+    /// バージョン情報のタブ (v0.6.6)
+    About,
 }
 
 impl ReadOnly {
@@ -95,6 +97,7 @@ impl ReadOnly {
             ReadOnly::GitIndex => Message::new("status-readonly-git-index"),
             ReadOnly::GitList => Message::new("status-readonly-git-list"),
             ReadOnly::FolderCompare => Message::new("status-readonly-folder-compare"),
+            ReadOnly::About => Message::new("status-readonly-about"),
         }
     }
 
@@ -135,6 +138,8 @@ pub(crate) enum DocRole {
     RebaseTodo(Box<crate::gitrewrite::RebaseTodo>),
     /// フォルダ同士を比べた一覧 (v0.6.5)
     FolderCompare(Box<crate::tree::FolderCompareList>),
+    /// バージョン情報 (v0.6.6)
+    About,
 }
 
 /// 差分のビューのデータ。

@@ -229,8 +229,8 @@ pub struct Core {
     pub(crate) quit_requested: bool,
     /// 設定の場所など、ヘルプの末尾に添える行
     pub(crate) help_footer: Vec<Message>,
-    /// バージョン情報の中身 (05 §2.11)
-    pub(crate) about: crate::about::AboutInfo,
+    /// バージョン情報の本文 (05 §2.11)
+    pub(crate) about: String,
     /// 復旧の候補の待ち行列
     pub(crate) recovery: VecDeque<crate::jobs::RecoveryItem>,
     /// 復旧の確認を出しているか
@@ -305,7 +305,7 @@ impl Core {
             redraw: false,
             quit_requested: false,
             help_footer: Vec::new(),
-            about: crate::about::AboutInfo::default(),
+            about: String::new(),
             recovery: VecDeque::new(),
             recovery_active: false,
             deferred_open: Vec::new(),

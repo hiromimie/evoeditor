@@ -214,8 +214,6 @@ pub(crate) enum ConfirmAction {
     GithubOpen(String),
     /// サインインをやめる (v0.5)
     GithubStop,
-    /// バージョン情報をコピーする (v0.6.6。ADR-0085)
-    CopyAbout,
     /// Git の操作 (v0.6。ADR-0075)
     Git(Box<crate::gitops::GitConfirm>),
 }
@@ -621,7 +619,6 @@ impl Core {
                         | ConfirmAction::UpdateStop
                         | ConfirmAction::GithubOpen(_)
                         | ConfirmAction::GithubStop
-                        | ConfirmAction::CopyAbout
                         | ConfirmAction::Git(_)
                 ) {
                     self.confirm_action(a, env);
@@ -645,7 +642,6 @@ impl Core {
             ConfirmAction::UpdateStop => self.update_stop(),
             ConfirmAction::GithubOpen(url) => self.github_open(url),
             ConfirmAction::GithubStop => self.github_stop(),
-            ConfirmAction::CopyAbout => self.copy_about(),
             ConfirmAction::Git(c) => self.git_confirmed(*c, env),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
