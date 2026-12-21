@@ -211,7 +211,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `history.max_total` | `"200MB"` | Total size of the local history. When exceeded, the oldest versions are deleted |
 | `git.path` | `""` | Location of git (v0.5. If empty, search PATH. User settings only. ADR-0069) |
 | `git.pull_divergent` | `"ask"` | How pull behaves when local and remote have diverged and git has no setting (`pull.rebase`, `pull.ff`). `"ask"`, `"merge"`, `"rebase"` (v0.6.0. 04 §10.7.2) |
-| `git.blame_width` | 28 | Width of the blame column (columns. v0.6.1. 05 §2.8.1) |
+| `git.blame_width` | 28 | Width of the blame column (columns, 8 to 80, not counting the one-column separator. v0.6.1. 05 §2.8.1) |
 | `git.fetch_prune` | false | On fetch, also clean up local copies of branches deleted on the remote (v0.6.2. 04 §10.7.8) |
 | `diff.ignore_whitespace` | false | Default for ignoring whitespace differences in diff views (v0.6.1. 04 §10.7.8) |
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
