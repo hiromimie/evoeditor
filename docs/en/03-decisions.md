@@ -93,7 +93,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Confirmed | 2026-12-21 |
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 | [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
-| [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Proposed | 2026-12-21 |
+| [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1048,6 +1048,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Addendum** (2026-12-20): The user checked it on real hardware and decided to release v0.6.0 (the v0.6.0 scope of ADR-0074, ADR-0077 and ADR-0078). v0.6.1 to v0.6.3 follow.
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.1 (the v0.6.1 scope of ADR-0074, ADR-0079 and ADR-0080).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
+- **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.3 (the v0.6.3 scope of ADR-0074, and ADR-0082).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1220,7 +1221,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0082 Details of rebase, cherry-pick, revert, and reset in v0.6.3
 
-**Proposed** (2026-12-21). Sets the details of the v0.6.3 scope of ADR-0074. Details in 04 §10.7.6 and 05 §2.8.1, §3.3, §3.5.
+**Confirmed** (2026-12-21. Decided by the user after trying it on the PC). Sets the details of the v0.6.3 scope of ADR-0074. Details in 04 §10.7.6 and 05 §2.8.1, §3.3, §3.5.
 
 - **History list keys**: Adds to context `log`: P cherry-picks (`git.cherry_pick`), V reverts (`git.revert`), X resets (`git.reset`), I starts an interactive rebase (`git.rebase_interactive`, using that row as the base). The first line of the list shows them too. Outside the history list, each of them asks for a commit in an input field. The default base of an interactive rebase is `@{upstream}` when there is an upstream, else `HEAD~3`.
 - **Cursor when a list opens**: When a Git list tab (history, branches, stashes, tags, remotes, and so on) opens with the cursor on the first line (the key guide), the cursor moves to the first item row, so that letter keys act on that row right away (2026-12-21: in the check on the PC, pressing V right after opening the history showed an input field, which was confusing).

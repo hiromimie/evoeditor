@@ -754,7 +754,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 - **squash と fixup**: git の既定のメッセージ (squash は両方をつないだもの) をそのまま使う (`GIT_EDITOR=:`)。後で amend で直せる。
 - **push 済みのコミット**: rebase、reset、amend で upstream にあるコミットを書き換えるときは、確認の枠で強制の push が要ることを知らせる。
 - **reset の `--hard`**: 捨てる変更があるファイルを、先にローカルの履歴に写す (ADR-0075)。
-- **v0.6.3 の細部 (ADR-0082。提案)**:
+- **v0.6.3 の細部 (ADR-0082。確定)**:
   - 予定の一覧は `git log --reverse --no-merges --format=<短いハッシュと件名> <元>..HEAD` で作る。直した予定は `.git/evoeditor-rebase-todo` に書き、`GIT_SEQUENCE_EDITOR` を `"<実行ファイル>" --git-sequence-editor "<そのファイル>"` にする (パスは `/` でつなぎ、引用符で囲む)。終わったらファイルを消す。
   - 予定を渡す前に読む。知らない言葉や一覧にないコミットの行、空の予定、最初の squash と fixup は断る。短い形 (`p`、`r`、`e`、`s`、`f`、`d`) も受け付ける。
   - git が止まった所は `rebase-merge/done` の最後の行で知る (元のハッシュが残るので、reword にしたコミットと突き合わせられる)。reword でなければ、止まったことだけを知らせる。

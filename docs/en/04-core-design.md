@@ -756,7 +756,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **squash and fixup**: git's default message (for squash, both joined) is used as is (`GIT_EDITOR=:`). It can be fixed later with amend.
 - **Pushed commits**: When rebase, reset, or amend rewrites commits that are in the upstream, a confirmation box says that a force push will be needed.
 - **`reset --hard`**: Files with changes to be discarded are copied to the local history first (ADR-0075).
-- **v0.6.3 details (ADR-0082. Proposed)**:
+- **v0.6.3 details (ADR-0082. Confirmed)**:
   - The todo list is built with `git log --reverse --no-merges --format=<short hash and subject> <base>..HEAD`. The edited plan is written to `.git/evoeditor-rebase-todo`, and `GIT_SEQUENCE_EDITOR` is set to `"<executable>" --git-sequence-editor "<that file>"` (paths joined with `/` and quoted). The file is removed afterward.
   - The plan is read before it is passed. Lines with an unknown word or a commit not in the list, an empty plan, and squash or fixup as the first entry are refused. The short forms (`p`, `r`, `e`, `s`, `f`, `d`) are accepted.
   - Where git stopped is read from the last line of `rebase-merge/done` (it keeps the original hash, so it can be matched against the commits marked reword). When it is not a reword, only the stop is reported.
