@@ -32,6 +32,7 @@ trait とその Windows の実装は evo-platform に置き、evo-app と evo-tu
 | `Trash` | ごみ箱へ送る、送れる場所かの判定 (v0.4。05 §2.7) | trash クレート (§6.7) |
 | `Volumes` | ドライブとマウントの一覧、種類、ラベル (v0.4。05 §2.7) | `GetLogicalDrives` など (§6.7) |
 | `Locale` | 表示言語の既定値 | sys-locale |
+| (関数) `os_version`、`terminal_name` | バージョン情報に出す OS の名前と版、端末のアプリの名前 (v0.6.6。05 §2.11。ADR-0085、提案) | `RtlGetVersion` (互換の設定に左右されない)、環境変数。Linux は `/etc/os-release` と `/proc/sys/kernel/osrelease` |
 | `Listener` (仮名) | 外部からの接続を待ち受ける (名前付きパイプ、stdio)。AI と外部からの操作の窓口が使う (ADR-0043、ADR-0045) | 名前付きパイプ (本人だけが使える DACL)、標準入出力 |
 
 保存の手順 (符号化、一時ファイルに書く、flush、外部変更の確認、置き換え、置き換えができないときの直接書き込みと「保存中」の印、比べる値の取り直し) は、evo-platform が層0で evo-text と evo-encoding に依存できないので、`FileSystem` の基本の操作と evo-encoding の符号化を組み合わせる OS に依存しない手順として evo-app に置く (§3.3、ADR-0029、02 §4)。evo-platform には基本の操作だけを置く。手順を trait の実装ごとに書かないので、偽のファイルシステム (evo-testkit) で基本の操作ごとに失敗を注入すれば、本物と同じ手順を試験できる。設定ファイルとスワップの原子的な書き込みも同じ関数を使うが、利用者に尋ねない版の手順を使い、置き換えに失敗したら元を残して記録だけする (ADR-0030、ADR-0038、ADR-0044)。設定は書く直前に読み直して変更を合わせてから書く (ADR-0044)。保存のジョブは文書ごとに1つで、2つ目は待たせる (04 §5)。読み込みの手順 (塊ごとの読み込み、変換、往復の確認) は、evo-encoding が I/O を持たないので、`FileSystem` の塊ごとの読み込みと evo-encoding の変換を組み合わせる evo-app のジョブとして置く (ADR-0032)。

@@ -1,5 +1,7 @@
 //! evoeditor の実行ファイル。組み立てだけを行う (02 §1.1)。起動の順序は 04 §8.2。
 
+mod about;
+
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -374,8 +376,9 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     app.set_help_footer(vec![
         Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
     ]);
-    // パレットの絞り込みは、今の表示の言語の名前で行う
     let tr = evo_tui::Translator::new(lang);
+    app.set_about(about::info(&tr, &dirs, colors));
+    // パレットの絞り込みは、今の表示の言語の名前で行う
     let labels = app
         .label_ids()
         .into_iter()

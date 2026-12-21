@@ -206,6 +206,36 @@ pub fn system_language() -> Option<String> {
     sys_locale::get_locale()
 }
 
+/// OS の名前と版 (`Windows 11 (10.0.26100)`、`Ubuntu 24.04 LTS (Linux 6.8.0)` の形。05 §2.11)。
+pub fn os_version() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win::process::os_version()
+    }
+    #[cfg(not(windows))]
+    {
+        unix_sys::os_version()
+    }
+}
+
+/// 端末のアプリの名前。端末が環境変数で名乗るものを使う (05 §2.11)。
+pub fn terminal_name() -> Option<String> {
+    terminal_name_from(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+}
+
+fn terminal_name_from(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if let Some(name) = var("TERM_PROGRAM") {
+        return Some(match var("TERM_PROGRAM_VERSION") {
+            Some(v) => format!("{name} {v}"),
+            None => name,
+        });
+    }
+    if var("WT_SESSION").is_some() {
+        return Some("Windows Terminal".into());
+    }
+    var("TERM")
+}
+
 /// プロセスの識別 (番号と作成時刻。04 §6)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ProcessIdentity {
@@ -327,6 +357,41 @@ mod tests {
         h.update(b"ab");
         h.update(b"c");
         assert_eq!(h.finish(), ContentHasher::hash(b"abc"));
+    }
+
+    #[test]
+    fn os_version_is_known() {
+        let v = os_version().expect("OS の版");
+        if cfg!(windows) {
+            assert!(v.starts_with("Windows ") && v.contains("(10.0."), "{v}");
+        } else if cfg!(target_os = "linux") {
+            assert!(v.contains("(Linux "), "{v}");
+        }
+    }
+
+    #[test]
+    fn terminal_names() {
+        let name = |vars: &[(&str, &str)]| {
+            terminal_name_from(|k| {
+                vars.iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        let wt = ("WT_SESSION", "x");
+        let term = ("TERM", "xterm-256color");
+        assert_eq!(
+            name(&[
+                ("TERM_PROGRAM", "tmux"),
+                ("TERM_PROGRAM_VERSION", "3.4"),
+                wt
+            ])
+            .as_deref(),
+            Some("tmux 3.4")
+        );
+        assert_eq!(name(&[wt, term]).as_deref(), Some("Windows Terminal"));
+        assert_eq!(name(&[term]).as_deref(), Some("xterm-256color"));
+        assert_eq!(name(&[]), None);
     }
 
     #[test]

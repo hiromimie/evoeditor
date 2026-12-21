@@ -3,6 +3,7 @@
 //! フロントエンドからの入力とサービスからのイベントを受け、効果を返す。
 //! 文字コード (evo-encoding) と行単位の差分 (evo-diff) は、切り出すまでここに置く (02 §1.2)。
 
+mod about;
 mod blame;
 pub mod chars;
 pub mod commands;
@@ -57,6 +58,7 @@ mod update;
 mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
+pub use about::{AboutInfo, AboutRow};
 pub use document::{DocState, Document, ReadOnly, View};
 pub use files::LONG_LINE_BYTES;
 pub use query::{DocumentInfo, Query, QueryResult};

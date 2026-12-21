@@ -96,6 +96,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
 | [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Confirmed | 2026-12-21 |
 | [ADR-0084](#adr-0084-strengthen-the-file-tree-as-a-file-manager-v065v068) | Strengthen the file tree as a file manager (v0.6.5–v0.6.8) | Confirmed | 2026-12-21 |
+| [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Proposed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1273,6 +1274,18 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: The context menu is built as a generic element of the public side (a floating element) so the paid GUI can use it too. Boundary types change (marks on tree rows and so on), so the minor of `CONTRACT_VERSION` is raised.
 - **Addendum** (2026-12-22): The content of the four versions is released together as v0.6.5. The user decided this after checking on real hardware, because everything is in one PR and one check and one signing are enough. The "Version split" above remains as the order of implementation.
 - Rejected alternatives: splitting into three minor versions v0.7.0–v0.7.2 (the first proposal; the user decided on patches from v0.6.5). Putting all folder comparison into the paid edition (comparison extends the diff view, a strength of the free edition).
+
+## ADR-0085 Show detailed version information in the Help menu (v0.6.6)
+
+**Proposed** (2026-12-22. The user decided to add detailed version information to the "Help" menu. Details such as the items shown, the form of the box, and the wording are proposals). Details are in 05 §2.11.
+
+- **Reason**: There was no way to see the version from inside the screen. `--version` also shows only the version number and the settings folder, not which commit it was built from or which environment it runs in. This is a problem when trying a local build and when reporting a bug.
+- **Decision (entry)**: The command `help.about` ("Version Information"). It is shown at the end of the "Help" menu and in the palette. It has no default key (it can be reached with H and the arrow keys after opening the menu).
+- **Decision (contents)**: The version number, commit (short hash and date, with a mark if there are uncommitted changes), build (release or debug, target, rustc version), OS, terminal and number of colors, license and repository URL, executable location, settings folder, and swap and log folder. They fit in 8 lines so that all are visible on a 24-line terminal.
+- **Decision (copy)**: "Copy" in the box copies the information to the clipboard. The three location lines may contain the user's name, so they are only shown on the screen and are not copied (so that the text can be pasted into a public issue as is). "Close" is selected first, so Enter alone does not change the clipboard.
+- **Decision (build information)**: The build script of the executable's crate asks git and rustc and embeds the answers. Without git, or when built outside this repository, it shows "unknown" and does not stop the build. The build time is not included (so that the same source gives the same executable; the commit date is shown instead).
+- **Boundary**: The boundary types (evo-ui) do not change. The executable passes the contents through evo-app, so other executables can show their own version.
+- Rejected options: Showing it in a new tab (more work to close, and it looks like an unsaved document). Also checking online for a new version (no silent communication; "Check for Updates" is right next to it). Also showing the versions of git and language servers (this would start child processes, which fits neither the rule of not running them in untrusted folders (ADR-0068) nor showing the box at once).
 
 ## Open questions
 

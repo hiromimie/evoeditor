@@ -1179,3 +1179,22 @@ notice-git-todo-nothing-to-undo = 戻す変更がありません
 notice-git-todo-cancelled = rebase をやめました (何も変えていません)
 notice-git-list-key = 「{ $key }」はこの一覧では使いません。1行目のキーの案内を見てください
 notice-git-list-ime = 日本語入力がオンのようです。一覧の文字のキーは、日本語入力をオフにして押してください
+
+# バージョン情報 (05 §2.11、ADR-0085)
+cmd-help-about = バージョン情報
+confirm-about = { $name } { $version }
+choice-copy = コピー
+notice-about-copied = バージョン情報をコピーしました (場所の行は除いています)
+about-commit = コミット: { $value }
+about-build = ビルド: { $value }
+about-os = OS: { $value }
+about-terminal = 端末: { $value }
+about-license = ライセンス: { $value }
+about-exe = 実行ファイル: { $value }
+about-config = 設定の場所: { $value }
+about-local = スワップとログの場所: { $value }
+about-unknown = 不明
+about-modified = + コミットしていない変更
+about-colors-24bit = 24 ビット色
+about-colors-256 = 256 色
+about-colors-16 = 16 色

@@ -812,6 +812,7 @@ const BUILTINS: &[Builtin] = &[
     ("help.show", Some(MH), None, true),
     ("help.keys", Some(MH), None, true),
     ("app.check_update", Some(MH), None, true),
+    ("help.about", Some(MH), None, true),
     ("menu.open", None, None, true),
     ("menu.open_file", None, None, true),
     ("menu.open_edit", None, None, true),

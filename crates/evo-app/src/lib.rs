@@ -41,6 +41,7 @@ pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
 pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
+pub use evo_core::{AboutInfo, AboutRow};
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
 
@@ -240,6 +241,11 @@ impl App {
     /// ヘルプの最後に出す行 (設定の場所など)。
     pub fn set_help_footer(&mut self, footer: Vec<Message>) {
         self.core.set_help_footer(footer);
+    }
+
+    /// バージョン情報の中身 (`help.about`。05 §2.11)。
+    pub fn set_about(&mut self, about: AboutInfo) {
+        self.core.set_about(about);
     }
 
     /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。

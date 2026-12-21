@@ -627,6 +627,56 @@ fn edit_apply_rejects_stale_version() {
     assert_eq!(h.text(), "aXc");
 }
 
+/// バージョン情報の枠 (v0.6.6。ADR-0085)。
+#[test]
+fn about_shows_rows_and_copies_without_places() {
+    let row = |text: &str, private| evo_core::AboutRow {
+        text: text.into(),
+        private,
+    };
+    let mut h = H::new();
+    h.core.set_about(evo_core::AboutInfo {
+        name: "evoeditor".into(),
+        version: "9.8.7".into(),
+        rows: vec![
+            row("OS: Windows 11", false),
+            row("設定の場所: C:\\Users\\me", true),
+        ],
+    });
+    // メニューの「ヘルプ」の最後にある
+    h.key(KeyCode::F(10), Modifiers::NONE);
+    let menu = h.core.shell().menu.expect("メニュー");
+    let last = menu.groups.last().unwrap().items.last().unwrap();
+    assert_eq!(last.command, "help.about");
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
+    h.key(KeyCode::Up, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    let c = h.core.shell().confirm.expect("バージョン情報の枠");
+    assert!(h.core.shell().menu.is_none());
+    assert_eq!(c.message.id, "confirm-about");
+    assert_eq!(c.details.len(), 2);
+    // Enter は「閉じる」。クリップボードは変えない
+    let copied = |out: &[CoreEffect]| {
+        out.iter().find_map(|e| match e {
+            CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) => {
+                Some(t.clone())
+            }
+            _ => None,
+        })
+    };
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(copied(&out).is_none());
+    assert!(h.core.shell().confirm.is_none());
+    // 「コピー」は場所の行を除く
+    h.cmd("help.about");
+    let out = h.key(KeyCode::Char('1'), Modifiers::NONE);
+    assert_eq!(
+        copied(&out).as_deref(),
+        Some("evoeditor 9.8.7\nOS: Windows 11\n")
+    );
+    assert!(h.core.shell().confirm.is_none());
+}
+
 #[test]
 fn menu_and_help_are_generated_from_registry() {
     let mut h = H::new();
