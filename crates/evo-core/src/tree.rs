@@ -1597,7 +1597,8 @@ impl Core {
         {
             t.marks.insert(p);
         }
-        self.tree_move(1);
+        // 選んでいる行は動かさない (PC での確認で決めた。05 §2.7.1)
+        self.redraw = true;
     }
 
     /// `tree.mark_up`、`tree.mark_down` (Shift+↑↓): 今の行と移った先の行に印を付ける。

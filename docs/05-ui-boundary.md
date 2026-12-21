@@ -238,7 +238,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - 表示の切り替え: `tree.toggle_ignored` (設定 `tree.show_ignored` を切り替える)、`tree.toggle_hidden` (名前が `.` で始まるものと Windows の隠し属性のもの。設定 `tree.show_hidden`、既定 true で今と同じ)。キーはなく、メニューとパレットから。切り替えは設定ファイルに書かず、その起動の間だけ。
   - 読み直し `tree.refresh` に F5 と Ctrl+K R。すべて閉じる `tree.collapse_all` (Ctrl+K ←)。幅 `tree.wider`、`tree.narrower` (Ctrl+K Shift+→、Ctrl+K Shift+←。4桁ずつ、16〜画面の半分)。幅はセッション (ADR-0063) に残す。
 - v0.6.6 選ぶ・まとめて操作する:
-  - 印: `tree.mark` (Space) で行に印を付け外しし、次の行へ進む。`tree.mark_up`、`tree.mark_down` (Shift+↑、Shift+↓) で印を広げる。`tree.mark_all` (Ctrl+A) は選んでいる行と同じフォルダの中を全部。Esc は印があれば先に外し、なければこれまでどおりエディタへ戻る。印の付いた行は行の頭に `*` と色 (`tree.marked`)。
+  - 印: `tree.mark` (Space) で行に印を付け外しする (選んでいる行は動かさない)。`tree.mark_up`、`tree.mark_down` (Shift+↑、Shift+↓) で印を広げる。`tree.mark_all` (Ctrl+A) は選んでいる行と同じフォルダの中を全部。Esc は印があれば先に外し、なければこれまでどおりエディタへ戻る。印の付いた行は行の頭に `*` と色 (`tree.marked`)。
   - 印があれば、削除、切り取り、コピー、パスのコピー、移動、Git のステージ・外す・変更を捨てる、比べる (2つのとき。v0.6.8) を印の行にまとめて行う。なければ選んでいる行だけ。根を変えたら印は消える。複製は選んでいる行だけ。
   - Git のまとめての操作は `tree.git_stage`、`tree.git_unstage`、`tree.git_discard` (キーなし。文脈メニューとパレットから)。フォルダはその下を全部。変更を捨てるのは件数と最初の 10 件を見せて1回確かめ、ステージしていない変更だけを捨てる (未追跡はごみ箱へ、競合は除く。捨てる前の内容はローカルの履歴に残す)。
   - 一括の削除は、件数と最初の 10 件の名前を見せて1回確かめる。

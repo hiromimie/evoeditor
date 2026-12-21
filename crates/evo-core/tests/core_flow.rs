@@ -2865,8 +2865,10 @@ fn tree_filer_marks_and_undo() {
     h.now += Duration::from_secs(2);
     h.key(KeyCode::Char('a'), Modifiers::NONE);
     assert_eq!(sel(&h).as_deref(), Some("alpha.txt"));
-    // Space で印を付けて次へ、もう一度で beta にも
+    // Space で印を付けても行は動かない。下へ移ってもう一度で beta にも
     h.key(KeyCode::Char(' '), Modifiers::NONE);
+    assert_eq!(sel(&h).as_deref(), Some("alpha.txt"));
+    h.key(KeyCode::Down, Modifiers::NONE);
     h.key(KeyCode::Char(' '), Modifiers::NONE);
     let marked: Vec<String> = h
         .core
@@ -3018,6 +3020,7 @@ fn tree_filer_git_bulk() {
     );
     // a と b に印を付けてまとめてステージ
     h.cmd("tree.mark");
+    h.cmd("tree.down");
     h.cmd("tree.mark");
     let out = h.cmd("tree.git_stage");
     let run = job_of(&out, |k| matches!(k, JobKind::GitRun { .. })).expect("ステージ");
@@ -3234,6 +3237,7 @@ fn tree_filer_compare_files_and_folders() {
         CoreEffect::Service(ServiceEffect::Job(j)) if matches!(j.kind, JobKind::CompareFolders { .. })
     )));
     // フォルダ2つ: 一覧のタブで比べる
+    h.cmd("tree.down");
     h.cmd("tree.mark");
     let out = h.cmd("tree.compare");
     let job = job_of(&out, |k| matches!(k, JobKind::CompareFolders { .. })).expect("比べる");
