@@ -7,7 +7,8 @@ use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
 use evo_core::jobs::{
     DiffResult, GitBlameLine, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError,
     GitHead, GitInfo, GitLogCommit, GitLogLine, GitMergeMode, GitMissing, GitOperation,
-    GitPullMode, GitRemote, GitReply, GitRepo, GitStash, GitTag, HistoryLimits, JobOutcome,
+    GitPullMode, GitRemote, GitReply, GitRepo, GitResetMode, GitStash, GitTag, GitTodo,
+    HistoryLimits, JobOutcome,
 };
 use evo_text::Text;
 use evo_ui::Message;
@@ -710,6 +711,54 @@ pub fn run(
             email,
             global,
         } => done(git.set_identity(workdir, name, email, *global)),
+        GitCmd::Pushed(base) => Ok(GitReply::Pushed(git.range_pushed(workdir, base))),
+        GitCmd::Rebase(onto) => done(git.rebase(workdir, onto)),
+        GitCmd::RebaseTodo(base) => {
+            let list = git.rebase_todo(workdir, base).map_err(error)?;
+            let pushed = git.range_pushed(workdir, base);
+            Ok(GitReply::Todo(
+                list.into_iter()
+                    .map(|t| GitTodo {
+                        hash: t.hash,
+                        subject: t.subject,
+                    })
+                    .collect(),
+                pushed,
+            ))
+        }
+        GitCmd::RebaseInteractive { base, todo } => {
+            let exe = env
+                .self_exe
+                .clone()
+                .ok_or_else(|| GitError::Other("evoeditor executable not found".into()))?;
+            // 直した予定を .git の中に書き、git から evoeditor 自身に写させる (04 §10.7.6)
+            let file = git_dir.join("evoeditor-rebase-todo");
+            std::fs::write(&file, todo).map_err(|e| GitError::Other(e.to_string()))?;
+            let r = git.rebase_interactive(workdir, base, &file, &exe);
+            let _ = std::fs::remove_file(&file);
+            done(r)
+        }
+        GitCmd::RebaseStop => {
+            let stop = Git::rebase_stop(git_dir).map(|s| (s.word, s.hash));
+            let msg = git.head_message(workdir).unwrap_or_default();
+            Ok(GitReply::RebaseStop(stop, msg))
+        }
+        GitCmd::CherryPick(rev) => done(git.cherry_pick(workdir, rev)),
+        GitCmd::Revert(rev) => done(git.revert(workdir, rev)),
+        GitCmd::Reset { mode, rev, history } => {
+            let m = match mode {
+                GitResetMode::Soft => evo_vcs::ResetMode::Soft,
+                GitResetMode::Mixed => evo_vcs::ResetMode::Mixed,
+                GitResetMode::Hard => evo_vcs::ResetMode::Hard,
+            };
+            if *mode == GitResetMode::Hard {
+                // 捨てる前にローカルの履歴に写す (ADR-0075)
+                for p in git.reset_touched(workdir, rev).map_err(error)? {
+                    keep_history(env, &p, *history);
+                }
+            }
+            done(git.reset(workdir, m, rev))
+        }
     }
 }
 

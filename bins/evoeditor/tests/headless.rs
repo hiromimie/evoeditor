@@ -2458,6 +2458,233 @@ fn git_tags_remotes_identity_init_clone_and_submodule() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[test]
+fn git_cherry_pick_revert_reset_and_rebase() {
+    // v0.6.3: cherry-pick、revert、直前のコミットの取り消し、reset、rebase、対話の rebase (ADR-0082)
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-gitrewrite-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let base = std::path::absolute(&base).unwrap();
+    let bare = base.join("origin.git");
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    if git(&base, &["init", "-q", "--bare", "-b", "main", "origin.git"]).is_none() {
+        return;
+    }
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    let commit = |name: &str, msg: &str| {
+        std::fs::write(repo.join(name), format!("{msg}\n")).unwrap();
+        git(&repo, &["add", name]);
+        git(&repo, &["commit", "-q", "-m", msg]);
+    };
+    commit("a.txt", "first");
+    git(&repo, &["remote", "add", "origin", &bare.to_string_lossy()]);
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    git(&repo, &["switch", "-q", "-c", "feature"]);
+    commit("f.txt", "feat");
+    let feat = git(&repo, &["rev-parse", "--short=7", "HEAD"]).unwrap();
+    let feat = feat.trim().to_owned();
+    git(&repo, &["switch", "-q", "main"]);
+    commit("b.txt", "second");
+    commit("c.txt", "third");
+    commit("d.txt", "fourth");
+    let subjects = || git(&repo, &["log", "--format=%s"]).unwrap();
+
+    let mut h = Harness::os(&base, 120, 30);
+    h.app.set_self_exe(env!("CARGO_BIN_EXE_evoeditor").into());
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+
+    // cherry-pick: 入力欄でコミットを入れる
+    h.command("git.cherry_pick", Value::Null);
+    h.typ(&feat);
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("コミットを取り込みました"), "{}", h.all());
+    assert!(repo.join("f.txt").exists());
+    assert!(subjects().starts_with("feat\n"), "{}", subjects());
+
+    // revert: 履歴の一番上の行で V
+    h.command("git.log", Value::Null);
+    h.pump();
+    assert!(h.all().contains("取り込む"), "{}", h.all());
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('v'), KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("コミットを打ち消しました"), "{}", h.all());
+    assert!(!repo.join("f.txt").exists());
+
+    // 直前のコミットを取り消す: push していなければ確かめずに soft で戻す
+    h.command("git.undo_last_commit", Value::Null);
+    h.pump();
+    assert!(
+        h.all().contains("直前のコミットを取り消しました"),
+        "{}",
+        h.all()
+    );
+    assert!(subjects().starts_with("feat\n"), "{}", subjects());
+    let staged = git(&repo, &["diff", "--cached", "--name-only"]).unwrap();
+    assert_eq!(staged.trim(), "f.txt");
+
+    // reset: 履歴の2行目で X、確認の枠で hard (捨てる変更はローカルの履歴に残す)
+    git(&repo, &["reset", "-q", "--hard"]);
+    std::fs::write(repo.join("a.txt"), "dirty\n").unwrap();
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char('x'), KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("まで戻します"), "{all}");
+    assert!(all.contains("soft"), "{all}");
+    // 既定は「やめる」。1つ左が hard
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("戻しました"), "{}", h.all());
+    assert!(subjects().starts_with("fourth\n"), "{}", subjects());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "first\n"
+    );
+    assert!(!repo.join("f.txt").exists());
+    let mut kept = false;
+    let mut stack = vec![base.join("local")];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if std::fs::read_to_string(&p).is_ok_and(|t| t == "dirty\n") {
+                kept = true;
+            }
+        }
+    }
+    assert!(kept, "捨てた変更がローカルの履歴にない");
+
+    // reset mixed: 履歴の一覧の外では、入力欄で版を入れる。外れた変更は残る
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(repo.join("a.txt").to_string_lossy().as_ref()),
+        )]),
+    );
+    h.pump();
+    h.command("git.reset", Value::Null);
+    h.typ("HEAD~1");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(subjects().starts_with("third\n"), "{}", subjects());
+    let st = git(&repo, &["status", "--porcelain"]).unwrap();
+    assert!(st.contains("?? d.txt"), "{st}");
+    git(&repo, &["add", "d.txt"]);
+    git(&repo, &["commit", "-q", "-m", "fourth"]);
+
+    // rebase: ブランチの枠で feature を選ぶ
+    h.command("git.rebase", Value::Null);
+    h.pump();
+    h.typ("feature");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    assert!(h.all().contains("rebase しました"), "{}", h.all());
+    assert_eq!(subjects(), "fourth\nthird\nsecond\nfeat\nfirst\n");
+
+    // 対話の rebase: 履歴の feat の行で I。予定の文書を直して Ctrl+D
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..5 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char('i'), KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("rebase の予定"), "{all}");
+    assert!(all.contains("pick"), "{all}");
+    let short = |r: &str| {
+        git(&repo, &["rev-parse", "--short=7", r])
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    let (c2, c3, c4) = (short("HEAD~2"), short("HEAD~1"), short("HEAD"));
+    h.command("edit.select_all", Value::Null);
+    // 知らない言葉は断る
+    h.typ("bogus x");
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.all().contains("1 行目が読めません"), "{}", h.all());
+    h.command("edit.select_all", Value::Null);
+    for line in [
+        format!("pick {c2} second"),
+        format!("squash {c3} third"),
+        format!("reword {c4} fourth"),
+    ] {
+        h.typ(&line);
+        h.key(Key::Enter, KeyMods::default());
+    }
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    h.pump();
+    // reword: 止まったところでコミットのメッセージの文書が開く
+    assert!(
+        h.all().contains("コミットのメッセージを直して"),
+        "{}",
+        h.all()
+    );
+    h.command("edit.select_all", Value::Null);
+    h.typ("fourth fixed");
+    h.command("git.commit_confirm", Value::Null);
+    h.pump();
+    h.pump();
+    h.pump();
+    assert!(h.all().contains("rebase しました"), "{}", h.all());
+    assert!(!repo.join(".git").join("rebase-merge").exists());
+    let log = subjects();
+    assert_eq!(log, "fourth fixed\nsecond\nfeat\nfirst\n", "{log}");
+    let body = git(&repo, &["log", "-1", "--format=%B", "HEAD~1"]).unwrap();
+    assert!(body.contains("third"), "{body}");
+    for f in ["b.txt", "c.txt", "d.txt", "f.txt"] {
+        assert!(repo.join(f).exists(), "{f}");
+    }
+
+    // push 済みのコミットを取り消すときは確かめる (既定は「やめる」)
+    git(&repo, &["push", "-q", "-f", "origin", "main"]);
+    h.command("git.undo_last_commit", Value::Null);
+    h.pump();
+    assert!(h.all().contains("push 済み"), "{}", h.all());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(subjects().starts_with("fourth fixed\n"), "{}", subjects());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// 入力欄の今の欄を空にする。
 fn clear_field(h: &mut Harness) {
     for _ in 0..80 {

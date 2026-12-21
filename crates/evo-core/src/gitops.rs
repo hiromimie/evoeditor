@@ -95,6 +95,10 @@ pub(crate) enum GitAfter {
     Ignore(String, PathBuf),
     /// init したフォルダ (v0.6.2)
     Init(PathBuf),
+    /// push 済みかを確かめた後に行うこと (v0.6.3)
+    Rewrite(crate::gitrewrite::Rewrite),
+    /// rebase が止まった所を確かめた (rebase を始めたところか。v0.6.3)
+    RebaseStop(bool),
 }
 
 /// 確認の後に動かす Git の操作。
@@ -114,6 +118,8 @@ pub(crate) enum GitConfirm {
     Amend(String),
     /// フォルダを新しいリポジトリにする (v0.6.2)
     Init(PathBuf),
+    /// reset のやり方を選んだ (先。v0.6.3)
+    Reset(crate::jobs::GitResetMode, String),
 }
 
 /// `git.pull_divergent` の値 (06 §6.4)。
@@ -141,6 +147,14 @@ pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
             | GitCmd::Discard { .. }
             | GitCmd::TakeSide { .. }
             | GitCmd::SwitchDetach(_)
+            | GitCmd::Rebase(_)
+            | GitCmd::RebaseInteractive { .. }
+            | GitCmd::CherryPick(_)
+            | GitCmd::Revert(_)
+            | GitCmd::Reset {
+                mode: crate::jobs::GitResetMode::Hard,
+                ..
+            }
     )
 }
 
@@ -289,6 +303,7 @@ impl Core {
             }
             GitConfirm::Amend(msg) => self.git_commit_doc(Some(msg), true),
             GitConfirm::Init(dir) => self.git_init_run(dir),
+            GitConfirm::Reset(mode, rev) => self.git_reset_chosen(mode, rev),
         }
     }
 
@@ -510,6 +525,10 @@ impl Core {
                 ("git.diff_with_revision", "Compare"),
                 ("git.compare_revisions", "Compare range"),
                 ("git.tag_create", "Tag"),
+                ("git.cherry_pick", "Cherry-pick"),
+                ("git.revert", "Revert"),
+                ("git.reset", "Reset"),
+                ("git.rebase_interactive", "Rebase"),
             ],
             Context::Tags => &[
                 ("git.tag_show", "Show"),
@@ -593,6 +612,10 @@ impl Core {
             "git.remote_rename",
             "git.remote_remove",
             "git.fetch_all",
+            "git.cherry_pick",
+            "git.revert",
+            "git.reset",
+            "git.rebase_interactive",
         ]
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
@@ -1131,7 +1154,7 @@ impl Core {
         list.iter().find(|c| c.path == path).map(|c| c.kind)
     }
 
-    fn git_history_limits(&self) -> Option<crate::jobs::HistoryLimits> {
+    pub(crate) fn git_history_limits(&self) -> Option<crate::jobs::HistoryLimits> {
         self.settings
             .history_enabled
             .then_some(crate::jobs::HistoryLimits {
@@ -1614,7 +1637,25 @@ impl Core {
                 | GitCmd::Tags
                 | GitCmd::Remotes
                 | GitCmd::Identity
+                | GitCmd::Pushed(_)
+                | GitCmd::RebaseTodo(_)
+                | GitCmd::RebaseStop
         );
+        // 対話の rebase を始めたら (競合で止まっても)、予定の文書を閉じる
+        if matches!(cmd, GitCmd::RebaseInteractive { .. })
+            && matches!(r, Ok(_) | Err(GitError::Conflicts))
+        {
+            self.git_todo_close();
+        }
+        // rebase が止まった所を確かめる (`reword` でメッセージを直す。04 §10.7.6)
+        let rebase_step = match (&cmd, &r) {
+            (GitCmd::Rebase(_) | GitCmd::RebaseInteractive { .. }, Ok(_)) => Some(true),
+            (
+                GitCmd::Continue(GitOperation::Rebase(..)) | GitCmd::Skip(GitOperation::Rebase(..)),
+                Ok(_),
+            ) if !self.git.reword.is_empty() || self.git.reword_done => Some(false),
+            _ => None,
+        };
         match r {
             Ok(reply) => self.git_reply(cmd, after, reply, env),
             Err(e) => self.git_failed(cmd, e),
@@ -1624,6 +1665,9 @@ impl Core {
             self.check_all_external();
             self.git_changed();
             self.git_lists_refresh();
+        }
+        if let Some(started) = rebase_step {
+            self.git_rebase_check(started);
         }
     }
 
@@ -1683,6 +1727,21 @@ impl Core {
                 GitReply::Texts(l, r),
             ) => {
                 self.git_open_texts(&path, &left, &right, l, r);
+            }
+            (GitCmd::Pushed(_), GitReply::Pushed(pushed)) => {
+                if let GitAfter::Rewrite(plan) = after {
+                    self.git_rewrite_pushed(plan, pushed);
+                }
+            }
+            (GitCmd::RebaseTodo(base), GitReply::Todo(list, pushed)) => {
+                self.git_todo_open(base, list, pushed);
+            }
+            (GitCmd::RebaseStop, GitReply::RebaseStop(stop, msg)) => {
+                let started = matches!(after, GitAfter::RebaseStop(true));
+                self.git_rebase_stopped(stop, msg, started);
+            }
+            (GitCmd::Rebase(_) | GitCmd::RebaseInteractive { .. }, _) => {
+                // 知らせは止まった所を確かめてから (`git_rebase_stopped`)
             }
             (GitCmd::HeadMessage, GitReply::Message(msg, pushed)) => {
                 if pushed {
@@ -1813,6 +1872,17 @@ impl Core {
                     GitCmd::SubmoduleUpdate => "notice-git-submodules-updated",
                     GitCmd::SubmoduleAdd { .. } => "notice-git-submodule-added",
                     GitCmd::SetIdentity { .. } => "notice-git-identity-set",
+                    GitCmd::CherryPick(_) => "notice-git-cherry-picked",
+                    GitCmd::Revert(_) => "notice-git-reverted",
+                    GitCmd::Reset { rev, mode, .. } => {
+                        let id = if rev == "HEAD~1" && mode == crate::jobs::GitResetMode::Soft {
+                            "notice-git-undone"
+                        } else {
+                            "notice-git-reset"
+                        };
+                        self.info(id);
+                        return;
+                    }
                     _ => return,
                 };
                 self.info(id);
@@ -2040,6 +2110,8 @@ pub(crate) enum GitPickPurpose {
     Merge(GitMergeMode),
     /// upstream にする remote のブランチ (pull で upstream がないとき。04 §10.7.2)
     Upstream,
+    /// rebase の先 (v0.6.3)
+    Rebase,
 }
 
 /// 枠で選んでいるブランチ。
@@ -2118,6 +2190,7 @@ impl Core {
             }),
             GitPickPurpose::Merge(mode) => self.git_guarded(GitCmd::Merge { branch: name, mode }),
             GitPickPurpose::Upstream => self.git_run(GitCmd::SetUpstream(name), GitAfter::None),
+            GitPickPurpose::Rebase => self.git_rebase_onto(name),
         }
     }
 }

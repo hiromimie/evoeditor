@@ -683,6 +683,7 @@ impl Core {
                 // ブランチ、stash、コミットの中身の一覧と、競合の印 (v0.6。05 §2.8.1)
                 out.extend(self.git_list_context());
                 out.extend(self.conflict_context());
+                out.extend(self.git_todo_context());
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -909,6 +910,7 @@ impl Core {
             | Context::Log
             | Context::Tags
             | Context::Remotes
+            | Context::RebaseTodo
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)

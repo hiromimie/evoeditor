@@ -60,6 +60,11 @@ impl Core {
             // v0.6.2
             "git-tags-heading",
             "git-remotes-heading",
+            // v0.6.3
+            "git-rewrite-pushed-detail",
+            "git-reset-modes-detail",
+            "git-rebase-todo-guide",
+            "git-rebase-todo-words",
         ] {
             ids.push(id.into());
         }

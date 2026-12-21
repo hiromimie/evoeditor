@@ -19,10 +19,14 @@ use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
 
 mod manage;
 mod ops;
+mod rewrite;
 pub use manage::{Remote, Tag, url_for_display, url_has_secret};
 pub use ops::{
     BlameLine, Branch, CommitInfo, LogCommit, LogFilter, LogLine, MergeMode, Operation, PullMode,
     Stash,
+};
+pub use rewrite::{
+    RebaseStop, ResetMode, TODO_WORDS, TodoCommit, sequence_editor_command, todo_word,
 };
 
 /// 使える git の一番古い版 (04 §10.6)。

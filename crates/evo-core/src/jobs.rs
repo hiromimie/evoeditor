@@ -864,6 +864,54 @@ pub enum GitCmd {
         /// すべてのリポジトリか
         global: bool,
     },
+    /// `<元>..HEAD` に push 済みのコミットがあるか (`Pushed`。v0.6.3)
+    Pushed(String),
+    /// rebase (先。v0.6.3)
+    Rebase(String),
+    /// 対話の rebase の予定の一覧 (`Todo`)
+    RebaseTodo(String),
+    /// 対話の rebase (元、直した予定の一覧)
+    RebaseInteractive {
+        /// 元
+        base: String,
+        /// 予定の一覧 (git の形)
+        todo: String,
+    },
+    /// 対話の rebase が止まった所と HEAD のメッセージ (`RebaseStop`)
+    RebaseStop,
+    /// cherry-pick
+    CherryPick(String),
+    /// revert
+    Revert(String),
+    /// reset
+    Reset {
+        /// やり方
+        mode: GitResetMode,
+        /// 先
+        rev: String,
+        /// `--hard` で変わるファイルを写すローカルの履歴の上限 (`None` は写さない)
+        history: Option<HistoryLimits>,
+    },
+}
+
+/// reset のやり方 (v0.6.3)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitResetMode {
+    /// `--soft`
+    Soft,
+    /// `--mixed`
+    Mixed,
+    /// `--hard`
+    Hard,
+}
+
+/// 対話の rebase の予定の1行 (v0.6.3)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitTodo {
+    /// 短いハッシュ
+    pub hash: String,
+    /// 件名
+    pub subject: String,
 }
 
 /// タグ (v0.6.2)。
@@ -1058,6 +1106,12 @@ pub enum GitReply {
     Remotes(Vec<GitRemote>),
     /// 名前とメール (v0.6.2)
     Identity(String, String),
+    /// push 済みか (v0.6.3)
+    Pushed(bool),
+    /// 対話の rebase の予定の一覧と、push 済みのコミットを含むか (v0.6.3)
+    Todo(Vec<GitTodo>, bool),
+    /// 対話の rebase が止まった所 (言葉、元のハッシュ) と、HEAD のメッセージ (v0.6.3)
+    RebaseStop(Option<(String, String)>, String),
 }
 
 /// Git のリポジトリの場所 (04 §10.1)。
