@@ -215,6 +215,8 @@ pub struct TreeModel {
     pub width: u32,
     /// ドライブの一覧を出している (`root` は空)
     pub drives: bool,
+    /// 区画の一番下に出すキーの案内 (訳した後の文字列。空なら出さない。v0.6.5。ADR-0084)
+    pub hint: String,
 }
 
 /// ツリーの1行。

@@ -2707,3 +2707,43 @@ fn clear_field(h: &mut Harness) {
         h.key(Key::Backspace, KeyMods::default());
     }
 }
+
+/// ツリーのキーの案内、文脈メニュー、見出し「ツリー」(v0.6.5。ADR-0084)。
+#[test]
+fn file_tree_hint_and_context_menu() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::Ja, 80, 30);
+    h.fs.put(wp("C:\\work\\proj\\a.txt"), b"a\n");
+    h.fs.put(wp("C:\\work\\proj\\.env"), b"x\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\proj").as_str()))]),
+    );
+    h.pump();
+    let all = h.all();
+    // 区画の一番下にキーの案内
+    assert!(all.contains("Ctrl+K . メニュー"), "{all}");
+    assert!(all.contains(".env"), "{all}");
+    // 隠しファイルを隠す
+    h.command("tree.toggle_hidden", Value::Null);
+    h.pump();
+    assert!(!h.all().contains(".env"), "{}", h.all());
+    // 文脈メニュー
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('.'), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("ツリーで複製"), "{all}");
+    if std::env::var_os("EVO_SHOW").is_some() {
+        eprintln!("{all}");
+    }
+    h.key(Key::Esc, KeyMods::default());
+    // メニューの見出し「ツリー」
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('t'), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("ツリー(T)"), "{all}");
+    assert!(all.contains("パスをコピー"), "{all}");
+    if std::env::var_os("EVO_SHOW").is_some() {
+        eprintln!("{all}");
+    }
+}

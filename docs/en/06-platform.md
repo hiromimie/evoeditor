@@ -204,6 +204,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `tree.width` | 30 | Width of the file tree (columns. v0.3. 05 §2.7) |
 | `tree.exclude` | `[".git"]` | Names not shown in the file tree (v0.3. 05 §2.7) |
 | `tree.show_ignored` | true | Whether to show items matched by .gitignore dimmed in the tree (v0.4. 05 §2.7) |
+| `tree.show_hidden` | true | Whether to show hidden files (names starting with `.` and items with the OS hidden attribute) in the tree (v0.6.5. 05 §2.7.1) |
 | `session.restore` | true | When started without files, restore the tabs and splits from the last exit. If false, the session is neither saved nor restored (v0.4.6. 04 §8.7. ADR-0063) |
 | `display.show_unencodable` | true | Mark characters that cannot be represented in the save encoding (Shift_JIS and so on). Only visible lines are checked (v0.4.7. ADR-0064) |
 | `history.enabled` | true | Before a save replaces a file, keep the previous file in `history\` in the per-PC location. Files over 10 MB and files matching `swap.exclude` are not kept (v0.4.8. ADR-0065) |

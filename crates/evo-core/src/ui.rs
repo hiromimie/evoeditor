@@ -715,6 +715,13 @@ impl Core {
 
     /// メニューの見出しごとの項目 (登録簿の並び順)。
     pub(crate) fn menu_items(&self, group: MenuGroupId) -> Vec<String> {
+        if group == MenuGroupId::Tree {
+            return crate::commands::TREE_MENU
+                .iter()
+                .filter(|id| self.registry.get(id).is_some())
+                .map(|id| (*id).to_owned())
+                .collect();
+        }
         self.registry
             .all()
             .iter()

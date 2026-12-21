@@ -17,6 +17,8 @@ pub(crate) struct PaletteState {
     pub(crate) history: Option<Box<crate::localhistory::HistoryPick>>,
     /// ブランチを選ぶ (v0.6) とき、その状態
     pub(crate) git_pick: Option<Box<crate::gitops::GitPick>>,
+    /// ツリーの文脈メニューなど、決まったコマンドだけを並べる (v0.6.5。ADR-0084)
+    pub(crate) fixed: Option<Vec<String>>,
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
@@ -75,6 +77,10 @@ impl Core {
             ids.push(id.into());
         }
         ids.push("git-commit-guide".into());
+        // ツリーのキーの案内 (v0.6.5。ADR-0084)
+        for id in crate::tree::HINT_LABELS {
+            ids.push((*id).into());
+        }
         ids.extend(Core::git_hint_label_ids());
         ids.push("confirm-trust-detail".into());
         for s in ["starting", "running", "stopped"] {
@@ -83,7 +89,7 @@ impl Core {
         ids
     }
 
-    fn label(&self, id: &str) -> String {
+    pub(crate) fn label(&self, id: &str) -> String {
         self.labels
             .get(id)
             .cloned()
@@ -103,6 +109,9 @@ impl Core {
         }
         if p.git_pick.is_some() {
             return self.git_pick_items(p);
+        }
+        if let Some(ids) = &p.fixed {
+            return self.fixed_items(ids, &p.query);
         }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
         // Git のコマンドは、リポジトリがある (または信頼すれば使える) とき、使えなくても薄く出す
@@ -158,6 +167,30 @@ impl Core {
         found.into_iter().map(|(.., item)| item).collect()
     }
 
+    /// 決まったコマンドの候補 (並びはそのまま。入力で絞り込む)。
+    fn fixed_items(&self, ids: &[String], query: &str) -> Vec<PaletteItem> {
+        let q: Vec<char> = fold(query.trim()).chars().filter(|c| *c != ' ').collect();
+        ids.iter()
+            .filter_map(|id| {
+                let label = self.label(&command_label_id(id));
+                let matched = if q.is_empty() {
+                    Vec::new()
+                } else {
+                    fuzzy_match(&q, &label)?.1
+                };
+                let ns = id.split_once('.').map_or("", |(n, _)| n);
+                Some(PaletteItem {
+                    command: id.clone(),
+                    label: Message::new(command_label_id(id)),
+                    category: Message::new(format!("category-{ns}")),
+                    key: self.display_keys(id).into_iter().next(),
+                    matched,
+                    enabled: self.command_enabled(id),
+                })
+            })
+            .collect()
+    }
+
     /// シェルのモデルに渡すパレット。
     pub(crate) fn palette_model(&self) -> Option<PaletteModel> {
         let p = self.palette.as_ref()?;
@@ -172,10 +205,9 @@ impl Core {
 
     /// `palette.open`。開いていれば閉じる。
     pub(crate) fn palette_open(&mut self) {
-        let was_commands = self
-            .palette
-            .as_ref()
-            .is_some_and(|p| p.finder.is_none() && p.history.is_none() && p.git_pick.is_none());
+        let was_commands = self.palette.as_ref().is_some_and(|p| {
+            p.finder.is_none() && p.history.is_none() && p.git_pick.is_none() && p.fixed.is_none()
+        });
         self.close_palette();
         if !was_commands {
             self.palette = Some(PaletteState::default());

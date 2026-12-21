@@ -331,6 +331,7 @@ impl Core {
         let root = t.root.clone();
         let exclude = self.settings.tree_exclude.clone();
         let show_ignored = self.settings.tree_show_ignored;
+        let show_hidden = self.settings.tree_show_hidden;
         let doc = self.main_id();
         self.start_job(
             doc,
@@ -339,6 +340,7 @@ impl Core {
                 root,
                 exclude,
                 show_ignored,
+                show_hidden,
             },
             JobPurpose::Tree(TreeJob::List(dir)),
         );
@@ -589,6 +591,36 @@ impl Core {
                 None => self.tree_ask_move(),
             },
             "tree.drives" => self.tree_show_drives(),
+            "tree.context_menu" => self.tree_context_menu(),
+            "tree.more" => self.tree_more(),
+            "tree.duplicate" => self.tree_duplicate(),
+            "tree.copy_path" => self.tree_copy_path_menu(),
+            "tree.copy_path_full" => self.tree_copy_path(PathForm::Full),
+            "tree.copy_path_relative" => self.tree_copy_path(PathForm::Relative),
+            "tree.copy_name" => self.tree_copy_path(PathForm::Name),
+            "tree.toggle_ignored" => {
+                self.settings.tree_show_ignored = !self.settings.tree_show_ignored;
+                let on = self.settings.tree_show_ignored;
+                self.tree_reload_all();
+                self.info(if on {
+                    "notice-tree-ignored-shown"
+                } else {
+                    "notice-tree-ignored-hidden"
+                });
+            }
+            "tree.toggle_hidden" => {
+                self.settings.tree_show_hidden = !self.settings.tree_show_hidden;
+                let on = self.settings.tree_show_hidden;
+                self.tree_reload_all();
+                self.info(if on {
+                    "notice-tree-hidden-shown"
+                } else {
+                    "notice-tree-hidden-hidden"
+                });
+            }
+            "tree.collapse_all" => self.tree_collapse_all(),
+            "tree.wider" => self.tree_set_width(4),
+            "tree.narrower" => self.tree_set_width(-4),
             "tree.open" => self.tree_open(env),
             "tree.expand" => self.tree_expand(),
             "tree.collapse" => self.tree_collapse(),
@@ -819,17 +851,27 @@ impl Core {
         ok
     }
 
-    /// 入力欄の確定 (新規)。
+    /// 入力欄の確定 (新規)。`a/b/c.txt` と書けば途中のフォルダも作る (v0.6.5。ADR-0084)。
     pub(crate) fn tree_accept_new(&mut self, dir: PathBuf, folder: bool, name: &str) {
-        let name = name.trim();
-        if !self.valid_name(name) {
+        let name = name.trim().trim_end_matches(['/', '\\']);
+        let parts: Vec<&str> = name.split(['/', '\\']).collect();
+        if parts.iter().any(|p| !self.valid_name(p)) {
+            if let Some(i) = self.input.as_mut() {
+                i.error = Some(sanitize(name));
+            }
             return;
         }
         self.input = None;
+        let mut path = dir.clone();
         if let Some(t) = self.tree.as_mut() {
             t.expanded.insert(dir.clone());
+            // 途中のフォルダを展開しておく (作った行が見えるように)
+            for p in &parts[..parts.len() - 1] {
+                path.push(p);
+                t.expanded.insert(path.clone());
+            }
         }
-        let path = dir.join(name);
+        let path = dir.join(parts.iter().collect::<PathBuf>());
         let op = if folder {
             FileOp::CreateDir(path.clone())
         } else {
@@ -1097,6 +1139,212 @@ impl Core {
         }
     }
 
+    /// 展開しているフォルダをすべて読み直す (表示の切り替えの後)。読み直しの途中の印も消す。
+    fn tree_reload_all(&mut self) {
+        let dirs = self.tree.as_ref().map(TreeState::watched_dirs);
+        for d in dirs.unwrap_or_default() {
+            self.tree_list(d);
+        }
+    }
+
+    /// `tree.context_menu`: 選んでいる行で使える操作を、決まった並びで枠に出す (05 §2.7.1)。
+    fn tree_context_menu(&mut self) {
+        let ids: &[&str] = if self.in_drives() {
+            &["tree.open", "tree.refresh"]
+        } else {
+            match self.tree_selected() {
+                Some((_, true)) => &[
+                    "tree.open",
+                    "tree.new_file",
+                    "tree.new_folder",
+                    "tree.cut",
+                    "tree.copy",
+                    "tree.paste",
+                    "tree.duplicate",
+                    "tree.rename",
+                    "tree.delete",
+                    "tree.move",
+                    "tree.copy_path",
+                    "tree.set_root",
+                    "file.convert_folder",
+                    "tree.collapse_all",
+                    "tree.refresh",
+                    "tree.more",
+                ],
+                Some((_, false)) => &[
+                    "tree.open",
+                    "tree.cut",
+                    "tree.copy",
+                    "tree.paste",
+                    "tree.duplicate",
+                    "tree.rename",
+                    "tree.delete",
+                    "tree.move",
+                    "tree.copy_path",
+                    "tree.new_file",
+                    "tree.new_folder",
+                    "tree.set_root",
+                    "tree.collapse_all",
+                    "tree.refresh",
+                    "tree.more",
+                ],
+                None => &[
+                    "tree.new_file",
+                    "tree.new_folder",
+                    "tree.paste",
+                    "tree.refresh",
+                    "tree.more",
+                ],
+            }
+        };
+        self.open_fixed_palette(ids);
+    }
+
+    /// 決まったコマンドだけを並べた枠を開く。
+    fn open_fixed_palette(&mut self, ids: &[&str]) {
+        self.close_palette();
+        self.menu = None;
+        self.help = None;
+        self.palette = Some(crate::palette::PaletteState {
+            fixed: Some(ids.iter().map(|s| (*s).to_owned()).collect()),
+            ..Default::default()
+        });
+        self.redraw = true;
+    }
+
+    /// `tree.more`: パレットを `tree` で絞った状態で開く (メニューにない操作を探す)。
+    fn tree_more(&mut self) {
+        self.close_palette();
+        self.menu = None;
+        self.help = None;
+        self.palette = Some(crate::palette::PaletteState {
+            query: "tree".into(),
+            ..Default::default()
+        });
+        self.redraw = true;
+    }
+
+    /// `tree.duplicate`: 同じフォルダに「名前 (2).拡張子」の形で写す。あれば番号を進める。
+    fn tree_duplicate(&mut self) {
+        let Some(from) = self.tree_item() else {
+            return;
+        };
+        let Some(dir) = from.parent().map(Path::to_path_buf) else {
+            return;
+        };
+        let taken: BTreeSet<String> = self
+            .tree
+            .as_ref()
+            .and_then(|t| t.listing(&dir))
+            .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
+            .unwrap_or_default();
+        let Some(name) = from.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        let to = dir.join(duplicate_name(&name, |n| taken.contains(&n.to_lowercase())));
+        self.start_tree_op(
+            FileOp::Copy {
+                from,
+                to: to.clone(),
+            },
+            TreeJob::Copy { to },
+        );
+    }
+
+    /// `tree.copy_path`: 写す形を選ぶ枠を出す。
+    fn tree_copy_path_menu(&mut self) {
+        if self.tree_item().is_none() {
+            return;
+        }
+        self.open_fixed_palette(&[
+            "tree.copy_path_full",
+            "tree.copy_path_relative",
+            "tree.copy_name",
+        ]);
+    }
+
+    /// 選んでいる行のパスをクリップボードへ写す。
+    fn tree_copy_path(&mut self, form: PathForm) {
+        let Some(p) = self.tree_item() else {
+            return;
+        };
+        let text = match form {
+            PathForm::Full => p.to_string_lossy().into_owned(),
+            PathForm::Relative => self.tree_root().and_then(|r| relative(&p, r)).map_or_else(
+                || p.to_string_lossy().into_owned(),
+                |r| r.to_string_lossy().into_owned(),
+            ),
+            PathForm::Name => p
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+        };
+        let shown = sanitize(&text);
+        self.emit_ui(evo_ui::Effect::Clipboard(evo_ui::ClipboardRequest::Write(
+            text,
+        )));
+        self.notify(Notice::info(
+            Message::new("notice-tree-path-copied").arg("path", shown),
+        ));
+    }
+
+    /// `tree.collapse_all`: 根の下を全部閉じる。選んでいる行は根の直下の行にする。
+    fn tree_collapse_all(&mut self) {
+        let Some(t) = self.tree.as_mut() else {
+            return;
+        };
+        if t.drives.is_some() {
+            return;
+        }
+        let root = t.root.clone();
+        t.expanded.retain(|p| *p == root);
+        if let Some(s) = t.selected.clone()
+            && let Some(top) = s
+                .ancestors()
+                .find(|a| a.parent().is_some_and(|pa| same(pa, &root)))
+        {
+            t.selected = Some(top.to_path_buf());
+        }
+        t.first = 0;
+        t.fix_scroll();
+    }
+
+    /// `tree.wider`、`tree.narrower`: 幅を変える (16 桁から。画面の半分までは描く側で抑える)。
+    fn tree_set_width(&mut self, by: i32) {
+        let cur = self.tree_width.unwrap_or(self.settings.tree_width) as i32;
+        let w = (cur + by).clamp(16, 200) as u32;
+        self.tree_width = Some(w);
+    }
+
+    /// 区画の一番下のキーの案内 (05 §2.7.1)。
+    fn tree_hint(&self) -> String {
+        let pairs: &[(&str, &str)] = if self.in_drives() {
+            &[
+                ("tree.open", "tree-hint-open"),
+                ("tree.leave", "tree-hint-back"),
+            ]
+        } else {
+            &[
+                ("tree.context_menu", "tree-hint-menu"),
+                ("tree.new_file", "tree-hint-new"),
+                ("tree.rename", "tree-hint-rename"),
+                ("tree.delete", "tree-hint-delete"),
+            ]
+        };
+        pairs
+            .iter()
+            .filter_map(|(id, label)| {
+                let keys = self.keymap.keys_for(crate::commands::Context::Tree, id);
+                // Mac では F キーに Fn が要るので、F キーでないものを先に (ADR-0084)
+                let key = keys
+                    .iter()
+                    .find(|k| !matches!(k.first.code, evo_ui::KeyCode::F(_)))
+                    .or_else(|| keys.first())?;
+                Some(format!("{key} {}", self.label(label)))
+            })
+            .collect::<Vec<_>>()
+            .join("  ")
+    }
+
     /// シェルのモデルのツリー。
     pub(crate) fn tree_model(&self) -> Option<TreeModel> {
         let t = self.tree.as_ref().filter(|t| t.shown)?;
@@ -1138,7 +1386,12 @@ impl Core {
             first,
             total: rows.len(),
             focused: t.focused && self.input.is_none(),
-            width: self.settings.tree_width,
+            width: self.tree_width.unwrap_or(self.settings.tree_width),
+            hint: if t.focused {
+                self.tree_hint()
+            } else {
+                String::new()
+            },
         })
     }
 
@@ -1149,5 +1402,63 @@ impl Core {
             t.fix_scroll();
         }
         self.redraw = true;
+    }
+}
+
+/// ツリーのキーの案内の文言 ID (v0.6.5。ADR-0084)。
+pub(crate) const HINT_LABELS: &[&str] = &[
+    "tree-hint-menu",
+    "tree-hint-new",
+    "tree-hint-rename",
+    "tree-hint-delete",
+    "tree-hint-open",
+    "tree-hint-back",
+];
+
+/// パスを写す形 (`tree.copy_path`)。
+#[derive(Debug, Clone, Copy)]
+enum PathForm {
+    /// フルパス
+    Full,
+    /// 根からの相対のパス
+    Relative,
+    /// 名前だけ
+    Name,
+}
+
+/// 複製の名前。`a.txt` → `a (2).txt`、`a (2).txt` → `a (3).txt`。`taken` に当たらない最初のもの。
+fn duplicate_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    // 先頭の `.` だけの名前 (`.gitignore`) は拡張子とみなさない
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    // すでに「 (N)」が付いていれば、その番号から進める
+    let (base, start) = match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+        Some((b, n)) if n.parse::<u32>().is_ok() => (b, n.parse::<u32>().unwrap_or(1) + 1),
+        _ => (stem, 2),
+    };
+    let mut n = start.max(2);
+    loop {
+        let cand = format!("{base} ({n}){ext}");
+        if !taken(&cand) {
+            return cand;
+        }
+        n += 1;
+    }
+}
+
+#[cfg(test)]
+mod filer_tests {
+    use super::duplicate_name;
+
+    #[test]
+    fn duplicate_names() {
+        assert_eq!(duplicate_name("a.txt", |_| false), "a (2).txt");
+        assert_eq!(duplicate_name("a (2).txt", |_| false), "a (3).txt");
+        assert_eq!(duplicate_name("a.txt", |n| n == "a (2).txt"), "a (3).txt");
+        assert_eq!(duplicate_name(".gitignore", |_| false), ".gitignore (2)");
+        assert_eq!(duplicate_name("folder", |_| false), "folder (2)");
+        assert_eq!(duplicate_name("x.tar.gz", |_| false), "x.tar (2).gz");
     }
 }

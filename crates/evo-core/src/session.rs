@@ -28,6 +28,8 @@ pub struct Session {
     pub panes: Vec<SessionPane>,
     /// 前に出ていた区画の番号
     pub focus: usize,
+    /// キーで変えたツリーの幅 (v0.6.5。ADR-0084)
+    pub tree_width: Option<u32>,
 }
 
 /// 分割の形。
@@ -86,6 +88,7 @@ impl Core {
                 self.tree_root()
                     .map(|r| (r.to_path_buf(), self.tree_shown()))
             }),
+            tree_width: self.tree_width,
             ..Session::default()
         };
         let mut focus = None;
@@ -190,6 +193,9 @@ impl Core {
             && self.main().is_pristine();
         if !fresh {
             return;
+        }
+        if s.tree_width.is_some() {
+            self.tree_width = s.tree_width;
         }
         if let Some((root, shown)) = &s.tree {
             self.open_folder(root.clone());

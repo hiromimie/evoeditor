@@ -122,17 +122,20 @@ pub enum MenuGroupId {
     View,
     /// Git (v0.6。ADR-0075)
     Git,
+    /// ツリー (v0.6.5。ADR-0084)
+    Tree,
     /// ヘルプ
     Help,
 }
 
 impl MenuGroupId {
     /// 並び順。
-    pub const ALL: [MenuGroupId; 6] = [
+    pub const ALL: [MenuGroupId; 7] = [
         MenuGroupId::File,
         MenuGroupId::Edit,
         MenuGroupId::Search,
         MenuGroupId::View,
+        MenuGroupId::Tree,
         MenuGroupId::Git,
         MenuGroupId::Help,
     ];
@@ -145,6 +148,7 @@ impl MenuGroupId {
             MenuGroupId::Search => "menu-search",
             MenuGroupId::View => "menu-view",
             MenuGroupId::Git => "menu-git",
+            MenuGroupId::Tree => "menu-tree",
             MenuGroupId::Help => "menu-help",
         }
     }
@@ -287,6 +291,15 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.paste", Conditions::HAS_TREE),
     ("tree.move", Conditions::HAS_TREE),
     ("tree.drives", Conditions::HAS_TREE),
+    ("tree.context_menu", Conditions::HAS_TREE),
+    ("tree.duplicate", Conditions::HAS_TREE),
+    ("tree.copy_path", Conditions::HAS_TREE),
+    ("tree.copy_path_full", Conditions::HAS_TREE),
+    ("tree.copy_path_relative", Conditions::HAS_TREE),
+    ("tree.copy_name", Conditions::HAS_TREE),
+    ("tree.collapse_all", Conditions::HAS_TREE),
+    ("tree.wider", Conditions::HAS_TREE),
+    ("tree.narrower", Conditions::HAS_TREE),
     ("search.in_project", Conditions::HAS_TREE),
     ("workspace.trust", Conditions::HAS_TREE),
     ("workspace.untrust", Conditions::HAS_TREE),
@@ -437,7 +450,9 @@ const LANGUAGE_ARGS: &str =
     r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
-use MenuGroupId::{Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, View as MV};
+use MenuGroupId::{
+    Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, Tree as MT, View as MV,
+};
 
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
@@ -672,20 +687,33 @@ const BUILTINS: &[Builtin] = &[
     ("github.sign_in", Some(MF), None, true),
     ("github.sign_out", Some(MF), None, true),
     ("github.status", None, None, true),
-    ("tree.toggle", Some(MV), None, true),
-    ("tree.reveal_active", Some(MV), None, true),
-    ("tree.refresh", Some(MV), None, true),
-    ("tree.parent", Some(MV), None, true),
-    ("tree.set_root", Some(MV), None, true),
-    ("tree.new_file", Some(MF), None, true),
-    ("tree.new_folder", Some(MF), None, true),
-    ("tree.rename", Some(MF), None, true),
-    ("tree.delete", Some(MF), None, true),
-    ("tree.cut", Some(MF), None, true),
-    ("tree.copy", Some(MF), None, true),
-    ("tree.paste", Some(MF), None, true),
-    ("tree.move", Some(MF), Some(PATH_ARGS), true),
-    ("tree.drives", Some(MV), None, true),
+    // ツリー (メニューの並びは TREE_MENU。v0.6.5 で見出し「ツリー」へ移した。ADR-0084)
+    ("tree.toggle", Some(MT), None, true),
+    ("tree.reveal_active", Some(MT), None, true),
+    ("tree.refresh", Some(MT), None, true),
+    ("tree.parent", Some(MT), None, true),
+    ("tree.set_root", Some(MT), None, true),
+    ("tree.new_file", Some(MT), None, true),
+    ("tree.new_folder", Some(MT), None, true),
+    ("tree.rename", Some(MT), None, true),
+    ("tree.delete", Some(MT), None, true),
+    ("tree.cut", Some(MT), None, true),
+    ("tree.copy", Some(MT), None, true),
+    ("tree.paste", Some(MT), None, true),
+    ("tree.move", Some(MT), Some(PATH_ARGS), true),
+    ("tree.drives", Some(MT), None, true),
+    ("tree.context_menu", None, None, true),
+    ("tree.duplicate", Some(MT), None, true),
+    ("tree.copy_path", Some(MT), None, true),
+    ("tree.copy_path_full", None, None, true),
+    ("tree.copy_path_relative", None, None, true),
+    ("tree.copy_name", None, None, true),
+    ("tree.toggle_ignored", Some(MT), None, true),
+    ("tree.toggle_hidden", Some(MT), None, true),
+    ("tree.collapse_all", Some(MT), None, true),
+    ("tree.wider", None, None, true),
+    ("tree.narrower", None, None, true),
+    ("tree.more", Some(MT), None, true),
     ("tree.open", None, None, false),
     ("tree.expand", None, None, false),
     ("tree.collapse", None, None, false),
@@ -712,6 +740,7 @@ const BUILTINS: &[Builtin] = &[
     ("menu.open_search", None, None, true),
     ("menu.open_view", None, None, true),
     ("menu.open_git", None, None, true),
+    ("menu.open_tree", None, None, true),
     ("menu.open_help", None, None, true),
     // カーソルと選択
     ("cursor.left", None, None, true),
@@ -768,6 +797,39 @@ const BUILTINS: &[Builtin] = &[
 ];
 
 /// メニューで、上に区切り線を引く項目 (v0.6.0。ADR-0077)。
+/// メニュー「ツリー」の並び (05 §7.1.1。ADR-0084)。ほかの見出しにある項目も置ける。
+pub(crate) const TREE_MENU: &[&str] = &[
+    "tree.toggle",
+    "tree.reveal_active",
+    "tree.new_file",
+    "tree.new_folder",
+    "tree.rename",
+    "tree.delete",
+    "tree.cut",
+    "tree.copy",
+    "tree.paste",
+    "tree.move",
+    "tree.duplicate",
+    "tree.copy_path",
+    "file.open_folder",
+    "tree.parent",
+    "tree.set_root",
+    "tree.drives",
+    "tree.toggle_ignored",
+    "tree.toggle_hidden",
+    "tree.collapse_all",
+    "tree.refresh",
+    "tree.more",
+];
+
+/// メニュー「ツリー」で、前に区切り線を引く項目。
+pub(crate) const TREE_SEPARATORS: &[&str] = &[
+    "tree.new_file",
+    "file.open_folder",
+    "tree.toggle_ignored",
+    "tree.more",
+];
+
 pub(crate) const MENU_SEPARATORS: &[&str] = &[
     "git.fetch",
     "git.log",
@@ -1082,6 +1144,18 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+k up", "tree.parent"),
     (Context::Tree, "ctrl+k down", "tree.set_root"),
     (Context::Tree, "ctrl+k t", "tree.toggle"),
+    // ファイラーとしての操作 (v0.6.5。05 §2.7.1、ADR-0084)
+    (Context::Tree, "ctrl+k .", "tree.context_menu"),
+    (Context::Tree, "shift+f10", "tree.context_menu"),
+    (Context::Tree, "ctrl+n", "tree.new_file"),
+    (Context::Tree, "ctrl+k n", "tree.new_folder"),
+    (Context::Tree, "ctrl+k d", "tree.duplicate"),
+    (Context::Tree, "ctrl+k c", "tree.copy_path"),
+    (Context::Tree, "f5", "tree.refresh"),
+    (Context::Tree, "ctrl+k r", "tree.refresh"),
+    (Context::Tree, "ctrl+k left", "tree.collapse_all"),
+    (Context::Tree, "ctrl+k shift+right", "tree.wider"),
+    (Context::Tree, "ctrl+k shift+left", "tree.narrower"),
     (Context::Menu, "ctrl+k m", "menu.close"),
     (Context::Menu, "ctrl+k h", "help.show"),
     // メニューを開いた後は、見出しの頭文字で見出しへ移る (ADR-0078)
@@ -1090,6 +1164,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Menu, "s", "menu.open_search"),
     (Context::Menu, "v", "menu.open_view"),
     (Context::Menu, "g", "menu.open_git"),
+    (Context::Menu, "t", "menu.open_tree"),
     (Context::Menu, "h", "menu.open_help"),
 ];
 

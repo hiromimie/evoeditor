@@ -89,6 +89,8 @@ pub struct Settings {
     pub tree_width: u32,
     /// `tree.show_ignored` (v0.4。.gitignore などに当たるものも薄く出す。05 §2.7)
     pub tree_show_ignored: bool,
+    /// `tree.show_hidden` (v0.6.5。名前が `.` で始まるものと OS の隠し属性のものも出す。05 §2.7.1)
+    pub tree_show_hidden: bool,
     /// `tree.exclude` (v0.3。05 §2.7)
     pub tree_exclude: Vec<String>,
     /// `[language.<名前>]` (v0.3。06 §6.5)。名前の順
@@ -197,6 +199,7 @@ impl Default for Settings {
             lsp_auto_completion: true,
             lsp: BTreeMap::new(),
             tree_show_ignored: true,
+            tree_show_hidden: true,
             languages: BTreeMap::new(),
         }
     }

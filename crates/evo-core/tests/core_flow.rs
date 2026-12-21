@@ -633,7 +633,7 @@ fn menu_and_help_are_generated_from_registry() {
     h.key(KeyCode::F(10), Modifiers::NONE);
     let shell = h.core.shell();
     let menu = shell.menu.expect("メニュー");
-    assert_eq!(menu.groups.len(), 6);
+    assert_eq!(menu.groups.len(), 7);
     let save = menu.groups[0]
         .items
         .iter()
@@ -706,6 +706,9 @@ fn key_prefix_and_portable_keys() {
     let menu = h.core.shell().menu.expect("メニュー");
     assert_eq!(menu.open, 0);
     h.key(KeyCode::Char('g'), Modifiers::NONE);
+    assert_eq!(h.core.shell().menu.unwrap().open, 5);
+    // 頭文字 T でツリーの見出しへ (v0.6.5)
+    h.key(KeyCode::Char('t'), Modifiers::NONE);
     assert_eq!(h.core.shell().menu.unwrap().open, 4);
     h.key(KeyCode::Esc, Modifiers::NONE);
     // 文字を入れて、Ctrl+K D で行を複製、Ctrl+K Z で折り返し
@@ -2715,4 +2718,96 @@ fn language_server_commands_say_why_not_attached() {
         h.core.shell().notice.map(|n| n.message.id).as_deref(),
         Some("notice-lsp-off-language")
     );
+}
+
+/// ツリーのファイラーとしての操作 (v0.6.5。05 §2.7.1、ADR-0084)。
+#[test]
+fn tree_filer_basics() {
+    use evo_core::jobs::{DirListing, FileOp, TreeEntry};
+    let entry = |name: &str, is_dir: bool| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: name.starts_with('.'),
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    let JobKind::ListDir { show_hidden, .. } = &list.kind else {
+        unreachable!()
+    };
+    assert!(*show_hidden);
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![entry("sub", true), entry("a.txt", false)],
+            more: 0,
+        })),
+    );
+    // 2行目 (a.txt) を選ぶ
+    h.cmd("tree.down");
+    // 複製は「a (2).txt」へのコピー
+    let out = h.cmd("tree.duplicate");
+    let j = job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Copy { .. }))).expect("複製");
+    let JobKind::FileOp(FileOp::Copy { from, to }) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(from, &root.join("a.txt"));
+    assert_eq!(to, &root.join("a (2).txt"));
+    // 文脈メニュー: ファイルの行の操作を決まった並びで出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('.'), Modifiers::NONE);
+    let p = h.core.shell().palette.expect("文脈メニュー");
+    let ids: Vec<&str> = p.items.iter().map(|i| i.command.as_str()).collect();
+    assert_eq!(ids[0], "tree.open");
+    assert!(ids.contains(&"tree.duplicate"), "{ids:?}");
+    assert!(ids.contains(&"tree.copy_path"), "{ids:?}");
+    h.cmd("palette.cancel");
+    // パスのコピー: 名前だけと、根からの相対
+    let out = h.cmd("tree.copy_name");
+    assert!(
+        out.iter().any(|e| matches!(
+            e,
+            CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t == "a.txt"
+        )),
+        "{out:?}"
+    );
+    // 隠しファイルを隠すと、読み直しのジョブに印が付く
+    let out = h.cmd("tree.toggle_hidden");
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読み直す");
+    let JobKind::ListDir { show_hidden, .. } = &list.kind else {
+        unreachable!()
+    };
+    assert!(!*show_hidden);
+    // 幅を広げる
+    let w0 = h.core.shell().tree.unwrap().width;
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::SHIFT);
+    assert_eq!(h.core.shell().tree.unwrap().width, w0 + 4);
+    assert_eq!(h.core.session_snapshot().tree_width, Some(w0 + 4));
+    // キーの案内を出す
+    assert!(!h.core.shell().tree.unwrap().hint.is_empty());
+    // Ctrl+N で新しいファイル。途中のフォルダも書ける
+    h.key(KeyCode::Char('n'), Modifiers::CTRL);
+    h.typ("x/y.txt");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let j = job_of(&out, |k| {
+        matches!(k, JobKind::FileOp(FileOp::CreateFile(_)))
+    })
+    .expect("作る");
+    let JobKind::FileOp(FileOp::CreateFile(p)) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(p, &root.join("x").join("y.txt"));
+    // `..` は断る
+    h.key(KeyCode::Char('n'), Modifiers::CTRL);
+    h.typ("../z.txt");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(job_of(&out, |k| matches!(k, JobKind::FileOp(_))).is_none());
 }

@@ -210,7 +210,8 @@ fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
 }
 
 /// フォルダの中身を読み、隠す名前を除いて並べる。`ignore` があれば .gitignore などに当たる
-/// ものに印を付ける (`show_ignored` が偽なら除く)。
+/// ものに印を付ける (`show_ignored` が偽なら除く)。`show_hidden` が偽なら隠しファイル (名前が `.` で
+/// 始まるものと OS の隠し属性のもの) を除く (v0.6.5。ADR-0084)。
 pub fn list_dir(
     fs: &dyn FileSystem,
     dir: &Path,
@@ -218,6 +219,7 @@ pub fn list_dir(
     exclude: &[String],
     ignore: Option<&IgnoreRules>,
     show_ignored: bool,
+    show_hidden: bool,
 ) -> Result<DirListing, String> {
     let raw = fs.list_dir(dir).map_err(|e| e.message)?;
     let root_real = fs.final_path(root).unwrap_or_else(|_| root.to_path_buf());
@@ -232,6 +234,7 @@ pub fn list_dir(
                     .map_or(true, |p| !p.starts_with(&root_real))
             });
             TreeEntry {
+                hidden: e.hidden || e.name.starts_with('.'),
                 name: e.name,
                 is_dir: e.is_dir,
                 link,
@@ -239,7 +242,7 @@ pub fn list_dir(
                 ignored,
             }
         })
-        .filter(|e| show_ignored || !e.ignored)
+        .filter(|e| (show_ignored || !e.ignored) && (show_hidden || !e.hidden))
         .collect();
     entries.sort_by(|a, b| {
         b.is_dir
@@ -300,6 +303,12 @@ pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
         FileOp::CreateFile(p) => {
             if fs.exists(p) {
                 return Err(FileOpError::Exists);
+            }
+            // 名前に `a/b/c.txt` と書いたときは、途中のフォルダも作る (v0.6.5。ADR-0084)
+            if let Some(parent) = p.parent()
+                && !fs.exists(parent)
+            {
+                fs.create_dir_all(parent, false).map_err(conv)?;
             }
             fs.create_new(p).map(drop).map_err(conv)
         }
@@ -468,7 +477,7 @@ mod tests {
         fs.put(r.join("b.txt"), b"");
         fs.put(r.join("A.txt"), b"");
         fs.put(r.join("src").join("x.rs"), b"");
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], None, true).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], None, true, true).unwrap();
         let names: Vec<_> = l
             .entries
             .iter()
@@ -476,7 +485,7 @@ mod tests {
             .collect();
         assert_eq!(names, [("src", true), ("A.txt", false), ("b.txt", false)]);
         assert_eq!(l.more, 0);
-        assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true).is_err());
+        assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true, true).is_err());
     }
 
     #[test]
@@ -502,7 +511,7 @@ mod tests {
         assert!(top.is_ignored(&r.join("target"), true));
         assert!(top.is_ignored(&r.join("target").join("x.o"), false));
         assert!(top.is_ignored(&r.join("secret.txt"), false));
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), true).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), true, true).unwrap();
         let marks: Vec<_> = l
             .entries
             .iter()
@@ -517,7 +526,7 @@ mod tests {
                 ("secret.txt", true)
             ]
         );
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), false).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), false, true).unwrap();
         assert_eq!(l.entries.len(), 2);
     }
 

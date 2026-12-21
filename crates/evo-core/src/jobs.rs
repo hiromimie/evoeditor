@@ -478,6 +478,8 @@ pub enum JobKind {
         exclude: Vec<String>,
         /// .gitignore などに当たるものも出す (`tree.show_ignored`)
         show_ignored: bool,
+        /// 隠しファイルも出す (`tree.show_hidden`。v0.6.5)
+        show_hidden: bool,
     },
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
@@ -1509,6 +1511,8 @@ pub struct TreeEntry {
     pub offline: bool,
     /// .gitignore などに当たる (v0.4。05 §2.7)
     pub ignored: bool,
+    /// 隠しファイル (名前が `.` で始まるか OS の隠し属性。v0.6.5。ADR-0084)
+    pub hidden: bool,
 }
 
 /// 読み込みの要求。

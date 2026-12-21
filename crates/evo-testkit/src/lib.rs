@@ -675,6 +675,7 @@ impl FileSystem for FakeFs {
                 is_dir: true,
                 is_link: false,
                 offline: false,
+                hidden: false,
             })
             .collect();
         out.extend(s.files.iter().filter(|(k, _)| parent_is(k)).map(|(_, n)| {
@@ -683,6 +684,7 @@ impl FileSystem for FakeFs {
                 is_dir: false,
                 is_link: false,
                 offline: false,
+                hidden: false,
             }
         }));
         Ok(out)

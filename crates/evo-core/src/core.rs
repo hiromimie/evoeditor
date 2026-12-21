@@ -207,6 +207,8 @@ pub struct Core {
     pub(crate) palette: Option<crate::palette::PaletteState>,
     /// パレットで使ったコマンド (新しい順。保存しない)
     pub(crate) palette_recent: Vec<String>,
+    /// ツリーの幅をキーで変えたとき、その幅 (セッションに残す。v0.6.5。ADR-0084)
+    pub(crate) tree_width: Option<u32>,
     /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
     pub(crate) finder_recent: Vec<std::path::PathBuf>,
     /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
@@ -274,6 +276,7 @@ impl Core {
             help: None,
             palette: None,
             palette_recent: Vec::new(),
+            tree_width: None,
             finder_recent: Vec::new(),
             clipboard_diff: false,
             config_dir: None,

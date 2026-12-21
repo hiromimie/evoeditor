@@ -702,6 +702,7 @@ v0.6.0 で組み直すキー (**確定**。ADR-0078):
 | すべて置換 | Ctrl+K A (文脈 `input`) | `search.replace_all` | — |
 | 確定 (コミット、置換、一括変換) | Ctrl+D | `git.commit_confirm` など | Ctrl+Enter |
 | ツリーで親へ、選んだフォルダを根に | Backspace、Ctrl+K ↑、Ctrl+K ↓ (文脈 `tree`) | `tree.parent`、`tree.set_root` | — |
+| ツリーの文脈メニュー、新しいフォルダ、複製、パスのコピー、読み直し、すべて閉じる、幅 | Ctrl+K .、Ctrl+K N、Ctrl+K D、Ctrl+K C、Ctrl+K R、Ctrl+K ←、Ctrl+K Shift+←→ (文脈 `tree`。v0.6.5) | `tree.context_menu` など (§2.7.1) | Shift+F10、F5 |
 
 OS と端末ごとに取られるキー (ADR-0078 の調べ。各端末の既定の設定と公式の資料から。実機で確かめたのは Windows Terminal だけ):
 

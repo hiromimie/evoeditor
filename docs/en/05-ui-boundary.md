@@ -704,6 +704,7 @@ Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 | Replace all | Ctrl+K A (context `input`) | `search.replace_all` | — |
 | Confirm (commit, replacement, bulk conversion) | Ctrl+D | `git.commit_confirm` and others | Ctrl+Enter |
 | In the tree, go to the parent, make the chosen folder the root | Backspace, Ctrl+K Up, Ctrl+K Down (context `tree`) | `tree.parent`, `tree.set_root` | — |
+| Tree context menu, new folder, duplicate, copy path, reload, collapse all, width | Ctrl+K ., Ctrl+K N, Ctrl+K D, Ctrl+K C, Ctrl+K R, Ctrl+K ←, Ctrl+K Shift+←→ (context `tree`. v0.6.5) | `tree.context_menu` and others (§2.7.1) | Shift+F10, F5 |
 
 Keys taken by each OS and terminal (the ADR-0078 survey, from each terminal's default settings and official documentation. Only Windows Terminal was checked on real hardware):
 

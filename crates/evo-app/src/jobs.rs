@@ -224,6 +224,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             root,
             exclude,
             show_ignored,
+            show_hidden,
         } => {
             let rules = evo_workspace::IgnoreRules::for_dir(fs, path, env.global_ignores);
             JobOutcome::Listed(evo_workspace::list_dir(
@@ -233,6 +234,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 exclude,
                 Some(&rules),
                 *show_ignored,
+                *show_hidden,
             ))
         }
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),

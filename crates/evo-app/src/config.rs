@@ -82,6 +82,7 @@ version = 1
 # width = 30                # ファイルツリーの幅 / file tree width
 # exclude = [".git"]
 # show_ignored = true       # .gitignore に当たるものも薄く出す / show git-ignored files dimmed
+# show_hidden = true        # 隠しファイルも出す / show hidden files (dotfiles, hidden attribute)
 
 [files]
 # auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
@@ -408,6 +409,12 @@ const KEYS: &[KeyDef] = &[
         Place::User,
         false,
         flag!(tree_show_ignored),
+    ),
+    def(
+        "tree.show_hidden",
+        Place::User,
+        false,
+        flag!(tree_show_hidden),
     ),
     def("tree.exclude", Place::User, false, strings!(tree_exclude)),
     def("git.path", Place::UserOnly, false, |s, v| {
