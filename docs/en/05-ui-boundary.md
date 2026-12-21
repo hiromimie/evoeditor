@@ -1018,7 +1018,7 @@ Added in v0.6.1 (ADR-0079. Confirmed): "History" (`git.log`) in "Git", before "B
 
 Changed in v0.6.1 (ADR-0080. Confirmed): The Alt+F to Alt+H default keys that open a heading directly are removed. Pressing and releasing Alt alone still opens the menu. Help, menus and the palette show the keys of the heading commands as "F10 → G" and "Ctrl+K M → G".
 
-Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
+Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, Alt), the first letters F, E, S, V, G and H move to that heading (Alt does not need to be held). Full-width letters from Japanese input and Caps Lock capitals count the same (v0.6.2). Headings show the letter, as in `File (F)`. F1 opens the palette instead of help. Help is opened with Ctrl+K H and from the "Help" menu.
 
 ### 7.2 Generic elements
 

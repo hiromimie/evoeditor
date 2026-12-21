@@ -2051,6 +2051,11 @@ fn git_keyboard_only_keys_menu_and_discard() {
     assert!(all.contains("その他の Git の操作"), "{all}");
     assert!(all.contains("───"), "{all}");
     h.key(Key::Esc, KeyMods::default());
+    // 日本語入力の全角の Ｇ も同じ (ADR-0078)
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('Ｇ'), KeyMods::default());
+    assert!(h.all().contains("その他の Git の操作"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
 
     // 進行中の操作がないときの「続ける」は、パレットに薄く出て、選ぶとわけを知らせる
     h.command("palette.open", Value::Null);
