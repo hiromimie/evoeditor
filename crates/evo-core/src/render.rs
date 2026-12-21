@@ -808,7 +808,10 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::OpenPath => "input-title-open",
         InputKind::SavePath => "input-title-save-as",
         InputKind::DiffPath => "input-title-diff",
-        InputKind::FolderPath => "input-title-open-folder",
+        InputKind::FolderPath => match i.purpose {
+            crate::ui::InputPurpose::TreeMoveMany(_) => "input-title-move-many",
+            _ => "input-title-open-folder",
+        },
         InputKind::MovePath => "input-title-move",
         InputKind::ProjectFind => "input-title-project-find",
         InputKind::DiffDocument => "input-title-diff-document",
@@ -944,7 +947,11 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
                     label: Message::new(command_label_id(&id)),
                     key: core.display_keys(&id).into_iter().next(),
                     enabled: enabled(core, &id),
-                    separator: crate::commands::MENU_SEPARATORS.contains(&id.as_str()),
+                    separator: if *g == MenuGroupId::Tree {
+                        crate::commands::TREE_SEPARATORS.contains(&id.as_str())
+                    } else {
+                        crate::commands::MENU_SEPARATORS.contains(&id.as_str())
+                    },
                     command: id,
                 })
                 .collect(),
@@ -967,6 +974,21 @@ impl Core {
             .iter()
             .map(ToString::to_string)
             .collect();
+        // ツリーの操作は、ツリーの中のキーも出す (どこでも届くキーを先に。ADR-0084)
+        if id.starts_with("tree.") {
+            let mut tree: Vec<(bool, String)> = self
+                .keymap
+                .keys_for(Context::Tree, id)
+                .iter()
+                .map(|k| (!k.portable(), k.to_string()))
+                .collect();
+            tree.sort_by_key(|(far, _)| *far);
+            for (_, k) in tree {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
         if id.starts_with("menu.open_")
             && let Some(letter) = self.keymap.keys_for(Context::Menu, id).first()
         {

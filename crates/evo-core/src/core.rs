@@ -207,6 +207,10 @@ pub struct Core {
     pub(crate) palette: Option<crate::palette::PaletteState>,
     /// パレットで使ったコマンド (新しい順。保存しない)
     pub(crate) palette_recent: Vec<String>,
+    /// ツリーの幅をキーで変えたとき、その幅 (セッションに残す。v0.6.5。ADR-0084)
+    pub(crate) tree_width: Option<u32>,
+    /// ファイラーとしての状態 (戻す、仮のタブ、ダブルクリック。v0.6.5)
+    pub(crate) filer: crate::tree::Filer,
     /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
     pub(crate) finder_recent: Vec<std::path::PathBuf>,
     /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
@@ -274,6 +278,8 @@ impl Core {
             help: None,
             palette: None,
             palette_recent: Vec::new(),
+            tree_width: None,
+            filer: crate::tree::Filer::default(),
             finder_recent: Vec::new(),
             clipboard_diff: false,
             config_dir: None,
@@ -684,6 +690,7 @@ impl Core {
                 out.extend(self.git_list_context());
                 out.extend(self.conflict_context());
                 out.extend(self.git_todo_context());
+                out.extend(self.folder_compare_context());
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -792,7 +799,14 @@ impl Core {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
                 } else if ctx == Context::Tree {
-                    // ツリーでは文字を入れない
+                    // ツリーでは文字を入れず、頭の文字で飛ぶ (v0.6.5)
+                    if let evo_ui::KeyCode::Char(c) = k.code
+                        && !k.mods.ctrl
+                        && !k.mods.alt
+                        && !c.is_control()
+                    {
+                        self.tree_type(&c.to_string(), env.now);
+                    }
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
                     if !k.mods.ctrl && !k.mods.alt {
                         self.type_char(c, env);
@@ -814,6 +828,9 @@ impl Core {
                 self.key_prefix = None;
                 self.redraw = true;
             }
+            Event::Ime(evo_ui::ImeEvent::Commit { text }) if self.context() == Context::Tree => {
+                self.tree_type(&text, env.now);
+            }
             Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
@@ -822,6 +839,13 @@ impl Core {
                 self.pointer(p, env);
             }
             Event::TreeResize { rows } => self.tree_resize(rows),
+            Event::TreePointer {
+                kind,
+                button,
+                row,
+                on_marker,
+            } => self.tree_pointer(kind, button, row, on_marker, env),
+            Event::TreeScroll { lines } => self.tree_scroll(lines),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
             Event::Resize { pane, rows, width } => {
                 let id = pane.unwrap_or(self.focus);
@@ -929,6 +953,7 @@ impl Core {
             | Context::Tags
             | Context::Remotes
             | Context::RebaseTodo
+            | Context::FolderCompare
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
@@ -1180,7 +1205,9 @@ impl Core {
                 let git_reason = id.starts_with("git.")
                     && (self.git.repo.is_none()
                         || matches!(id, "git.continue" | "git.abort" | "git.skip"));
-                if !enabled && req.invoker != Invoker::Key && !git_reason {
+                // 画面のない環境の OS 連携も、わけを知らせる (v0.6.5)
+                let os_reason = matches!(id, "tree.reveal_in_os" | "tree.open_with_default");
+                if !enabled && req.invoker != Invoker::Key && !git_reason && !os_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
                     self.notice_info(Message::new("notice-command-disabled"));
@@ -1203,6 +1230,7 @@ impl Core {
             .filter(|c| *c == Context::Changes)
             .or(self.git_list_context())
             .or(self.git_todo_context())
+            .or(self.folder_compare_context())
     }
 
     /// 一覧で使わない文字を押した (日本語入力がオンのことが多い。v0.6.4)。

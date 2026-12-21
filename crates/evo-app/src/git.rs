@@ -519,6 +519,8 @@ pub fn run(
         }
         GitCmd::StageAll => done(git.stage_all(workdir)),
         GitCmd::UnstageAll => done(git.unstage_all(workdir)),
+        GitCmd::StagePaths(paths) => done(git.stage_paths(workdir, paths)),
+        GitCmd::UnstagePaths(paths) => done(git.unstage_paths(workdir, paths)),
         GitCmd::HeadMessage => git
             .head_message(workdir)
             .map(|m| GitReply::Message(m, git.head_pushed(workdir)))

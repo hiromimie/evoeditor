@@ -18,6 +18,8 @@ pub struct DirEntry {
     pub is_link: bool,
     /// クラウドだけにあるファイル (開くとダウンロードされる。06 §3.2)
     pub offline: bool,
+    /// OS の隠し属性 (Windows の FILE_ATTRIBUTE_HIDDEN。名前の `.` は含めない。v0.6.5)
+    pub hidden: bool,
 }
 
 /// ファイル ID (ボリュームのシリアル番号と ID)。
@@ -491,11 +493,20 @@ impl FileSystem for OsFs {
             };
             #[cfg(not(windows))]
             let offline = false;
+            #[cfg(windows)]
+            let hidden = {
+                use std::os::windows::fs::MetadataExt;
+                // FILE_ATTRIBUTE_HIDDEN
+                e.metadata().is_ok_and(|m| m.file_attributes() & 0x2 != 0)
+            };
+            #[cfg(not(windows))]
+            let hidden = false;
             out.push(DirEntry {
                 name: e.file_name().to_string_lossy().into_owned(),
                 is_dir,
                 is_link,
                 offline,
+                hidden,
             });
         }
         Ok(out)

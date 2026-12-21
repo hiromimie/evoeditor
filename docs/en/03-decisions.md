@@ -95,6 +95,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
 | [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
 | [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Confirmed | 2026-12-21 |
+| [ADR-0084](#adr-0084-strengthen-the-file-tree-as-a-file-manager-v065v068) | Strengthen the file tree as a file manager (v0.6.5–v0.6.8) | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1253,6 +1254,25 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Pressing an unused character**: In Git lists (the change list, list tabs, and the rebase plan), an unused letter shows `"Q" is not used in this list`, and a non-letter character (when Japanese input is on) shows "Japanese input seems to be on. Turn it off …" instead of "This document cannot be edited". A single character committed by Japanese input counts as the key (2026-12-21: in the check on the PC, only "read-only" was shown, which was confusing).
 - **Boundary**: The boundary types do not change.
 - Rejected options: Keeping the text document form as well (option B; more to build and test). Keeping the document form and adding a guide and keys (option C; the view of the melding and the consistency with other lists do not improve). Editing reword subjects in the commit document (the v0.6.3 form; a document opening suddenly after the start is confusing).
+
+## ADR-0084 Strengthen the file tree as a file manager (v0.6.5–v0.6.8)
+
+**Confirmed** (2026-12-21. The user decided the scope, the version split, and the split between the free and paid editions). Details such as keys and wording were also confirmed after checking on real hardware (2026-12-22). Details are in 05 §2.7.1, §7.1.1, and 08 §6.10.1.
+
+- **Reason**: In v0.6.4 the tree can show, open, create, rename, delete, move, and copy. However, several rows cannot be selected, typing letters does nothing, an existing name is only refused, the operations are spread over the "File" and "View" menus and are hard to find, and the tree cannot be used with the mouse. The user asked to add and organize file manager features (2026-12-21). Proposal: https://claude.ai/artifact/4BkMQeNpeZWCwFHxpw9dP4 .
+- **Review viewpoints**: Each feature was checked from five viewpoints: A, whether it suits a TUI (keys that reach the app in terminals, whether it means anything inside SSH, whether it is visible in a 30-column pane); B, whether it may go into the free edition; C, safety (no lost files, no trouble on a mistaken key); D, lightness (ADR-0039); E, overlap with existing features.
+- **Version split**: released as patches (addendum to ADR-0047).
+  - v0.6.5, organizing so things are easy to find: the tree's context menu, the menu heading "Tree(T)", a key guide on the tree's first row, keys for new items and creating intermediate folders, duplicate, copy path, toggling ignored and hidden files, and keys for reload, collapse all, and width.
+  - v0.6.6, selecting and acting on many: marks and bulk operations, jumping by the first letters, opening while staying in the tree, choices when the same name exists, undo, mouse.
+  - v0.6.7, information and navigation: show in the OS file manager, open with the default app, file information, sort order, back and forward for the root, favorite folders and recent folders.
+  - v0.6.8, comparing: compare two files, compare two folders.
+- **Keys**: New default keys work only inside the tree (context `tree`). Alt and Ctrl+Shift+letter are not used (ADR-0078, ADR-0080). Every F key gets a Ctrl+K pair as well. The tree takes no text input, so letter keys are used for "jump by the first letters", and no destructive operation is put on them. Keys after Ctrl+K match their meaning in the editor where possible (D duplicate, C copy, I information). Every operation is available from the menu and the palette.
+- **Safety**: Bulk deletion shows the count and the names and asks. Overwriting sends the previous version to the recycle bin. Undo covers only rename, move, and new, and does nothing if another program changed the same place. Moving by mouse drag is not added. The default app is not used to open executables and scripts.
+- **Free and paid**: Everything listed here goes into the free edition. Folder comparison is free up to viewing the list and the diff of each file. "Sync", which copies files in bulk to make folders match, and exporting comparison results are kept as candidates for the paid edition (not decided here).
+- **Not included**: a name filter box (Ctrl+P and jumping by first letters are enough), opening a terminal here (we are already in a terminal, and terminal apps differ), size and date columns (names get cut in 30 columns and every row's attributes must be read; the information box is enough), exchanging files with the OS clipboard, viewing inside archives, moving by drag.
+- **Boundary**: The context menu is built as a generic element of the public side (a floating element) so the paid GUI can use it too. Boundary types change (marks on tree rows and so on), so the minor of `CONTRACT_VERSION` is raised.
+- **Addendum** (2026-12-22): The content of the four versions is released together as v0.6.5. The user decided this after checking on real hardware, because everything is in one PR and one check and one signing are enough. The "Version split" above remains as the order of implementation.
+- Rejected alternatives: splitting into three minor versions v0.7.0–v0.7.2 (the first proposal; the user decided on patches from v0.6.5). Putting all folder comparison into the paid edition (comparison extends the diff view, a strength of the free edition).
 
 ## Open questions
 

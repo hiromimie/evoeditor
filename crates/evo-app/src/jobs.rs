@@ -224,17 +224,53 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             root,
             exclude,
             show_ignored,
+            show_hidden,
+            with_meta,
         } => {
             let rules = evo_workspace::IgnoreRules::for_dir(fs, path, env.global_ignores);
-            JobOutcome::Listed(evo_workspace::list_dir(
+            let mut r = evo_workspace::list_dir(
                 fs,
                 path,
                 root,
                 exclude,
                 Some(&rules),
                 *show_ignored,
-            ))
+                *show_hidden,
+            );
+            // 名前以外で並べるときだけ、展開しているフォルダの属性を読む (v0.6.5)
+            if *with_meta && let Ok(l) = r.as_mut() {
+                for e in &mut l.entries {
+                    if let Ok(m) = fs.metadata(&path.join(&e.name)) {
+                        e.size = (!e.is_dir).then_some(m.size);
+                        e.modified = m.modified;
+                    }
+                }
+            }
+            JobOutcome::Listed(r)
         }
+        JobKind::FileInfo(path) => JobOutcome::FileInfo(file_info(fs, path, cancel)),
+        JobKind::CompareFolders {
+            left,
+            right,
+            exclude,
+            with_ignored,
+            limit,
+        } => {
+            let rules = (!with_ignored).then(|| {
+                (
+                    evo_workspace::IgnoreRules::for_dir(fs, left, env.global_ignores),
+                    evo_workspace::IgnoreRules::for_dir(fs, right, env.global_ignores),
+                )
+            });
+            let stop = || cancel.load(Ordering::Relaxed);
+            match evo_workspace::compare_folders(fs, left, right, exclude, rules, *limit, &stop) {
+                _ if stop() => JobOutcome::Cancelled,
+                r => JobOutcome::FoldersCompared(r.map(Box::new)),
+            }
+        }
+        JobKind::WriteBookmarks { bookmarks, recent } => JobOutcome::Written(
+            crate::config::write_bookmarks(fs, &env.config, bookmarks, recent),
+        ),
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
         JobKind::WriteTrust(list) => {
             JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))
@@ -516,4 +552,61 @@ fn update_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(u64, 
         });
         (env.wake)();
     }
+}
+
+/// フォルダの中を数える上限 (`tree.info`)。
+const INFO_COUNT_LIMIT: u64 = 1_000_000;
+
+/// ファイルの情報 (`tree.info`。v0.6.5。05 §2.7.1)。
+fn file_info(
+    fs: &dyn evo_platform::FileSystem,
+    path: &std::path::Path,
+    cancel: &AtomicBool,
+) -> Result<Box<evo_core::jobs::FileInfo>, String> {
+    use evo_core::encoding::{DETECT_HEAD_BYTES, decode_all, detect};
+    let d = evo_platform::filer::details(path).map_err(|e| e.to_string())?;
+    let mut info = evo_core::jobs::FileInfo {
+        is_dir: d.is_dir,
+        size: d.size,
+        created: d.created,
+        modified: d.modified,
+        offset: evo_platform::filer::local_offset_secs(),
+        readonly: d.readonly,
+        hidden: d.hidden,
+        link: d.link,
+        offline: d.offline,
+        ..Default::default()
+    };
+    if d.is_dir {
+        let stop = || cancel.load(Ordering::Relaxed);
+        let (files, dirs, bytes, stopped) =
+            evo_platform::filer::count_dir(path, INFO_COUNT_LIMIT, &stop);
+        info.counts = Some((files, dirs));
+        info.size = bytes;
+        info.stopped = stopped;
+    } else if !d.offline {
+        // クラウドだけにあるファイルは、ダウンロードさせないよう読まない
+        let mut head = vec![0u8; DETECT_HEAD_BYTES];
+        let mut n = 0;
+        if let Ok(mut h) = fs.open_read(path) {
+            while n < head.len() {
+                match h.read(&mut head[n..]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => n += k,
+                }
+            }
+        }
+        head.truncate(n);
+        let det = detect(&head, (n as u64) >= d.size);
+        if !det.binary {
+            let (text, _) = decode_all(det.encoding, &head);
+            let name = if det.bom {
+                format!("{} BOM", det.encoding.name())
+            } else {
+                det.encoding.name().to_string()
+            };
+            info.text = Some((name, evo_core::encoding::newline_kind(&text).to_string()));
+        }
+    }
+    Ok(Box::new(info))
 }

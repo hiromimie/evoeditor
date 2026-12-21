@@ -164,6 +164,11 @@ impl App {
         let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
         core.set_trust_list(trust);
         warnings.extend(w);
+        // よく使うフォルダと最近のフォルダ、OS のファイラーを出せるか (v0.6.5)
+        let (marks, recent, w) = config::read_bookmarks(opts.fs.as_ref(), &opts.dirs.config);
+        core.set_places(marks, recent);
+        core.set_desktop(evo_platform::filer::has_desktop());
+        warnings.extend(w);
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = Arc::new(WakerSlot::default());
         let me = ProcessIdentity::current();
@@ -506,6 +511,26 @@ impl App {
                     self.notify(Notice::error(
                         Message::new("notice-open-url-failed")
                             .arg("url", evo_core::sanitize::sanitize(&url))
+                            .arg("reason", e.to_string()),
+                    ));
+                }
+            }
+            ServiceEffect::OpenPath { path, reveal } => {
+                // 試験 (ジョブを動かさない) では OS のアプリを出さない
+                let r = if !self.jobs_enabled {
+                    Ok(())
+                } else if reveal {
+                    evo_platform::filer::reveal_path(&path)
+                } else {
+                    evo_platform::filer::open_path(&path)
+                };
+                if let Err(e) = r {
+                    self.notify(Notice::error(
+                        Message::new("notice-tree-open-os-failed")
+                            .arg(
+                                "path",
+                                evo_core::sanitize::sanitize(&path.to_string_lossy()),
+                            )
                             .arg("reason", e.to_string()),
                     ));
                 }

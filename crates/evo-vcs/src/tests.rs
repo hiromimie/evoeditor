@@ -479,6 +479,30 @@ fn stage_all_clean_list_amend_and_show() {
 }
 
 #[test]
+fn stage_and_unstage_chosen_paths() {
+    let Some(r) = repo("paths") else { return };
+    // 最初のコミットの前: フォルダごとと一番上 (`.`)
+    write(&r.dir, "d/a.txt", "a\n");
+    write(&r.dir, "b.txt", "b\n");
+    r.g.stage_paths(&r.dir, &[r.dir.join("d")]).unwrap();
+    assert_eq!(r.g.status(&r.dir).unwrap().staged.len(), 1);
+    r.g.unstage_paths(&r.dir, std::slice::from_ref(&r.dir))
+        .unwrap();
+    assert!(r.g.status(&r.dir).unwrap().staged.is_empty());
+    std::fs::remove_dir_all(r.dir.join("d")).unwrap();
+    std::fs::remove_file(r.dir.join("b.txt")).unwrap();
+    let a = first_commit(&r);
+    // コミットの後: ファイルを選んでステージし、外す
+    write(&r.dir, "a.txt", "changed\n");
+    write(&r.dir, "c.txt", "c\n");
+    r.g.stage_paths(&r.dir, &[a.clone(), r.dir.join("c.txt")])
+        .unwrap();
+    assert_eq!(r.g.status(&r.dir).unwrap().staged.len(), 2);
+    r.g.unstage_paths(&r.dir, std::slice::from_ref(&a)).unwrap();
+    assert_eq!(r.g.status(&r.dir).unwrap().staged.len(), 1);
+}
+
+#[test]
 fn pull_fast_forward_and_diverged() {
     let Some(r) = repo("pull") else { return };
     let bare = r.dir.with_extension("pullbare");

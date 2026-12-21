@@ -33,7 +33,8 @@ pub use view::{
 /// GUI の試作で境界を確かめるまでは 0.x にし、その間は互換を壊す変更でも minor を上げる (ADR-0048)。
 /// 0.2: 区画とタブ、`Resize` の区画 (v0.2。ADR-0053)。
 /// 0.3: 状態表示の言語、ファイルツリー (v0.3。ADR-0054)。
-pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 5 };
+/// 0.6: ツリーのキーの案内、行の印、ツリーのマウス (v0.6.5。ADR-0084)。
+pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 6 };
 
 /// 契約の版番号。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

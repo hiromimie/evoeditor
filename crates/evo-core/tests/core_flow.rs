@@ -633,7 +633,7 @@ fn menu_and_help_are_generated_from_registry() {
     h.key(KeyCode::F(10), Modifiers::NONE);
     let shell = h.core.shell();
     let menu = shell.menu.expect("メニュー");
-    assert_eq!(menu.groups.len(), 6);
+    assert_eq!(menu.groups.len(), 7);
     let save = menu.groups[0]
         .items
         .iter()
@@ -706,6 +706,9 @@ fn key_prefix_and_portable_keys() {
     let menu = h.core.shell().menu.expect("メニュー");
     assert_eq!(menu.open, 0);
     h.key(KeyCode::Char('g'), Modifiers::NONE);
+    assert_eq!(h.core.shell().menu.unwrap().open, 5);
+    // 頭文字 T でツリーの見出しへ (v0.6.5)
+    h.key(KeyCode::Char('t'), Modifiers::NONE);
     assert_eq!(h.core.shell().menu.unwrap().open, 4);
     h.key(KeyCode::Esc, Modifiers::NONE);
     // 文字を入れて、Ctrl+K D で行を複製、Ctrl+K Z で折り返し
@@ -2715,4 +2718,577 @@ fn language_server_commands_say_why_not_attached() {
         h.core.shell().notice.map(|n| n.message.id).as_deref(),
         Some("notice-lsp-off-language")
     );
+}
+
+/// ツリーのファイラーとしての操作 (v0.6.5。05 §2.7.1、ADR-0084)。
+#[test]
+fn tree_filer_basics() {
+    use evo_core::jobs::{DirListing, FileOp, TreeEntry};
+    let entry = |name: &str, is_dir: bool| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: name.starts_with('.'),
+        size: None,
+        modified: None,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    let JobKind::ListDir { show_hidden, .. } = &list.kind else {
+        unreachable!()
+    };
+    assert!(*show_hidden);
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![entry("sub", true), entry("a.txt", false)],
+            more: 0,
+        })),
+    );
+    // 2行目 (a.txt) を選ぶ
+    h.cmd("tree.down");
+    // 複製は「a (2).txt」へのコピー
+    let out = h.cmd("tree.duplicate");
+    let j = job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Copy { .. }))).expect("複製");
+    let JobKind::FileOp(FileOp::Copy { from, to }) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(from, &root.join("a.txt"));
+    assert_eq!(to, &root.join("a (2).txt"));
+    // 文脈メニュー: ファイルの行の操作を決まった並びで出す
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('.'), Modifiers::NONE);
+    let p = h.core.shell().palette.expect("文脈メニュー");
+    let ids: Vec<&str> = p.items.iter().map(|i| i.command.as_str()).collect();
+    assert_eq!(ids[0], "tree.open");
+    assert!(ids.contains(&"tree.duplicate"), "{ids:?}");
+    assert!(ids.contains(&"tree.copy_path"), "{ids:?}");
+    h.cmd("palette.cancel");
+    // パスのコピー: 名前だけと、根からの相対
+    let out = h.cmd("tree.copy_name");
+    assert!(
+        out.iter().any(|e| matches!(
+            e,
+            CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t == "a.txt"
+        )),
+        "{out:?}"
+    );
+    // 隠しファイルを隠すと、読み直しのジョブに印が付く
+    let out = h.cmd("tree.toggle_hidden");
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読み直す");
+    let JobKind::ListDir { show_hidden, .. } = &list.kind else {
+        unreachable!()
+    };
+    assert!(!*show_hidden);
+    // 幅を広げる
+    let w0 = h.core.shell().tree.unwrap().width;
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::SHIFT);
+    assert_eq!(h.core.shell().tree.unwrap().width, w0 + 4);
+    assert_eq!(h.core.session_snapshot().tree_width, Some(w0 + 4));
+    // キーの案内を出す
+    assert!(!h.core.shell().tree.unwrap().hint.is_empty());
+    // Ctrl+N で新しいファイル。途中のフォルダも書ける
+    h.key(KeyCode::Char('n'), Modifiers::CTRL);
+    h.typ("x/y.txt");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let j = job_of(&out, |k| {
+        matches!(k, JobKind::FileOp(FileOp::CreateFile(_)))
+    })
+    .expect("作る");
+    let JobKind::FileOp(FileOp::CreateFile(p)) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(p, &root.join("x").join("y.txt"));
+    // `..` は断る
+    h.key(KeyCode::Char('n'), Modifiers::CTRL);
+    h.typ("../z.txt");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(job_of(&out, |k| matches!(k, JobKind::FileOp(_))).is_none());
+}
+
+/// 印と一括の操作、頭の文字で飛ぶ、同じ名前の選択、戻す、マウス (v0.6.5。05 §2.7.1)。
+#[test]
+fn tree_filer_marks_and_undo() {
+    use evo_core::jobs::{DirListing, FileOp, TreeEntry};
+    let entry = |name: &str, is_dir: bool| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size: None,
+        modified: None,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("dst", true),
+                entry("alpha.txt", false),
+                entry("beta.txt", false),
+                entry("bravo.txt", false),
+            ],
+            more: 0,
+        })),
+    );
+    // 頭の文字で飛ぶ: b → beta、続けて r → bravo
+    h.key(KeyCode::Char('b'), Modifiers::NONE);
+    h.key(KeyCode::Char('r'), Modifiers::NONE);
+    let sel = |h: &H| {
+        h.core
+            .shell()
+            .tree
+            .unwrap()
+            .rows
+            .iter()
+            .find(|r| r.selected)
+            .map(|r| r.name.clone())
+    };
+    assert_eq!(sel(&h).as_deref(), Some("bravo.txt"));
+    // 時間をおいて a → alpha
+    h.now += Duration::from_secs(2);
+    h.key(KeyCode::Char('a'), Modifiers::NONE);
+    assert_eq!(sel(&h).as_deref(), Some("alpha.txt"));
+    // Space で印を付けても行は動かない。下へ移ってもう一度で beta にも
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    assert_eq!(sel(&h).as_deref(), Some("alpha.txt"));
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    let marked: Vec<String> = h
+        .core
+        .shell()
+        .tree
+        .unwrap()
+        .rows
+        .iter()
+        .filter(|r| r.marked)
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(marked, ["alpha.txt", "beta.txt"]);
+    // まとめて削除は件数を出して確かめる
+    h.key(KeyCode::Delete, Modifiers::NONE);
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-tree-trash-many")
+    );
+    h.choose(1);
+    // 切り取って dst へ貼り付ける: 2つの移動
+    h.key(KeyCode::Char('x'), Modifiers::CTRL);
+    h.key(KeyCode::Home, Modifiers::NONE);
+    let out = h.key(KeyCode::Char('v'), Modifiers::CTRL);
+    let moves: Vec<JobRequest> = H::jobs(&out)
+        .into_iter()
+        .filter(|j| matches!(j.kind, JobKind::FileOp(FileOp::Move { .. })))
+        .collect();
+    assert_eq!(moves.len(), 2);
+    // 印は切り取りで消えている
+    assert!(h.core.shell().tree.unwrap().rows.iter().all(|r| !r.marked));
+    // 移動が終わったら戻せる
+    h.done(&moves[0], JobOutcome::FileOpDone(Ok(())));
+    let out = h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    let j = job_of(&out, |k| {
+        matches!(k, JobKind::FileOp(FileOp::Rename { .. }))
+    })
+    .expect("戻す");
+    let JobKind::FileOp(FileOp::Rename { from, to }) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(from, &root.join("dst").join("alpha.txt"));
+    assert_eq!(to, &root.join("alpha.txt"));
+    // 同じ名前があるとき: コピーで beta を同じフォルダへ貼ると「名前を変えて残す」
+    h.key(KeyCode::End, Modifiers::NONE);
+    h.key(KeyCode::Up, Modifiers::NONE);
+    h.key(KeyCode::Char('c'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('v'), Modifiers::CTRL);
+    let j = job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Copy { .. }))).expect("写す");
+    let JobKind::FileOp(FileOp::Copy { to, .. }) = &j.kind else {
+        unreachable!()
+    };
+    assert_eq!(to, &root.join("beta (2).txt"));
+    // dst を選んで、別の場所の beta.txt を貼ると、同じ名前は無いので尋ねない。
+    // 先のフォルダの中身が読めていて同じ名前があれば尋ねる
+    h.key(KeyCode::Home, Modifiers::NONE);
+    h.key(KeyCode::Right, Modifiers::NONE);
+    let dst = root.join("dst");
+    let all = h.effects.clone();
+    let list = job_of(
+        &all,
+        |k| matches!(k, JobKind::ListDir { path, .. } if *path == dst),
+    )
+    .expect("dst を読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![entry("beta.txt", false)],
+            more: 0,
+        })),
+    );
+    h.key(KeyCode::Char('v'), Modifiers::CTRL);
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-exists"));
+    let out = h.choose(1);
+    assert!(
+        job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Overwrite(_)))).is_some(),
+        "上書き"
+    );
+    // マウス: 右クリックで文脈メニュー
+    h.ui(Event::TreePointer {
+        kind: evo_ui::PointerKind::Press,
+        button: evo_ui::PointerButton::Right,
+        row: Some(0),
+        on_marker: false,
+    });
+    assert!(h.core.shell().palette.is_some());
+}
+
+#[test]
+fn tree_filer_git_bulk() {
+    use evo_core::jobs::{
+        DirListing, GitChange, GitChangeKind, GitCmd, GitHead, GitInfo, GitRepo, TreeEntry,
+    };
+    let entry = |name: &str| TreeEntry {
+        name: name.into(),
+        is_dir: false,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size: None,
+        modified: None,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    h.core.set_trust_list(vec![root.clone()]);
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    let probe = job_of(&out, |k| matches!(k, JobKind::GitProbe(_))).expect("`.git` を見る");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![entry("a.txt"), entry("b.txt"), entry("c.txt")],
+            more: 0,
+        })),
+    );
+    let out = h.done(&probe, JobOutcome::GitProbe(true));
+    let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("探す");
+    let out = h.done(
+        &disc,
+        JobOutcome::GitRepo(Ok(Some(GitRepo {
+            workdir: root.clone(),
+            git_dir: root.join(".git"),
+        }))),
+    );
+    let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態");
+    h.done(
+        &st,
+        JobOutcome::GitStatus(Ok(GitInfo {
+            head: GitHead::Branch("main".into()),
+            ahead_behind: None,
+            staged: vec![],
+            unstaged: vec![
+                GitChange {
+                    path: root.join("a.txt"),
+                    kind: GitChangeKind::Modified,
+                },
+                GitChange {
+                    path: root.join("b.txt"),
+                    kind: GitChangeKind::Untracked,
+                },
+            ],
+            operation: None,
+            conflict_deleted: vec![],
+            submodules: vec![],
+        })),
+    );
+    // a と b に印を付けてまとめてステージ
+    h.cmd("tree.mark");
+    h.cmd("tree.down");
+    h.cmd("tree.mark");
+    let out = h.cmd("tree.git_stage");
+    let run = job_of(&out, |k| matches!(k, JobKind::GitRun { .. })).expect("ステージ");
+    let JobKind::GitRun { cmd, .. } = &run.kind else {
+        unreachable!()
+    };
+    assert_eq!(
+        **cmd,
+        GitCmd::StagePaths(vec![root.join("a.txt"), root.join("b.txt")])
+    );
+    // 捨てるのは確かめてから。未追跡はごみ箱へ
+    h.cmd("tree.git_discard");
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-tree-git-discard")
+    );
+    let out = h.choose(0);
+    let JobKind::GitRun { cmd, .. } = &job_of(&out, |k| matches!(k, JobKind::GitRun { .. }))
+        .expect("捨てる")
+        .kind
+    else {
+        unreachable!()
+    };
+    let GitCmd::Discard {
+        paths, untracked, ..
+    } = &**cmd
+    else {
+        panic!("{cmd:?}")
+    };
+    assert_eq!(paths, &vec![root.join("a.txt")]);
+    assert_eq!(untracked, &vec![root.join("b.txt")]);
+}
+
+#[test]
+fn tree_filer_info_sort_history_places() {
+    use evo_core::jobs::{DirListing, FileInfo, TreeEntry};
+    let entry = |name: &str, is_dir: bool, size: Option<u64>| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size,
+        modified: size,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let sub = root.join("sub");
+    h.core.set_places(vec![sub.clone()], vec![]);
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("sub", true, None),
+                entry("a.txt", false, None),
+                entry("b.txt", false, None),
+            ],
+            more: 0,
+        })),
+    );
+    let names = |h: &H| -> Vec<String> {
+        h.core
+            .shell()
+            .tree
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.name.clone())
+            .collect()
+    };
+    // 画面がなければ OS 連携は断る (わけを知らせる)
+    h.cmd("tree.down");
+    h.cmd("tree.reveal_in_os");
+    assert!(
+        !h.effects
+            .iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::OpenPath { .. })))
+    );
+    h.core.set_desktop(true);
+    h.effects.clear();
+    h.cmd("tree.reveal_in_os");
+    assert!(h.effects.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenPath { reveal: true, .. })
+    )));
+    // 大きさで並べるときは、大きさを読み直す
+    let out = h.cmd("tree.sort_size");
+    let list = job_of(&out, |k| {
+        matches!(
+            k,
+            JobKind::ListDir {
+                with_meta: true,
+                ..
+            }
+        )
+    })
+    .expect("大きさも読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("sub", true, None),
+                entry("a.txt", false, Some(30)),
+                entry("b.txt", false, Some(10)),
+            ],
+            more: 0,
+        })),
+    );
+    assert_eq!(names(&h), ["sub", "b.txt", "a.txt"]);
+    h.cmd("tree.sort_reverse");
+    assert_eq!(names(&h), ["sub", "a.txt", "b.txt"]);
+    // 情報: ファイルはそのまま枠に出す
+    h.cmd("tree.home");
+    h.cmd("tree.down");
+    let out = h.cmd("tree.info");
+    let job = job_of(&out, |k| matches!(k, JobKind::FileInfo(_))).expect("情報");
+    h.done(
+        &job,
+        JobOutcome::FileInfo(Ok(Box::new(FileInfo {
+            size: 1234,
+            text: Some(("UTF-8".into(), "CRLF".into())),
+            ..Default::default()
+        }))),
+    );
+    let c = h.core.shell().confirm.expect("情報の枠");
+    assert_eq!(c.message.id, "confirm-tree-info");
+    assert!(
+        c.details.iter().any(|d| d.contains("1,234")),
+        "{:?}",
+        c.details
+    );
+    assert!(c.details.iter().any(|d| d.contains("UTF-8  CRLF")));
+    h.choose(0);
+    // フォルダは数えている間「やめる」を出し、Esc でやめる
+    h.cmd("tree.home");
+    let out = h.cmd("tree.info");
+    assert!(job_of(&out, |k| matches!(k, JobKind::FileInfo(_))).is_some());
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-tree-info-counting")
+    );
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert_eq!(h.confirm_message(), None);
+    // 根を変えて戻る・進む
+    h.cmd("tree.set_root");
+    assert_eq!(h.core.shell().tree.unwrap().root, "sub");
+    h.cmd("tree.back");
+    assert_eq!(
+        h.core.shell().tree.unwrap().root,
+        root.file_name().unwrap().to_string_lossy()
+    );
+    h.cmd("tree.forward");
+    assert_eq!(h.core.shell().tree.unwrap().root, "sub");
+    // よく使うフォルダはドライブの一覧の下に出る
+    h.cmd("tree.bookmarks");
+    let out = h.effects.clone();
+    let vols = job_of(&out, |k| matches!(k, JobKind::Volumes)).expect("ドライブ");
+    h.done(&vols, JobOutcome::Volumes(vec![]));
+    let rows = h.core.shell().tree.unwrap().rows;
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.kind, evo_ui::TreeRowKind::Place { recent: false })),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.kind, evo_ui::TreeRowKind::Place { recent: true }))
+    );
+}
+
+#[test]
+fn tree_filer_compare_files_and_folders() {
+    use evo_core::jobs::{DiffSource, DirListing, FolderComparison, FolderDiff, TreeEntry};
+    let entry = |name: &str, is_dir: bool| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size: None,
+        modified: None,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("d1", true),
+                entry("d2", true),
+                entry("a.txt", false),
+                entry("b.txt", false),
+            ],
+            more: 0,
+        })),
+    );
+    // 印が1つでは比べない
+    h.cmd("tree.mark");
+    h.cmd("tree.compare");
+    assert!(h.effects.iter().all(|e| !matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::Job(j)) if matches!(j.kind, JobKind::CompareFolders { .. })
+    )));
+    // フォルダ2つ: 一覧のタブで比べる
+    h.cmd("tree.down");
+    h.cmd("tree.mark");
+    let out = h.cmd("tree.compare");
+    let job = job_of(&out, |k| matches!(k, JobKind::CompareFolders { .. })).expect("比べる");
+    let JobKind::CompareFolders { left, right, .. } = &job.kind else {
+        unreachable!()
+    };
+    assert_eq!((left, right), (&root.join("d1"), &root.join("d2")));
+    h.done(
+        &job,
+        JobOutcome::FoldersCompared(Ok(Box::new(FolderComparison {
+            items: vec![
+                ("x.txt".into(), FolderDiff::Differ),
+                ("y.txt".into(), FolderDiff::Same),
+                ("z.txt".into(), FolderDiff::LeftOnly),
+            ],
+            stopped: false,
+        }))),
+    );
+    let text = h.text();
+    assert!(text.contains("x.txt") && text.contains("z.txt"), "{text}");
+    assert!(!text.contains("y.txt"), "同じものは既定で隠す: {text}");
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
+    assert!(h.text().contains("y.txt"));
+    // Enter: 違うものは右を開いて、読めたら左と比べる
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("右を開く");
+    let JobKind::Load(r) = &load.kind else {
+        unreachable!()
+    };
+    assert_eq!(r.path, root.join("d2").join("x.txt"));
+    let out = h.done(&load, loaded("new\n"));
+    let diff = job_of(&out, |k| matches!(k, JobKind::Diff { .. })).expect("比べる");
+    let JobKind::Diff { other, .. } = &diff.kind else {
+        unreachable!()
+    };
+    assert!(
+        matches!(other, DiffSource::File(p) if *p == root.join("d1").join("x.txt")),
+        "{other:?}"
+    );
+    // ファイル2つ: 印を付け直して比べる
+    h.cmd("tree.toggle");
+    h.cmd("tree.unmark_all");
+    h.cmd("tree.end");
+    h.cmd("tree.mark");
+    h.cmd("tree.up");
+    h.cmd("tree.mark");
+    let out = h.cmd("tree.compare");
+    let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("右を開く");
+    let JobKind::Load(r) = &load.kind else {
+        unreachable!()
+    };
+    // 見えている順の上が左 (古い側)、下が右
+    assert_eq!(r.path, root.join("b.txt"));
 }

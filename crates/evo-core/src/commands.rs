@@ -52,6 +52,8 @@ pub enum Context {
     Remotes,
     /// 対話の rebase の予定の文書 (`editor` の中の文脈。v0.6.3)
     RebaseTodo,
+    /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.5)
+    FolderCompare,
 }
 
 impl Context {
@@ -78,6 +80,7 @@ impl Context {
             "tags" => Some(Context::Tags),
             "remotes" => Some(Context::Remotes),
             "rebase_todo" => Some(Context::RebaseTodo),
+            "folder_compare" => Some(Context::FolderCompare),
             _ => None,
         }
     }
@@ -105,6 +108,7 @@ impl Context {
             Context::Tags => "tags",
             Context::Remotes => "remotes",
             Context::RebaseTodo => "rebase_todo",
+            Context::FolderCompare => "folder_compare",
         }
     }
 }
@@ -122,17 +126,20 @@ pub enum MenuGroupId {
     View,
     /// Git (v0.6。ADR-0075)
     Git,
+    /// ツリー (v0.6.5。ADR-0084)
+    Tree,
     /// ヘルプ
     Help,
 }
 
 impl MenuGroupId {
     /// 並び順。
-    pub const ALL: [MenuGroupId; 6] = [
+    pub const ALL: [MenuGroupId; 7] = [
         MenuGroupId::File,
         MenuGroupId::Edit,
         MenuGroupId::Search,
         MenuGroupId::View,
+        MenuGroupId::Tree,
         MenuGroupId::Git,
         MenuGroupId::Help,
     ];
@@ -145,6 +152,7 @@ impl MenuGroupId {
             MenuGroupId::Search => "menu-search",
             MenuGroupId::View => "menu-view",
             MenuGroupId::Git => "menu-git",
+            MenuGroupId::Tree => "menu-tree",
             MenuGroupId::Help => "menu-help",
         }
     }
@@ -177,6 +185,8 @@ impl Conditions {
     pub const HAS_REPO: Self = Self(1 << 8);
     /// Git の進行中の操作 (マージ、rebase など) がある (v0.6.0。ADR-0077)
     pub const GIT_OPERATION: Self = Self(1 << 9);
+    /// 画面のある環境 (OS のファイラーやアプリを出せる。v0.6.5)
+    pub const DESKTOP: Self = Self(1 << 10);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -287,6 +297,55 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.paste", Conditions::HAS_TREE),
     ("tree.move", Conditions::HAS_TREE),
     ("tree.drives", Conditions::HAS_TREE),
+    ("tree.context_menu", Conditions::HAS_TREE),
+    ("tree.duplicate", Conditions::HAS_TREE),
+    ("tree.copy_path", Conditions::HAS_TREE),
+    ("tree.copy_path_full", Conditions::HAS_TREE),
+    ("tree.copy_path_relative", Conditions::HAS_TREE),
+    ("tree.copy_name", Conditions::HAS_TREE),
+    ("tree.collapse_all", Conditions::HAS_TREE),
+    ("tree.wider", Conditions::HAS_TREE),
+    ("tree.narrower", Conditions::HAS_TREE),
+    ("tree.mark", Conditions::HAS_TREE),
+    ("tree.mark_up", Conditions::HAS_TREE),
+    ("tree.mark_down", Conditions::HAS_TREE),
+    ("tree.mark_all", Conditions::HAS_TREE),
+    ("tree.unmark_all", Conditions::HAS_TREE),
+    ("tree.peek", Conditions::HAS_TREE),
+    ("tree.undo", Conditions::HAS_TREE),
+    (
+        "tree.reveal_in_os",
+        Conditions::HAS_TREE.and(Conditions::DESKTOP),
+    ),
+    (
+        "tree.open_with_default",
+        Conditions::HAS_TREE.and(Conditions::DESKTOP),
+    ),
+    ("tree.info", Conditions::HAS_TREE),
+    ("tree.compare", Conditions::HAS_TREE),
+    ("tree.sort", Conditions::HAS_TREE),
+    ("tree.sort_name", Conditions::HAS_TREE),
+    ("tree.sort_kind", Conditions::HAS_TREE),
+    ("tree.sort_modified", Conditions::HAS_TREE),
+    ("tree.sort_size", Conditions::HAS_TREE),
+    ("tree.sort_reverse", Conditions::HAS_TREE),
+    ("tree.back", Conditions::HAS_TREE),
+    ("tree.forward", Conditions::HAS_TREE),
+    ("tree.bookmarks", Conditions::HAS_TREE),
+    ("tree.add_bookmark", Conditions::HAS_TREE),
+    ("tree.remove_bookmark", Conditions::HAS_TREE),
+    (
+        "tree.git_stage",
+        Conditions::HAS_TREE.and(Conditions::HAS_REPO),
+    ),
+    (
+        "tree.git_unstage",
+        Conditions::HAS_TREE.and(Conditions::HAS_REPO),
+    ),
+    (
+        "tree.git_discard",
+        Conditions::HAS_TREE.and(Conditions::HAS_REPO),
+    ),
     ("search.in_project", Conditions::HAS_TREE),
     ("workspace.trust", Conditions::HAS_TREE),
     ("workspace.untrust", Conditions::HAS_TREE),
@@ -437,7 +496,9 @@ const LANGUAGE_ARGS: &str =
     r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
-use MenuGroupId::{Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, View as MV};
+use MenuGroupId::{
+    Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, Tree as MT, View as MV,
+};
 
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
 const BUILTINS: &[Builtin] = &[
@@ -672,20 +733,65 @@ const BUILTINS: &[Builtin] = &[
     ("github.sign_in", Some(MF), None, true),
     ("github.sign_out", Some(MF), None, true),
     ("github.status", None, None, true),
-    ("tree.toggle", Some(MV), None, true),
-    ("tree.reveal_active", Some(MV), None, true),
-    ("tree.refresh", Some(MV), None, true),
-    ("tree.parent", Some(MV), None, true),
-    ("tree.set_root", Some(MV), None, true),
-    ("tree.new_file", Some(MF), None, true),
-    ("tree.new_folder", Some(MF), None, true),
-    ("tree.rename", Some(MF), None, true),
-    ("tree.delete", Some(MF), None, true),
-    ("tree.cut", Some(MF), None, true),
-    ("tree.copy", Some(MF), None, true),
-    ("tree.paste", Some(MF), None, true),
-    ("tree.move", Some(MF), Some(PATH_ARGS), true),
-    ("tree.drives", Some(MV), None, true),
+    // ツリー (メニューの並びは TREE_MENU。v0.6.5 で見出し「ツリー」へ移した。ADR-0084)
+    ("tree.toggle", Some(MT), None, true),
+    ("tree.reveal_active", Some(MT), None, true),
+    ("tree.refresh", Some(MT), None, true),
+    ("tree.parent", Some(MT), None, true),
+    ("tree.set_root", Some(MT), None, true),
+    ("tree.new_file", Some(MT), None, true),
+    ("tree.new_folder", Some(MT), None, true),
+    ("tree.rename", Some(MT), None, true),
+    ("tree.delete", Some(MT), None, true),
+    ("tree.cut", Some(MT), None, true),
+    ("tree.copy", Some(MT), None, true),
+    ("tree.paste", Some(MT), None, true),
+    ("tree.move", Some(MT), Some(PATH_ARGS), true),
+    ("tree.drives", Some(MT), None, true),
+    ("tree.context_menu", None, None, true),
+    ("tree.duplicate", Some(MT), None, true),
+    ("tree.copy_path", Some(MT), None, true),
+    ("tree.copy_path_full", None, None, true),
+    ("tree.copy_path_relative", None, None, true),
+    ("tree.copy_name", None, None, true),
+    ("tree.toggle_ignored", Some(MT), None, true),
+    ("tree.toggle_hidden", Some(MT), None, true),
+    ("tree.collapse_all", Some(MT), None, true),
+    ("tree.wider", None, None, true),
+    ("tree.narrower", None, None, true),
+    ("tree.more", Some(MT), None, true),
+    // v0.6.5 (05 §2.7.1)
+    ("tree.mark", Some(MT), None, true),
+    ("tree.mark_up", None, None, true),
+    ("tree.mark_down", None, None, true),
+    ("tree.mark_all", Some(MT), None, true),
+    ("tree.unmark_all", Some(MT), None, true),
+    ("tree.peek", None, None, true),
+    ("tree.undo", Some(MT), None, true),
+    // v0.6.5 (05 §2.7.1)
+    ("tree.reveal_in_os", Some(MT), None, true),
+    ("tree.open_with_default", Some(MT), None, true),
+    ("tree.info", Some(MT), None, true),
+    ("tree.sort", Some(MT), None, true),
+    ("tree.sort_name", None, None, true),
+    ("tree.sort_kind", None, None, true),
+    ("tree.sort_modified", None, None, true),
+    ("tree.sort_size", None, None, true),
+    ("tree.sort_reverse", None, None, true),
+    ("tree.back", Some(MT), None, true),
+    ("tree.forward", Some(MT), None, true),
+    ("tree.bookmarks", Some(MT), None, true),
+    ("tree.add_bookmark", Some(MT), None, true),
+    ("tree.remove_bookmark", Some(MT), None, true),
+    // v0.6.5 (05 §2.7.1)
+    ("tree.compare", Some(MT), None, true),
+    ("tree.compare_open", None, None, false),
+    ("tree.compare_toggle_same", None, None, false),
+    ("tree.compare_refresh", None, None, false),
+    ("tree.compare_stop", None, None, false),
+    ("tree.git_stage", Some(MT), None, true),
+    ("tree.git_unstage", Some(MT), None, true),
+    ("tree.git_discard", Some(MT), None, true),
     ("tree.open", None, None, false),
     ("tree.expand", None, None, false),
     ("tree.collapse", None, None, false),
@@ -712,6 +818,7 @@ const BUILTINS: &[Builtin] = &[
     ("menu.open_search", None, None, true),
     ("menu.open_view", None, None, true),
     ("menu.open_git", None, None, true),
+    ("menu.open_tree", None, None, true),
     ("menu.open_help", None, None, true),
     // カーソルと選択
     ("cursor.left", None, None, true),
@@ -768,6 +875,54 @@ const BUILTINS: &[Builtin] = &[
 ];
 
 /// メニューで、上に区切り線を引く項目 (v0.6.0。ADR-0077)。
+/// メニュー「ツリー」の並び (05 §7.1.1。ADR-0084)。ほかの見出しにある項目も置ける。
+pub(crate) const TREE_MENU: &[&str] = &[
+    "tree.toggle",
+    "tree.reveal_active",
+    "tree.new_file",
+    "tree.new_folder",
+    "tree.rename",
+    "tree.delete",
+    "tree.cut",
+    "tree.copy",
+    "tree.paste",
+    "tree.move",
+    "tree.duplicate",
+    "tree.copy_path",
+    "tree.mark",
+    "tree.mark_all",
+    "tree.unmark_all",
+    "tree.undo",
+    "tree.reveal_in_os",
+    "tree.open_with_default",
+    "tree.info",
+    "tree.compare",
+    "file.open_folder",
+    "tree.parent",
+    "tree.set_root",
+    "tree.drives",
+    "tree.bookmarks",
+    "tree.add_bookmark",
+    "tree.back",
+    "tree.forward",
+    "tree.sort",
+    "tree.toggle_ignored",
+    "tree.toggle_hidden",
+    "tree.collapse_all",
+    "tree.refresh",
+    "tree.more",
+];
+
+/// メニュー「ツリー」で、前に区切り線を引く項目。
+pub(crate) const TREE_SEPARATORS: &[&str] = &[
+    "tree.new_file",
+    "tree.mark",
+    "tree.reveal_in_os",
+    "file.open_folder",
+    "tree.toggle_ignored",
+    "tree.more",
+];
+
 pub(crate) const MENU_SEPARATORS: &[&str] = &[
     "git.fetch",
     "git.log",
@@ -1082,6 +1237,36 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+k up", "tree.parent"),
     (Context::Tree, "ctrl+k down", "tree.set_root"),
     (Context::Tree, "ctrl+k t", "tree.toggle"),
+    // ファイラーとしての操作 (v0.6.5。05 §2.7.1、ADR-0084)
+    (Context::Tree, "ctrl+k .", "tree.context_menu"),
+    (Context::Tree, "shift+f10", "tree.context_menu"),
+    (Context::Tree, "ctrl+n", "tree.new_file"),
+    (Context::Tree, "ctrl+k n", "tree.new_folder"),
+    (Context::Tree, "ctrl+k d", "tree.duplicate"),
+    (Context::Tree, "ctrl+k c", "tree.copy_path"),
+    (Context::Tree, "ctrl+k e", "tree.reveal_in_os"),
+    (Context::Tree, "ctrl+k o", "tree.open_with_default"),
+    (Context::Tree, "ctrl+k i", "tree.info"),
+    (Context::Tree, "ctrl+k [", "tree.back"),
+    (Context::Tree, "ctrl+k ]", "tree.forward"),
+    (Context::Tree, "ctrl+k j", "tree.bookmarks"),
+    (Context::Tree, "ctrl+k =", "tree.compare"),
+    (Context::FolderCompare, "enter", "tree.compare_open"),
+    (Context::FolderCompare, "h", "tree.compare_toggle_same"),
+    (Context::FolderCompare, "r", "tree.compare_refresh"),
+    (Context::FolderCompare, "f5", "tree.compare_refresh"),
+    (Context::FolderCompare, "esc", "tree.compare_stop"),
+    (Context::Tree, "f5", "tree.refresh"),
+    (Context::Tree, "ctrl+k r", "tree.refresh"),
+    (Context::Tree, "ctrl+k left", "tree.collapse_all"),
+    (Context::Tree, "ctrl+k shift+right", "tree.wider"),
+    (Context::Tree, "ctrl+k shift+left", "tree.narrower"),
+    // v0.6.5
+    (Context::Tree, "space", "tree.mark"),
+    (Context::Tree, "shift+up", "tree.mark_up"),
+    (Context::Tree, "shift+down", "tree.mark_down"),
+    (Context::Tree, "ctrl+a", "tree.mark_all"),
+    (Context::Tree, "ctrl+z", "tree.undo"),
     (Context::Menu, "ctrl+k m", "menu.close"),
     (Context::Menu, "ctrl+k h", "help.show"),
     // メニューを開いた後は、見出しの頭文字で見出しへ移る (ADR-0078)
@@ -1090,6 +1275,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Menu, "s", "menu.open_search"),
     (Context::Menu, "v", "menu.open_view"),
     (Context::Menu, "g", "menu.open_git"),
+    (Context::Menu, "t", "menu.open_tree"),
     (Context::Menu, "h", "menu.open_help"),
 ];
 

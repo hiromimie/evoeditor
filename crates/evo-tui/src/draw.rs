@@ -164,7 +164,9 @@ pub fn layout(
     let left = match &shell.tree {
         Some(t) if width > 4 => {
             let tw = (t.width.min(u32::from(u16::MAX)) as u16).clamp(1, width / 2);
-            lay.tree = Some((tw, editor_rows.saturating_sub(1).max(1)));
+            // 見出しの1行と、キーの案内の1行 (案内があるとき。v0.6.5)
+            let hint = u16::from(!t.hint.is_empty() && editor_rows > 3);
+            lay.tree = Some((tw, editor_rows.saturating_sub(1 + hint).max(1)));
             lay.separators.push((tw, 0, editor_rows));
             tw + 1
         }
@@ -792,14 +794,30 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
 }
 
 /// ファイルツリーを左の `width` 列に描く (05 §2.7)。1行目は根の名前。
+/// フォーカスがあるときは、見出しを帯にし、地の色と選んでいる行の色も変える (05 §2.7.1)。
 fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows: u16) {
-    let base = ui(scr, "ui.tree", Style::default());
+    let ground = if t.focused {
+        "ui.tree.focused"
+    } else {
+        "ui.tree"
+    };
+    let base = ui(scr, ground, Style::default());
     for y in 0..=rows {
         scr.fill(y, 0, width, base);
     }
-    let head = Style {
-        underline: t.focused,
-        ..ui(scr, "ui.tree.title", Style { bold: true, ..base })
+    let head = if t.focused {
+        let st = ui(
+            scr,
+            "ui.tree.title.focused",
+            Style {
+                bold: true,
+                ..Style::reversed()
+            },
+        );
+        scr.fill(0, 0, width, st);
+        st
+    } else {
+        ui(scr, "ui.tree.title", Style { bold: true, ..base })
     };
     let title = if t.drives {
         tr.id("tui-tree-drives")
@@ -807,6 +825,18 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
         t.root.clone()
     };
     scr.put_str(0, 0, &format!(" {title}"), head, width);
+    // 区画の一番下にキーの案内 (05 §2.7.1。ADR-0084)
+    if !t.hint.is_empty() {
+        let mut st = Style {
+            fg: Color::Gray,
+            ..base
+        };
+        if let Some(ts) = scr.theme().lookup("ui.hint") {
+            ts.apply(&mut st);
+        }
+        scr.fill(rows + 1, 0, width, st);
+        scr.put_str(0, rows + 1, &format!(" {}", t.hint), st, width);
+    }
     for (i, r) in t.rows.iter().enumerate() {
         let y = 1 + i as u16;
         let indent = " ".repeat((r.depth as usize * 2 + 1).min(usize::from(width)));
@@ -859,6 +889,14 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
                 };
                 (format!("{indent}{}{label} ({kind})", r.name), *empty)
             }
+            TreeRowKind::Place { recent } => {
+                let kind = tr.id(if *recent {
+                    "tui-place-recent"
+                } else {
+                    "tui-place-bookmark"
+                });
+                (format!("{indent}{} ({kind})", r.name), false)
+            }
             TreeRowKind::Loading => (format!("{indent}{}", tr.id("tui-tree-loading")), true),
             TreeRowKind::More(n) => (
                 format!(
@@ -879,10 +917,14 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
         let mut st = if r.selected && t.focused {
             ui(scr, "ui.tree.selected", Style::reversed())
         } else if r.selected {
-            Style {
-                underline: true,
-                ..base
-            }
+            ui(
+                scr,
+                "ui.tree.selected.inactive",
+                Style {
+                    underline: true,
+                    ..base
+                },
+            )
         } else if dim {
             ui(
                 scr,
@@ -913,6 +955,19 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
                 ts.apply(&mut st);
             }
         }
+        // 印を付けた行: 行の頭に `*` と色 (v0.6.5。スタイル `tree.marked`)
+        let text = if r.marked {
+            if !(r.selected && t.focused) {
+                st.fg = Color::Yellow;
+                if let Some(ts) = scr.theme().lookup("tree.marked") {
+                    ts.apply(&mut st);
+                }
+            }
+            st.bold = true;
+            format!("*{}", text.strip_prefix(' ').unwrap_or(&text))
+        } else {
+            text
+        };
         if r.selected {
             scr.fill(y, 0, width, st);
         }
@@ -1258,8 +1313,16 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     scr.fill(0, 0, w, bar);
     let mut x = 1;
     let mut open_x = 1;
-    for (i, g) in m.groups.iter().enumerate() {
-        let text = format!(" {} ", tr.tr(&g.label));
+    // 狭い画面では、見出しの間を詰める (見出しが7つになった。v0.6.5)
+    let labels: Vec<String> = m.groups.iter().map(|g| tr.tr(&g.label)).collect();
+    let full: u16 = labels.iter().map(|l| scr.text_width(l) + 2).sum();
+    let tight = full + 1 > w;
+    for (i, label) in labels.iter().enumerate() {
+        let text = if tight {
+            format!("{label} ")
+        } else {
+            format!(" {label} ")
+        };
         let st = if i == m.open {
             open_x = x;
             open

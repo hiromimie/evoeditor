@@ -215,6 +215,8 @@ pub struct TreeModel {
     pub width: u32,
     /// ドライブの一覧を出している (`root` は空)
     pub drives: bool,
+    /// 区画の一番下に出すキーの案内 (訳した後の文字列。空なら出さない。v0.6.5。ADR-0084)
+    pub hint: String,
 }
 
 /// ツリーの1行。
@@ -231,6 +233,8 @@ pub struct TreeRow {
     pub selected: bool,
     /// Git の状態の印 (v0.4。05 §2.8)
     pub git: Option<GitMark>,
+    /// 印を付けている (v0.6.5。05 §2.7.1)
+    pub marked: bool,
 }
 
 /// ツリーの行の Git の状態の印 (05 §2.8)。
@@ -304,6 +308,11 @@ pub enum TreeRowKind {
         label: Option<String>,
         /// 中身がない (空の CD など。薄く出す)
         empty: bool,
+    },
+    /// よく使うフォルダか最近のフォルダ (ドライブの一覧の下。v0.6.5)。名前はフルパス
+    Place {
+        /// 最近根にしたフォルダ (偽なら登録したもの)
+        recent: bool,
     },
     /// 読み込み中
     Loading,

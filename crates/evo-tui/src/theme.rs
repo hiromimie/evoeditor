@@ -260,9 +260,22 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("ui.popup.code", Some(0xb7a6d6), Some(0x2d2838), 0),
     ("ui.tree", Some(0xbdb7c9), Some(0x1d1a25), 0),
     ("ui.tree.title", Some(0xb7a6d6), None, BOLD),
-    ("ui.tree.selected", Some(0xebe7f1), Some(0x3a3150), 0),
+    (
+        "ui.tree.title.focused",
+        Some(0xf0edf5),
+        Some(0x6a579e),
+        BOLD,
+    ),
+    ("ui.tree.focused", None, Some(0x2a2440), 0),
+    ("ui.tree.selected", Some(0xf0edf5), Some(0x54467a), 0),
+    (
+        "ui.tree.selected.inactive",
+        Some(0xcdc8d6),
+        Some(0x2d2838),
+        0,
+    ),
     ("ui.tree.dim", Some(0x756f84), None, 0),
-    ("ui.hint", Some(0x8a849a), None, 0),
+    ("ui.hint", Some(0x958fa3), None, 0),
     ("ui.key", Some(0xa99bd0), None, 0),
     ("ui.field", None, Some(0x2a2633), 0),
     ("ui.choice.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
@@ -526,6 +539,22 @@ mod tests {
             };
             let c = contrast(fg, bg);
             assert!(c >= min, "{name}: 対比 {c:.2} < {min}");
+        }
+        // フォーカスのあるツリーの地の上 (名前、Git の印、薄い行)
+        let on = t.styles["ui.tree.focused"].bg.unwrap();
+        for (name, st) in &t.styles {
+            let min = match name.as_str() {
+                "ui.tree.dim" => 3.0,
+                "ui.tree" | "ui.hint" | "tree.marked" => 4.5,
+                n if n.starts_with("tree.git.") => 4.5,
+                _ => continue,
+            };
+            let Some(fg) = st.fg else { continue };
+            let c = contrast(fg, on);
+            assert!(
+                c >= min,
+                "{name}: フォーカスのあるツリーで対比 {c:.2} < {min}"
+            );
         }
         // 選択の上の本文
         let sel = t.styles["selection"].bg.unwrap();

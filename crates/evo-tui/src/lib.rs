@@ -179,6 +179,16 @@ impl Frontend {
                 if row >= self.layout.editor_rows || shell.menu.is_some() || shell.help.is_some() {
                     return Vec::new();
                 }
+                // ツリーの上のホイール (v0.6.5)
+                if let Some((tw, _)) = self.layout.tree
+                    && col < tw
+                {
+                    return if lines != 0 {
+                        vec![Event::TreeScroll { lines }]
+                    } else {
+                        Vec::new()
+                    };
+                }
                 // ポインタの下の区画を動かす。境目やタブの行なら前に出ている区画
                 let view = self
                     .layout
@@ -259,6 +269,27 @@ impl Frontend {
             MouseButton::Middle => PointerButton::Middle,
             MouseButton::Right => PointerButton::Right,
         };
+        // ツリーの上: 押したときだけ渡す (引いて動かす操作は入れない。v0.6.5)
+        if let (Some((tw, rows)), Some(t)) = (self.layout.tree, &shell.tree)
+            && col < tw
+            && row < self.layout.editor_rows
+            && self.dragging.is_none()
+        {
+            if kind != PointerKind::Press {
+                return Vec::new();
+            }
+            let index = (row >= 1 && row <= rows).then(|| u32::from(row - 1));
+            let on_marker = index.and_then(|i| t.rows.get(i as usize)).is_some_and(|r| {
+                let x = (r.depth * 2 + 1) as u16;
+                matches!(r.kind, evo_ui::TreeRowKind::Folder { .. }) && (col == x || col + 1 == x)
+            });
+            return vec![Event::TreePointer {
+                kind,
+                button,
+                row: index,
+                on_marker,
+            }];
+        }
         // 押したときは下の区画、引いている間と離したときは押した区画
         let index = match kind {
             PointerKind::Press => {

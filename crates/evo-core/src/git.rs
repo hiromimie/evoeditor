@@ -720,7 +720,7 @@ impl Core {
 }
 
 /// 変更の種類の1文字 (git status の短い形と同じ)。
-fn kind_letter(k: GitChangeKind) -> char {
+pub(crate) fn kind_letter(k: GitChangeKind) -> char {
     match k {
         GitChangeKind::Added => 'A',
         GitChangeKind::Modified => 'M',

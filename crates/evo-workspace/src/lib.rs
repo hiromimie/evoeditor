@@ -2,7 +2,6 @@
 //!
 //! evo-platform の `FileSystem` の trait だけを使う (02 §4.1)。evo-app がジョブのスレッドで呼ぶ。
 
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use ignore::Match;
@@ -191,6 +190,111 @@ pub fn walk_files(
     true
 }
 
+/// フォルダ同士を比べる (v0.6.5。05 §2.7.1)。ファイルだけを比べ、空のフォルダは出さない。
+/// 大きさが違えば「違う」、大きさと変えた日時が同じなら「同じ」、大きさが同じで日時が違えば
+/// 中身のハッシュ (xxh3) で確かめる。`stop` が真を返したらやめる (`Err`)。
+/// 両方の件数の和が `limit` を超えたら、そこまでで止める。
+pub fn compare_folders(
+    fs: &dyn FileSystem,
+    left: &Path,
+    right: &Path,
+    exclude: &[String],
+    rules: Option<(IgnoreRules, IgnoreRules)>,
+    limit: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<evo_core::jobs::FolderComparison, String> {
+    use evo_core::jobs::{FolderComparison, FolderDiff};
+    use std::collections::BTreeMap;
+    let (rl, rr) = match rules {
+        Some((a, b)) => (Some(a), Some(b)),
+        None => (None, None),
+    };
+    let mut stopped = false;
+    let mut collect = |root: &Path, rules: Option<IgnoreRules>, out: &mut Vec<PathBuf>| {
+        walk_files(fs, root, exclude, rules, &mut |p| {
+            if stop() {
+                return false;
+            }
+            if out.len() >= limit {
+                stopped = true;
+                return false;
+            }
+            if let Ok(rel) = p.strip_prefix(root) {
+                out.push(rel.to_path_buf());
+            }
+            true
+        });
+    };
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    collect(left, rl, &mut a);
+    collect(right, rr, &mut b);
+    if stop() {
+        return Err("cancelled".into());
+    }
+    // 比べるときは大文字と小文字を OS に合わせる (paths の比べ方)
+    let mut map: BTreeMap<PathBuf, (Option<PathBuf>, Option<PathBuf>)> = BTreeMap::new();
+    for r in a {
+        let k = evo_core::paths::key(&r);
+        map.entry(k).or_default().0 = Some(r);
+    }
+    for r in b {
+        let k = evo_core::paths::key(&r);
+        map.entry(k).or_default().1 = Some(r);
+    }
+    let mut items = Vec::with_capacity(map.len());
+    for (_, pair) in map {
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let item = match pair {
+            (Some(l), None) => (l, FolderDiff::LeftOnly),
+            (None, Some(r)) => (r, FolderDiff::RightOnly),
+            (Some(l), Some(r)) => {
+                let (pl, pr) = (left.join(&l), right.join(&r));
+                let same = match (fs.metadata(&pl), fs.metadata(&pr)) {
+                    (Ok(x), Ok(y)) if x.size != y.size => false,
+                    (Ok(x), Ok(y)) if x.modified.is_some() && x.modified == y.modified => true,
+                    _ => matches!((digest(fs, &pl), digest(fs, &pr)), (Ok(x), Ok(y)) if x == y),
+                };
+                (
+                    l,
+                    if same {
+                        FolderDiff::Same
+                    } else {
+                        FolderDiff::Differ
+                    },
+                )
+            }
+            (None, None) => continue,
+        };
+        items.push(item);
+    }
+    items.sort_by(|x, y| natural_path_cmp(&x.0, &y.0));
+    Ok(FolderComparison { items, stopped })
+}
+
+/// パスの順 (部品ごとに名前の順で比べる)。
+fn natural_path_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
+    let mut x = a.components();
+    let mut y = b.components();
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(p), Some(q)) => {
+                let o = natural_cmp(
+                    &p.as_os_str().to_string_lossy(),
+                    &q.as_os_str().to_string_lossy(),
+                );
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+        }
+    }
+}
+
 /// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
 fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
     let mut h = fs.open_read(path).ok()?;
@@ -210,7 +314,8 @@ fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
 }
 
 /// フォルダの中身を読み、隠す名前を除いて並べる。`ignore` があれば .gitignore などに当たる
-/// ものに印を付ける (`show_ignored` が偽なら除く)。
+/// ものに印を付ける (`show_ignored` が偽なら除く)。`show_hidden` が偽なら隠しファイル (名前が `.` で
+/// 始まるものと OS の隠し属性のもの) を除く (v0.6.5。ADR-0084)。
 pub fn list_dir(
     fs: &dyn FileSystem,
     dir: &Path,
@@ -218,6 +323,7 @@ pub fn list_dir(
     exclude: &[String],
     ignore: Option<&IgnoreRules>,
     show_ignored: bool,
+    show_hidden: bool,
 ) -> Result<DirListing, String> {
     let raw = fs.list_dir(dir).map_err(|e| e.message)?;
     let root_real = fs.final_path(root).unwrap_or_else(|_| root.to_path_buf());
@@ -232,14 +338,17 @@ pub fn list_dir(
                     .map_or(true, |p| !p.starts_with(&root_real))
             });
             TreeEntry {
+                hidden: e.hidden || e.name.starts_with('.'),
                 name: e.name,
                 is_dir: e.is_dir,
                 link,
                 offline: e.offline,
                 ignored,
+                size: None,
+                modified: None,
             }
         })
-        .filter(|e| show_ignored || !e.ignored)
+        .filter(|e| (show_ignored || !e.ignored) && (show_hidden || !e.hidden))
         .collect();
     entries.sort_by(|a, b| {
         b.is_dir
@@ -251,48 +360,7 @@ pub fn list_dir(
     Ok(DirListing { entries, more })
 }
 
-/// 名前の順: 大文字と小文字を区別せず、数字の並びは数の大きさで比べる。
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut x = a.chars().peekable();
-    let mut y = b.chars().peekable();
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let n = take_digits(&mut x);
-                let m = take_digits(&mut y);
-                let (nt, mt) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
-                let o = nt
-                    .len()
-                    .cmp(&mt.len())
-                    .then_with(|| nt.cmp(mt))
-                    .then_with(|| n.len().cmp(&m.len()));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                let o = c.to_lowercase().cmp(d.to_lowercase());
-                if o != Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
-}
-
-fn take_digits(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-    let mut s = String::new();
-    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-        s.push(c);
-        it.next();
-    }
-    s
-}
+pub use evo_core::paths::natural_cmp;
 
 /// ファイルの操作を行う。
 pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
@@ -300,6 +368,12 @@ pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
         FileOp::CreateFile(p) => {
             if fs.exists(p) {
                 return Err(FileOpError::Exists);
+            }
+            // 名前に `a/b/c.txt` と書いたときは、途中のフォルダも作る (v0.6.5。ADR-0084)
+            if let Some(parent) = p.parent()
+                && !fs.exists(parent)
+            {
+                fs.create_dir_all(parent, false).map_err(conv)?;
             }
             fs.create_new(p).map(drop).map_err(conv)
         }
@@ -354,6 +428,37 @@ pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
                 fs.trash(from).map_err(conv)
             } else {
                 fs.remove_all(from).map_err(conv)
+            }
+        }
+        FileOp::Overwrite(inner) => {
+            // 先にあるものをごみ箱へ送ってから行う (v0.6.5)。ごみ箱へ送れなければ何もしない
+            let (FileOp::Copy { from, to } | FileOp::Move { from, to }) = inner.as_ref() else {
+                return Err(FileOpError::Other(String::new()));
+            };
+            if to == from || to.starts_with(from) {
+                return Err(FileOpError::IntoItself);
+            }
+            if fs.exists(to) || is_dir(fs, to) {
+                if !fs.can_trash(to) {
+                    return Err(FileOpError::NoTrash);
+                }
+                fs.trash(to).map_err(conv)?;
+            }
+            file_op(fs, inner)
+        }
+        FileOp::TrashIfEmpty(p) => {
+            let empty = if is_dir(fs, p) {
+                fs.list_dir(p).map_err(conv)?.is_empty()
+            } else {
+                fs.metadata(p).map_err(conv)?.size == 0
+            };
+            if !empty {
+                return Err(FileOpError::NotEmpty);
+            }
+            if fs.can_trash(p) {
+                fs.trash(p).map_err(conv)
+            } else {
+                fs.remove_all(p).map_err(conv)
             }
         }
         _ => Err(FileOpError::Other(String::new())),
@@ -468,7 +573,7 @@ mod tests {
         fs.put(r.join("b.txt"), b"");
         fs.put(r.join("A.txt"), b"");
         fs.put(r.join("src").join("x.rs"), b"");
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], None, true).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], None, true, true).unwrap();
         let names: Vec<_> = l
             .entries
             .iter()
@@ -476,7 +581,41 @@ mod tests {
             .collect();
         assert_eq!(names, [("src", true), ("A.txt", false), ("b.txt", false)]);
         assert_eq!(l.more, 0);
-        assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true).is_err());
+        assert!(list_dir(&fs, &r.join("nope"), &r, &[], None, true, true).is_err());
+    }
+
+    #[test]
+    fn folders_are_compared() {
+        use evo_core::jobs::FolderDiff;
+        let fs = FakeFs::new();
+        let r = root();
+        let (a, b) = (r.join("a"), r.join("b"));
+        fs.put(a.join("same.txt"), b"x");
+        fs.put(b.join("same.txt"), b"x");
+        fs.put(a.join("diff.txt"), b"one");
+        fs.put(b.join("diff.txt"), b"two");
+        fs.put(a.join("sub").join("left.txt"), b"");
+        fs.put(b.join("right.txt"), b"");
+        fs.put(a.join(".git").join("HEAD"), b"");
+        let c = compare_folders(&fs, &a, &b, &[".git".to_owned()], None, 100, &|| false).unwrap();
+        let got: Vec<_> = c
+            .items
+            .iter()
+            .map(|(p, d)| (p.to_string_lossy().replace('\\', "/"), *d))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("diff.txt".to_string(), FolderDiff::Differ),
+                ("right.txt".to_string(), FolderDiff::RightOnly),
+                ("same.txt".to_string(), FolderDiff::Same),
+                ("sub/left.txt".to_string(), FolderDiff::LeftOnly),
+            ]
+        );
+        assert!(!c.stopped);
+        let c = compare_folders(&fs, &a, &b, &[], None, 1, &|| false).unwrap();
+        assert!(c.stopped);
+        assert!(compare_folders(&fs, &a, &b, &[], None, 100, &|| true).is_err());
     }
 
     #[test]
@@ -502,7 +641,7 @@ mod tests {
         assert!(top.is_ignored(&r.join("target"), true));
         assert!(top.is_ignored(&r.join("target").join("x.o"), false));
         assert!(top.is_ignored(&r.join("secret.txt"), false));
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), true).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), true, true).unwrap();
         let marks: Vec<_> = l
             .entries
             .iter()
@@ -517,7 +656,7 @@ mod tests {
                 ("secret.txt", true)
             ]
         );
-        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), false).unwrap();
+        let l = list_dir(&fs, &r, &r, &[".git".to_owned()], Some(&top), false, true).unwrap();
         assert_eq!(l.entries.len(), 2);
     }
 
