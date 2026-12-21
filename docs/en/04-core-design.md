@@ -712,7 +712,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | blame | `git blame --porcelain --contents - -- <path>` (the current text is passed on standard input) |
 | Switch to a past commit | `git switch --detach <commit>` |
 
-- **History list**: Read 500 entries at a time. Pressing Enter on the last row "… read more" adds the next 500 and reads again (ADR-0079. Proposed. Changed from reading automatically at the bottom). The graph uses the characters git prints (`*`, `|`, `/`, `\`) one column each, with a color per column. Version names are passed after `--end-of-options` (ADR-0079).
+- **History list**: Read 500 entries at a time. Pressing Enter on the last row "… read more" adds the next 500 and reads again (ADR-0079. Confirmed. Changed from reading automatically at the bottom). The graph uses the characters git prints (`*`, `|`, `/`, `\`) one column each, with a color per column. Version names are passed after `--end-of-options` (ADR-0079).
 - **blame**: Because the text is passed in, lines not yet committed show as "Uncommitted". While editing, the previous result is mapped with change sets, and edited lines become "Uncommitted". It is computed again on save and 1 second after editing stops. Not available for documents over 2MB (same as ADR-0055).
 - **Detached HEAD**: A confirmation box says that HEAD will become detached. The status bar shows a short hash (as §2.8 does now).
 
@@ -779,7 +779,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Compare ranges | `git diff --name-status -z <A>..<B>` (comparison from the fork point with `<A>...<B>` can also be chosen). The result has the same form as the commit contents tab; Enter on a file row opens a diff view of the two versions (both sides read-only) | v0.6.1 |
 | Filter the history | `git log --grep=<word> --author=<word> --regexp-ignore-case [-- <path>]`. Words are fixed strings, not regular expressions (`--fixed-strings`) | v0.6.1 |
 | Ignore whitespace | git is not used. Before comparing, the diff job normalizes whitespace differences in lines (trailing whitespace, the number of spaces, tabs vs. spaces). Display and taking changes use the original lines. Details (line-ending differences are ignored too, leading indentation counts as one space, staging is refused while ignoring) are in ADR-0079 (Proposed) | v0.6.1 |
-| Line-level staging | Written the same way as hunk staging (§10.6): only the changes of the selected lines are applied to the index content. The diff lines are walked in order to rebuild the index content with only the selected removals and additions applied (ADR-0079. Proposed) | v0.6.1 |
+| Line-level staging | Written the same way as hunk staging (§10.6): only the changes of the selected lines are applied to the index content. The diff lines are walked in order to rebuild the index content with only the selected removals and additions applied (ADR-0079. Confirmed) | v0.6.1 |
 | prune | `git fetch --prune` (when the setting `git.fetch_prune` is true. Even when it is false, git does so if git's `fetch.prune` is true) | v0.6.2 |
 | Name and email | `git config [--global] user.name <name>`, `git config [--global] user.email <email>` | v0.6.2 |
 

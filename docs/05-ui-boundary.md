@@ -279,9 +279,9 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | amend | `git.commit_amend`。HEAD のメッセージを入れたコミットの文書を開く。確定は今のコミットの文書と同じ | v0.6.0 |
 | 強制の push | `git.push_force` (確認の枠を出す)。普通の push が「先に進んでいる」と断られたら、pull か強制の push を案内する | v0.6.0 |
 | コミットの中身 | 読み取り専用のタブ。上にハッシュ、作者、時刻、親、メッセージ、下に変更したファイルの行 (`M`、`A`、`D`、`R`)。文脈 `commit_view`: ファイルの行で Enter を押すと、親とそのコミットの差分のビュー (両側とも読み取り専用) | v0.6.0 |
-| 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く。最後の行「… 続きを読む」で Enter を押すと次の 500 件を読む。キーは Enter、F、N、C、D、R (ADR-0079。提案) | v0.6.1 |
-| 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる)。入力欄の初期値は `HEAD`。ファイルの履歴の行で使うと、そのファイルを開いて比べる (ADR-0079。提案) | v0.6.1 |
-| blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁)。欄は「短いハッシュ 日付 作者」の順、スタイル `ui.gutter.blame` (ADR-0079。提案) | v0.6.1 |
+| 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く。最後の行「… 続きを読む」で Enter を押すと次の 500 件を読む。キーは Enter、F、N、C、D、R (ADR-0079。確定) | v0.6.1 |
+| 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる)。入力欄の初期値は `HEAD`。ファイルの履歴の行で使うと、そのファイルを開いて比べる (ADR-0079。確定) | v0.6.1 |
+| blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁)。欄は「短いハッシュ 日付 作者」の順、スタイル `ui.gutter.blame` (ADR-0079。確定) | v0.6.1 |
 | タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Delete で削除。`git.tag_push`、`git.tag_delete_remote` | v0.6.2 |
 | remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url`、文脈 `remotes`: Delete で削除。`git.fetch_all` | v0.6.2 |
 | clone、init | `git.clone` (URL と置く場所を尋ねる)、`git.init` (ツリーの根のフォルダ。リポジトリの中なら断る) | v0.6.2 |
@@ -293,9 +293,9 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | `.gitignore` に足す | `git.ignore`。変更の一覧の行、ツリーの行、今の文書に効く。枠で「このファイル」「同じ拡張子」「このフォルダ」を選ぶ | v0.6.0 |
 | マージのやり方 | `git.merge_no_ff`、`git.merge_squash` (選び方は `git.merge` と同じ) | v0.6.0 |
 | remote のブランチを消す | ブランチの一覧の remote の行で Delete (`git.branch_delete`。確認の枠を出す) | v0.6.0 |
-| 範囲の比較 | `git.compare_revisions`。2つの版 (ブランチ、タグ、`HEAD~3` など) を尋ねる。ブランチの一覧の行で使うと、その行と今のブランチを比べる。結果はコミットの中身と同じ形のタブ。1つ目の欄に `A..B`、`A...B` (分かれた所から) と書いてもよい。履歴の行でも使える (ADR-0079。提案) | v0.6.1 |
+| 範囲の比較 | `git.compare_revisions`。2つの版 (ブランチ、タグ、`HEAD~3` など) を尋ねる。ブランチの一覧の行で使うと、その行と今のブランチを比べる。結果はコミットの中身と同じ形のタブ。1つ目の欄に `A..B`、`A...B` (分かれた所から) と書いてもよい。履歴の行でも使える (ADR-0079。確定) | v0.6.1 |
 | 履歴の絞り込み | 履歴の一覧のタブで `git.log_filter`。入力欄でメッセージ、作者、パスの語を尋ねる (空の欄は使わない)。絞り込んでいる間は、タブの見出しに条件を出す | v0.6.1 |
-| 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す。無視している間はハンクと行のステージを断る (ADR-0079。提案) | v0.6.1 |
+| 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す。無視している間はハンクと行のステージを断る (ADR-0079。確定) | v0.6.1 |
 | 行単位のステージ | Git の差分のビューで行を選び、`git.stage_lines` (index と作業ツリーの差分) か `git.unstage_lines` (HEAD と index の差分) | v0.6.1 |
 | prune、名前とメール | 設定 `git.fetch_prune`。`git.set_identity` で名前とメールを設定する | v0.6.2 |
 
@@ -615,7 +615,7 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 | stash、一覧、適用、取り出し | 変更の一覧で S。stash の一覧で S、A、P、Enter、Delete | `git.stash`、`git.stash_include_untracked`、`git.stashes`、`git.stash_apply`、`git.stash_pop`、`git.stash_drop` | 文脈 `stashes`。Enter は `git.stash_show` (中身のタブ。パレットには出さない) |
 | 変更を捨てる | 変更の一覧で D | `git.discard`、`git.discard_all` | |
 | amend、強制の push | なし | `git.commit_amend`、`git.push_force` | |
-| 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1。履歴の一覧の文字のキー: Enter 開く、F 絞り込み (`git.log_filter`)、N ブランチを作る、C 切り替える (`git.checkout_revision`)、D 比べる (`git.diff_with_revision`)、R 範囲の比較 (`git.compare_revisions`) (ADR-0079。提案) |
+| 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1。履歴の一覧の文字のキー: Enter 開く、F 絞り込み (`git.log_filter`)、N ブランチを作る、C 切り替える (`git.checkout_revision`)、D 比べる (`git.diff_with_revision`)、R 範囲の比較 (`git.compare_revisions`) (ADR-0079。確定) |
 | 過去の版と比べる、切り替える | なし | `git.diff_with_revision`、`git.checkout_revision` | |
 | blame | なし | `git.blame`、`git.blame_open_commit` | |
 | タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2 |
@@ -764,7 +764,7 @@ os = ["linux", "macos"]
 | 折り返し | コアは折り返さない。フロントエンドが evo-layout で論理行を表示行に分ける。長い行は折り返しの目印から途中の位置で計算を始める (ADR-0033) |
 | 選択とカーソル | 範囲の列、主カーソル、カーソルの形 (挿入、上書き)、二次カーソル |
 | 装飾 | §5 |
-| 行番号の欄 (gutter) | 行番号、差分の印、診断の印、blame の欄の文字 (v0.6.1。`Gutter::blame`。欄の桁数は `ViewModel::blame_width` で、`gutter_digits` に含む。ADR-0079。提案) |
+| 行番号の欄 (gutter) | 行番号、差分の印、診断の印、blame の欄の文字 (v0.6.1。`Gutter::blame`。欄の桁数は `ViewModel::blame_width` で、`gutter_digits` に含む。ADR-0079。確定) |
 | スクロールの情報 | 全体の行数 (概算でよい)、現在の位置。スクロールバーに使う (TUI の描き方は §4.7) |
 
 - 行の版番号は「その行の内容か、その行に効く表示の設定が変わったら変わる値」であればよい。求め方 (行が最後に変わった文書の版番号、行の内容のハッシュなど) は実装の前に決める。
@@ -915,7 +915,7 @@ inherits = "default"
 |---|---|---|
 | `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#cdc8d6` / `#221f2b` |
 | `ui.gutter` | 行番号 | `#756f84` |
-| `ui.gutter.blame` | blame の欄 (v0.6.1。ADR-0079。提案) | `#958fa3` |
+| `ui.gutter.blame` | blame の欄 (v0.6.1。ADR-0079。確定) | `#958fa3` |
 | `ui.nontext` | 文書の後ろの `~` | `#403a4d` |
 | `ui.separator` | 区画と左右の差分の区切りの線 | `#3d3749` |
 | `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#958fa3` / `#2a2633`、`#e2dee9` / `#221f2b` |
@@ -1011,7 +1011,7 @@ evo-app が実行し、結果は §3.2 のイベントで戻る。フロント�
 
 v0.6.0 で足すこと (ADR-0077。確定): Alt+F、Alt+E、Alt+S、Alt+V、Alt+G、Alt+H で各見出しを直接開く。見出しの中に区切り線を置ける (上下の移動では飛ばす)。「Git」は次の順に絞る: 変更の一覧、コミット、amend / fetch、pull、push / ブランチの一覧、作る、切り替える、マージする / stash する、stash の一覧 / 続ける、やめる / その他の Git の操作… (`git.more`)。外した操作はパレットから使う。
 
-v0.6.1 で足すこと (ADR-0079。提案): 「Git」の「ブランチの一覧」の前 (区切り線の後) に「履歴」(`git.log`)。「表示」に「差分で空白の違いを無視する」(`diff.toggle_ignore_whitespace`)。
+v0.6.1 で足すこと (ADR-0079。確定): 「Git」の「ブランチの一覧」の前 (区切り線の後) に「履歴」(`git.log`)。「表示」に「差分で空白の違いを無視する」(`diff.toggle_ignore_whitespace`)。
 
 v0.6.1 で変えること (ADR-0080。確定): 見出しを直接開く Alt+F〜Alt+H の既定のキーは外す。Alt だけを押して離すと開く動きは残す。ヘルプ、メニュー、パレットでは、見出しを開くコマンドのキーを「F10 → G」「Ctrl+K M → G」の形で出す。
 
@@ -1043,7 +1043,7 @@ v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、C
 | upstream との差 | `↑2 ↓1` の形。git がない、信頼していないときはその旨 (§2.8) | v0.5 |
 | カーソルの数 | 2つ以上のとき「3 か所」(04 §2.2) | v0.5 |
 | 診断の数 | `E2 W5` の形 (§2.9) | v0.5 |
-| blame の行のコミット | blame の欄を出しているとき、カーソルの行の短いハッシュと件名 (§2.8.1。ADR-0079。提案) | v0.6.1 |
+| blame の行のコミット | blame の欄を出しているとき、カーソルの行の短いハッシュと件名 (§2.8.1。ADR-0079。確定) | v0.6.1 |
 
 状態表示 (ADR-0046) には、上の項目を次の形で出す: ファイル名 (名前がなければ「新規」)、変更あり、文字コードと BOM、改行、読み取り専用または読み込み中、文字コードの推定の確度が低いときの警告 (04 §4.2)、カーソルの位置。
 

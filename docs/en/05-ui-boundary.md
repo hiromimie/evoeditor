@@ -281,9 +281,9 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | amend | `git.commit_amend`. Opens a commit document with the HEAD message. Confirming works like the existing commit document | v0.6.0 |
 | Force push | `git.push_force` (shows a confirmation box). When a normal push is refused because the remote is ahead, suggest pull or force push | v0.6.0 |
 | Commit contents | A read-only tab. At the top, hash, author, time, parents, message; below, rows of changed files (`M`, `A`, `D`, `R`). Context `commit_view`: Enter on a file row opens a diff view between the parent and that commit (both sides read-only) | v0.6.0 |
-| History list | `git.log` (whole repository), `git.log_file` (the current document's file). One row has the graph, short hash, time, author, subject, and ref names (branches and tags, colored). Context `log`: Enter opens the commit contents. On the selected row, `git.branch_create`, `git.tag_create`, `git.checkout_revision`, `git.cherry_pick`, `git.revert`, `git.reset`, and `git.rebase_interactive` (using that row as the base) work. Enter on the last row "… read more" reads the next 500. Keys are Enter, F, N, C, D, R (ADR-0079. Proposed) | v0.6.1 |
-| Compare with a past version | `git.diff_with_revision`. Compares the current document with the version of the chosen commit (chosen in the file history box, or entered as `HEAD~3`, `main`, and so on in the input box) in a diff view. The left is read-only; the right is the current document (editable). The input box starts with `HEAD`. Used on a file history row, it opens that file and compares (ADR-0079. Proposed) | v0.6.1 |
-| blame | `git.blame` shows or hides a column to the left of the line numbers in the current view. Each row shows the short hash, author, and date (only on the first of consecutive rows from the same commit). Uncommitted rows show "Uncommitted". The subject of the cursor row's commit is shown in the status bar. `git.blame_open_commit` opens that commit's contents. The column width is the setting `git.blame_width` (28 columns by default). The column shows "short hash, date, author" in that order, with style `ui.gutter.blame` (ADR-0079. Proposed) | v0.6.1 |
+| History list | `git.log` (whole repository), `git.log_file` (the current document's file). One row has the graph, short hash, time, author, subject, and ref names (branches and tags, colored). Context `log`: Enter opens the commit contents. On the selected row, `git.branch_create`, `git.tag_create`, `git.checkout_revision`, `git.cherry_pick`, `git.revert`, `git.reset`, and `git.rebase_interactive` (using that row as the base) work. Enter on the last row "… read more" reads the next 500. Keys are Enter, F, N, C, D, R (ADR-0079. Confirmed) | v0.6.1 |
+| Compare with a past version | `git.diff_with_revision`. Compares the current document with the version of the chosen commit (chosen in the file history box, or entered as `HEAD~3`, `main`, and so on in the input box) in a diff view. The left is read-only; the right is the current document (editable). The input box starts with `HEAD`. Used on a file history row, it opens that file and compares (ADR-0079. Confirmed) | v0.6.1 |
+| blame | `git.blame` shows or hides a column to the left of the line numbers in the current view. Each row shows the short hash, author, and date (only on the first of consecutive rows from the same commit). Uncommitted rows show "Uncommitted". The subject of the cursor row's commit is shown in the status bar. `git.blame_open_commit` opens that commit's contents. The column width is the setting `git.blame_width` (28 columns by default). The column shows "short hash, date, author" in that order, with style `ui.gutter.blame` (ADR-0079. Confirmed) | v0.6.1 |
 | Tags | `git.tags` opens a list tab (name, commit, time, annotation message). `git.tag_create` (asks for a name and a message; with a message, an annotated tag); context `tags`: Delete deletes. `git.tag_push`, `git.tag_delete_remote` | v0.6.2 |
 | Remotes | `git.remotes` opens a list tab (name, fetch and push URLs). `git.remote_add`, `git.remote_rename`, `git.remote_set_url`; context `remotes`: Delete deletes. `git.fetch_all` | v0.6.2 |
 | clone, init | `git.clone` (asks for the URL and the location), `git.init` (the tree root folder; refused inside a repository) | v0.6.2 |
@@ -295,9 +295,9 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Add to `.gitignore` | `git.ignore`. Works on a row of the change list, a row of the tree, or the current document. Choose "This file", "Same extension", or "This folder" in a box | v0.6.0 |
 | Merge method | `git.merge_no_ff`, `git.merge_squash` (chosen the same way as `git.merge`) | v0.6.0 |
 | Delete a remote branch | Delete on a remote row of the branch list (`git.branch_delete`; shows a confirmation box) | v0.6.0 |
-| Compare ranges | `git.compare_revisions`. Asks for two versions (branch, tag, `HEAD~3`, and so on). Used on a row of the branch list, it compares that row with the current branch. The result is a tab in the same form as the commit contents. The first field may also hold `A..B` or `A...B` (from the fork point). Also works on a history row (ADR-0079. Proposed) | v0.6.1 |
+| Compare ranges | `git.compare_revisions`. Asks for two versions (branch, tag, `HEAD~3`, and so on). Used on a row of the branch list, it compares that row with the current branch. The result is a tab in the same form as the commit contents. The first field may also hold `A..B` or `A...B` (from the fork point). Also works on a history row (ADR-0079. Confirmed) | v0.6.1 |
 | Filter the history | `git.log_filter` in the history list tab. Asks for words for message, author, and path in the input box (empty fields are not used). While filtered, the conditions are shown in the tab title | v0.6.1 |
-| Ignore whitespace | `diff.toggle_ignore_whitespace` in a diff view. While ignoring, the view title shows "Ignoring whitespace". Hunk and line staging are refused while ignoring (ADR-0079. Proposed) | v0.6.1 |
+| Ignore whitespace | `diff.toggle_ignore_whitespace` in a diff view. While ignoring, the view title shows "Ignoring whitespace". Hunk and line staging are refused while ignoring (ADR-0079. Confirmed) | v0.6.1 |
 | Line-level staging | Select lines in a Git diff view and use `git.stage_lines` (diff of index vs. working tree) or `git.unstage_lines` (diff of HEAD vs. index) | v0.6.1 |
 | prune, name and email | Setting `git.fetch_prune`. `git.set_identity` sets the name and email | v0.6.2 |
 
@@ -617,7 +617,7 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 | stash, list, apply, pop | S in the change list. S, A, P, Enter, Delete in the stash list | `git.stash`, `git.stash_include_untracked`, `git.stashes`, `git.stash_apply`, `git.stash_pop`, `git.stash_drop` | Context `stashes`. Enter is `git.stash_show` (the contents tab; not shown in the palette) |
 | Discard changes | D in the change list | `git.discard`, `git.discard_all` | |
 | amend, force push | None | `git.commit_amend`, `git.push_force` | |
-| History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1. Letter keys in the history list: Enter open, F filter (`git.log_filter`), N create a branch, C switch (`git.checkout_revision`), D compare (`git.diff_with_revision`), R compare ranges (`git.compare_revisions`) (ADR-0079. Proposed) |
+| History, file history | None (Enter in the list) | `git.log`, `git.log_file` | Context `log`; commit contents use `commit_view`. v0.6.1. Letter keys in the history list: Enter open, F filter (`git.log_filter`), N create a branch, C switch (`git.checkout_revision`), D compare (`git.diff_with_revision`), R compare ranges (`git.compare_revisions`) (ADR-0079. Confirmed) |
 | Compare with a past version, switch to it | None | `git.diff_with_revision`, `git.checkout_revision` | |
 | blame | None | `git.blame`, `git.blame_open_commit` | |
 | Tags | None (Delete in the list) | `git.tags`, `git.tag_create`, `git.tag_delete`, `git.tag_push`, `git.tag_delete_remote` | Context `tags`. v0.6.2 |
@@ -766,7 +766,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 | Wrapping | The core does not wrap. The frontend splits logical lines into display lines with evo-layout. For long lines, computation starts at an intermediate position from wrap markers (ADR-0033) |
 | Selections and cursors | List of ranges, primary cursor, cursor shape (insert, overwrite), secondary cursors |
 | Decorations | §5 |
-| Gutter | Line numbers, diff marks, diagnostic marks, blame column text (v0.6.1. `Gutter::blame`. The column width is `ViewModel::blame_width`, included in `gutter_digits`. ADR-0079. Proposed) |
+| Gutter | Line numbers, diff marks, diagnostic marks, blame column text (v0.6.1. `Gutter::blame`. The column width is `ViewModel::blame_width`, included in `gutter_digits`. ADR-0079. Confirmed) |
 | Scroll information | Total line count (an estimate is fine), current position. Used for the scrollbar (how the TUI draws it is in §4.7) |
 
 - The line version number only needs to be "a value that changes when the line's content or a display setting affecting the line changes". How it is computed (the document version number at which the line last changed, a hash of the line content, etc.) is decided before implementation.
@@ -917,7 +917,7 @@ The built-in `default` is a calm dark color scheme in 24-bit color. Saturation i
 |---|---|---|
 | `ui.text` | Base of the whole screen and the text. The terminal's default color (`default`) is replaced with this color | `#cdc8d6` / `#221f2b` |
 | `ui.gutter` | Line numbers | `#756f84` |
-| `ui.gutter.blame` | Blame column (v0.6.1. ADR-0079. Proposed) | `#958fa3` |
+| `ui.gutter.blame` | Blame column (v0.6.1. ADR-0079. Confirmed) | `#958fa3` |
 | `ui.nontext` | `~` after the document | `#403a4d` |
 | `ui.separator` | Lines separating panes and the left and right of diffs | `#3d3749` |
 | `ui.tabbar`, `ui.tab.active` | The tab row and the front tab | `#958fa3` / `#2a2633`, `#e2dee9` / `#221f2b` |
@@ -1013,7 +1013,7 @@ The composition of the whole screen is passed as a tree of "what to display". v0
 
 Added in v0.6.0 (ADR-0077. Confirmed): Alt+F, Alt+E, Alt+S, Alt+V, Alt+G, and Alt+H open each heading directly. Separators can be placed inside a heading (moving up and down skips them). "Git" is narrowed to this order: change list, commit, amend / fetch, pull, push / branch list, create, switch, merge / stash, stash list / continue, abort / Other Git operations… (`git.more`). Removed operations are used from the palette.
 
-Added in v0.6.1 (ADR-0079. Proposed): "History" (`git.log`) in "Git", before "Branch list" (after a separator). "Toggle Ignore Whitespace in Diff" (`diff.toggle_ignore_whitespace`) in "View".
+Added in v0.6.1 (ADR-0079. Confirmed): "History" (`git.log`) in "Git", before "Branch list" (after a separator). "Toggle Ignore Whitespace in Diff" (`diff.toggle_ignore_whitespace`) in "View".
 
 Changed in v0.6.1 (ADR-0080. Confirmed): The Alt+F to Alt+H default keys that open a heading directly are removed. Pressing and releasing Alt alone still opens the menu. Help, menus and the palette show the keys of the heading commands as "F10 → G" and "Ctrl+K M → G".
 
@@ -1045,7 +1045,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Difference from upstream | In the form `↑2 ↓1`. Indicates when there is no git or the folder is not trusted (§2.8) | v0.5 |
 | Cursor count | "3 places" when there are two or more (04 §2.2) | v0.5 |
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
-| Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Proposed) | v0.6.1 |
+| Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

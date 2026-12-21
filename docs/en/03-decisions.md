@@ -90,7 +90,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0076](#adr-0076-resolving-conflicts-the-free-edition-resolves-with-markers-the-three-way-screen-stays-paid) | Resolving conflicts (the free edition resolves with markers; the three-way screen stays paid) | Confirmed | 2026-12-20 |
 | [ADR-0077](#adr-0077-using-git-with-the-keyboard-alone-revises-the-key-decision-of-adr-0075) | Using Git with the keyboard alone (revises the key decision of ADR-0075) | Confirmed | 2026-12-20 |
 | [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Confirmed | 2026-12-20 |
-| [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Proposed | 2026-12-21 |
+| [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Confirmed | 2026-12-21 |
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
@@ -1168,7 +1168,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0079 Details of the v0.6.1 history operations
 
-**Proposed** (2026-12-21. The scope was confirmed in ADR-0074. This records the details decided during implementation and the changes from 04 §10.7.4 and 05 §2.8.1. The user decides after trying it on the PC). Details are in 04 §10.7.4, §10.7.8, 05 §2.8.1, §3.3, §3.5, §5.4, §7.1.1, §7.3, and 06 §6.4.
+**Confirmed** (2026-12-21. The scope was confirmed in ADR-0074. This records the details decided during implementation and the changes from 04 §10.7.4 and 05 §2.8.1. The user confirmed it after trying it on the PC). Details are in 04 §10.7.4, §10.7.8, 05 §2.8.1, §3.3, §3.5, §5.4, §7.1.1, §7.3, and 06 §6.4.
 
 - **Decision (history list)**: Read 500 entries at a time. Instead of reading automatically when scrolled to the bottom, pressing Enter on the last row "… read more" adds the next 500 and reads again (the graph stays connected). When the status changes and the list is read again, it reads as many as were read. A row shows the graph, short hash, time, author, ref names, and subject in that order. The graph changes color every two columns, and the hash, time, author, and ref names are colored too (borrowing syntax color names). The file history has no graph (`--follow`). The history is read from the current HEAD.
 - **Decision (keys in context `log`)**: Enter opens (commit contents, or read more), F filters, N creates a branch from the row, C switches to the row, D compares with the row's version (file history only), R compares ranges. They are letter keys, so they reach on every OS and terminal (ADR-0078). The first row shows a hint (ADR-0077).
