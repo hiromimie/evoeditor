@@ -128,7 +128,7 @@ impl Core {
                 ],
             )),
             "git.set_identity" => self.git_run(GitCmd::Identity, GitAfter::None),
-            _ => return false,
+            _ => return self.git_rewrite_command(id),
         }
         true
     }

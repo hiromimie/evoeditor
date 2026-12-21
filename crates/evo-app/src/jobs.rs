@@ -39,6 +39,8 @@ pub struct JobEnv {
     pub update: Arc<crate::update::UpdateService>,
     /// GitHub のサインイン (v0.5。ADR-0071)
     pub github: Arc<crate::github::GithubService>,
+    /// evoeditor 自身の実行ファイル (v0.6.3)
+    pub self_exe: Option<PathBuf>,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先

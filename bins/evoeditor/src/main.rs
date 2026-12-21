@@ -27,6 +27,8 @@ struct Args {
     keys: bool,
     /// git から資格情報の仕組みとして呼ばれた (操作の名前。06 §6.10)
     git_credential: Option<String>,
+    /// git から対話の rebase の予定のエディタとして呼ばれた (写す元。04 §10.7.6)
+    git_sequence_editor: Option<PathBuf>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
@@ -43,6 +45,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             Long("git-credential") => {
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.git_credential = Some(v.to_string_lossy().into_owned());
+            }
+            Long("git-sequence-editor") => {
+                let v = p.value().map_err(|e| e.to_string())?;
+                a.git_sequence_editor = Some(PathBuf::from(v));
             }
             Long("encoding") => {
                 let v = p.value().map_err(|e| e.to_string())?;
@@ -108,6 +114,9 @@ fn main() -> ExitCode {
     };
     if let Some(op) = &args.git_credential {
         return git_credential(op);
+    }
+    if let Some(src) = &args.git_sequence_editor {
+        return git_sequence_editor(src, args.files.first());
     }
     if args.help {
         print!("{}", usage(ja, &config_shown));
@@ -183,6 +192,18 @@ fn git_credential(op: &str) -> ExitCode {
         token,
         store.as_ref(),
     ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// `evoeditor --git-sequence-editor <元> <予定のファイル>` (04 §10.7.6)。evoeditor で直した
+/// 対話の rebase の予定を、git の予定のファイルに写すだけ (画面は出さない)。
+fn git_sequence_editor(src: &std::path::Path, dest: Option<&PathBuf>) -> ExitCode {
+    let Some(dest) = dest else {
+        return ExitCode::FAILURE;
+    };
+    match std::fs::read(src).and_then(|b| std::fs::write(dest, b)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }
@@ -448,5 +469,8 @@ mod tests {
                 .as_deref(),
             Some("get")
         );
+        let a = parse(&["--git-sequence-editor", "a", "b"]).unwrap();
+        assert_eq!(a.git_sequence_editor, Some(PathBuf::from("a")));
+        assert_eq!(a.files, vec![PathBuf::from("b")]);
     }
 }

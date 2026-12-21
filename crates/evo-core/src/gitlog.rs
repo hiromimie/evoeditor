@@ -29,6 +29,14 @@ pub(crate) enum RevPurpose {
     DiffWith(DocId),
     /// 2つの版を比べる (2つの欄)
     Compare,
+    /// cherry-pick するコミット (v0.6.3)
+    CherryPick,
+    /// revert するコミット (v0.6.3)
+    Revert,
+    /// reset の先 (v0.6.3)
+    Reset,
+    /// 対話の rebase の元 (v0.6.3)
+    RebaseBase,
 }
 
 /// グラフの列の色 (構文の色の名前を借りる)。
@@ -188,6 +196,18 @@ impl Core {
                     right,
                     three_dot,
                 });
+            }
+            InputPurpose::GitRevision(
+                p @ (RevPurpose::CherryPick
+                | RevPurpose::Revert
+                | RevPurpose::Reset
+                | RevPurpose::RebaseBase),
+            ) => {
+                let rev = field(0);
+                if !self.git_rev_ok(&rev) {
+                    return;
+                }
+                self.git_rewrite_input(p, rev);
             }
             _ => {}
         }

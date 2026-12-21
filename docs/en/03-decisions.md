@@ -93,6 +93,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Confirmed | 2026-12-21 |
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 | [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
+| [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1047,6 +1048,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Addendum** (2026-12-20): The user checked it on real hardware and decided to release v0.6.0 (the v0.6.0 scope of ADR-0074, ADR-0077 and ADR-0078). v0.6.1 to v0.6.3 follow.
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.1 (the v0.6.1 scope of ADR-0074, ADR-0079 and ADR-0080).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
+- **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.3 (the v0.6.3 scope of ADR-0074, and ADR-0082).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1216,6 +1218,23 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Name and email**: `git.set_identity` shows a two-field input filled with the current values, then asks "This repository", "All repositories (--global)" or "Cancel". The notice shown when a commit lacks a name points to this command.
 - **Boundary**: Adds `Submodule` and `SubmoduleModified` to `GitMark` (additive only, so `CONTRACT_VERSION` stays, as in v0.6.1).
 - Rejected options: Passing the tag message through a file (`-F`) (a one-line input is enough). Treating each opened document of a submodule as a separate repository (that would turn Core's single Git state into several, a large rework). Prefilling the remote URL input with the current URL (only the masked form is held).
+
+## ADR-0082 Details of rebase, cherry-pick, revert, and reset in v0.6.3
+
+**Confirmed** (2026-12-21. Decided by the user after trying it on the PC). Sets the details of the v0.6.3 scope of ADR-0074. Details in 04 §10.7.6 and 05 §2.8.1, §3.3, §3.5.
+
+- **History list keys**: Adds to context `log`: P cherry-picks (`git.cherry_pick`), V reverts (`git.revert`), X resets (`git.reset`), I starts an interactive rebase (`git.rebase_interactive`, using that row as the base). The first line of the list shows them too. Outside the history list, each of them asks for a commit in an input field. The default base of an interactive rebase is `@{upstream}` when there is an upstream, else `HEAD~3`.
+- **Cursor when a list opens**: When a Git list tab (history, branches, stashes, tags, remotes, and so on) opens with the cursor on the first line (the key guide), the cursor moves to the first item row, so that letter keys act on that row right away (2026-12-21: in the check on the PC, pressing V right after opening the history showed an input field, which was confusing).
+- **rebase**: `git.rebase` chooses the target in the branch box (the same as merge). When it finishes, a notice says "Rebased". When it stops on conflicts, resolve them with the markers in the document and continue with `git.continue`, as in v0.6.0.
+- **Todo list document**: The tab is named "Rebase plan (after <base>)". `#` lines at the top give the confirm keys, the words that can be used (the short forms `p`, `r`, `e`, `s`, `f`, `d` also work), and, when the list has pushed commits, a note about that. Before confirming (Ctrl+Enter, Ctrl+D), the text is checked: a line with an unknown word or a commit that is not in the list gets "Cannot read line N", an empty list asks to use drop, and squash or fixup as the first entry is refused. A commit whose line is deleted is dropped (as in git). Closing this document does not ask to save.
+- **Passing the plan to git**: The edited plan is written to `.git/evoeditor-rebase-todo`, and `GIT_SEQUENCE_EDITOR` is set to `"<evoeditor executable>" --git-sequence-editor "<that file>"`. This entry point of evoeditor copies the file over git's todo file and exits. The file is removed afterward.
+- **reword**: `reword` in the plan is passed as `edit`. When the place where git stopped (the last line of `rebase-merge/done`, which keeps the original hash) is a commit marked reword, the commit document opens in amend form ("Edit the commit message and press Ctrl+Enter to continue"). After the commit, the rebase continues automatically. When it stops at an `edit` that is not a reword, a notice says to continue with "Git: Continue" after the changes.
+- **Pushed check**: Decided by whether the oldest commit of the range to rewrite (`<target>..HEAD`) is in the upstream. Without an upstream, nothing counts as pushed. When pushed, rebase, interactive rebase, and undoing the last commit show a confirmation box (default "Cancel"). When not pushed, they run directly.
+- **reset**: A confirmation box offers `soft`, `mixed`, `hard (discard changes)`, and "Cancel" (default "Cancel"). Below the box, the meaning of each, and a pushed note when pushed, are shown. `hard` first copies the tracked files with changes to be discarded (`git diff --name-only <target>`) to the local history. In git 2.43, `reset` does not accept a revision after `--end-of-options`, so a revision starting with `-` is refused and the command is `git reset -q --<mode> <revision> --`.
+- **Undo the last commit**: `git.undo_last_commit` is `git reset --soft HEAD~1`. When not pushed, it runs without asking and says "The changes stay staged".
+- **Operations that rewrite the working tree**: rebase, interactive rebase, cherry-pick, revert, and `reset --hard` first ask to save unsaved documents (ADR-0075).
+- **Boundary**: The boundary types do not change.
+- Rejected options: Letting git edit the plan directly in the evoeditor screen (the screen would have to wait until git finishes). Editing reword messages inside the todo list (messages longer than one line could not be handled).
 
 ## Open questions
 

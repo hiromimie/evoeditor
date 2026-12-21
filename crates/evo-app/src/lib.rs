@@ -112,6 +112,8 @@ pub struct App {
     update: Arc<update::UpdateService>,
     /// GitHub のサインイン (v0.5。ADR-0071)
     github: Arc<github::GithubService>,
+    /// evoeditor 自身の実行ファイル (対話の rebase で git から呼ばせる。v0.6.3)
+    self_exe: Option<std::path::PathBuf>,
     /// 言語サーバーの係 (v0.5。最初の依頼で起こす)
     lsp: Option<lsp::LspHandle>,
     /// 言語サーバーを起こす手段と、実行ファイルを探す関数 (試験では差し替える)
@@ -197,6 +199,7 @@ impl App {
             git,
             update,
             github,
+            self_exe: std::env::current_exe().ok(),
             lsp: None,
             lsp_spawner: Arc::new(evo_platform::OsProcessSpawner::new()),
             lsp_resolve: lsp::path_resolver(),
@@ -349,6 +352,12 @@ impl App {
         self.jobs_enabled = false;
     }
 
+    /// 試験用: git から呼ばせる evoeditor 自身の実行ファイルを差し替える (v0.6.3)。
+    #[doc(hidden)]
+    pub fn set_self_exe(&mut self, exe: std::path::PathBuf) {
+        self.self_exe = Some(exe);
+    }
+
     fn job_env(&self) -> jobs::JobEnv {
         let w = self.waker.clone();
         jobs::JobEnv {
@@ -361,6 +370,7 @@ impl App {
             git: self.git.clone(),
             update: self.update.clone(),
             github: self.github.clone(),
+            self_exe: self.self_exe.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

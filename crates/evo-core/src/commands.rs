@@ -50,6 +50,8 @@ pub enum Context {
     Tags,
     /// remote の一覧のタブ (`editor` の中の文脈。v0.6.2)
     Remotes,
+    /// 対話の rebase の予定の文書 (`editor` の中の文脈。v0.6.3)
+    RebaseTodo,
 }
 
 impl Context {
@@ -75,6 +77,7 @@ impl Context {
             "log" => Some(Context::Log),
             "tags" => Some(Context::Tags),
             "remotes" => Some(Context::Remotes),
+            "rebase_todo" => Some(Context::RebaseTodo),
             _ => None,
         }
     }
@@ -101,6 +104,7 @@ impl Context {
             Context::Log => "log",
             Context::Tags => "tags",
             Context::Remotes => "remotes",
+            Context::RebaseTodo => "rebase_todo",
         }
     }
 }
@@ -383,6 +387,13 @@ const WHEN: &[(&str, Conditions)] = &[
     ("git.submodule_update", Conditions::HAS_REPO),
     ("git.submodule_add", Conditions::HAS_REPO),
     ("git.set_identity", Conditions::HAS_REPO),
+    ("git.rebase", Conditions::HAS_REPO),
+    ("git.rebase_interactive", Conditions::HAS_REPO),
+    ("git.rebase_todo_confirm", Conditions::HAS_REPO),
+    ("git.cherry_pick", Conditions::HAS_REPO),
+    ("git.revert", Conditions::HAS_REPO),
+    ("git.reset", Conditions::HAS_REPO),
+    ("git.undo_last_commit", Conditions::HAS_REPO),
     ("conflict.next", Conditions::HAS_REPO),
     ("conflict.previous", Conditions::HAS_REPO),
     ("conflict.take_ours", Conditions::HAS_REPO),
@@ -602,6 +613,13 @@ const BUILTINS: &[Builtin] = &[
     ("git.submodule_update", None, None, true),
     ("git.submodule_add", None, None, true),
     ("git.set_identity", None, None, true),
+    ("git.rebase", None, None, true),
+    ("git.rebase_interactive", None, None, true),
+    ("git.rebase_todo_confirm", None, None, false),
+    ("git.cherry_pick", None, None, true),
+    ("git.revert", None, None, true),
+    ("git.reset", None, None, true),
+    ("git.undo_last_commit", None, None, true),
     ("conflict.next", None, None, true),
     ("conflict.previous", None, None, true),
     ("conflict.take_ours", None, None, true),
@@ -800,6 +818,12 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Log, "d", "git.diff_with_revision"),
     (Context::Log, "r", "git.compare_revisions"),
     (Context::Log, "t", "git.tag_create"),
+    (Context::Log, "p", "git.cherry_pick"),
+    (Context::Log, "v", "git.revert"),
+    (Context::Log, "x", "git.reset"),
+    (Context::Log, "i", "git.rebase_interactive"),
+    (Context::RebaseTodo, "ctrl+enter", "git.rebase_todo_confirm"),
+    (Context::RebaseTodo, "ctrl+d", "git.rebase_todo_confirm"),
     // タグと remote の一覧 (v0.6.2。ADR-0081)
     (Context::Tags, "enter", "git.tag_show"),
     (Context::Tags, "n", "git.tag_create"),

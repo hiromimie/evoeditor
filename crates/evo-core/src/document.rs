@@ -128,6 +128,8 @@ pub(crate) enum DocRole {
     GitIndex,
     /// Git のブランチ、stash、コミットの中身の一覧のタブ (v0.6)
     GitList(Box<crate::gitops::GitList>),
+    /// 対話の rebase の予定の一覧 (v0.6.3)
+    RebaseTodo(Box<crate::gitrewrite::RebaseTodo>),
 }
 
 /// 差分のビューのデータ。
@@ -333,7 +335,11 @@ impl Document {
     pub fn is_modified(&self) -> bool {
         !matches!(
             self.role,
-            DocRole::Diff(_) | DocRole::GitChanges(_) | DocRole::CommitMessage | DocRole::GitIndex
+            DocRole::Diff(_)
+                | DocRole::GitChanges(_)
+                | DocRole::CommitMessage
+                | DocRole::GitIndex
+                | DocRole::RebaseTodo(_)
         ) && self.saved_state != Some(self.history.state_id())
     }
 

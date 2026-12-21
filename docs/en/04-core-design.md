@@ -748,7 +748,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Interactive rebase | evoeditor makes the todo list (`git log --reverse --format=... <base>..HEAD`), the user edits it in a document, and then `git rebase -i <base>` runs with evoeditor itself in `GIT_SEQUENCE_EDITOR` (`--git-sequence-editor <edited list file>`) |
 | cherry-pick | `git cherry-pick <commit>` |
 | revert | `git revert --no-edit <commit>`. For a merge commit, `-m 1` (the first parent is the mainline) |
-| reset | `git reset --soft`, `--mixed`, `--hard <commit>` |
+| reset | `git reset -q --soft`, `--mixed`, `--hard <commit> --` (`reset` does not accept a revision after `--end-of-options`, so a revision starting with `-` is refused. ADR-0082) |
 | Undo the last commit | `git reset --soft HEAD~1` |
 
 - **Interactive rebase list**: One line is `pick <short hash> <subject>`. The words allowed are `pick`, `reword`, `edit`, `squash`, `fixup`, and `drop`. Reordering lines changes the order. Confirm with Ctrl+Enter or Ctrl+D (same as the commit document). evoeditor's own `--git-sequence-editor` entry only copies the given file over git's todo file and shows no screen (built like the `--git-credential` entry. ADR-0071).
@@ -756,6 +756,12 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **squash and fixup**: git's default message (for squash, both joined) is used as is (`GIT_EDITOR=:`). It can be fixed later with amend.
 - **Pushed commits**: When rebase, reset, or amend rewrites commits that are in the upstream, a confirmation box says that a force push will be needed.
 - **`reset --hard`**: Files with changes to be discarded are copied to the local history first (ADR-0075).
+- **v0.6.3 details (ADR-0082. Confirmed)**:
+  - The todo list is built with `git log --reverse --no-merges --format=<short hash and subject> <base>..HEAD`. The edited plan is written to `.git/evoeditor-rebase-todo`, and `GIT_SEQUENCE_EDITOR` is set to `"<executable>" --git-sequence-editor "<that file>"` (paths joined with `/` and quoted). The file is removed afterward.
+  - The plan is read before it is passed. Lines with an unknown word or a commit not in the list, an empty plan, and squash or fixup as the first entry are refused. The short forms (`p`, `r`, `e`, `s`, `f`, `d`) are accepted.
+  - Where git stopped is read from the last line of `rebase-merge/done` (it keeps the original hash, so it can be matched against the commits marked reword). When it is not a reword, only the stop is reported.
+  - Whether commits are pushed is decided by whether the oldest commit of the range to rewrite (`<target>..HEAD`) is an ancestor of `@{upstream}`. Without an upstream, nothing counts as pushed.
+  - What `--hard` copies to the local history is the working tree files listed by `git diff --name-only <target>`.
 
 #### 10.7.7 Tests
 
