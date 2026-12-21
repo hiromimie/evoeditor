@@ -63,8 +63,14 @@ impl Core {
             // v0.6.3
             "git-rewrite-pushed-detail",
             "git-reset-modes-detail",
-            "git-rebase-todo-guide",
-            "git-rebase-todo-words",
+            "git-todo-pick",
+            "git-todo-reword",
+            "git-todo-edit",
+            "git-todo-squash",
+            "git-todo-fixup",
+            "git-todo-drop",
+            "git-todo-heading",
+            "git-todo-pushed",
         ] {
             ids.push(id.into());
         }

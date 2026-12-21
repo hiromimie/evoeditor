@@ -743,6 +743,7 @@ pub fn run(
             let msg = git.head_message(workdir).unwrap_or_default();
             Ok(GitReply::RebaseStop(stop, msg))
         }
+        GitCmd::RewordContinue(subject) => done(git.reword_continue(workdir, subject)),
         GitCmd::CherryPick(rev) => done(git.cherry_pick(workdir, rev)),
         GitCmd::Revert(rev) => done(git.revert(workdir, rev)),
         GitCmd::Reset { mode, rev, history } => {

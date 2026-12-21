@@ -879,6 +879,8 @@ pub enum GitCmd {
     },
     /// 対話の rebase が止まった所と HEAD のメッセージ (`RebaseStop`)
     RebaseStop,
+    /// rebase の止まった所で、HEAD の件名を直して (amend) 続ける (v0.6.4)
+    RewordContinue(String),
     /// cherry-pick
     CherryPick(String),
     /// revert

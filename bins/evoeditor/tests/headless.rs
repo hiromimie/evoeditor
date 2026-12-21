@@ -2613,7 +2613,7 @@ fn git_cherry_pick_revert_reset_and_rebase() {
     assert!(h.all().contains("rebase しました"), "{}", h.all());
     assert_eq!(subjects(), "fourth\nthird\nsecond\nfeat\nfirst\n");
 
-    // 対話の rebase: 履歴の feat の行で I。予定の文書を直して Ctrl+D
+    // 対話の rebase: 履歴の feat の行で I。予定の一覧を文字のキーで直して Ctrl+D (ADR-0083)
     h.command("git.log", Value::Null);
     h.pump();
     h.command("cursor.doc_start", Value::Null);
@@ -2623,42 +2623,47 @@ fn git_cherry_pick_revert_reset_and_rebase() {
     h.key(Key::Char('i'), KeyMods::default());
     h.pump();
     let all = h.all();
-    assert!(all.contains("rebase の予定"), "{all}");
-    assert!(all.contains("pick"), "{all}");
-    let short = |r: &str| {
-        git(&repo, &["rev-parse", "--short=7", r])
-            .unwrap()
-            .trim()
-            .to_owned()
+    assert!(all.contains("S まとめる"), "{all}");
+    assert!(all.contains("3 件 → 3 件"), "{all}");
+    // カーソルは最初の予定の行。いちばん上は上とまとめられない
+    h.key(Key::Char('s'), KeyMods::default());
+    assert!(h.all().contains("上とまとめられません"), "{}", h.all());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('s'), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("3 件 → 2 件"), "{all}");
+    assert!(all.contains("└ まとめる"), "{all}");
+    // 全角の英字 (日本語入力のまま) でも効く。Ctrl+Z で戻す
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('Ｄ'), KeyMods::default());
+    assert!(h.all().contains("3 件 → 1 件"), "{}", h.all());
+    h.key(Key::Char('z'), KeyMods::CTRL);
+    assert!(h.all().contains("3 件 → 2 件"), "{}", h.all());
+    // 並べ替え: Shift+↑ で上へ、Shift+↓ で戻す
+    let shift = KeyMods {
+        shift: true,
+        ..KeyMods::default()
     };
-    let (c2, c3, c4) = (short("HEAD~2"), short("HEAD~1"), short("HEAD"));
-    h.command("edit.select_all", Value::Null);
-    // 知らない言葉は断る
-    h.typ("bogus x");
+    h.key(Key::Up, shift);
+    let all = h.all();
+    let (third, fourth) = (all.find("third").unwrap(), all.find("fourth").unwrap());
+    assert!(fourth < third, "{all}");
+    h.key(Key::Down, shift);
+    // R: その場で件名を直す
+    h.key(Key::Char('r'), KeyMods::default());
+    clear_field(&mut h);
+    h.typ("fourth fixed");
+    h.key(Key::Enter, KeyMods::default());
+    assert!(h.all().contains("→ 「fourth fixed」"), "{}", h.all());
+    // Ctrl+D: 結果を見せて確かめてから始める。件名は止まったところで自動で直して続ける
     h.key(Key::Char('d'), KeyMods::CTRL);
-    h.pump();
-    assert!(h.all().contains("1 行目が読めません"), "{}", h.all());
-    h.command("edit.select_all", Value::Null);
-    for line in [
-        format!("pick {c2} second"),
-        format!("squash {c3} third"),
-        format!("reword {c4} fourth"),
-    ] {
-        h.typ(&line);
-        h.key(Key::Enter, KeyMods::default());
-    }
-    h.key(Key::Char('d'), KeyMods::CTRL);
-    h.pump();
-    h.pump();
-    // reword: 止まったところでコミットのメッセージの文書が開く
     assert!(
-        h.all().contains("コミットのメッセージを直して"),
+        h.all()
+            .contains("3 件のコミットを 2 件にして rebase します"),
         "{}",
         h.all()
     );
-    h.command("edit.select_all", Value::Null);
-    h.typ("fourth fixed");
-    h.command("git.commit_confirm", Value::Null);
+    h.key(Key::Char('1'), KeyMods::default());
     h.pump();
     h.pump();
     h.pump();

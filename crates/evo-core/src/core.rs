@@ -714,9 +714,27 @@ impl Core {
                     self.git_context()
                         .filter(|c| *c == Context::Changes)
                         .or(self.git_list_context())
+                        .or(self.git_todo_context())
                 } else {
                     None
                 };
+                // rebase の予定の一覧では、Caps Lock の大文字も小文字のキーと同じにする (ADR-0083)
+                if ctx == Context::Editor
+                    && self.git_todo_context().is_some()
+                    && !k.mods.ctrl
+                    && !k.mods.alt
+                    && let evo_ui::KeyCode::Char(c) = k.code
+                {
+                    let h = if ('\u{ff21}'..='\u{ff5a}').contains(&c) {
+                        char::from_u32(c as u32 - 0xfee0).unwrap_or(c)
+                    } else {
+                        c
+                    };
+                    if h.is_ascii_alphabetic() {
+                        k.code = evo_ui::KeyCode::Char(h.to_ascii_lowercase());
+                        k.mods.shift = false;
+                    }
+                }
                 if list.is_some()
                     && let evo_ui::KeyCode::Char(c) = k.code
                     && ('\u{ff21}'..='\u{ff5a}').contains(&c)
