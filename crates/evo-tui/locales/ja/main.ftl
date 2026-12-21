@@ -1045,3 +1045,5 @@ confirm-git-rebase-todo = { $from } 件のコミットを { $to } 件にして r
 notice-git-todo-subject-empty = 件名を入れてください
 notice-git-todo-nothing-to-undo = 戻す変更がありません
 notice-git-todo-cancelled = rebase をやめました (何も変えていません)
+notice-git-list-key = 「{ $key }」はこの一覧では使いません。1行目のキーの案内を見てください
+notice-git-list-ime = 日本語入力がオンのようです。一覧の文字のキーは、日本語入力をオフにして押してください

@@ -1045,3 +1045,5 @@ confirm-git-rebase-todo = Rebase { $from } commits into { $to }. Start?
 notice-git-todo-subject-empty = Enter a subject
 notice-git-todo-nothing-to-undo = Nothing to undo
 notice-git-todo-cancelled = Rebase cancelled (nothing changed)
+notice-git-list-key = "{ $key }" is not used in this list. See the key guide on the first line
+notice-git-list-ime = Japanese input seems to be on. Turn it off to use the letter keys in this list

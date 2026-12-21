@@ -2523,6 +2523,19 @@ fn git_cherry_pick_revert_reset_and_rebase() {
     h.command("git.log", Value::Null);
     h.pump();
     assert!(h.all().contains("取り込む"), "{}", h.all());
+    // 使わない文字や、日本語入力のままの文字は、そのわけを知らせる (v0.6.4)
+    h.key(Key::Char('い'), KeyMods::default());
+    assert!(
+        h.all().contains("日本語入力がオンのようです"),
+        "{}",
+        h.all()
+    );
+    h.key(Key::Char('q'), KeyMods::default());
+    assert!(
+        h.all().contains("「Q」はこの一覧では使いません"),
+        "{}",
+        h.all()
+    );
     // 開いたときのカーソルは、最初のコミットの行にある
     h.key(Key::Char('v'), KeyMods::default());
     h.pump();

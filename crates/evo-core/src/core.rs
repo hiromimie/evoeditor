@@ -937,6 +937,8 @@ impl Core {
                 } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
                     self.lsp_typed(c, env);
+                } else if self.list_context().is_some() {
+                    self.list_key_notice(c);
                 } else {
                     self.read_only_notice();
                 }
@@ -993,6 +995,20 @@ impl Core {
                     }
                     Context::Input => self.input_insert(&text, env),
                     Context::Palette => self.palette_insert(&text),
+                    Context::Editor if self.list_context().is_some() => {
+                        // 一覧で日本語入力が確定した1文字 (全角の英字など) はキーと同じに扱う
+                        let mut cs = text.chars();
+                        match (cs.next(), cs.next()) {
+                            (Some(c), None) => {
+                                let k = evo_ui::KeyEvent::new(
+                                    evo_ui::KeyCode::Char(c),
+                                    evo_ui::Modifiers::default(),
+                                );
+                                self.handle_ui(Event::Key(k), env);
+                            }
+                            _ => self.info("notice-git-list-ime"),
+                        }
+                    }
                     _ => {}
                 }
                 self.redraw = true;
@@ -1178,6 +1194,25 @@ impl Core {
                     Message::new("notice-unknown-command").arg("id", crate::sanitize::sanitize(id)),
                 );
             }
+        }
+    }
+
+    /// 文字のキーで操作する Git の一覧の文脈 (変更の一覧、一覧のタブ、rebase の予定)。
+    fn list_context(&self) -> Option<Context> {
+        self.git_context()
+            .filter(|c| *c == Context::Changes)
+            .or(self.git_list_context())
+            .or(self.git_todo_context())
+    }
+
+    /// 一覧で使わない文字を押した (日本語入力がオンのことが多い。v0.6.4)。
+    fn list_key_notice(&mut self, c: char) {
+        if c.is_ascii_graphic() {
+            self.notify(Notice::info(
+                Message::new("notice-git-list-key").arg("key", c.to_ascii_uppercase().to_string()),
+            ));
+        } else {
+            self.info("notice-git-list-ime");
         }
     }
 
