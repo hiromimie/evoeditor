@@ -726,7 +726,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 | 足す、消す、名前を変える、URL を変える | `git remote add`、`git remote remove`、`git remote rename`、`git remote set-url` |
 | すべての remote から fetch | `git fetch --all --progress` (設定 `git.fetch_prune` が true なら `--prune` も) |
 | clone | `git clone --progress -- <URL> <フォルダ>` |
-| init | `git init` (ツリーの根で。もうリポジトリの中なら断る) |
+| init | `git init` (ツリーを出していれば選んでいるフォルダ、なければツリーの根で。もうリポジトリの中なら断る。ADR-0081) |
 | サブモジュールの状態 | `git status` の出力のサブモジュールの欄 (`S...`)。一覧は `git config --file .gitmodules --get-regexp` で読む |
 | サブモジュールを更新 | `git submodule update --init --recursive --progress` |
 | サブモジュールを足す | `git submodule add -- <URL> <パス>` |
@@ -734,7 +734,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 
 - **URL の扱い**: パスワードやトークンを含む URL (`https://user:secret@...`) は、足すときと URL を変えるときに断り、資格情報の仕組み (ADR-0071) を案内する。表示するときはパスワードの部分を `***` にする。Core は伏せた URL しか持たないので、URL を変える入力欄は空から始める (ADR-0081)。
 - **送り先の remote**: タグの push と remote のタグを消すときは、今のブランチの上流の remote、なければ `origin`、なければ最初の remote を使う。remote がなければ知らせる (ADR-0081)。
-- **clone の入力**: 入力欄は URL、置く親のフォルダ、フォルダ名の3欄。URL は GitHub の `owner/repo` の短い形でもよい (`https://github.com/owner/repo.git` にする)。親の既定はツリーの根 (根がリポジトリならその親)、フォルダの名前の既定は URL から作る。clone の後は、そのフォルダをツリーの根にして開き、信頼の確認画面を出す。clone と init は、リポジトリを開いていなくても使える。
+- **clone の入力**: 入力欄は URL、置く親のフォルダ、フォルダ名の3欄。URL は GitHub の `owner/repo` の短い形でもよい (`https://github.com/owner/repo.git` にする)。親の既定は init と同じ場所 (そこがリポジトリの中ならそのリポジトリの親)、フォルダの名前の既定は URL から作る。clone の後は、そのフォルダをツリーの根にして開き、信頼の確認画面を出す。clone と init は、リポジトリを開いていなくても使える。
 - **名前とメール**: 今の値を入れた2欄の入力欄で尋ね、続けて「このリポジトリ」「すべてのリポジトリ (`--global`)」を選ぶ。
 - **サブモジュール**: ツリーではサブモジュールのフォルダに `S` の印を出す (中に変更があれば `S*`)。変更の一覧では、サブモジュールの行の種類を `S` にし、Enter でツリーの根をそのサブモジュールに移す (Backspace で戻る)。根を移すと、変更の一覧、ステージ、コミットはそのサブモジュールのリポジトリで行う。状態表示のブランチは `git:<名前>:<ブランチ>` の形にする。信頼は、外のリポジトリのフォルダの信頼をそのまま使う (中にあるため)。
 

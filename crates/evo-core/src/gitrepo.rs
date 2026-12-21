@@ -523,14 +523,27 @@ impl Core {
     // ---- clone、init ----
 
     /// clone の置き場所の既定 (ツリーの根。根がリポジトリなら、そのリポジトリの親)。
+    /// init と clone の既定の場所。ツリーを出していれば選んでいるフォルダ
+    /// (ファイルならその親)、出していなければ根、根がなければ今の文書のフォルダ (ADR-0081)。
+    fn git_target_dir(&self) -> Option<PathBuf> {
+        let picked = if self.tree_shown() {
+            self.tree_target_dir()
+        } else {
+            None
+        };
+        picked
+            .or_else(|| self.tree_root().map(Path::to_path_buf))
+            .or_else(|| {
+                self.main()
+                    .path
+                    .as_ref()
+                    .and_then(|p| p.parent())
+                    .map(Path::to_path_buf)
+            })
+    }
+
     fn git_clone_parent(&self) -> Option<PathBuf> {
-        let root = self.tree_root().map(Path::to_path_buf).or_else(|| {
-            self.main()
-                .path
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(Path::to_path_buf)
-        })?;
+        let root = self.git_target_dir()?;
         match &self.git.repo {
             Some(r) if within(&root, &r.workdir) => {
                 r.workdir.parent().map(Path::to_path_buf).or(Some(root))
@@ -541,13 +554,7 @@ impl Core {
 
     /// `git.init`: ツリーの根 (なければ今の文書のフォルダ) をリポジトリにする。
     fn git_init(&mut self) {
-        let Some(dir) = self.tree_root().map(Path::to_path_buf).or_else(|| {
-            self.main()
-                .path
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(Path::to_path_buf)
-        }) else {
+        let Some(dir) = self.git_target_dir() else {
             self.info("notice-git-init-no-folder");
             return;
         };

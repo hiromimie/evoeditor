@@ -285,7 +285,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁)。欄は「短いハッシュ 日付 作者」の順、スタイル `ui.gutter.blame` (ADR-0079。確定) | v0.6.1 |
 | タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ。注釈付きは `@`)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Enter でコミットの中身、N 作る、H push、Delete で削除。`git.tag_push`、`git.tag_delete_remote` (確かめる)。push と remote の削除は上流の remote、なければ `origin`、なければ最初の remote (ADR-0081。提案) | v0.6.2 |
 | remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL。パスワードは `***`)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url` (入力欄は空から)、文脈 `remotes`: N 足す、E URL を変える、F2 名前を変える、Delete で削除 (確かめる)、F `git.fetch_all` (ADR-0081。提案) | v0.6.2 |
-| clone、init | `git.clone` (URL、置く親のフォルダ、フォルダ名の3欄)、`git.init` (ツリーの根のフォルダ。確かめてから。リポジトリの中なら断る)。どちらもリポジトリなしで使え、メニューの「その他」もリポジトリなしで開く (ADR-0081。提案) | v0.6.2 |
+| clone、init | `git.clone` (URL、置く親のフォルダ、フォルダ名の3欄)、`git.init` (ツリーで選んでいるフォルダ。ツリーを出していなければ根。確認の枠にフルパスを出す。リポジトリの中なら断る)。どちらもリポジトリなしで使え、メニューの「その他」もリポジトリなしで開く (ADR-0081。提案) | v0.6.2 |
 | サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。一覧の S の行で Enter を押すとツリーの根をサブモジュールに移す。`git.submodule_update`、`git.submodule_add`。状態表示は、ツリーの根がサブモジュールなら `git:<サブモジュールの名前>:<ブランチ>` (ADR-0081。提案) | v0.6.2 |
 | rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧の文書を開く (文脈 `rebase_todo`。確定は Ctrl+Enter か Ctrl+D)。先頭の `#` の行に使える言葉を書く | v0.6.3 |
 | cherry-pick、revert、reset | 履歴の一覧の行で `git.cherry_pick`、`git.revert`、`git.reset` (確認の枠で `soft`、`mixed`、`hard` を選ぶ)。`git.undo_last_commit` は直前のコミットを取り消し、変更はステージしたまま残す | v0.6.3 |

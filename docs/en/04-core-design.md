@@ -728,7 +728,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Add, remove, rename, change URL | `git remote add`, `git remote remove`, `git remote rename`, `git remote set-url` |
 | Fetch from all remotes | `git fetch --all --progress` (plus `--prune` when the setting `git.fetch_prune` is true) |
 | clone | `git clone --progress -- <URL> <folder>` |
-| init | `git init` (at the tree root. Refused inside an existing repository) |
+| init | `git init` (in the folder selected in the tree when it is shown, else the tree root. Refused inside an existing repository. ADR-0081) |
 | Submodule status | The submodule field of the `git status` output (`S...`). The list is read with `git config --file .gitmodules --get-regexp` |
 | Update submodules | `git submodule update --init --recursive --progress` |
 | Add a submodule | `git submodule add -- <URL> <path>` |
@@ -736,7 +736,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 - **Handling URLs**: A URL containing a password or token (`https://user:secret@...`) is refused when adding or changing a URL, and the credential mechanism (ADR-0071) is suggested. When shown, the password part becomes `***`. Core holds only the masked URL, so the input for changing a URL starts empty (ADR-0081).
 - **Target remote**: Pushing a tag and deleting a remote tag use the upstream remote of the current branch, else `origin`, else the first remote. With no remote, a notice is shown (ADR-0081).
-- **clone input**: The input has three fields: URL, parent folder and folder name. The URL may be GitHub's short form `owner/repo` (made into `https://github.com/owner/repo.git`). The default parent is the tree root (its parent when the root is a repository), and the default folder name comes from the URL. After clone, the folder is opened as the tree root and the trust confirmation screen is shown. clone and init work without an opened repository.
+- **clone input**: The input has three fields: URL, parent folder and folder name. The URL may be GitHub's short form `owner/repo` (made into `https://github.com/owner/repo.git`). The default parent is the same place as init (the repository's parent when that is inside a repository), and the default folder name comes from the URL. After clone, the folder is opened as the tree root and the trust confirmation screen is shown. clone and init work without an opened repository.
 - **Name and email**: Asked in a two-field input filled with the current values, then "This repository" or "All repositories (`--global`)" is chosen.
 - **Submodules**: The tree shows an `S` mark on submodule folders (`S*` if there are changes inside). In the change list, a submodule row has kind `S`, and Enter moves the tree root to that submodule (Backspace goes back). Once the root moves, the change list, staging and commits use the submodule's repository. The branch in the status bar reads `git:<name>:<branch>`. Trust reuses the trust of the outer repository's folder (because it is inside).
 

@@ -2368,19 +2368,27 @@ fn git_tags_remotes_identity_init_clone_and_submodule() {
     h.command("git.init", Value::Null);
     h.pump();
     assert!(h.all().contains("もうリポジトリ"), "{}", h.all());
+    // 対象はツリーで選んでいるフォルダ (ADR-0081)
     let fresh = base.join("fresh");
-    std::fs::create_dir_all(&fresh).unwrap();
+    std::fs::create_dir_all(fresh.join("sub")).unwrap();
     h.command(
         "file.open_folder",
         Value::object([("path", Value::from(fresh.to_string_lossy().as_ref()))]),
     );
     h.pump();
+    if !h.all().contains(" fresh") {
+        h.command("tree.toggle", Value::Null);
+    }
+    // ツリーの最初の行 (sub) を選んでいる
     h.command("git.init", Value::Null);
+    assert!(h.all().contains("sub"), "{}", h.all());
     h.key(Key::Left, KeyMods::default());
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     h.pump();
-    assert!(fresh.join(".git").is_dir());
+    assert!(!fresh.join(".git").exists());
+    let fresh = fresh.join("sub");
+    assert!(fresh.join(".git").is_dir(), "{}", h.all());
     assert!(h.all().contains("リポジトリにしました"), "{}", h.all());
 
     // clone: 置く場所の既定は、根がリポジトリならその親
@@ -2392,7 +2400,7 @@ fn git_tags_remotes_identity_init_clone_and_submodule() {
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     h.pump();
-    let cl = base.join("cl");
+    let cl = fresh.parent().unwrap().join("cl");
     // Windows の git は core.autocrlf で改行を CRLF にして取り出すことがある
     assert_eq!(
         std::fs::read_to_string(cl.join("a.txt"))
