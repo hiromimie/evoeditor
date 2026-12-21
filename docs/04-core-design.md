@@ -746,7 +746,7 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 | 対話の rebase | 予定の一覧を evoeditor が作り (`git log --reverse --format=... <元>..HEAD`)、文書で直してから、`GIT_SEQUENCE_EDITOR` に evoeditor 自身 (`--git-sequence-editor <直した一覧のファイル>`) を渡して `git rebase -i <元>` |
 | cherry-pick | `git cherry-pick <コミット>` |
 | revert | `git revert --no-edit <コミット>`。マージのコミットは `-m 1` (1番目の親を主とする) |
-| reset | `git reset --soft`、`--mixed`、`--hard <コミット>` |
+| reset | `git reset -q --soft`、`--mixed`、`--hard <コミット> --` (`reset` は `--end-of-options` の後の版を受け付けないので、`-` で始まる版を断る。ADR-0082) |
 | 直前のコミットを取り消す | `git reset --soft HEAD~1` |
 
 - **対話の rebase の一覧**: 1行に `pick <短いハッシュ> <件名>`。使える言葉は `pick`、`reword`、`edit`、`squash`、`fixup`、`drop`。行の順を変えれば順が変わる。確定は Ctrl+Enter か Ctrl+D (コミットの文書と同じ)。evoeditor 自身の `--git-sequence-editor` の口は、渡されたファイルを git の予定のファイルに写すだけで、画面を出さない (`--git-credential` の口と同じ作り。ADR-0071)。
@@ -754,6 +754,12 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 - **squash と fixup**: git の既定のメッセージ (squash は両方をつないだもの) をそのまま使う (`GIT_EDITOR=:`)。後で amend で直せる。
 - **push 済みのコミット**: rebase、reset、amend で upstream にあるコミットを書き換えるときは、確認の枠で強制の push が要ることを知らせる。
 - **reset の `--hard`**: 捨てる変更があるファイルを、先にローカルの履歴に写す (ADR-0075)。
+- **v0.6.3 の細部 (ADR-0082。提案)**:
+  - 予定の一覧は `git log --reverse --no-merges --format=<短いハッシュと件名> <元>..HEAD` で作る。直した予定は `.git/evoeditor-rebase-todo` に書き、`GIT_SEQUENCE_EDITOR` を `"<実行ファイル>" --git-sequence-editor "<そのファイル>"` にする (パスは `/` でつなぎ、引用符で囲む)。終わったらファイルを消す。
+  - 予定を渡す前に読む。知らない言葉や一覧にないコミットの行、空の予定、最初の squash と fixup は断る。短い形 (`p`、`r`、`e`、`s`、`f`、`d`) も受け付ける。
+  - git が止まった所は `rebase-merge/done` の最後の行で知る (元のハッシュが残るので、reword にしたコミットと突き合わせられる)。reword でなければ、止まったことだけを知らせる。
+  - push 済みかは、書き換える範囲 (`<先>..HEAD`) のいちばん古いコミットが `@{upstream}` の祖先かで決める。上流がなければ push 済みとしない。
+  - `--hard` でローカルの履歴に写すのは `git diff --name-only <先>` に出る作業ツリーのファイル。
 
 #### 10.7.7 試験
 
