@@ -92,6 +92,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0078](#adr-0078-using-the-same-keys-on-every-os-and-terminal-reworking-the-default-keys-and-widening-the-key-settings) | Using the same keys on every OS and terminal (reworking the default keys and widening the key settings) | Confirmed | 2026-12-20 |
 | [ADR-0079](#adr-0079-details-of-the-v061-history-operations) | Details of the v0.6.1 history operations | Confirmed | 2026-12-21 |
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
+| [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1045,6 +1046,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
   - Line-level staging is put in v0.6.1 so that how selected lines are handled in diff views is decided together with the ignore-whitespace display.
 - **Addendum** (2026-12-20): The user checked it on real hardware and decided to release v0.6.0 (the v0.6.0 scope of ADR-0074, ADR-0077 and ADR-0078). v0.6.1 to v0.6.3 follow.
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.1 (the v0.6.1 scope of ADR-0074, ADR-0079 and ADR-0080).
+- **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1198,6 +1200,22 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (settings)**: Anyone who wants Alt keys can add them in `keymap.toml` (ADR-0046, ADR-0078). The removed keys do nothing by default, even in terminals where they arrive.
 - **Reason**: Using aliases that some terminals never receive in hints or test steps leads to the same mistake again. With only keys that arrive as defaults, the steps are the same on every OS.
 - Rejected options: Removing only Alt+G (other Alt keys can fail to arrive for the same reason). Keeping them as aliases but hiding them from hints (they would still appear in help and the key list, and not work when tried).
+
+## ADR-0081 Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2
+
+**Confirmed** (2026-12-21. Decided by the user after trying it on the PC). Sets the details of the v0.6.2 scope of ADR-0074. Details in 04 §10.7.1, §10.7.5 and 05 §2.8, §2.8.1, §3.3, §5.4.
+
+- **Tags**: `git.tags` opens a list tab (context `tags`). Annotated tags get `@`. Keys: Enter opens the commit, N creates, H pushes to the remote, Delete deletes. In the history (context `log`), T creates a tag on the selected commit. The create input has two fields, name and message. With a message the tag is annotated (`git tag -a -m`); without one it is lightweight. Deleting a remote tag (`git.tag_delete_remote`) asks first.
+- **Target remote**: Pushing a tag or deleting a remote tag uses the upstream remote of the current branch, else `origin`, else the first remote. With no remote, a notice is shown.
+- **Remotes**: `git.remotes` opens a list tab (context `remotes`). Keys: N adds, E changes the URL, F2 renames, Delete removes (asks first), F fetches from all remotes. Displayed URLs show the password part as `***`. The URL input starts empty (so a masked URL is never copied back). A URL with a password or token is refused, with a hint to use the credential mechanism (ADR-0071).
+- **prune**: The setting `git.fetch_prune` (default false) applies to both `git.fetch` and `git.fetch_all`.
+- **clone**: The `git.clone` input has three fields: URL, parent folder and folder name. `owner/repo` becomes a GitHub URL. The default parent is the same place as init (see init below; when that is inside a repository, the repository's parent). When done, the folder becomes the tree root and the trust confirmation screen appears.
+- **init**: The target of `git.init` is the folder selected in the tree when the tree is shown (the parent for a file), else the tree root, else the current document's folder. The confirmation box shows the target's full path, and it runs after asking (chosen by the user on 2026-12-21. The first proposal used only the tree root, which was hard to check on screen). It refuses inside an existing repository. When done, the folder is opened again.
+- **Finding the commands**: clone and init work without a repository. "More" in the Git menu (`git.more`) also opens without a repository.
+- **Submodules**: The change list and the tree show `S` (`S*` when its contents changed; color name `tree.git.submodule`). Enter on an S row in the list moves the tree root to that submodule (Backspace goes back). The branch in the status bar reads `git:name:branch`. `git.submodule_update` (`--init --recursive`) and `git.submodule_add` (two fields, URL and path) are added. Choosing the repository per document, as the spec said, is left for a later version; v0.6.2 moves the root instead.
+- **Name and email**: `git.set_identity` shows a two-field input filled with the current values, then asks "This repository", "All repositories (--global)" or "Cancel". The notice shown when a commit lacks a name points to this command.
+- **Boundary**: Adds `Submodule` and `SubmoduleModified` to `GitMark` (additive only, so `CONTRACT_VERSION` stays, as in v0.6.1).
+- Rejected options: Passing the tag message through a file (`-F`) (a one-line input is enough). Treating each opened document of a submodule as a separate repository (that would turn Core's single Git state into several, a large rework). Prefilling the remote URL input with the current URL (only the masked form is held).
 
 ## Open questions
 

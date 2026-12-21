@@ -563,6 +563,22 @@ impl Core {
         let info = self.git.info.as_ref()?;
         let mut files = std::collections::HashMap::new();
         let mut dirs = std::collections::HashSet::new();
+        let mut subs = std::collections::HashMap::new();
+        for p in &info.submodules {
+            let changed = info
+                .staged
+                .iter()
+                .chain(info.unstaged.iter())
+                .any(|c| c.path == *p);
+            subs.insert(
+                p.clone(),
+                if changed {
+                    GitMark::SubmoduleModified
+                } else {
+                    GitMark::Submodule
+                },
+            );
+        }
         let rank = |m: GitMark| match m {
             GitMark::Conflicted => 3,
             GitMark::Modified => 2,
@@ -591,7 +607,7 @@ impl Core {
                 }
             }
         }
-        Some(TreeMarks { files, dirs })
+        Some(TreeMarks { files, dirs, subs })
     }
 
     /// 状態表示の Git の項目 (v0.5。05 §2.8)。
@@ -620,7 +636,15 @@ impl Core {
                 Some(crate::jobs::GitOperation::Revert) => "|REVERTING".to_string(),
                 None => String::new(),
             };
-            v.push(StatusItem::Branch(format!("{}{op}", sanitize(&b))));
+            // サブモジュールの中なら、その名前を前に付ける (v0.6.2。05 §2.8.1)
+            let sub = self
+                .git
+                .repo
+                .as_ref()
+                .and_then(|r| crate::gitrepo::submodule_name(&r.workdir, &r.git_dir))
+                .map(|n| format!("{}:", sanitize(&n)))
+                .unwrap_or_default();
+            v.push(StatusItem::Branch(format!("{sub}{}{op}", sanitize(&b))));
             if let Some((a, b)) = self.git.info.as_ref().and_then(|i| i.ahead_behind)
                 && (a > 0 || b > 0)
             {
@@ -704,11 +728,16 @@ fn kind_letter(k: GitChangeKind) -> char {
 pub(crate) struct TreeMarks {
     files: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
     dirs: std::collections::HashSet<PathBuf>,
+    /// サブモジュールのフォルダ (v0.6.2)
+    subs: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
 }
 
 impl TreeMarks {
     /// その行の印。
     pub(crate) fn get(&self, path: &Path, is_dir: bool) -> Option<evo_ui::GitMark> {
+        if let Some(m) = self.subs.get(path) {
+            return Some(*m);
+        }
         if is_dir {
             self.dirs
                 .contains(path)
@@ -722,6 +751,16 @@ impl TreeMarks {
 impl Core {
     /// Git のコマンド (`git.*`。05 §2.8)。
     pub(crate) fn git_command(&mut self, id: &str, _args: &evo_ui::Value, env: &Env<'_>) {
+        // リポジトリがなくても使える (v0.6.2。git がなければ下で知らせる)
+        if !matches!(self.git.avail, GitAvail::Missing(_)) {
+            if self.git_norepo_command(id) {
+                return;
+            }
+            if id == "git.more" {
+                self.git_v6_command(id, env);
+                return;
+            }
+        }
         if self.git.repo.is_none() {
             match &self.git.avail {
                 GitAvail::Missing(GitMissing::TooOld(v)) => self.notify(Notice::warning(
@@ -862,9 +901,15 @@ impl Core {
                 let list = &list;
                 for c in list {
                     let rel = relative(&c.path, &root).unwrap_or_else(|| c.path.clone());
+                    // サブモジュールは種類を `S` にする (v0.6.2。04 §10.7.5)
+                    let letter = if info.submodules.contains(&c.path) {
+                        'S'
+                    } else {
+                        kind_letter(c.kind)
+                    };
                     out.push_str(&format!(
                         "  {}  {}\n",
-                        kind_letter(c.kind),
+                        letter,
                         sanitize(&rel.to_string_lossy())
                     ));
                     rows.push(Some((c.path.clone(), staged)));
@@ -1020,6 +1065,10 @@ impl Core {
             self.info("notice-git-pick-file");
             return;
         };
+        if self.git_is_submodule(&path) {
+            self.git_open_submodule(path);
+            return;
+        }
         let Some(repo) = self.git.repo.clone() else {
             return;
         };
@@ -1362,6 +1411,7 @@ impl Core {
         let kind = match op {
             RemoteOp::Fetch => JobKind::GitFetch {
                 workdir: repo.workdir,
+                prune: self.settings.git_fetch_prune,
             },
             RemoteOp::Push => JobKind::GitPush {
                 workdir: repo.workdir,
@@ -1461,9 +1511,10 @@ impl Core {
                     GitError::Locked => Message::new("notice-git-locked"),
                     GitError::NoIdentity => Message::new("notice-git-no-identity"),
                     GitError::NothingStaged => Message::new("notice-git-nothing-staged"),
-                    GitError::NoUpstream(_) | GitError::NoBranch | GitError::Cancelled => {
-                        Message::new("notice-git-failed").arg("reason", "")
-                    }
+                    GitError::NoUpstream(_)
+                    | GitError::NoBranch
+                    | GitError::Cancelled
+                    | GitError::NoRemote => Message::new("notice-git-failed").arg("reason", ""),
                     GitError::Unencodable => Message::new("notice-git-unencodable"),
                     GitError::Other(s) => {
                         Message::new("notice-git-failed").arg("reason", sanitize(&s))

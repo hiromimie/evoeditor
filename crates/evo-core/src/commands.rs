@@ -46,6 +46,10 @@ pub enum Context {
     Conflict,
     /// 履歴の一覧のタブ (`editor` の中の文脈。v0.6.1)
     Log,
+    /// タグの一覧のタブ (`editor` の中の文脈。v0.6.2)
+    Tags,
+    /// remote の一覧のタブ (`editor` の中の文脈。v0.6.2)
+    Remotes,
 }
 
 impl Context {
@@ -69,6 +73,8 @@ impl Context {
             "commit_view" => Some(Context::CommitView),
             "conflict" => Some(Context::Conflict),
             "log" => Some(Context::Log),
+            "tags" => Some(Context::Tags),
+            "remotes" => Some(Context::Remotes),
             _ => None,
         }
     }
@@ -93,6 +99,8 @@ impl Context {
             Context::CommitView => "commit_view",
             Context::Conflict => "conflict",
             Context::Log => "log",
+            Context::Tags => "tags",
+            Context::Remotes => "remotes",
         }
     }
 }
@@ -320,7 +328,6 @@ const WHEN: &[(&str, Conditions)] = &[
         Conditions::HAS_REPO.and(Conditions::GIT_OPERATION),
     ),
     ("git.merge_selected", Conditions::HAS_REPO),
-    ("git.more", Conditions::HAS_REPO),
     ("git.stash", Conditions::HAS_REPO),
     ("git.stash_include_untracked", Conditions::HAS_REPO),
     ("git.stashes", Conditions::HAS_REPO),
@@ -360,6 +367,22 @@ const WHEN: &[(&str, Conditions)] = &[
         Conditions::HAS_REPO.and(Conditions::IN_DIFF),
     ),
     ("diff.toggle_ignore_whitespace", Conditions::IN_DIFF),
+    // v0.6.2 (05 §2.8.1、ADR-0081)
+    ("git.tags", Conditions::HAS_REPO),
+    ("git.tag_create", Conditions::HAS_REPO),
+    ("git.tag_delete", Conditions::HAS_REPO),
+    ("git.tag_push", Conditions::HAS_REPO),
+    ("git.tag_delete_remote", Conditions::HAS_REPO),
+    ("git.tag_show", Conditions::HAS_REPO),
+    ("git.remotes", Conditions::HAS_REPO),
+    ("git.remote_add", Conditions::HAS_REPO),
+    ("git.remote_remove", Conditions::HAS_REPO),
+    ("git.remote_rename", Conditions::HAS_REPO),
+    ("git.remote_set_url", Conditions::HAS_REPO),
+    ("git.fetch_all", Conditions::HAS_REPO),
+    ("git.submodule_update", Conditions::HAS_REPO),
+    ("git.submodule_add", Conditions::HAS_REPO),
+    ("git.set_identity", Conditions::HAS_REPO),
     ("conflict.next", Conditions::HAS_REPO),
     ("conflict.previous", Conditions::HAS_REPO),
     ("conflict.take_ours", Conditions::HAS_REPO),
@@ -561,6 +584,24 @@ const BUILTINS: &[Builtin] = &[
     ("git.blame_open_commit", None, None, true),
     ("git.stage_lines", None, None, true),
     ("git.unstage_lines", None, None, true),
+    // v0.6.2 (05 §2.8.1)
+    ("git.tags", None, None, true),
+    ("git.tag_create", None, None, true),
+    ("git.tag_delete", None, None, true),
+    ("git.tag_push", None, None, true),
+    ("git.tag_delete_remote", None, None, true),
+    ("git.tag_show", None, None, false),
+    ("git.remotes", None, None, true),
+    ("git.remote_add", None, None, true),
+    ("git.remote_remove", None, None, true),
+    ("git.remote_rename", None, None, true),
+    ("git.remote_set_url", None, None, true),
+    ("git.fetch_all", None, None, true),
+    ("git.clone", None, None, true),
+    ("git.init", None, None, true),
+    ("git.submodule_update", None, None, true),
+    ("git.submodule_add", None, None, true),
+    ("git.set_identity", None, None, true),
     ("conflict.next", None, None, true),
     ("conflict.previous", None, None, true),
     ("conflict.take_ours", None, None, true),
@@ -758,6 +799,17 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Log, "c", "git.checkout_revision"),
     (Context::Log, "d", "git.diff_with_revision"),
     (Context::Log, "r", "git.compare_revisions"),
+    (Context::Log, "t", "git.tag_create"),
+    // タグと remote の一覧 (v0.6.2。ADR-0081)
+    (Context::Tags, "enter", "git.tag_show"),
+    (Context::Tags, "n", "git.tag_create"),
+    (Context::Tags, "h", "git.tag_push"),
+    (Context::Tags, "delete", "git.tag_delete"),
+    (Context::Remotes, "n", "git.remote_add"),
+    (Context::Remotes, "e", "git.remote_set_url"),
+    (Context::Remotes, "f2", "git.remote_rename"),
+    (Context::Remotes, "delete", "git.remote_remove"),
+    (Context::Remotes, "f", "git.fetch_all"),
     (Context::Conflict, "f7", "conflict.next"),
     (Context::Conflict, "shift+f7", "conflict.previous"),
     // Git の入口とメニューの見出し (v0.6.0。ADR-0077)

@@ -901,6 +901,8 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
             GitMark::Added => ("A", Color::Green, "tree.git.added"),
             GitMark::Untracked => ("?", Color::Green, "tree.git.untracked"),
             GitMark::Conflicted => ("U", Color::Red, "tree.git.conflicted"),
+            GitMark::Submodule => ("S", Color::Cyan, "tree.git.submodule"),
+            GitMark::SubmoduleModified => ("S*", Color::Yellow, "tree.git.modified"),
             _ => ("*", Color::Yellow, "tree.git.contains"),
         });
         if let Some((_, fg, name)) = git

@@ -115,6 +115,7 @@ version = 1
 # path = ""                 # git の場所 (空なら PATH から探す) / path to git (empty: search PATH)
 # pull_divergent = "ask"     # pull で分かれたとき: "ask"、"merge"、"rebase" / when pull diverges
 # blame_width = 28          # blame の欄の桁数 (8〜80) / width of the blame column (8-80)
+# fetch_prune = false       # fetch で remote から消えたブランチを片付ける / prune deleted remote branches on fetch
 
 [update]
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
@@ -426,6 +427,12 @@ const KEYS: &[KeyDef] = &[
         Place::User,
         false,
         number!(git_blame_width, u32, 8..=80),
+    ),
+    def(
+        "git.fetch_prune",
+        Place::User,
+        false,
+        flag!(git_fetch_prune),
     ),
     def(
         "lsp.auto_completion",

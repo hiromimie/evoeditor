@@ -57,6 +57,9 @@ impl Core {
             "git-log-more",
             "git-compare-heading",
             "git-blame-uncommitted",
+            // v0.6.2
+            "git-tags-heading",
+            "git-remotes-heading",
         ] {
             ids.push(id.into());
         }

@@ -2051,6 +2051,11 @@ fn git_keyboard_only_keys_menu_and_discard() {
     assert!(all.contains("その他の Git の操作"), "{all}");
     assert!(all.contains("───"), "{all}");
     h.key(Key::Esc, KeyMods::default());
+    // 日本語入力の全角の Ｇ も同じ (ADR-0078)
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('Ｇ'), KeyMods::default());
+    assert!(h.all().contains("その他の Git の操作"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
 
     // 進行中の操作がないときの「続ける」は、パレットに薄く出て、選ぶとわけを知らせる
     h.command("palette.open", Value::Null);
@@ -2230,4 +2235,232 @@ fn git_history_compare_blame_and_lines() {
     assert!(!on_branch);
     assert!(h.all().contains(&format!("git:{first}")), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn git_tags_remotes_identity_init_clone_and_submodule() {
+    // v0.6.2: タグ、remote、名前とメール、init、clone、サブモジュール (ADR-0081)
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-gitrepo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let base = std::path::absolute(&base).unwrap();
+    let bare = base.join("origin.git");
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    if git(&base, &["init", "-q", "--bare", "-b", "main", "origin.git"]).is_none() {
+        return;
+    }
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("tag.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+
+    let mut h = Harness::os(&base, 120, 30);
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+
+    // remote を足す: 資格情報の入った URL は断る
+    h.command("git.remote_add", Value::Null);
+    h.key(Key::Tab, KeyMods::default());
+    h.typ("https://u:secret@example.invalid/r.git");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("パスワードやトークン"), "{}", h.all());
+    clear_field(&mut h);
+    h.typ(&bare.to_string_lossy());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let remotes = git(&repo, &["remote", "-v"]).unwrap();
+    assert!(remotes.contains("origin"), "{remotes}");
+    git(&repo, &["push", "-q", "origin", "main"]);
+
+    // remote の一覧: 1行目に案内、F ですべてから fetch、F2 で名前を変える
+    h.command("git.remotes", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("N 足す"), "{all}");
+    assert!(all.contains("origin.git"), "{all}");
+    h.key(Key::Char('f'), KeyMods::default());
+    h.pump();
+    assert!(
+        h.all().contains("すべての remote から fetch しました"),
+        "{}",
+        h.all()
+    );
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::F(2), KeyMods::default());
+    clear_field(&mut h);
+    h.typ("up");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let remotes = git(&repo, &["remote"]).unwrap();
+    assert_eq!(remotes.trim(), "up");
+    assert!(h.all().contains("  up  "), "{}", h.all());
+
+    // タグ: N で注釈付きのタグを作り、H で push、Delete で消す
+    h.command("git.tags", Value::Null);
+    h.pump();
+    assert!(h.all().contains("タグ (@ は注釈付き) (0)"), "{}", h.all());
+    h.key(Key::Char('n'), KeyMods::default());
+    h.typ("v1");
+    h.key(Key::Tab, KeyMods::default());
+    h.typ("release one");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("@ v1"), "{all}");
+    assert!(all.contains("release one"), "{all}");
+    assert_eq!(git(&repo, &["cat-file", "-t", "v1"]).unwrap().trim(), "tag");
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('h'), KeyMods::default());
+    h.pump();
+    let remote_tags = git(&bare, &["tag"]).unwrap();
+    assert_eq!(remote_tags.trim(), "v1");
+    // remote から消す (確認の枠の既定は「やめる」)
+    h.command("git.tag_delete_remote", Value::Null);
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(git(&bare, &["tag"]).unwrap().trim(), "");
+    h.key(Key::Delete, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(git(&repo, &["tag"]).unwrap().trim(), "");
+    assert!(h.all().contains("タグ (@ は注釈付き) (0)"), "{}", h.all());
+
+    // 名前とメール: 今の値が入っている。このリポジトリだけに設定する
+    h.command("git.set_identity", Value::Null);
+    h.pump();
+    assert!(h.all().contains("Tester"), "{}", h.all());
+    clear_field(&mut h);
+    h.typ("Tester Two");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("このリポジトリだけ"), "{}", h.all());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert_eq!(
+        git(&repo, &["config", "--local", "user.name"])
+            .unwrap()
+            .trim(),
+        "Tester Two"
+    );
+
+    // init: リポジトリの中では断る。外のフォルダを開いて init する
+    h.command("git.init", Value::Null);
+    h.pump();
+    assert!(h.all().contains("もうリポジトリ"), "{}", h.all());
+    // 対象はツリーで選んでいるフォルダ (ADR-0081)
+    let fresh = base.join("fresh");
+    std::fs::create_dir_all(fresh.join("sub")).unwrap();
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(fresh.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+    if !h.all().contains(" fresh") {
+        h.command("tree.toggle", Value::Null);
+    }
+    // ツリーの最初の行 (sub) を選んでいる
+    h.command("git.init", Value::Null);
+    assert!(h.all().contains("sub"), "{}", h.all());
+    h.key(Key::Left, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    assert!(!fresh.join(".git").exists());
+    let fresh = fresh.join("sub");
+    assert!(fresh.join(".git").is_dir(), "{}", h.all());
+    assert!(h.all().contains("リポジトリにしました"), "{}", h.all());
+
+    // clone: 置く場所の既定は、根がリポジトリならその親
+    h.command("git.clone", Value::Null);
+    h.typ(&bare.to_string_lossy());
+    h.key(Key::Tab, KeyMods::default());
+    h.key(Key::Tab, KeyMods::default());
+    h.typ("cl");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    let cl = fresh.parent().unwrap().join("cl");
+    // Windows の git は core.autocrlf で改行を CRLF にして取り出すことがある
+    assert_eq!(
+        std::fs::read_to_string(cl.join("a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "one\n"
+    );
+    assert!(h.all().contains("clone しました"), "{}", h.all());
+
+    // サブモジュール: 印 S、変更の一覧の種類 S、Enter でそのフォルダを根にする
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["-c", "protocol.file.allow=always", "submodule", "add", "-q"])
+        .arg(&bare)
+        .arg("lib")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    git(&repo, &["commit", "-q", "-m", "sub"]);
+    std::fs::write(repo.join("lib").join("a.txt"), "changed\n").unwrap();
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+    h.command("git.changes", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("S  lib"), "{all}");
+    assert!(all.contains("S*"), "{all}");
+    h.command("cursor.doc_start", Value::Null);
+    // 「変更」の見出しの次の行
+    for _ in 0..4 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    h.pump();
+    assert!(
+        h.all().contains("サブモジュール lib を開きました"),
+        "{}",
+        h.all()
+    );
+    assert!(h.all().contains("git:lib:"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 入力欄の今の欄を空にする。
+fn clear_field(h: &mut Harness) {
+    for _ in 0..80 {
+        h.key(Key::Backspace, KeyMods::default());
+    }
 }

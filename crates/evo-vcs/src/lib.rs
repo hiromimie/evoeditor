@@ -17,7 +17,9 @@ use std::time::Duration;
 
 use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
 
+mod manage;
 mod ops;
+pub use manage::{Remote, Tag, url_for_display, url_has_secret};
 pub use ops::{
     BlameLine, Branch, CommitInfo, LogCommit, LogFilter, LogLine, MergeMode, Operation, PullMode,
     Stash,
@@ -746,7 +748,22 @@ impl Git {
         progress: &mut dyn FnMut(String),
         cancel: &AtomicBool,
     ) -> Result<String> {
-        self.run_remote(workdir, &["fetch", "--progress"], progress, cancel)
+        self.fetch_with(workdir, false, progress, cancel)
+    }
+
+    /// fetch する。`prune` なら remote で消えたブランチを手元からも片付ける (v0.6.2)。
+    pub fn fetch_with(
+        &self,
+        workdir: &Path,
+        prune: bool,
+        progress: &mut dyn FnMut(String),
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let mut args = vec!["fetch", "--progress"];
+        if prune {
+            args.push("--prune");
+        }
+        self.run_remote(workdir, &args, progress, cancel)
     }
 
     /// push する。`set_upstream` が真なら `origin` に同じ名前で push して追跡を設定する。

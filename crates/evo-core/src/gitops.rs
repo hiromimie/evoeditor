@@ -45,6 +45,10 @@ pub(crate) enum GitRow {
         left: String,
         right: String,
     },
+    /// タグ (名前。v0.6.2)
+    Tag(String),
+    /// remote (名前。v0.6.2)
+    Remote(String),
 }
 
 /// 一覧のタブの種類。
@@ -67,6 +71,10 @@ pub(crate) enum GitListKind {
         right: String,
         three_dot: bool,
     },
+    /// タグの一覧 (v0.6.2)
+    Tags,
+    /// remote の一覧 (v0.6.2)
+    Remotes,
 }
 
 /// 一覧のタブ。
@@ -85,6 +93,8 @@ pub(crate) enum GitAfter {
     None,
     /// `.gitignore` に足す行 (追跡しているかを調べた後)
     Ignore(String, PathBuf),
+    /// init したフォルダ (v0.6.2)
+    Init(PathBuf),
 }
 
 /// 確認の後に動かす Git の操作。
@@ -102,6 +112,8 @@ pub(crate) enum GitConfirm {
     Resolve(PathBuf, bool),
     /// push 済みのコミットを直す (直す前のメッセージ)
     Amend(String),
+    /// フォルダを新しいリポジトリにする (v0.6.2)
+    Init(PathBuf),
 }
 
 /// `git.pull_divergent` の値 (06 §6.4)。
@@ -138,6 +150,11 @@ fn remote_op(cmd: &GitCmd) -> Option<RemoteOp> {
         GitCmd::Pull(_) => Some(RemoteOp::Pull),
         GitCmd::PushForce => Some(RemoteOp::Push),
         GitCmd::RemoteBranchDelete { .. } => Some(RemoteOp::Push),
+        GitCmd::TagPush(_) | GitCmd::TagDeleteRemote(_) => Some(RemoteOp::Push),
+        GitCmd::FetchAll { .. }
+        | GitCmd::Clone { .. }
+        | GitCmd::SubmoduleUpdate
+        | GitCmd::SubmoduleAdd { .. } => Some(RemoteOp::Fetch),
         _ => None,
     }
 }
@@ -271,6 +288,7 @@ impl Core {
                 self.git_run(GitCmd::Resolve { path, keep }, GitAfter::None);
             }
             GitConfirm::Amend(msg) => self.git_commit_doc(Some(msg), true),
+            GitConfirm::Init(dir) => self.git_init_run(dir),
         }
     }
 
@@ -345,7 +363,7 @@ impl Core {
             "git.blame_open_commit" => self.blame_open_commit(),
             "git.stage_lines" => self.git_lines(true),
             "git.unstage_lines" => self.git_lines(false),
-            _ => return false,
+            _ => return self.git_repo_command(id),
         }
         let _ = env;
         true
@@ -394,6 +412,8 @@ impl Core {
                 right,
                 three_dot,
             },
+            GitListKind::Tags => GitCmd::Tags,
+            GitListKind::Remotes => GitCmd::Remotes,
         };
         self.git_run(cmd, GitAfter::None);
     }
@@ -489,6 +509,20 @@ impl Core {
                 ("git.checkout_revision", "Checkout"),
                 ("git.diff_with_revision", "Compare"),
                 ("git.compare_revisions", "Compare range"),
+                ("git.tag_create", "Tag"),
+            ],
+            Context::Tags => &[
+                ("git.tag_show", "Show"),
+                ("git.tag_create", "Create"),
+                ("git.tag_push", "Push"),
+                ("git.tag_delete", "Delete"),
+            ],
+            Context::Remotes => &[
+                ("git.remote_add", "Add"),
+                ("git.remote_set_url", "Change URL"),
+                ("git.remote_rename", "Rename"),
+                ("git.remote_remove", "Delete"),
+                ("git.fetch_all", "Fetch all"),
             ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
@@ -550,6 +584,15 @@ impl Core {
             "git.checkout_revision",
             "git.diff_with_revision",
             "git.compare_revisions",
+            "git.tag_show",
+            "git.tag_create",
+            "git.tag_push",
+            "git.tag_delete",
+            "git.remote_add",
+            "git.remote_set_url",
+            "git.remote_rename",
+            "git.remote_remove",
+            "git.fetch_all",
         ]
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
@@ -736,6 +779,8 @@ impl Core {
                 GitListKind::Stashes => Context::Stashes,
                 GitListKind::Commit { .. } | GitListKind::Compare { .. } => Context::CommitView,
                 GitListKind::Log { .. } => Context::Log,
+                GitListKind::Tags => Context::Tags,
+                GitListKind::Remotes => Context::Remotes,
             }),
             _ => None,
         }
@@ -1566,6 +1611,9 @@ impl Core {
                 | GitCmd::Log { .. }
                 | GitCmd::Compare { .. }
                 | GitCmd::Blame { .. }
+                | GitCmd::Tags
+                | GitCmd::Remotes
+                | GitCmd::Identity
         );
         match r {
             Ok(reply) => self.git_reply(cmd, after, reply, env),
@@ -1608,6 +1656,16 @@ impl Core {
                 GitReply::Files(files, base),
             ) => {
                 self.git_fill_compare(left, right, three_dot, base, files);
+            }
+            (GitCmd::Tags, GitReply::Tags(list)) => self.git_fill_tags(list),
+            (GitCmd::Remotes, GitReply::Remotes(list)) => self.git_fill_remotes(list),
+            (GitCmd::Identity, GitReply::Identity(name, email)) => {
+                self.git_identity_ask(name, email);
+            }
+            (GitCmd::Clone { .. }, GitReply::Paths(mut p)) => {
+                if let Some(dir) = p.pop() {
+                    self.git_repo_made(dir, true);
+                }
             }
             (GitCmd::Blame { path, version, .. }, GitReply::Blame(lines)) => {
                 self.blame_done(&path, version, lines);
@@ -1733,6 +1791,28 @@ impl Core {
                     GitCmd::TakeSide { .. } => "notice-git-took-side",
                     GitCmd::Resolve { .. } => "notice-git-resolved",
                     GitCmd::Ignore { .. } => "notice-git-ignored",
+                    GitCmd::TagCreate { name, .. } => {
+                        self.notify(Notice::info(
+                            Message::new("notice-git-tag-created").arg("name", sanitize(&name)),
+                        ));
+                        return;
+                    }
+                    GitCmd::TagDelete(_) | GitCmd::TagDeleteRemote(_) => "notice-git-tag-deleted",
+                    GitCmd::TagPush(_) => "notice-git-pushed",
+                    GitCmd::RemoteAdd { .. } => "notice-git-remote-added",
+                    GitCmd::RemoteRemove(_) => "notice-git-remote-removed",
+                    GitCmd::RemoteRename { .. } => "notice-git-renamed",
+                    GitCmd::RemoteSetUrl { .. } => "notice-git-remote-url-set",
+                    GitCmd::FetchAll { .. } => "notice-git-fetched-all",
+                    GitCmd::Init => {
+                        if let GitAfter::Init(dir) = after {
+                            self.git_repo_made(dir, false);
+                        }
+                        return;
+                    }
+                    GitCmd::SubmoduleUpdate => "notice-git-submodules-updated",
+                    GitCmd::SubmoduleAdd { .. } => "notice-git-submodule-added",
+                    GitCmd::SetIdentity { .. } => "notice-git-identity-set",
                     _ => return,
                 };
                 self.info(id);
@@ -1813,6 +1893,10 @@ impl Core {
                 self.git_pick(GitPickPurpose::Upstream);
             }
             (_, GitError::NoBranch) => self.info("notice-git-no-branch"),
+            (_, GitError::NoRemote) => self.info("notice-git-no-remote"),
+            (_, GitError::NoIdentity) => {
+                self.notify(Notice::warning(Message::new("notice-git-no-identity")))
+            }
             (_, GitError::LocalChanges) => {
                 self.notify(Notice::error(Message::new("notice-git-local-changes")))
             }

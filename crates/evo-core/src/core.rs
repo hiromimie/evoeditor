@@ -725,6 +725,22 @@ impl Core {
                         k.code = evo_ui::KeyCode::Char(h);
                     }
                 }
+                // メニューの見出しの頭文字: 全角の英字と、Caps Lock の大文字も同じにする (ADR-0078)
+                if ctx == Context::Menu
+                    && !k.mods.ctrl
+                    && !k.mods.alt
+                    && let evo_ui::KeyCode::Char(c) = k.code
+                {
+                    let h = if ('\u{ff21}'..='\u{ff5a}').contains(&c) {
+                        char::from_u32(c as u32 - 0xfee0).unwrap_or(c)
+                    } else {
+                        c
+                    };
+                    if h.is_ascii_alphabetic() {
+                        k.code = evo_ui::KeyCode::Char(h.to_ascii_lowercase());
+                        k.mods.shift = false;
+                    }
+                }
                 let chord = KeyChord::from_event(&k);
                 // 前置きのキーの後 (ADR-0078)
                 if let Some(first) = self.key_prefix.take() {
@@ -891,6 +907,8 @@ impl Core {
             | Context::Stashes
             | Context::CommitView
             | Context::Log
+            | Context::Tags
+            | Context::Remotes
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)

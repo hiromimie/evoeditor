@@ -247,6 +247,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - 状態表示のブランチ名は `git:<名前>` の形で右に出す。
   - リポジトリは、開いたフォルダ (ツリーの根) から上へたどって探す。フォルダを開いていないとき、Git の機能は出さない (コマンドは薄く出る)。
   - ツリーの印は、名前の色と右端の1文字: `M` (変更。黄)、`A` (ステージした新しいファイル。緑)、`?` (未追跡。緑)、`U` (競合。赤)、フォルダは `*` (中に変更がある。黄)。スタイルは `tree.git.modified`、`tree.git.added`、`tree.git.untracked`、`tree.git.conflicted`、`tree.git.contains`。
+  - v0.6.2 (ADR-0081。確定): サブモジュールのフォルダは `S` (青緑、`tree.git.submodule`)、中が変わっていれば `S*` (黄、`tree.git.modified`)。
   - 変更の一覧のタブは、見出しの行 (「ステージした変更 (件数)」「ステージしていない変更 (件数)」) と、`  M  パス` の形の行 (種類の1文字は `M`、`A`、`D`、`?`、`U`。パスは作業ツリーの一番上から) を並べる。キーの文脈は `changes` (§3.5)。Enter (`git.open_change`) で差分、Space (`git.stage`) でステージ (ステージした変更の行では取り消し)。消したファイルの行の Enter は、開けないことを知らせる。 日本語入力がオンのときの全角の空白も Space と同じに扱う。見出しや空の行で Enter や Space を押したときは「ファイルの行を選んでください」と知らせる。
   - `git.stage` と `git.unstage` は、変更の一覧では今の行のファイル、ほかのタブでは前の文書のファイルに効く。
   - HEAD と index の差分のビューの右は、index の内容を持つ読み取り専用の一時の文書で、差分のビューを閉じたら捨てる。
@@ -282,10 +283,10 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | 履歴の一覧 | `git.log` (リポジトリ全体)、`git.log_file` (今の文書のファイル)。1行に、グラフ、短いハッシュ、時刻、作者、件名、ref の名前 (ブランチ、タグ。色付き)。文脈 `log`: Enter でコミットの中身。選んだ行に、`git.branch_create`、`git.tag_create`、`git.checkout_revision`、`git.cherry_pick`、`git.revert`、`git.reset`、`git.rebase_interactive` (その行を元にする) が効く。最後の行「… 続きを読む」で Enter を押すと次の 500 件を読む。キーは Enter、F、N、C、D、R (ADR-0079。確定) | v0.6.1 |
 | 過去の版と比べる | `git.diff_with_revision`。今の文書と、選んだコミット (ファイルの履歴の枠で選ぶか、`HEAD~3`、`main` などを入力欄で入れる) の版を、差分のビューで比べる。左は読み取り専用、右は今の文書 (編集できる)。入力欄の初期値は `HEAD`。ファイルの履歴の行で使うと、そのファイルを開いて比べる (ADR-0079。確定) | v0.6.1 |
 | blame | `git.blame` で、今のビューの行番号の左に欄を出す、消す。各行に短いハッシュ、作者、日付 (同じコミットが続く行は最初の行だけ)。未コミットの行は「未コミット」。カーソルの行のコミットの件名を状態表示に出す。`git.blame_open_commit` でそのコミットの中身を開く。欄の幅は設定 `git.blame_width` (既定 28 桁)。欄は「短いハッシュ 日付 作者」の順、スタイル `ui.gutter.blame` (ADR-0079。確定) | v0.6.1 |
-| タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Delete で削除。`git.tag_push`、`git.tag_delete_remote` | v0.6.2 |
-| remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url`、文脈 `remotes`: Delete で削除。`git.fetch_all` | v0.6.2 |
-| clone、init | `git.clone` (URL と置く場所を尋ねる)、`git.init` (ツリーの根のフォルダ。リポジトリの中なら断る) | v0.6.2 |
-| サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。`git.submodule_update`、`git.submodule_add`。状態表示は、今の文書がサブモジュールの中なら `git:<サブモジュールの名前>:<ブランチ>` | v0.6.2 |
+| タグ | `git.tags` で一覧のタブ (名前、コミット、時刻、注釈のメッセージ。注釈付きは `@`)。`git.tag_create` (名前とメッセージを尋ねる。メッセージがあれば注釈付き)、文脈 `tags`: Enter でコミットの中身、N 作る、H push、Delete で削除。`git.tag_push`、`git.tag_delete_remote` (確かめる)。push と remote の削除は上流の remote、なければ `origin`、なければ最初の remote (ADR-0081。確定) | v0.6.2 |
+| remote | `git.remotes` で一覧のタブ (名前、fetch と push の URL。パスワードは `***`)。`git.remote_add`、`git.remote_rename`、`git.remote_set_url` (入力欄は空から)、文脈 `remotes`: N 足す、E URL を変える、F2 名前を変える、Delete で削除 (確かめる)、F `git.fetch_all` (ADR-0081。確定) | v0.6.2 |
+| clone、init | `git.clone` (URL、置く親のフォルダ、フォルダ名の3欄)、`git.init` (ツリーで選んでいるフォルダ。ツリーを出していなければ根。確認の枠にフルパスを出す。リポジトリの中なら断る)。どちらもリポジトリなしで使え、メニューの「その他」もリポジトリなしで開く (ADR-0081。確定) | v0.6.2 |
+| サブモジュール | ツリーの印 `S`、変更の一覧の種類 `S`。一覧の S の行で Enter を押すとツリーの根をサブモジュールに移す。`git.submodule_update`、`git.submodule_add`。状態表示は、ツリーの根がサブモジュールなら `git:<サブモジュールの名前>:<ブランチ>` (ADR-0081。確定) | v0.6.2 |
 | rebase | `git.rebase` (枠で先のブランチを選ぶ)。`git.rebase_interactive` は予定の一覧の文書を開く (文脈 `rebase_todo`。確定は Ctrl+Enter か Ctrl+D)。先頭の `#` の行に使える言葉を書く | v0.6.3 |
 | cherry-pick、revert、reset | 履歴の一覧の行で `git.cherry_pick`、`git.revert`、`git.reset` (確認の枠で `soft`、`mixed`、`hard` を選ぶ)。`git.undo_last_commit` は直前のコミットを取り消し、変更はステージしたまま残す | v0.6.3 |
 | 全部ステージ、全部外す | `git.stage_all`、`git.unstage_all`。変更の一覧の見出しの行で Space を押しても、その見出しの下を全部ステージする (外す) (ADR-0074 の追記) | v0.6.0 |
@@ -618,8 +619,8 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 | 履歴、ファイルの履歴 | なし (一覧で Enter) | `git.log`、`git.log_file` | 文脈 `log`、コミットの中身は `commit_view`。v0.6.1。履歴の一覧の文字のキー: Enter 開く、F 絞り込み (`git.log_filter`)、N ブランチを作る、C 切り替える (`git.checkout_revision`)、D 比べる (`git.diff_with_revision`)、R 範囲の比較 (`git.compare_revisions`) (ADR-0079。確定) |
 | 過去の版と比べる、切り替える | なし | `git.diff_with_revision`、`git.checkout_revision` | |
 | blame | なし | `git.blame`、`git.blame_open_commit` | |
-| タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2 |
-| remote | なし (一覧で Delete) | `git.remotes`、`git.remote_add`、`git.remote_remove`、`git.remote_rename`、`git.remote_set_url`、`git.fetch_all` | 文脈 `remotes` |
+| タグ | なし (一覧で Delete) | `git.tags`、`git.tag_create`、`git.tag_delete`、`git.tag_push`、`git.tag_delete_remote` | 文脈 `tags`。v0.6.2。タグの一覧の文字のキー: Enter 開く、N 作る、H push、Delete 消す。履歴の一覧で T タグを作る (ADR-0081。確定) |
+| remote | なし (一覧で Delete) | `git.remotes`、`git.remote_add`、`git.remote_remove`、`git.remote_rename`、`git.remote_set_url`、`git.fetch_all` | 文脈 `remotes`。N 足す、E URL を変える、F2 名前を変える、Delete 消す、F すべてから fetch (ADR-0081。確定) |
 | clone、init、サブモジュール | なし | `git.clone`、`git.init`、`git.submodule_update`、`git.submodule_add` | |
 | rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧の文書は文脈 `rebase_todo` (Ctrl+Enter、Ctrl+D で確定)。v0.6.3 |
 | cherry-pick、revert、reset、直前のコミットを取り消す | なし | `git.cherry_pick`、`git.revert`、`git.reset`、`git.undo_last_commit` | |
@@ -731,7 +732,7 @@ v0.6.0 で広げること (**確定**。ADR-0078):
 |---|---|
 | `key` | 2つ続けて押すキーも書ける。間を空白で区切る (`"ctrl+k g"`)。前置きにできるのは Ctrl か Alt つきのキーだけ。続けるキーを `ctrl+` つきで押しても、割り当てがなければ `ctrl+` なしの割り当てを使う |
 | `os` | その割り当てを使う OS。`"windows"`、`"linux"`、`"macos"` か、その配列。省くとどの OS でも使う。知らない名前は警告して、その割り当てを使わない |
-| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1) |
+| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1)、`tags`、`remotes` (v0.6.2) |
 
 - 前置きのキーに割り当てた組があると、そのキーだけの割り当て (同じ文脈) より前置きが勝つ。
 - `help.keys` (Ctrl+K K) は、今効いているキーを `keymap.toml` にそのまま貼れる形 (`bind = [ { key = …, command = …, when = … }, … ]`) で新しいタブに出す。届かない端末があるキーには、行の終わりに印のコメントを付ける。端末から `evoeditor --keys` でも同じものを標準出力に書く。
@@ -1015,7 +1016,7 @@ v0.6.1 で足すこと (ADR-0079。確定): 「Git」の「ブランチの一覧
 
 v0.6.1 で変えること (ADR-0080。確定): 見出しを直接開く Alt+F〜Alt+H の既定のキーは外す。Alt だけを押して離すと開く動きは残す。ヘルプ、メニュー、パレットでは、見出しを開くコマンドのキーを「F10 → G」「Ctrl+K M → G」の形で出す。
 
-v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、Ctrl+K M、Alt) は、見出しの頭文字 F、E、S、V、G、H でその見出しへ移る (Alt を押したままでなくてよい)。見出しには頭文字を `ファイル(F)` のように添える。F1 はヘルプではなくパレットを開く。ヘルプは Ctrl+K H とメニューの「ヘルプ」から。
+v0.6.0 で足すこと (ADR-0078。確定): メニューを開いた後 (F10、Ctrl+K M、Alt) は、見出しの頭文字 F、E、S、V、G、H でその見出しへ移る (Alt を押したままでなくてよい)。日本語入力の全角の英字と、Caps Lock の大文字も同じに扱う (v0.6.2)。見出しには頭文字を `ファイル(F)` のように添える。F1 はヘルプではなくパレットを開く。ヘルプは Ctrl+K H とメニューの「ヘルプ」から。
 
 ### 7.2 汎用の要素
 

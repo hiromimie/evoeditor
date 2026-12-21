@@ -7,7 +7,7 @@ use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
 use evo_core::jobs::{
     DiffResult, GitBlameLine, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError,
     GitHead, GitInfo, GitLogCommit, GitLogLine, GitMergeMode, GitMissing, GitOperation,
-    GitPullMode, GitReply, GitRepo, GitStash, HistoryLimits, JobOutcome,
+    GitPullMode, GitRemote, GitReply, GitRepo, GitStash, GitTag, HistoryLimits, JobOutcome,
 };
 use evo_text::Text;
 use evo_ui::Message;
@@ -60,6 +60,7 @@ pub fn status(git: &Git, workdir: &Path) -> Result<GitInfo, String> {
         unstaged: changes(st.unstaged),
         operation: Git::operation(&git_dir_of(workdir)).map(operation),
         conflict_deleted: st.conflict_deleted,
+        submodules: git.submodules(workdir).unwrap_or_default(),
     })
 }
 
@@ -147,10 +148,12 @@ pub fn commit(
 pub fn fetch(
     git: &Git,
     workdir: &Path,
+    prune: bool,
     progress: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<String, GitError> {
-    git.fetch(workdir, progress, cancel).map_err(error)
+    git.fetch_with(workdir, prune, progress, cancel)
+        .map_err(error)
 }
 
 /// push する。
@@ -296,7 +299,15 @@ fn vcs_operation(op: GitOperation) -> evo_vcs::Operation {
 pub fn is_remote(cmd: &GitCmd) -> bool {
     matches!(
         cmd,
-        GitCmd::Pull(_) | GitCmd::PushForce | GitCmd::RemoteBranchDelete { .. }
+        GitCmd::Pull(_)
+            | GitCmd::PushForce
+            | GitCmd::RemoteBranchDelete { .. }
+            | GitCmd::TagPush(_)
+            | GitCmd::TagDeleteRemote(_)
+            | GitCmd::FetchAll { .. }
+            | GitCmd::Clone { .. }
+            | GitCmd::SubmoduleUpdate
+            | GitCmd::SubmoduleAdd { .. }
     )
 }
 
@@ -630,6 +641,75 @@ pub fn run(
                 })
                 .map_err(error)
         }
+        GitCmd::Tags => git
+            .tags(workdir)
+            .map(|v| {
+                GitReply::Tags(
+                    v.into_iter()
+                        .map(|t| GitTag {
+                            name: t.name,
+                            hash: t.hash,
+                            date: t.date,
+                            annotated: t.annotated,
+                            subject: t.subject,
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(error),
+        GitCmd::TagCreate {
+            name,
+            message,
+            target,
+        } => done(git.tag_create(workdir, name, message.as_deref(), target.as_deref())),
+        GitCmd::TagDelete(name) => done(git.tag_delete(workdir, name)),
+        GitCmd::TagPush(name) | GitCmd::TagDeleteRemote(name) => {
+            let Some(remote) = git.default_remote(workdir).map_err(error)? else {
+                return Err(GitError::NoRemote);
+            };
+            if matches!(cmd, GitCmd::TagPush(_)) {
+                done(git.tag_push(workdir, &remote, name, progress, cancel))
+            } else {
+                done(git.tag_delete_remote(workdir, &remote, name, progress, cancel))
+            }
+        }
+        GitCmd::Remotes => git
+            .remotes(workdir)
+            .map(|v| {
+                GitReply::Remotes(
+                    v.into_iter()
+                        .map(|r| GitRemote {
+                            name: r.name,
+                            fetch_url: evo_vcs::url_for_display(&r.fetch_url),
+                            push_url: r.push_url.as_deref().map(evo_vcs::url_for_display),
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(error),
+        GitCmd::RemoteAdd { name, url } => done(git.remote_add(workdir, name, url)),
+        GitCmd::RemoteRemove(name) => done(git.remote_remove(workdir, name)),
+        GitCmd::RemoteRename { old, new } => done(git.remote_rename(workdir, old, new)),
+        GitCmd::RemoteSetUrl { name, url } => done(git.remote_set_url(workdir, name, url)),
+        GitCmd::FetchAll { prune } => done(git.fetch_all(workdir, *prune, progress, cancel)),
+        GitCmd::Clone { url, name } => git
+            .clone_repo(workdir, url, name, progress, cancel)
+            .map(|p| GitReply::Paths(vec![p]))
+            .map_err(error),
+        GitCmd::Init => done(git.init(workdir)),
+        GitCmd::SubmoduleUpdate => done(git.submodule_update(workdir, progress, cancel)),
+        GitCmd::SubmoduleAdd { url, path } => {
+            done(git.submodule_add(workdir, url, path, progress, cancel))
+        }
+        GitCmd::Identity => {
+            let (n, e) = git.identity(workdir);
+            Ok(GitReply::Identity(n, e))
+        }
+        GitCmd::SetIdentity {
+            name,
+            email,
+            global,
+        } => done(git.set_identity(workdir, name, email, *global)),
     }
 }
 
