@@ -94,6 +94,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0080](#adr-0080-removing-every-default-key-that-uses-alt-revises-adr-0077-and-adr-0078) | Removing every default key that uses Alt (revises ADR-0077 and ADR-0078) | Confirmed | 2026-12-21 |
 | [ADR-0081](#adr-0081-details-of-tags-remotes-clone-init-submodules-and-name-and-email-in-v062) | Details of tags, remotes, clone, init, submodules, and name and email in v0.6.2 | Confirmed | 2026-12-21 |
 | [ADR-0082](#adr-0082-details-of-rebase-cherry-pick-revert-and-reset-in-v063) | Details of rebase, cherry-pick, revert, and reset in v0.6.3 | Confirmed | 2026-12-21 |
+| [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Confirmed | 2026-12-21 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1049,6 +1050,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.1 (the v0.6.1 scope of ADR-0074, ADR-0079 and ADR-0080).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.3 (the v0.6.3 scope of ADR-0074, and ADR-0082).
+- **Addendum** (2026-12-21): The user checked it on real hardware and decided to release v0.6.4 (ADR-0083).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1235,6 +1237,22 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Operations that rewrite the working tree**: rebase, interactive rebase, cherry-pick, revert, and `reset --hard` first ask to save unsaved documents (ADR-0075).
 - **Boundary**: The boundary types do not change.
 - Rejected options: Letting git edit the plan directly in the evoeditor screen (the screen would have to wait until git finishes). Editing reword messages inside the todo list (messages longer than one line could not be handled).
+
+- **Addendum** (2026-12-21): The todo list document and the handling of reword are revised into a list by ADR-0083 (v0.6.4).
+
+## ADR-0083 Make the interactive rebase plan a list (v0.6.4)
+
+**Confirmed** (2026-12-21. The user chose the form and confirmed it after trying it on the PC). Revises "todo list document" and "reword" in ADR-0082. Details in 04 §10.7.6 and 05 §2.8.1, §3.3.
+
+- **Why**: In v0.6.3 the plan was a text document, and the word at the start of a line was retyped by hand. The check on the PC found that typing the words is tedious, that with Japanese input on they become full-width, that it is not visible what squash or fixup melds into, and that reordering, starting, and cancelling are hard to find (2026-12-21, the user). Review: https://claude.ai/artifact/YZRdAtuvCoC6E4YbXu9drv . The user chose option A (a list).
+- **List form**: The plan is a read-only list like the other Git lists (context `rebase_todo`). The first line is the key guide, the second the heading "Rebase plan (after <base>): N → M commits" (M is the number of commits afterward). Plan lines are "action hash subject". Lines that meld into the line above are indented with `└`, and dropped lines are dimmed. When it opens, the cursor is on the first plan line.
+- **Keys**: P pick (`git.todo_pick`), R change the subject (`git.todo_reword`), E stop there (`git.todo_edit`), S squash into the line above (`git.todo_squash`), F fixup into the line above, dropping the message (`git.todo_fixup`), D drop (`git.todo_drop`), Space cycles the action (`git.todo_cycle`; reword, which asks for a subject, is skipped), Shift+↑↓ and Ctrl+K ↑↓ move the line (`git.todo_move_up`, `git.todo_move_down`), Ctrl+Z undoes one step (`git.todo_undo`), Enter opens the commit (`git.todo_show`), Ctrl+D and Ctrl+Enter start (`git.rebase_todo_confirm`), Esc cancels (`git.todo_cancel`; nothing changes). Full-width letters and Caps Lock capitals count as the same keys. All of them are in the palette as "Git: Rebase plan: …".
+- **Preventing mistakes**: Making the first non-dropped line S or F is refused at once with a notice. When reordering leads to that, a notice is shown, and starting is refused too. When everything is dropped, it does not start.
+- **reword in place**: R shows an input field filled with the current subject. The new subject is shown at the right of the line as `→ 「…」`. After the start, when the place git stopped (the last line of `rebase-merge/done`) is a commit whose subject is to change, evoeditor changes the subject of HEAD (`commit --amend`; the lines from the second stay; hooks run) and continues automatically. No commit document opens.
+- **Starting**: Ctrl+D shows a confirmation box "Rebase N commits into M. Start?" (with a pushed note when pushed). After the start, the list closes.
+- **Pressing an unused character**: In Git lists (the change list, list tabs, and the rebase plan), an unused letter shows `"Q" is not used in this list`, and a non-letter character (when Japanese input is on) shows "Japanese input seems to be on. Turn it off …" instead of "This document cannot be edited". A single character committed by Japanese input counts as the key (2026-12-21: in the check on the PC, only "read-only" was shown, which was confusing).
+- **Boundary**: The boundary types do not change.
+- Rejected options: Keeping the text document form as well (option B; more to build and test). Keeping the document form and adding a guide and keys (option C; the view of the melding and the consistency with other lists do not improve). Editing reword subjects in the commit document (the v0.6.3 form; a document opening suddenly after the start is confusing).
 
 ## Open questions
 

@@ -72,6 +72,8 @@ pub(crate) enum InputPurpose {
     GitLogFilter,
     /// 版の名前 (使い道。v0.6.1)
     GitRevision(crate::gitlog::RevPurpose),
+    /// 対話の rebase で直す件名 (予定の行。v0.6.4)
+    GitTodoReword(usize),
     /// タグの名前とメッセージ (付けるコミット。v0.6.2)
     GitTagCreate(Option<String>),
     /// remote の名前と URL (v0.6.2)
@@ -487,6 +489,7 @@ impl Core {
             InputPurpose::GitBranchCreate(start) => self.git_branch_create_accept(start, &text),
             InputPurpose::GitBranchRename(old) => self.git_branch_rename_accept(old, &text),
             InputPurpose::GitStash(untracked) => self.git_stash_accept(untracked, &text),
+            InputPurpose::GitTodoReword(row) => self.git_todo_reword_accept(row, &text),
             InputPurpose::GitLogFilter | InputPurpose::GitRevision(_) => {
                 let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
                 self.git_rev_input_accept(input.purpose.clone(), &fields, env);

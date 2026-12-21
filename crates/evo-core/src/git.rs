@@ -118,10 +118,8 @@ pub(crate) struct GitState {
     pub(crate) pick: Option<crate::gitops::GitPickPurpose>,
     /// 直前のコミットを直すメッセージの文書 (v0.6。`git.amend`)
     pub(crate) amend_doc: Option<DocId>,
-    /// 対話の rebase でメッセージを直すコミット (元の短いハッシュ。v0.6.3)
-    pub(crate) reword: Vec<String>,
-    /// rebase の途中でメッセージを直している文書 (コミットしたら続ける。v0.6.3)
-    pub(crate) reword_doc: Option<DocId>,
+    /// 対話の rebase で件名を直すコミット (元の短いハッシュと新しい件名。v0.6.4)
+    pub(crate) reword: Vec<(String, String)>,
     /// メッセージを直して続けた (終わったら知らせる。v0.6.3)
     pub(crate) reword_done: bool,
     /// 対話の rebase の予定の文書 (始めたら閉じる。v0.6.3)
@@ -1513,7 +1511,6 @@ impl Core {
                     self.notice_info(
                         Message::new("notice-git-committed").arg("hash", hash.unwrap_or_default()),
                     );
-                    self.git_reword_committed(doc);
                 }
             }
             Err(e) => {

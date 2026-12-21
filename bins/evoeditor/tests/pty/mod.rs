@@ -170,8 +170,15 @@ impl Term {
 
     /// 確かめる画面で、`label` の選択肢の数字を押す。
     pub fn choose(&mut self, label: &str) {
-        let screen = self.screen();
         let pat = format!(":{label} ");
+        // 描き直しの途中の画面を読まないよう、選択肢が出るまで待つ (Windows の release で1度落ちた)
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut screen = self.screen();
+        while !screen.contains(&pat) && Instant::now() < deadline {
+            self.pty
+                .wait_output(self.pty.output_len(), Duration::from_millis(200));
+            screen = self.screen();
+        }
         let at = screen
             .find(&pat)
             .unwrap_or_else(|| panic!("選択肢「{label}」がない:\n{screen}"));

@@ -564,6 +564,19 @@ impl Core {
                 ("git.remote_remove", "Delete"),
                 ("git.fetch_all", "Fetch all"),
             ],
+            Context::RebaseTodo => &[
+                ("git.todo_pick", "Pick"),
+                ("git.todo_reword", "Reword"),
+                ("git.todo_edit", "Stop"),
+                ("git.todo_squash", "Squash"),
+                ("git.todo_fixup", "Fixup"),
+                ("git.todo_drop", "Drop"),
+                ("git.rebase_todo_confirm", "Start"),
+                ("git.todo_cancel", "Cancel"),
+                ("git.todo_move_up", "Up"),
+                ("git.todo_move_down", "Down"),
+                ("git.todo_undo", "Undo"),
+            ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
                 ("git.stash_apply", "Apply"),
@@ -637,6 +650,17 @@ impl Core {
             "git.revert",
             "git.reset",
             "git.rebase_interactive",
+            "git.todo_pick",
+            "git.todo_reword",
+            "git.todo_edit",
+            "git.todo_squash",
+            "git.todo_fixup",
+            "git.todo_drop",
+            "git.todo_move_up",
+            "git.todo_move_down",
+            "git.todo_undo",
+            "git.rebase_todo_confirm",
+            "git.todo_cancel",
         ]
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
@@ -1671,6 +1695,7 @@ impl Core {
         // rebase が止まった所を確かめる (`reword` でメッセージを直す。04 §10.7.6)
         let rebase_step = match (&cmd, &r) {
             (GitCmd::Rebase(_) | GitCmd::RebaseInteractive { .. }, Ok(_)) => Some(true),
+            (GitCmd::RewordContinue(_), Ok(_)) => Some(false),
             (
                 GitCmd::Continue(GitOperation::Rebase(..)) | GitCmd::Skip(GitOperation::Rebase(..)),
                 Ok(_),
@@ -1757,11 +1782,14 @@ impl Core {
             (GitCmd::RebaseTodo(base), GitReply::Todo(list, pushed)) => {
                 self.git_todo_open(base, list, pushed);
             }
-            (GitCmd::RebaseStop, GitReply::RebaseStop(stop, msg)) => {
+            (GitCmd::RebaseStop, GitReply::RebaseStop(stop, _)) => {
                 let started = matches!(after, GitAfter::RebaseStop(true));
-                self.git_rebase_stopped(stop, msg, started);
+                self.git_rebase_stopped(stop, started);
             }
-            (GitCmd::Rebase(_) | GitCmd::RebaseInteractive { .. }, _) => {
+            (
+                GitCmd::Rebase(_) | GitCmd::RebaseInteractive { .. } | GitCmd::RewordContinue(_),
+                _,
+            ) => {
                 // 知らせは止まった所を確かめてから (`git_rebase_stopped`)
             }
             (GitCmd::HeadMessage, GitReply::Message(msg, pushed)) => {

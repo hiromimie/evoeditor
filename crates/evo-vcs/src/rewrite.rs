@@ -136,6 +136,19 @@ impl Git {
         Some(RebaseStop { word, hash })
     }
 
+    /// rebase の止まった所で HEAD の件名を直し (2行目からは元のまま)、続ける (v0.6.4)。
+    pub fn reword_continue(&self, workdir: &Path, subject: &str) -> Result<String> {
+        let msg = self.head_message(workdir)?;
+        let rest = msg.split_once('\n').map_or("", |(_, r)| r);
+        let new = if rest.trim().is_empty() {
+            subject.to_string()
+        } else {
+            format!("{subject}\n{rest}")
+        };
+        self.commit_with(workdir, &new, true, true)?;
+        self.op_continue(workdir, super::Operation::Rebase(0, 0))
+    }
+
     /// `git cherry-pick <コミット>`。
     pub fn cherry_pick(&self, workdir: &Path, rev: &str) -> Result<String> {
         self.run_op(workdir, &["cherry-pick", "--end-of-options", rev])
