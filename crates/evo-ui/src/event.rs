@@ -43,6 +43,22 @@ pub enum Event {
         /// 行数
         rows: u32,
     },
+    /// ファイルツリーの上のマウス (v0.6.6。05 §2.7.1)
+    TreePointer {
+        /// 種類
+        kind: PointerKind,
+        /// ボタン
+        button: PointerButton,
+        /// 見えている行の番号 (0 が `TreeModel::rows` の最初)。行の外なら `None`
+        row: Option<u32>,
+        /// 行の頭の印 (▸ ▾) の上か
+        on_marker: bool,
+    },
+    /// ファイルツリーの上のホイール (v0.6.6)
+    TreeScroll {
+        /// 行の数 (正は下へ)
+        lines: i32,
+    },
     /// フォーカスを得た (true) か失った (false)
     Focus(bool),
     /// コマンド

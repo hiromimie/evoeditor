@@ -131,6 +131,14 @@ pub(crate) fn pull_divergent_mode(s: &str) -> Option<GitPullMode> {
     }
 }
 
+/// ツリーからまとめて行う Git の操作 (05 §2.7.1)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeGitOp {
+    Stage,
+    Unstage,
+    Discard,
+}
+
 /// 作業ツリーのファイルを書き換える操作か (未保存の文書を先に確かめる。ADR-0075)。
 pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
     matches!(
@@ -1296,6 +1304,76 @@ impl Core {
         );
     }
 
+    /// ツリーの印 (なければ選んでいる行) をまとめてステージする、外す、変更を捨てる (05 §2.7.1)。
+    pub(crate) fn tree_git(&mut self, paths: Vec<PathBuf>, op: TreeGitOp) {
+        let Some((workdir, _)) = self.git_dirs() else {
+            return;
+        };
+        let paths: Vec<PathBuf> = paths.into_iter().filter(|p| within(p, &workdir)).collect();
+        if paths.is_empty() {
+            self.info("notice-git-outside");
+            return;
+        }
+        match op {
+            TreeGitOp::Stage => self.git_run(GitCmd::StagePaths(paths), GitAfter::None),
+            TreeGitOp::Unstage => self.git_run(GitCmd::UnstagePaths(paths), GitAfter::None),
+            TreeGitOp::Discard => self.tree_git_discard(&paths, &workdir),
+        }
+    }
+
+    /// まとめて変更を捨てる。作業ツリーの変更だけを捨て、未追跡はごみ箱へ、競合は除く。
+    fn tree_git_discard(&mut self, targets: &[PathBuf], root: &Path) {
+        let Some(info) = self.git.info.clone() else {
+            return;
+        };
+        let mut paths = Vec::new();
+        let mut untracked = Vec::new();
+        for c in &info.unstaged {
+            if !targets.iter().any(|t| within(&c.path, t)) {
+                continue;
+            }
+            match c.kind {
+                GitChangeKind::Conflicted => {}
+                GitChangeKind::Untracked => untracked.push(c.path.clone()),
+                _ => paths.push(c.path.clone()),
+            }
+        }
+        let count = paths.len() + untracked.len();
+        if count == 0 {
+            self.info("notice-git-nothing-to-discard");
+            return;
+        }
+        let details: Vec<String> = paths
+            .iter()
+            .chain(untracked.iter())
+            .take(10)
+            .map(|p| {
+                sanitize(
+                    &relative(p, root)
+                        .unwrap_or_else(|| p.clone())
+                        .to_string_lossy(),
+                )
+            })
+            .collect();
+        let cmd = GitCmd::Discard {
+            paths,
+            staged: false,
+            untracked,
+            history: self.git_history_limits(),
+        };
+        self.git_ask(
+            Message::new("confirm-tree-git-discard").arg("count", count as i64),
+            details,
+            vec![
+                (
+                    "choice-git-discard",
+                    ConfirmAction::Git(Box::new(GitConfirm::Run(Box::new(cmd)))),
+                ),
+                ("choice-cancel", ConfirmAction::Cancel),
+            ],
+        );
+    }
+
     fn git_discard_all(&mut self) {
         let Some(info) = self.git.info.clone() else {
             return;
@@ -1896,6 +1974,8 @@ impl Core {
                     GitCmd::Discard { .. } => "notice-git-discarded",
                     GitCmd::StageAll => "notice-git-staged-all",
                     GitCmd::UnstageAll => "notice-git-unstaged-all",
+                    GitCmd::StagePaths(_) => "notice-git-staged-paths",
+                    GitCmd::UnstagePaths(_) => "notice-git-unstaged-paths",
                     GitCmd::TakeSide { .. } => "notice-git-took-side",
                     GitCmd::Resolve { .. } => "notice-git-resolved",
                     GitCmd::Ignore { .. } => "notice-git-ignored",

@@ -209,6 +209,8 @@ pub struct Core {
     pub(crate) palette_recent: Vec<String>,
     /// ツリーの幅をキーで変えたとき、その幅 (セッションに残す。v0.6.5。ADR-0084)
     pub(crate) tree_width: Option<u32>,
+    /// ファイラーとしての状態 (戻す、仮のタブ、ダブルクリック。v0.6.6)
+    pub(crate) filer: crate::tree::Filer,
     /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
     pub(crate) finder_recent: Vec<std::path::PathBuf>,
     /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
@@ -277,6 +279,7 @@ impl Core {
             palette: None,
             palette_recent: Vec::new(),
             tree_width: None,
+            filer: crate::tree::Filer::default(),
             finder_recent: Vec::new(),
             clipboard_diff: false,
             config_dir: None,
@@ -795,7 +798,14 @@ impl Core {
                     let req = CommandRequest::user(b.command, Invoker::Key).with_args(b.args);
                     self.command(req, env);
                 } else if ctx == Context::Tree {
-                    // ツリーでは文字を入れない
+                    // ツリーでは文字を入れず、頭の文字で飛ぶ (v0.6.6)
+                    if let evo_ui::KeyCode::Char(c) = k.code
+                        && !k.mods.ctrl
+                        && !k.mods.alt
+                        && !c.is_control()
+                    {
+                        self.tree_type(&c.to_string(), env.now);
+                    }
                 } else if let evo_ui::KeyCode::Char(c) = k.code {
                     if !k.mods.ctrl && !k.mods.alt {
                         self.type_char(c, env);
@@ -817,6 +827,9 @@ impl Core {
                 self.key_prefix = None;
                 self.redraw = true;
             }
+            Event::Ime(evo_ui::ImeEvent::Commit { text }) if self.context() == Context::Tree => {
+                self.tree_type(&text, env.now);
+            }
             Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
@@ -825,6 +838,13 @@ impl Core {
                 self.pointer(p, env);
             }
             Event::TreeResize { rows } => self.tree_resize(rows),
+            Event::TreePointer {
+                kind,
+                button,
+                row,
+                on_marker,
+            } => self.tree_pointer(kind, button, row, on_marker, env),
+            Event::TreeScroll { lines } => self.tree_scroll(lines),
             Event::Scroll { view, amount } => self.scroll(view, amount, env),
             Event::Resize { pane, rows, width } => {
                 let id = pane.unwrap_or(self.focus);

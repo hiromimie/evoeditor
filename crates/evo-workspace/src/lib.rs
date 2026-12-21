@@ -365,6 +365,37 @@ pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
                 fs.remove_all(from).map_err(conv)
             }
         }
+        FileOp::Overwrite(inner) => {
+            // 先にあるものをごみ箱へ送ってから行う (v0.6.6)。ごみ箱へ送れなければ何もしない
+            let (FileOp::Copy { from, to } | FileOp::Move { from, to }) = inner.as_ref() else {
+                return Err(FileOpError::Other(String::new()));
+            };
+            if to == from || to.starts_with(from) {
+                return Err(FileOpError::IntoItself);
+            }
+            if fs.exists(to) || is_dir(fs, to) {
+                if !fs.can_trash(to) {
+                    return Err(FileOpError::NoTrash);
+                }
+                fs.trash(to).map_err(conv)?;
+            }
+            file_op(fs, inner)
+        }
+        FileOp::TrashIfEmpty(p) => {
+            let empty = if is_dir(fs, p) {
+                fs.list_dir(p).map_err(conv)?.is_empty()
+            } else {
+                fs.metadata(p).map_err(conv)?.size == 0
+            };
+            if !empty {
+                return Err(FileOpError::NotEmpty);
+            }
+            if fs.can_trash(p) {
+                fs.trash(p).map_err(conv)
+            } else {
+                fs.remove_all(p).map_err(conv)
+            }
+        }
         _ => Err(FileOpError::Other(String::new())),
     }
 }

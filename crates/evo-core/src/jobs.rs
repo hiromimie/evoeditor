@@ -717,6 +717,10 @@ pub enum GitCmd {
     StageAll,
     /// 全部外す
     UnstageAll,
+    /// 決まったファイルとフォルダをステージする (ツリーの印。05 §2.7.1)
+    StagePaths(Vec<PathBuf>),
+    /// 決まったファイルとフォルダのステージを外す
+    UnstagePaths(Vec<PathBuf>),
     /// HEAD のメッセージと、HEAD が upstream にあるか (amend)
     HeadMessage,
     /// `.git` の中のメッセージのファイル (`MERGE_MSG`、`SQUASH_MSG`)
@@ -1470,6 +1474,10 @@ pub enum FileOp {
         /// 先
         to: PathBuf,
     },
+    /// 先にあるものをごみ箱へ送ってから、中の操作 (コピーか移動) を行う (上書き。v0.6.6)
+    Overwrite(Box<FileOp>),
+    /// 空のファイルか空のフォルダなら、ごみ箱へ送る (新規を戻す。v0.6.6)
+    TrashIfEmpty(PathBuf),
 }
 
 /// ファイルの操作の失敗。
@@ -1485,6 +1493,8 @@ pub enum FileOpError {
     LinkedFolder(PathBuf),
     /// コピーした中身が元と合わない
     Mismatch(PathBuf),
+    /// 中身がある (新規を戻すとき。v0.6.6)
+    NotEmpty,
     /// その他 (OS の文)
     Other(String),
 }

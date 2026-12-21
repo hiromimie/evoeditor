@@ -50,6 +50,8 @@ pub(crate) enum InputPurpose {
     TreeRename(PathBuf),
     /// ツリーで動かす (v0.4)
     TreeMove(PathBuf),
+    /// 印を付けたものを動かす先のフォルダ (v0.6.6)
+    TreeMoveMany(Vec<PathBuf>),
     /// プロジェクト全体の検索 (v0.4)
     ProjectFind,
     /// 比べる開いている文書 (候補のパス。v0.4)
@@ -196,6 +198,8 @@ pub(crate) enum ConfirmAction {
     TreeTrash(PathBuf),
     /// ツリーの項目を完全に消す (v0.4)
     TreeRemove(PathBuf),
+    /// ツリーのまとめての操作 (v0.6.6)
+    Tree(Box<crate::tree::TreeConfirm>),
     /// 信頼の確認の答え (v0.5)
     Trust(crate::trust::TrustAnswer),
     /// upstream を設定して push する (v0.5)
@@ -479,6 +483,7 @@ impl Core {
             InputPurpose::TreeNew { dir, folder } => self.tree_accept_new(dir, folder, &text),
             InputPurpose::TreeRename(from) => self.tree_accept_rename(from, &text),
             InputPurpose::TreeMove(from) => self.tree_accept_move(from, &text),
+            InputPurpose::TreeMoveMany(list) => self.tree_accept_move_many(list, &text),
             InputPurpose::DiffDocument(_) => self.start_diff_document(text.trim()),
             InputPurpose::GotoLine => self.goto_accept(&text, env),
             InputPurpose::ProjectReplace => {
@@ -606,6 +611,7 @@ impl Core {
                         | ConfirmAction::RestoreSwap(_)
                         | ConfirmAction::TreeTrash(_)
                         | ConfirmAction::TreeRemove(_)
+                        | ConfirmAction::Tree(_)
                         | ConfirmAction::Trust(_)
                         | ConfirmAction::GitPushUpstream
                         | ConfirmAction::UpdateInstall(_)
@@ -628,6 +634,7 @@ impl Core {
             ConfirmAction::Later => self.next_recovery(env),
             ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
             ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
+            ConfirmAction::Tree(c) => self.tree_confirmed(*c),
             ConfirmAction::Trust(a) => self.trust_answered(a),
             ConfirmAction::GitPushUpstream => self.git_push(true),
             ConfirmAction::UpdateInstall(tag) => self.update_install(tag),

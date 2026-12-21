@@ -579,6 +579,29 @@ impl Git {
         }
     }
 
+    /// 決まったファイルとフォルダをステージする (消したファイルは削除をステージする)。
+    pub fn stage_paths(&self, workdir: &Path, paths: &[PathBuf]) -> Result<String> {
+        let mut args: Vec<String> = vec!["add".into(), "-A".into(), "--".into()];
+        push_paths(&mut args, workdir, paths)?;
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.run_op(workdir, &refs)
+    }
+
+    /// 決まったファイルとフォルダのステージを外す。
+    pub fn unstage_paths(&self, workdir: &Path, paths: &[PathBuf]) -> Result<String> {
+        let mut args: Vec<String> = if self.has_head(workdir)? {
+            vec!["reset".into(), "-q".into(), "--".into()]
+        } else {
+            ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--"]
+                .into_iter()
+                .map(String::from)
+                .collect()
+        };
+        push_paths(&mut args, workdir, paths)?;
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.run_op(workdir, &refs)
+    }
+
     /// HEAD のメッセージ (amend の文書に入れる)。
     pub fn head_message(&self, workdir: &Path) -> Result<String> {
         let out = self.run_ok(workdir, &["log", "-1", "--format=%B"])?;
@@ -948,6 +971,15 @@ fn date_of(time: i64, tz: i64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
     format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// 作業ツリーからの相対のパスを足す (一番上そのものは `.`)。
+fn push_paths(args: &mut Vec<String>, workdir: &Path, paths: &[PathBuf]) -> Result<()> {
+    for p in paths {
+        let r = rela(workdir, p)?;
+        args.push(if r.is_empty() { ".".into() } else { r });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

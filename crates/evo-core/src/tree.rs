@@ -44,6 +44,52 @@ pub(crate) enum TreeJob {
     Volumes,
     /// ドライブのラベル
     Label(PathBuf),
+    /// 戻す (v0.6.6)
+    Undo(TreeUndo),
+}
+
+/// 戻せる操作 (v0.6.6。05 §2.7.1)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TreeUndo {
+    /// 名前の変更か移動 (戻すときは `to` から `from` へ)
+    Move { from: PathBuf, to: PathBuf },
+    /// 新しく作った (戻すときはごみ箱へ。中身があれば戻さない)
+    Create { path: PathBuf, folder: bool },
+}
+
+/// ツリーの確認の枠の答え (v0.6.6)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TreeConfirm {
+    /// まとめてごみ箱へ
+    TrashMany(Vec<PathBuf>),
+    /// 同じ名前があるときの貼り付け
+    Paste {
+        ops: Vec<(PathBuf, PathBuf)>,
+        cut: bool,
+        conflict: Conflict,
+    },
+}
+
+/// 同じ名前があるときの選び方。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Conflict {
+    /// 名前を変えて残す ((2) を付ける)
+    KeepBoth,
+    /// 上書き (前の版はごみ箱へ)
+    Overwrite,
+    /// 飛ばす
+    Skip,
+}
+
+/// 起動の間だけ持つファイラーの状態 (根を変えても残す)。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Filer {
+    /// 戻せる操作 (新しいものが後ろ。10 件まで)
+    undo: Vec<TreeUndo>,
+    /// 前に `tree.peek` で開いたタブ
+    peek: Option<evo_ui::ViewId>,
+    /// 前に押した行と時刻 (ダブルクリックの判定)
+    click: Option<(PathBuf, std::time::Instant)>,
 }
 
 /// ドライブの一覧の1件。
@@ -85,8 +131,12 @@ pub(crate) struct TreeState {
     first: usize,
     /// 見せられる行数 (フロントエンドが送る)
     pub rows: u32,
-    /// 切り取りかコピーをしたもの (真なら切り取り)
-    clip: Option<(PathBuf, bool)>,
+    /// 切り取りかコピーをしたもの (真なら切り取り。v0.6.6 から複数)
+    clip: Option<(Vec<PathBuf>, bool)>,
+    /// 印を付けた行 (v0.6.6。05 §2.7.1)
+    marks: BTreeSet<PathBuf>,
+    /// 頭の文字で飛ぶ: 打った文字と、最後に打った時刻
+    typed: Option<(String, std::time::Instant)>,
     /// ドライブの一覧を出している
     drives: Option<Drives>,
 }
@@ -112,6 +162,8 @@ impl TreeState {
             first: 0,
             rows: 20,
             clip: None,
+            marks: BTreeSet::new(),
+            typed: None,
             drives: None,
         }
     }
@@ -383,11 +435,20 @@ impl Core {
             }
             (TreeJob::Create { path, folder }, JobOutcome::FileOpDone(r)) => match r {
                 Ok(()) => {
+                    self.filer_record(TreeUndo::Create {
+                        path: path.clone(),
+                        folder,
+                    });
                     if let Some(t) = self.tree.as_mut() {
                         t.selected = Some(path.clone());
                     }
-                    if let Some(parent) = path.parent() {
-                        self.tree_list(parent.to_path_buf());
+                    // 途中のフォルダも作ったときのために、根までの上のフォルダを読み直す
+                    let root = self.tree_root().map(Path::to_path_buf);
+                    for a in path.ancestors().skip(1) {
+                        if root.as_deref().is_none_or(|r| !within(a, r)) {
+                            break;
+                        }
+                        self.tree_list(a.to_path_buf());
                     }
                     if !folder {
                         self.request_open(path, None, false, env);
@@ -396,8 +457,24 @@ impl Core {
                 Err(e) => self.tree_op_failed(&path, e),
             },
             (TreeJob::Rename { from, to }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => self.renamed(&from, &to),
+                Ok(()) => {
+                    self.renamed(&from, &to);
+                    self.filer_record(TreeUndo::Move { from, to });
+                }
                 Err(e) => self.tree_op_failed(&to, e),
+            },
+            (TreeJob::Undo(u), JobOutcome::FileOpDone(r)) => match (u, r) {
+                (TreeUndo::Move { from, to }, Ok(())) => {
+                    // 戻した (to → from)
+                    self.renamed(&to, &from);
+                    self.info("notice-tree-undone");
+                }
+                (TreeUndo::Create { path, .. }, Ok(())) => {
+                    self.deleted(&path, true);
+                    self.info("notice-tree-undone");
+                }
+                (TreeUndo::Move { from, .. }, Err(e)) => self.tree_undo_failed(&from, e),
+                (TreeUndo::Create { path, .. }, Err(e)) => self.tree_undo_failed(&path, e),
             },
             (TreeJob::Delete { path, trash }, JobOutcome::FileOpDone(r)) => match r {
                 Ok(()) => self.deleted(&path, trash),
@@ -428,11 +505,15 @@ impl Core {
             (TreeJob::Move { from, to }, JobOutcome::FileOpDone(r)) => match r {
                 Ok(()) => {
                     if let Some(t) = self.tree.as_mut()
-                        && t.clip.as_ref().is_some_and(|(p, _)| within(p, &from))
+                        && let Some((list, _)) = t.clip.as_mut()
                     {
-                        t.clip = None;
+                        list.retain(|p| !within(p, &from));
+                        if list.is_empty() {
+                            t.clip = None;
+                        }
                     }
                     self.renamed(&from, &to);
+                    self.filer_record(TreeUndo::Move { from, to });
                 }
                 Err(e) => self.tree_op_failed(&to, e),
             },
@@ -463,6 +544,7 @@ impl Core {
             FileOpError::Mismatch(p) => {
                 Message::new("notice-tree-mismatch").arg("path", sanitize(&p.to_string_lossy()))
             }
+            FileOpError::NotEmpty => Message::new("notice-tree-undo-not-empty").arg("path", name),
         };
         self.notify(Notice::error(m));
     }
@@ -572,7 +654,27 @@ impl Core {
         match id {
             "tree.refresh" => self.tree_refresh(),
             "tree.reveal_active" => self.tree_reveal(),
-            "tree.leave" => self.tree_unfocus(),
+            "tree.leave" => {
+                // 印があれば先に外す (v0.6.6)
+                if let Some(t) = self.tree.as_mut()
+                    && !t.marks.is_empty()
+                {
+                    t.marks.clear();
+                } else {
+                    self.tree_unfocus();
+                }
+            }
+            "tree.mark" => self.tree_mark(),
+            "tree.mark_up" => self.tree_mark_extend(-1),
+            "tree.mark_down" => self.tree_mark_extend(1),
+            "tree.mark_all" => self.tree_mark_all(),
+            "tree.unmark_all" => {
+                if let Some(t) = self.tree.as_mut() {
+                    t.marks.clear();
+                }
+            }
+            "tree.undo" => self.tree_undo(),
+            "tree.peek" => self.tree_peek(env),
             "tree.parent" => self.tree_parent(),
             "tree.set_root" => self.tree_set_root(),
             "tree.new_file" => self.tree_ask_new(false),
@@ -588,6 +690,7 @@ impl Core {
                         self.tree_accept_move(from, p);
                     }
                 }
+                None if self.tree_targets().len() > 1 => self.tree_ask_move_many(),
                 None => self.tree_ask_move(),
             },
             "tree.drives" => self.tree_show_drives(),
@@ -598,6 +701,18 @@ impl Core {
             "tree.copy_path_full" => self.tree_copy_path(PathForm::Full),
             "tree.copy_path_relative" => self.tree_copy_path(PathForm::Relative),
             "tree.copy_name" => self.tree_copy_path(PathForm::Name),
+            "tree.git_stage" => {
+                let t = self.tree_targets();
+                self.tree_git(t, crate::gitops::TreeGitOp::Stage);
+            }
+            "tree.git_unstage" => {
+                let t = self.tree_targets();
+                self.tree_git(t, crate::gitops::TreeGitOp::Unstage);
+            }
+            "tree.git_discard" => {
+                let t = self.tree_targets();
+                self.tree_git(t, crate::gitops::TreeGitOp::Discard);
+            }
             "tree.toggle_ignored" => {
                 self.settings.tree_show_ignored = !self.settings.tree_show_ignored;
                 let on = self.settings.tree_show_ignored;
@@ -622,7 +737,7 @@ impl Core {
             "tree.wider" => self.tree_set_width(4),
             "tree.narrower" => self.tree_set_width(-4),
             "tree.open" => self.tree_open(env),
-            "tree.expand" => self.tree_expand(),
+            "tree.expand" => self.tree_expand(env),
             "tree.collapse" => self.tree_collapse(),
             "tree.up" => self.tree_move(-1),
             "tree.down" => self.tree_move(1),
@@ -669,14 +784,19 @@ impl Core {
         Some((p, matches!(r.kind, TreeRowKind::Folder { .. })))
     }
 
-    fn tree_expand(&mut self) {
+    fn tree_expand(&mut self, env: &Env<'_>) {
         if self.in_drives() {
             self.drive_open();
             return;
         }
-        let Some((p, true)) = self.tree_selected() else {
+        let Some((p, folder)) = self.tree_selected() else {
             return;
         };
+        if !folder {
+            // ファイルの行の → は「開いてツリーに残る」(v0.6.6)
+            self.tree_peek(env);
+            return;
+        }
         let t = self.tree.as_mut().expect("ある");
         if t.expanded.insert(p.clone()) || !t.dirs.contains_key(&p) {
             self.tree_list(p);
@@ -918,6 +1038,37 @@ impl Core {
 
     /// `tree.delete`。確かめてからごみ箱へ送る。
     fn tree_ask_delete(&mut self) {
+        let targets = self.tree_targets();
+        if targets.len() > 1 {
+            let names: Vec<String> = targets
+                .iter()
+                .take(10)
+                .map(|p| {
+                    sanitize(
+                        &p.file_name()
+                            .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy()),
+                    )
+                })
+                .collect();
+            let more = targets.len().saturating_sub(10);
+            let mut list = names.join("、");
+            if more > 0 {
+                list.push_str(&format!(" … (+{more})"));
+            }
+            self.push_confirm(ConfirmState::new(
+                Message::new("confirm-tree-trash-many")
+                    .arg("count", targets.len() as u64)
+                    .arg("names", list),
+                vec![
+                    (
+                        "choice-trash",
+                        ConfirmAction::Tree(Box::new(TreeConfirm::TrashMany(targets))),
+                    ),
+                    ("choice-cancel", ConfirmAction::Cancel),
+                ],
+            ));
+            return;
+        }
         let Some(p) = self.tree_item() else {
             return;
         };
@@ -955,9 +1106,13 @@ impl Core {
         if let Some(t) = self.tree.as_mut() {
             t.expanded.retain(|p| !within(p, path));
             t.dirs.retain(|p, _| !within(p, path));
-            if t.clip.as_ref().is_some_and(|(p, _)| within(p, path)) {
-                t.clip = None;
+            if let Some((list, _)) = t.clip.as_mut() {
+                list.retain(|p| !within(p, path));
+                if list.is_empty() {
+                    t.clip = None;
+                }
             }
+            t.marks.retain(|p| !within(p, path));
             if t.selected.as_deref() == Some(path) {
                 t.selected = path.parent().map(Path::to_path_buf);
             }
@@ -976,12 +1131,22 @@ impl Core {
 
     /// `tree.cut` と `tree.copy`。
     fn tree_clip(&mut self, cut: bool) {
-        let Some(p) = self.tree_item() else {
+        let targets = self.tree_targets();
+        let Some(first) = targets.first() else {
             return;
         };
-        let name = sanitize(&p.to_string_lossy());
+        let name = if targets.len() > 1 {
+            format!(
+                "{} (+{})",
+                sanitize(&first.to_string_lossy()),
+                targets.len() - 1
+            )
+        } else {
+            sanitize(&first.to_string_lossy())
+        };
         if let Some(t) = self.tree.as_mut() {
-            t.clip = Some((p, cut));
+            t.clip = Some((targets, cut));
+            t.marks.clear();
         }
         let id = if cut {
             "notice-tree-cut"
@@ -991,42 +1156,199 @@ impl Core {
         self.notify(Notice::info(Message::new(id).arg("path", name)));
     }
 
-    /// `tree.paste`。選んでいる行のフォルダ (ファイルならその親) へ。
+    /// `tree.paste`。選んでいる行のフォルダ (ファイルならその親) へ。同じ名前があれば尋ねる (v0.6.6)。
     fn tree_paste(&mut self) {
         if self.in_drives() {
             return;
         }
-        let Some((from, cut)) = self.tree.as_ref().and_then(|t| t.clip.clone()) else {
+        let Some((list, cut)) = self.tree.as_ref().and_then(|t| t.clip.clone()) else {
             self.info("notice-tree-clip-empty");
             return;
         };
-        let (Some(dir), Some(name)) = (self.tree_target_dir(), from.file_name()) else {
+        let Some(dir) = self.tree_target_dir() else {
             return;
         };
-        let to = dir.join(name);
-        if let Some(t) = self.tree.as_mut() {
-            t.expanded.insert(dir.clone());
+        if let Some(t) = self.tree.as_mut()
+            && (t.expanded.insert(dir.clone()) || !t.dirs.contains_key(&dir))
+            && !t.dirs.contains_key(&dir)
+        {
+            self.tree_list(dir.clone());
         }
-        if cut {
-            if to == from {
-                return;
+        let ops: Vec<(PathBuf, PathBuf)> = list
+            .iter()
+            .filter_map(|from| Some((from.clone(), dir.join(from.file_name()?))))
+            .filter(|(from, to)| !(cut && from == to))
+            .collect();
+        self.tree_transfer(ops, cut);
+    }
+
+    /// 写すか動かす。先に同じ名前があれば、どうするかを尋ねる。
+    fn tree_transfer(&mut self, ops: Vec<(PathBuf, PathBuf)>, cut: bool) {
+        let clashes = ops
+            .iter()
+            .filter(|(from, to)| from != to && self.tree_name_taken(to))
+            .count();
+        // 同じ場所へのコピーは、いつも名前を変えて残す
+        let same_place = ops.iter().any(|(from, to)| from == to);
+        if clashes == 0 && !same_place {
+            self.tree_run_transfer(ops, cut, Conflict::Skip);
+            return;
+        }
+        if clashes == 0 {
+            self.tree_run_transfer(ops, cut, Conflict::KeepBoth);
+            return;
+        }
+        let first = ops
+            .iter()
+            .find(|(_, to)| self.tree_name_taken(to))
+            .map(|(_, to)| sanitize(&to.to_string_lossy()))
+            .unwrap_or_default();
+        let choice = |c| {
+            ConfirmAction::Tree(Box::new(TreeConfirm::Paste {
+                ops: ops.clone(),
+                cut,
+                conflict: c,
+            }))
+        };
+        self.push_confirm(ConfirmState::new(
+            Message::new("confirm-tree-exists")
+                .arg("path", first)
+                .arg("count", clashes as u64),
+            vec![
+                ("choice-tree-keep-both", choice(Conflict::KeepBoth)),
+                ("choice-tree-overwrite", choice(Conflict::Overwrite)),
+                ("choice-tree-skip", choice(Conflict::Skip)),
+                ("choice-cancel", ConfirmAction::Cancel),
+            ],
+        ));
+    }
+
+    /// 同じ名前のものがあるか (読んだフォルダの中身で見る。読んでいなければ、ないとみなす)。
+    fn tree_name_taken(&self, path: &Path) -> bool {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        self.tree
+            .as_ref()
+            .and_then(|t| t.listing(dir))
+            .is_some_and(|l| l.entries.iter().any(|e| e.name.to_lowercase() == name))
+    }
+
+    /// 写す・動かすジョブを出す。`conflict` は同じ名前があったときの扱い。
+    fn tree_run_transfer(&mut self, ops: Vec<(PathBuf, PathBuf)>, cut: bool, conflict: Conflict) {
+        let mut used: BTreeSet<String> = BTreeSet::new();
+        for (from, mut to) in ops {
+            let taken = from == to || self.tree_name_taken(&to);
+            let mut overwrite = false;
+            if taken {
+                match conflict {
+                    Conflict::Skip => continue,
+                    Conflict::Overwrite if from != to => overwrite = true,
+                    _ => {
+                        let Some(dir) = to.parent().map(Path::to_path_buf) else {
+                            continue;
+                        };
+                        let listed: BTreeSet<String> = self
+                            .tree
+                            .as_ref()
+                            .and_then(|t| t.listing(&dir))
+                            .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
+                            .unwrap_or_default();
+                        let name = to
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let fresh = duplicate_name(&name, |n| {
+                            let n = n.to_lowercase();
+                            listed.contains(&n) || used.contains(&n)
+                        });
+                        used.insert(fresh.to_lowercase());
+                        to = dir.join(fresh);
+                    }
+                }
             }
-            self.start_tree_op(
+            let op = if cut {
                 FileOp::Move {
                     from: from.clone(),
                     to: to.clone(),
-                },
-                TreeJob::Move { from, to },
-            );
-        } else {
-            self.start_tree_op(
+                }
+            } else {
                 FileOp::Copy {
-                    from,
+                    from: from.clone(),
                     to: to.clone(),
-                },
-                TreeJob::Copy { to },
-            );
+                }
+            };
+            let op = if overwrite {
+                FileOp::Overwrite(Box::new(op))
+            } else {
+                op
+            };
+            let job = if cut {
+                TreeJob::Move { from, to }
+            } else {
+                TreeJob::Copy { to }
+            };
+            self.start_tree_op(op, job);
         }
+        if cut && let Some(t) = self.tree.as_mut() {
+            t.clip = None;
+        }
+    }
+
+    /// 確認の枠の答え (v0.6.6)。
+    pub(crate) fn tree_confirmed(&mut self, c: TreeConfirm) {
+        match c {
+            TreeConfirm::TrashMany(list) => {
+                for p in list {
+                    self.tree_delete(p, true);
+                }
+                if let Some(t) = self.tree.as_mut() {
+                    t.marks.clear();
+                }
+            }
+            TreeConfirm::Paste { ops, cut, conflict } => {
+                self.tree_run_transfer(ops, cut, conflict);
+            }
+        }
+    }
+
+    /// 印を付けて動かす先のフォルダを尋ねる。
+    fn tree_ask_move_many(&mut self) {
+        let targets = self.tree_targets();
+        let start = self
+            .tree_target_dir()
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.open_input(InputState::new(
+            InputKind::FolderPath,
+            InputPurpose::TreeMoveMany(targets),
+            vec![Field::new("input-path", start)],
+        ));
+    }
+
+    /// 入力欄の確定 (印を付けたものをフォルダへ動かす)。
+    pub(crate) fn tree_accept_move_many(&mut self, list: Vec<PathBuf>, text: &str) {
+        let text = text.trim();
+        if text.is_empty() || text.chars().any(char::is_control) {
+            if let Some(i) = self.input.as_mut() {
+                i.error = Some(sanitize(text));
+                self.redraw = true;
+            }
+            return;
+        }
+        self.input = None;
+        let base = list.first().and_then(|p| p.parent());
+        let dir = crate::paths::from_input(text, base);
+        let ops = list
+            .iter()
+            .filter_map(|from| Some((from.clone(), dir.join(from.file_name()?))))
+            .filter(|(from, to)| from != to)
+            .collect();
+        if let Some(t) = self.tree.as_mut() {
+            t.marks.clear();
+        }
+        self.tree_transfer(ops, true);
     }
 
     /// `tree.move`。動かす先のパス (名前まで) を尋ねる。
@@ -1139,6 +1461,248 @@ impl Core {
         }
     }
 
+    /// 操作の対象: 印があれば印の行 (見えている順)、なければ選んでいる行 (v0.6.6)。
+    pub(crate) fn tree_targets(&self) -> Vec<PathBuf> {
+        let Some(t) = self.tree.as_ref() else {
+            return Vec::new();
+        };
+        if t.drives.is_some() {
+            return Vec::new();
+        }
+        if t.marks.is_empty() {
+            return self.tree_item().into_iter().collect();
+        }
+        let mut out: Vec<PathBuf> = t
+            .rows()
+            .into_iter()
+            .filter_map(|r| r.path)
+            .filter(|p| t.marks.contains(p))
+            .collect();
+        // 閉じたフォルダの中に残った印も対象にする
+        for m in &t.marks {
+            if !out.contains(m) {
+                out.push(m.clone());
+            }
+        }
+        // フォルダとその中の両方に印があれば、フォルダだけ
+        let all = out.clone();
+        out.retain(|p| !all.iter().any(|q| q != p && within(p, q)));
+        out
+    }
+
+    /// `tree.mark` (Space): 印を付け外しして次の行へ。
+    fn tree_mark(&mut self) {
+        let Some(p) = self.tree_item() else {
+            return;
+        };
+        if let Some(t) = self.tree.as_mut()
+            && !t.marks.remove(&p)
+        {
+            t.marks.insert(p);
+        }
+        self.tree_move(1);
+    }
+
+    /// `tree.mark_up`、`tree.mark_down` (Shift+↑↓): 今の行と移った先の行に印を付ける。
+    fn tree_mark_extend(&mut self, by: isize) {
+        let Some(p) = self.tree_item() else {
+            return;
+        };
+        if let Some(t) = self.tree.as_mut() {
+            t.marks.insert(p);
+        }
+        self.tree_move(by);
+        if let Some(p) = self.tree_item()
+            && let Some(t) = self.tree.as_mut()
+        {
+            t.marks.insert(p);
+        }
+    }
+
+    /// `tree.mark_all` (Ctrl+A): 選んでいる行と同じフォルダの中を全部。
+    fn tree_mark_all(&mut self) {
+        let Some(p) = self.tree_item() else {
+            return;
+        };
+        let Some(dir) = p.parent().map(Path::to_path_buf) else {
+            return;
+        };
+        let Some(t) = self.tree.as_mut() else {
+            return;
+        };
+        let names: Vec<PathBuf> = t
+            .listing(&dir)
+            .map(|l| l.entries.iter().map(|e| dir.join(&e.name)).collect())
+            .unwrap_or_default();
+        t.marks.extend(names);
+    }
+
+    /// 戻せる操作を記録する (10 件まで)。
+    fn filer_record(&mut self, u: TreeUndo) {
+        self.filer.undo.push(u);
+        let n = self.filer.undo.len();
+        if n > 10 {
+            self.filer.undo.drain(..n - 10);
+        }
+    }
+
+    /// `tree.undo` (Ctrl+Z): 直前の名前の変更、移動、新規を戻す (v0.6.6)。
+    fn tree_undo(&mut self) {
+        let Some(u) = self.filer.undo.pop() else {
+            self.info("notice-tree-nothing-to-undo");
+            return;
+        };
+        let op = match &u {
+            TreeUndo::Move { from, to } => FileOp::Rename {
+                from: to.clone(),
+                to: from.clone(),
+            },
+            TreeUndo::Create { path, .. } => FileOp::TrashIfEmpty(path.clone()),
+        };
+        // 移動は別のボリュームのこともあるので、名前の変更でなく移動で戻す
+        let op = match op {
+            FileOp::Rename { from, to } if !same_volume(&from, &to) => FileOp::Move { from, to },
+            o => o,
+        };
+        self.start_tree_op(op, TreeJob::Undo(u));
+    }
+
+    fn tree_undo_failed(&mut self, path: &Path, e: FileOpError) {
+        let name = sanitize(&path.to_string_lossy());
+        let m = match e {
+            FileOpError::NotEmpty => Message::new("notice-tree-undo-not-empty").arg("path", name),
+            FileOpError::Exists => Message::new("notice-tree-undo-exists").arg("path", name),
+            other => {
+                self.tree_op_failed(path, other);
+                return;
+            }
+        };
+        self.notify(Notice::error(m));
+    }
+
+    /// `tree.peek` (ファイルの行の →): 開いて、フォーカスはツリーに残す。前に `tree.peek` で
+    /// 開いて編集していないタブは置き換える (タブを増やさない。v0.6.6)。
+    fn tree_peek(&mut self, env: &Env<'_>) {
+        let Some((p, false)) = self.tree_selected() else {
+            return;
+        };
+        if self.in_drives() {
+            return;
+        }
+        let before = self.active_view();
+        let old = self.filer.peek.take();
+        self.request_open(p, None, false, env);
+        let now = self.active_view();
+        if let Some(old) = old
+            && old != now
+            && self.views.get(&old).is_some_and(|v| {
+                v.source.is_none() && self.docs.get(&v.doc).is_some_and(|d| !d.is_modified())
+            })
+            && self.pane().tabs.contains(&old)
+        {
+            self.close_view(old);
+        }
+        if now != before {
+            self.filer.peek = Some(now);
+        }
+        if let Some(t) = self.tree.as_mut() {
+            t.focused = true;
+            t.shown = true;
+        }
+        self.redraw = true;
+    }
+
+    /// 頭の文字で飛ぶ (v0.6.6): 見えている行のうち、名前が打った文字で始まる次の行へ。
+    pub(crate) fn tree_type(&mut self, text: &str, now: std::time::Instant) {
+        let Some(t) = self.tree.as_mut() else {
+            return;
+        };
+        let add = crate::fold::fold(text);
+        let (typed, fresh) = match t.typed.take() {
+            Some((s, at)) if now.saturating_duration_since(at).as_millis() < 1000 => {
+                (s + &add, false)
+            }
+            _ => (add, true),
+        };
+        t.typed = Some((typed.clone(), now));
+        let rows = t.rows();
+        let cur = t.selected_index(&rows).unwrap_or(0);
+        let n = rows.len();
+        // 打ち始めは次の行から、続けて打つときは今の行から探す
+        let start = if fresh { cur + 1 } else { cur };
+        let hit = (0..n).map(|i| (start + i) % n).find(|i| {
+            rows[*i].path.is_some() && crate::fold::fold(&rows[*i].name).starts_with(&typed)
+        });
+        match hit {
+            Some(i) => {
+                t.selected = rows[i].path.clone();
+                t.fix_scroll();
+            }
+            None => self.notify(Notice::info(
+                Message::new("notice-tree-no-match").arg("text", sanitize(&typed)),
+            )),
+        }
+        self.redraw = true;
+    }
+
+    /// ツリーの上のマウス (v0.6.6)。
+    pub(crate) fn tree_pointer(
+        &mut self,
+        kind: evo_ui::PointerKind,
+        button: evo_ui::PointerButton,
+        row: Option<u32>,
+        on_marker: bool,
+        env: &Env<'_>,
+    ) {
+        if kind != evo_ui::PointerKind::Press {
+            return;
+        }
+        let Some(t) = self.tree.as_mut() else {
+            return;
+        };
+        t.shown = true;
+        t.focused = true;
+        self.redraw = true;
+        let Some(row) = row else {
+            return;
+        };
+        let rows = t.rows();
+        let i = t.first + row as usize;
+        let Some(path) = rows.get(i).and_then(|r| r.path.clone()) else {
+            return;
+        };
+        let folder = matches!(rows[i].kind, TreeRowKind::Folder { .. });
+        t.selected = Some(path.clone());
+        match button {
+            evo_ui::PointerButton::Right => self.tree_context_menu(),
+            evo_ui::PointerButton::Left => {
+                let double = self.filer.click.as_ref().is_some_and(|(p, at)| {
+                    *p == path && env.now.saturating_duration_since(*at).as_millis() < 500
+                });
+                self.filer.click = Some((path, env.now));
+                if folder && on_marker {
+                    self.tree_open(env);
+                } else if double {
+                    self.filer.click = None;
+                    self.tree_open(env);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// ツリーの上のホイール (v0.6.6): 見せる行を送る (選んでいる行は変えない)。
+    pub(crate) fn tree_scroll(&mut self, lines: i32) {
+        let Some(t) = self.tree.as_mut() else {
+            return;
+        };
+        let total = t.rows().len();
+        let h = (t.rows as usize).max(1);
+        let max = total.saturating_sub(h);
+        t.first = (t.first as isize + lines as isize).clamp(0, max as isize) as usize;
+        self.redraw = true;
+    }
+
     /// 展開しているフォルダをすべて読み直す (表示の切り替えの後)。読み直しの途中の印も消す。
     fn tree_reload_all(&mut self) {
         let dirs = self.tree.as_ref().map(TreeState::watched_dirs);
@@ -1165,6 +1729,9 @@ impl Core {
                     "tree.delete",
                     "tree.move",
                     "tree.copy_path",
+                    "tree.git_stage",
+                    "tree.git_unstage",
+                    "tree.git_discard",
                     "tree.set_root",
                     "file.convert_folder",
                     "tree.collapse_all",
@@ -1181,6 +1748,9 @@ impl Core {
                     "tree.delete",
                     "tree.move",
                     "tree.copy_path",
+                    "tree.git_stage",
+                    "tree.git_unstage",
+                    "tree.git_discard",
                     "tree.new_file",
                     "tree.new_folder",
                     "tree.set_root",
@@ -1265,26 +1835,44 @@ impl Core {
 
     /// 選んでいる行のパスをクリップボードへ写す。
     fn tree_copy_path(&mut self, form: PathForm) {
-        let Some(p) = self.tree_item() else {
+        let targets = self.tree_targets();
+        if targets.is_empty() {
             return;
+        }
+        let text = targets
+            .iter()
+            .map(|p| self.path_text(p, form))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let shown = if targets.len() > 1 {
+            format!(
+                "{} (+{})",
+                sanitize(&self.path_text(&targets[0], form)),
+                targets.len() - 1
+            )
+        } else {
+            sanitize(&text)
         };
-        let text = match form {
-            PathForm::Full => p.to_string_lossy().into_owned(),
-            PathForm::Relative => self.tree_root().and_then(|r| relative(&p, r)).map_or_else(
-                || p.to_string_lossy().into_owned(),
-                |r| r.to_string_lossy().into_owned(),
-            ),
-            PathForm::Name => p
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        };
-        let shown = sanitize(&text);
         self.emit_ui(evo_ui::Effect::Clipboard(evo_ui::ClipboardRequest::Write(
             text,
         )));
         self.notify(Notice::info(
             Message::new("notice-tree-path-copied").arg("path", shown),
         ));
+    }
+
+    /// パスを写す形の文字列。
+    fn path_text(&self, p: &Path, form: PathForm) -> String {
+        match form {
+            PathForm::Full => p.to_string_lossy().into_owned(),
+            PathForm::Relative => self.tree_root().and_then(|r| relative(p, r)).map_or_else(
+                || p.to_string_lossy().into_owned(),
+                |r| r.to_string_lossy().into_owned(),
+            ),
+            PathForm::Name => p
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+        }
     }
 
     /// `tree.collapse_all`: 根の下を全部閉じる。選んでいる行は根の直下の行にする。
@@ -1363,6 +1951,7 @@ impl Core {
                 name: r.name.clone(),
                 kind: r.kind.clone(),
                 selected: Some(i) == sel,
+                marked: r.path.as_ref().is_some_and(|p| t.marks.contains(p)),
                 git: match (&marks, &r.path, &r.kind) {
                     (Some(m), Some(p), TreeRowKind::Folder { .. }) => m.get(p, true),
                     (Some(m), Some(p), TreeRowKind::File { .. }) => m.get(p, false),
@@ -1446,6 +2035,16 @@ fn duplicate_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         }
         n += 1;
     }
+}
+
+/// 同じボリュームか (ドライブの文字と UNC の頭で見る)。
+fn same_volume(a: &Path, b: &Path) -> bool {
+    let head = |p: &Path| {
+        p.components()
+            .next()
+            .map(|c| c.as_os_str().to_ascii_lowercase())
+    };
+    head(a) == head(b)
 }
 
 #[cfg(test)]

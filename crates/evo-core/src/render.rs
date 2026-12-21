@@ -808,7 +808,10 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::OpenPath => "input-title-open",
         InputKind::SavePath => "input-title-save-as",
         InputKind::DiffPath => "input-title-diff",
-        InputKind::FolderPath => "input-title-open-folder",
+        InputKind::FolderPath => match i.purpose {
+            crate::ui::InputPurpose::TreeMoveMany(_) => "input-title-move-many",
+            _ => "input-title-open-folder",
+        },
         InputKind::MovePath => "input-title-move",
         InputKind::ProjectFind => "input-title-project-find",
         InputKind::DiffDocument => "input-title-diff-document",

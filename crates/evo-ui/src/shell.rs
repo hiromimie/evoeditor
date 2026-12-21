@@ -233,6 +233,8 @@ pub struct TreeRow {
     pub selected: bool,
     /// Git の状態の印 (v0.4。05 §2.8)
     pub git: Option<GitMark>,
+    /// 印を付けている (v0.6.6。05 §2.7.1)
+    pub marked: bool,
 }
 
 /// ツリーの行の Git の状態の印 (05 §2.8)。
