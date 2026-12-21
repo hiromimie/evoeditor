@@ -2393,7 +2393,13 @@ fn git_tags_remotes_identity_init_clone_and_submodule() {
     h.pump();
     h.pump();
     let cl = base.join("cl");
-    assert_eq!(std::fs::read_to_string(cl.join("a.txt")).unwrap(), "one\n");
+    // Windows の git は core.autocrlf で改行を CRLF にして取り出すことがある
+    assert_eq!(
+        std::fs::read_to_string(cl.join("a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "one\n"
+    );
     assert!(h.all().contains("clone しました"), "{}", h.all());
 
     // サブモジュール: 印 S、変更の一覧の種類 S、Enter でそのフォルダを根にする
