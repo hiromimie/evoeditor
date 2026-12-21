@@ -49,17 +49,17 @@ pub(crate) enum TreeJob {
     Volumes,
     /// ドライブのラベル
     Label(PathBuf),
-    /// 戻す (v0.6.6)
+    /// 戻す (v0.6.5)
     Undo(TreeUndo),
-    /// ファイルの情報 (v0.6.7)
+    /// ファイルの情報 (v0.6.5)
     Info(PathBuf),
-    /// `bookmarks.toml` を書いた (v0.6.7)
+    /// `bookmarks.toml` を書いた (v0.6.5)
     Places,
-    /// フォルダ同士を比べた (一覧のタブの文書。v0.6.8)
+    /// フォルダ同士を比べた (一覧のタブの文書。v0.6.5)
     FolderCompare(crate::jobs::DocId),
 }
 
-/// 戻せる操作 (v0.6.6。05 §2.7.1)。
+/// 戻せる操作 (v0.6.5。05 §2.7.1)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeUndo {
     /// 名前の変更か移動 (戻すときは `to` から `from` へ)
@@ -68,7 +68,7 @@ pub(crate) enum TreeUndo {
     Create { path: PathBuf, folder: bool },
 }
 
-/// ツリーの確認の枠の答え (v0.6.6)。
+/// ツリーの確認の枠の答え (v0.6.5)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeConfirm {
     /// まとめてごみ箱へ
@@ -79,7 +79,7 @@ pub(crate) enum TreeConfirm {
         cut: bool,
         conflict: Conflict,
     },
-    /// フォルダを数えるのをやめる (v0.6.7)
+    /// フォルダを数えるのをやめる (v0.6.5)
     StopInfo,
 }
 
@@ -103,7 +103,7 @@ pub(crate) struct Filer {
     peek: Option<evo_ui::ViewId>,
     /// 前に押した行と時刻 (ダブルクリックの判定)
     click: Option<(PathBuf, std::time::Instant)>,
-    /// 並べ方 (v0.6.7。`None` は設定 `tree.sort` のまま)
+    /// 並べ方 (v0.6.5。`None` は設定 `tree.sort` のまま)
     sort: Option<places::TreeSort>,
     /// 根の戻る・進む (新しいものが後ろ。50 件まで)
     back: Vec<PathBuf>,
@@ -116,7 +116,7 @@ pub(crate) struct Filer {
     pub(crate) desktop: bool,
     /// 情報を読んでいるジョブ
     info: Option<JobId>,
-    /// 読み終えたら比べる (右のファイル、左のファイル。v0.6.8)
+    /// 読み終えたら比べる (右のファイル、左のファイル。v0.6.5)
     compare_after: Option<(PathBuf, PathBuf)>,
 }
 
@@ -136,7 +136,7 @@ struct Drives {
     items: Option<Vec<Drive>>,
     /// 一覧を出す前の根 (そのドライブを選ぶ)
     from: PathBuf,
-    /// よく使うフォルダ (偽) と最近のフォルダ (真)。ドライブの下に出す (v0.6.7)
+    /// よく使うフォルダ (偽) と最近のフォルダ (真)。ドライブの下に出す (v0.6.5)
     places: Vec<(PathBuf, bool)>,
 }
 
@@ -161,9 +161,9 @@ pub(crate) struct TreeState {
     first: usize,
     /// 見せられる行数 (フロントエンドが送る)
     pub rows: u32,
-    /// 切り取りかコピーをしたもの (真なら切り取り。v0.6.6 から複数)
+    /// 切り取りかコピーをしたもの (真なら切り取り。v0.6.5 から複数)
     clip: Option<(Vec<PathBuf>, bool)>,
-    /// 印を付けた行 (v0.6.6。05 §2.7.1)
+    /// 印を付けた行 (v0.6.5。05 §2.7.1)
     marks: BTreeSet<PathBuf>,
     /// 頭の文字で飛ぶ: 打った文字と、最後に打った時刻
     typed: Option<(String, std::time::Instant)>,
@@ -365,7 +365,7 @@ impl Core {
 
     /// フォルダを根にしてツリーを開く (`file.open_folder`、04 §8.3)。開いているタブはそのまま。
     pub(crate) fn open_folder(&mut self, path: PathBuf) {
-        // 根の戻る・進むと、最近のフォルダに記録する (v0.6.7)
+        // 根の戻る・進むと、最近のフォルダに記録する (v0.6.5)
         if let Some(old) = self.tree.as_ref().map(|t| t.root.clone())
             && old != path
         {
@@ -725,7 +725,7 @@ impl Core {
             "tree.refresh" => self.tree_refresh(),
             "tree.reveal_active" => self.tree_reveal(),
             "tree.leave" => {
-                // 印があれば先に外す (v0.6.6)
+                // 印があれば先に外す (v0.6.5)
                 if let Some(t) = self.tree.as_mut()
                     && !t.marks.is_empty()
                 {
@@ -771,7 +771,7 @@ impl Core {
             "tree.copy_path_full" => self.tree_copy_path(PathForm::Full),
             "tree.copy_path_relative" => self.tree_copy_path(PathForm::Relative),
             "tree.copy_name" => self.tree_copy_path(PathForm::Name),
-            // v0.6.7 (05 §2.7.1)
+            // v0.6.5 (05 §2.7.1)
             "tree.reveal_in_os" => self.tree_os_open(true),
             "tree.open_with_default" => self.tree_os_open(false),
             "tree.info" => self.tree_info(),
@@ -786,7 +786,7 @@ impl Core {
             "tree.bookmarks" => self.tree_bookmarks(),
             "tree.add_bookmark" => self.tree_add_bookmark(),
             "tree.remove_bookmark" => self.tree_remove_bookmark(),
-            // v0.6.8 (05 §2.7.1)
+            // v0.6.5 (05 §2.7.1)
             "tree.compare" => self.tree_compare(env),
             "tree.compare_open" => self.folder_compare_open(env),
             "tree.compare_toggle_same" => self.folder_compare_toggle_same(),
@@ -884,7 +884,7 @@ impl Core {
             return;
         };
         if !folder {
-            // ファイルの行の → は「開いてツリーに残る」(v0.6.6)
+            // ファイルの行の → は「開いてツリーに残る」(v0.6.5)
             self.tree_peek(env);
             return;
         }
@@ -1247,7 +1247,7 @@ impl Core {
         self.notify(Notice::info(Message::new(id).arg("path", name)));
     }
 
-    /// `tree.paste`。選んでいる行のフォルダ (ファイルならその親) へ。同じ名前があれば尋ねる (v0.6.6)。
+    /// `tree.paste`。選んでいる行のフォルダ (ファイルならその親) へ。同じ名前があれば尋ねる (v0.6.5)。
     fn tree_paste(&mut self) {
         if self.in_drives() {
             return;
@@ -1387,7 +1387,7 @@ impl Core {
         }
     }
 
-    /// 確認の枠の答え (v0.6.6)。
+    /// 確認の枠の答え (v0.6.5)。
     pub(crate) fn tree_confirmed(&mut self, c: TreeConfirm) {
         match c {
             TreeConfirm::TrashMany(list) => {
@@ -1558,7 +1558,7 @@ impl Core {
         }
     }
 
-    /// 操作の対象: 印があれば印の行 (見えている順)、なければ選んでいる行 (v0.6.6)。
+    /// 操作の対象: 印があれば印の行 (見えている順)、なければ選んでいる行 (v0.6.5)。
     pub(crate) fn tree_targets(&self) -> Vec<PathBuf> {
         let Some(t) = self.tree.as_ref() else {
             return Vec::new();
@@ -1644,7 +1644,7 @@ impl Core {
         }
     }
 
-    /// `tree.undo` (Ctrl+Z): 直前の名前の変更、移動、新規を戻す (v0.6.6)。
+    /// `tree.undo` (Ctrl+Z): 直前の名前の変更、移動、新規を戻す (v0.6.5)。
     fn tree_undo(&mut self) {
         let Some(u) = self.filer.undo.pop() else {
             self.info("notice-tree-nothing-to-undo");
@@ -1679,7 +1679,7 @@ impl Core {
     }
 
     /// `tree.peek` (ファイルの行の →): 開いて、フォーカスはツリーに残す。前に `tree.peek` で
-    /// 開いて編集していないタブは置き換える (タブを増やさない。v0.6.6)。
+    /// 開いて編集していないタブは置き換える (タブを増やさない。v0.6.5)。
     fn tree_peek(&mut self, env: &Env<'_>) {
         let Some((p, false)) = self.tree_selected() else {
             return;
@@ -1710,7 +1710,7 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 頭の文字で飛ぶ (v0.6.6): 見えている行のうち、名前が打った文字で始まる次の行へ。
+    /// 頭の文字で飛ぶ (v0.6.5): 見えている行のうち、名前が打った文字で始まる次の行へ。
     pub(crate) fn tree_type(&mut self, text: &str, now: std::time::Instant) {
         let Some(t) = self.tree.as_mut() else {
             return;
@@ -1743,7 +1743,7 @@ impl Core {
         self.redraw = true;
     }
 
-    /// ツリーの上のマウス (v0.6.6)。
+    /// ツリーの上のマウス (v0.6.5)。
     pub(crate) fn tree_pointer(
         &mut self,
         kind: evo_ui::PointerKind,
@@ -1789,7 +1789,7 @@ impl Core {
         }
     }
 
-    /// ツリーの上のホイール (v0.6.6): 見せる行を送る (選んでいる行は変えない)。
+    /// ツリーの上のホイール (v0.6.5): 見せる行を送る (選んでいる行は変えない)。
     pub(crate) fn tree_scroll(&mut self, lines: i32) {
         let Some(t) = self.tree.as_mut() else {
             return;

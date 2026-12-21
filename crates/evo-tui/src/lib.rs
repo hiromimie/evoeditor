@@ -179,7 +179,7 @@ impl Frontend {
                 if row >= self.layout.editor_rows || shell.menu.is_some() || shell.help.is_some() {
                     return Vec::new();
                 }
-                // ツリーの上のホイール (v0.6.6)
+                // ツリーの上のホイール (v0.6.5)
                 if let Some((tw, _)) = self.layout.tree
                     && col < tw
                 {
@@ -269,7 +269,7 @@ impl Frontend {
             MouseButton::Middle => PointerButton::Middle,
             MouseButton::Right => PointerButton::Right,
         };
-        // ツリーの上: 押したときだけ渡す (引いて動かす操作は入れない。v0.6.6)
+        // ツリーの上: 押したときだけ渡す (引いて動かす操作は入れない。v0.6.5)
         if let (Some((tw, rows)), Some(t)) = (self.layout.tree, &shell.tree)
             && col < tw
             && row < self.layout.editor_rows

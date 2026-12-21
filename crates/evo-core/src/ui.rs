@@ -50,7 +50,7 @@ pub(crate) enum InputPurpose {
     TreeRename(PathBuf),
     /// ツリーで動かす (v0.4)
     TreeMove(PathBuf),
-    /// 印を付けたものを動かす先のフォルダ (v0.6.6)
+    /// 印を付けたものを動かす先のフォルダ (v0.6.5)
     TreeMoveMany(Vec<PathBuf>),
     /// プロジェクト全体の検索 (v0.4)
     ProjectFind,
@@ -198,7 +198,7 @@ pub(crate) enum ConfirmAction {
     TreeTrash(PathBuf),
     /// ツリーの項目を完全に消す (v0.4)
     TreeRemove(PathBuf),
-    /// ツリーのまとめての操作 (v0.6.6)
+    /// ツリーのまとめての操作 (v0.6.5)
     Tree(Box<crate::tree::TreeConfirm>),
     /// 信頼の確認の答え (v0.5)
     Trust(crate::trust::TrustAnswer),

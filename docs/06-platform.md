@@ -203,7 +203,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
 | `tree.show_ignored` | true | .gitignore に当たるものもツリーに薄く出すか (v0.4。05 §2.7) |
 | `tree.show_hidden` | true | 隠しファイル (名前が `.` で始まるものと OS の隠し属性のもの) もツリーに出すか (v0.6.5。05 §2.7.1) |
-| `tree.sort` | "name" | ツリーの並べ方の既定。`name`、`kind` (拡張子)、`modified`、`size`。逆の順は `-desc` を付ける。キーで変えた並べ方はセッションに残す (v0.6.7。05 §2.7.1) |
+| `tree.sort` | "name" | ツリーの並べ方の既定。`name`、`kind` (拡張子)、`modified`、`size`。逆の順は `-desc` を付ける。キーで変えた並べ方はセッションに残す (v0.6.5。05 §2.7.1) |
 | `session.restore` | true | ファイルを渡さずに起動したとき、前回の終了のときのタブと分割を戻す。false なら保存も復元もしない (v0.4.6。04 §8.7。ADR-0063) |
 | `display.show_unencodable` | true | 保存の文字コード (Shift_JIS など) で表せない文字に印を付ける。見えている行だけを調べる (v0.4.7。ADR-0064) |
 | `history.enabled` | true | 保存でファイルを置き換える前に、前のファイルを PC ごとの場所の `history\` に残す。10MB を超えるファイルと `swap.exclude` に当たるファイルは残さない (v0.4.8。ADR-0065) |

@@ -233,7 +233,7 @@ pub struct TreeRow {
     pub selected: bool,
     /// Git の状態の印 (v0.4。05 §2.8)
     pub git: Option<GitMark>,
-    /// 印を付けている (v0.6.6。05 §2.7.1)
+    /// 印を付けている (v0.6.5。05 §2.7.1)
     pub marked: bool,
 }
 
@@ -309,7 +309,7 @@ pub enum TreeRowKind {
         /// 中身がない (空の CD など。薄く出す)
         empty: bool,
     },
-    /// よく使うフォルダか最近のフォルダ (ドライブの一覧の下。v0.6.7)。名前はフルパス
+    /// よく使うフォルダか最近のフォルダ (ドライブの一覧の下。v0.6.5)。名前はフルパス
     Place {
         /// 最近根にしたフォルダ (偽なら登録したもの)
         recent: bool,

@@ -237,7 +237,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 *show_ignored,
                 *show_hidden,
             );
-            // 名前以外で並べるときだけ、展開しているフォルダの属性を読む (v0.6.7)
+            // 名前以外で並べるときだけ、展開しているフォルダの属性を読む (v0.6.5)
             if *with_meta && let Ok(l) = r.as_mut() {
                 for e in &mut l.entries {
                     if let Ok(m) = fs.metadata(&path.join(&e.name)) {
@@ -557,7 +557,7 @@ fn update_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(u64, 
 /// フォルダの中を数える上限 (`tree.info`)。
 const INFO_COUNT_LIMIT: u64 = 1_000_000;
 
-/// ファイルの情報 (`tree.info`。v0.6.7。05 §2.7.1)。
+/// ファイルの情報 (`tree.info`。v0.6.5。05 §2.7.1)。
 fn file_info(
     fs: &dyn evo_platform::FileSystem,
     path: &std::path::Path,

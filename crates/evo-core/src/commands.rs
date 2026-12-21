@@ -52,7 +52,7 @@ pub enum Context {
     Remotes,
     /// 対話の rebase の予定の文書 (`editor` の中の文脈。v0.6.3)
     RebaseTodo,
-    /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.8)
+    /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.5)
     FolderCompare,
 }
 
@@ -185,7 +185,7 @@ impl Conditions {
     pub const HAS_REPO: Self = Self(1 << 8);
     /// Git の進行中の操作 (マージ、rebase など) がある (v0.6.0。ADR-0077)
     pub const GIT_OPERATION: Self = Self(1 << 9);
-    /// 画面のある環境 (OS のファイラーやアプリを出せる。v0.6.7)
+    /// 画面のある環境 (OS のファイラーやアプリを出せる。v0.6.5)
     pub const DESKTOP: Self = Self(1 << 10);
 
     /// 両方の条件。
@@ -760,7 +760,7 @@ const BUILTINS: &[Builtin] = &[
     ("tree.wider", None, None, true),
     ("tree.narrower", None, None, true),
     ("tree.more", Some(MT), None, true),
-    // v0.6.6 (05 §2.7.1)
+    // v0.6.5 (05 §2.7.1)
     ("tree.mark", Some(MT), None, true),
     ("tree.mark_up", None, None, true),
     ("tree.mark_down", None, None, true),
@@ -768,7 +768,7 @@ const BUILTINS: &[Builtin] = &[
     ("tree.unmark_all", Some(MT), None, true),
     ("tree.peek", None, None, true),
     ("tree.undo", Some(MT), None, true),
-    // v0.6.7 (05 §2.7.1)
+    // v0.6.5 (05 §2.7.1)
     ("tree.reveal_in_os", Some(MT), None, true),
     ("tree.open_with_default", Some(MT), None, true),
     ("tree.info", Some(MT), None, true),
@@ -783,7 +783,7 @@ const BUILTINS: &[Builtin] = &[
     ("tree.bookmarks", Some(MT), None, true),
     ("tree.add_bookmark", Some(MT), None, true),
     ("tree.remove_bookmark", Some(MT), None, true),
-    // v0.6.8 (05 §2.7.1)
+    // v0.6.5 (05 §2.7.1)
     ("tree.compare", Some(MT), None, true),
     ("tree.compare_open", None, None, false),
     ("tree.compare_toggle_same", None, None, false),
@@ -1261,7 +1261,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+k left", "tree.collapse_all"),
     (Context::Tree, "ctrl+k shift+right", "tree.wider"),
     (Context::Tree, "ctrl+k shift+left", "tree.narrower"),
-    // v0.6.6
+    // v0.6.5
     (Context::Tree, "space", "tree.mark"),
     (Context::Tree, "shift+up", "tree.mark_up"),
     (Context::Tree, "shift+down", "tree.mark_down"),

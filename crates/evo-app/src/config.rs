@@ -1018,7 +1018,7 @@ pub fn write_trust(
     .map_err(|e| e.message)
 }
 
-/// よく使うフォルダと最近のフォルダのファイルの名前 (v0.6.7。05 §2.7.1)。
+/// よく使うフォルダと最近のフォルダのファイルの名前 (v0.6.5。05 §2.7.1)。
 pub const BOOKMARKS_FILE: &str = "bookmarks.toml";
 
 /// よく使うフォルダと最近のフォルダを読む。なければ空。読めない行は警告する。
@@ -1446,7 +1446,7 @@ theme = "../x"
         assert_eq!(read_trust(&fs, dir).0, Vec::<std::path::PathBuf>::new());
         write_trust(&fs, dir, &[dir.to_path_buf()]).unwrap();
         assert_eq!(read_trust(&fs, dir).0, [dir.to_path_buf()]);
-        // よく使うフォルダ (v0.6.7)
+        // よく使うフォルダ (v0.6.5)
         assert!(read_bookmarks(&fs, dir).0.is_empty());
         write_bookmarks(&fs, dir, &[dir.to_path_buf()], &[dir.join("r")]).unwrap();
         let (m, r, w) = read_bookmarks(&fs, dir);

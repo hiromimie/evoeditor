@@ -74,7 +74,7 @@ pub enum ServiceEffect {
     Syntax(SyntaxRequest),
     /// ブラウザーで開く (https の URL だけ。v0.5)
     OpenUrl(String),
-    /// OS のファイラーで示すか、既定のアプリで開く (v0.6.7。05 §2.7.1)。
+    /// OS のファイラーで示すか、既定のアプリで開く (v0.6.5。05 §2.7.1)。
     /// 実行ファイルとスクリプトはシェルの側でも断る
     OpenPath {
         /// パス
@@ -488,12 +488,12 @@ pub enum JobKind {
         show_ignored: bool,
         /// 隠しファイルも出す (`tree.show_hidden`。v0.6.5)
         show_hidden: bool,
-        /// 大きさと変えた日時も読む (名前以外で並べるとき。v0.6.7)
+        /// 大きさと変えた日時も読む (名前以外で並べるとき。v0.6.5)
         with_meta: bool,
     },
-    /// ファイルの情報 (`tree.info`。v0.6.7)。フォルダは中を数える
+    /// ファイルの情報 (`tree.info`。v0.6.5)。フォルダは中を数える
     FileInfo(PathBuf),
-    /// フォルダ同士を比べる (v0.6.8。05 §2.7.1)。読むだけで書き換えない
+    /// フォルダ同士を比べる (v0.6.5。05 §2.7.1)。読むだけで書き換えない
     CompareFolders {
         /// 左
         left: PathBuf,
@@ -506,7 +506,7 @@ pub enum JobKind {
         /// 件数の上限
         limit: usize,
     },
-    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.7)
+    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.5)
     WriteBookmarks {
         /// 登録したフォルダ
         bookmarks: Vec<PathBuf>,
@@ -1506,9 +1506,9 @@ pub enum FileOp {
         /// 先
         to: PathBuf,
     },
-    /// 先にあるものをごみ箱へ送ってから、中の操作 (コピーか移動) を行う (上書き。v0.6.6)
+    /// 先にあるものをごみ箱へ送ってから、中の操作 (コピーか移動) を行う (上書き。v0.6.5)
     Overwrite(Box<FileOp>),
-    /// 空のファイルか空のフォルダなら、ごみ箱へ送る (新規を戻す。v0.6.6)
+    /// 空のファイルか空のフォルダなら、ごみ箱へ送る (新規を戻す。v0.6.5)
     TrashIfEmpty(PathBuf),
 }
 
@@ -1525,7 +1525,7 @@ pub enum FileOpError {
     LinkedFolder(PathBuf),
     /// コピーした中身が元と合わない
     Mismatch(PathBuf),
-    /// 中身がある (新規を戻すとき。v0.6.6)
+    /// 中身がある (新規を戻すとき。v0.6.5)
     NotEmpty,
     /// その他 (OS の文)
     Other(String),
@@ -1555,13 +1555,13 @@ pub struct TreeEntry {
     pub ignored: bool,
     /// 隠しファイル (名前が `.` で始まるか OS の隠し属性。v0.6.5。ADR-0084)
     pub hidden: bool,
-    /// 大きさ (`with_meta` のときだけ。v0.6.7)
+    /// 大きさ (`with_meta` のときだけ。v0.6.5)
     pub size: Option<u64>,
     /// 変えた日時 (`with_meta` のときだけ。比べるだけに使う)
     pub modified: Option<u64>,
 }
 
-/// フォルダ同士を比べた1件の結果 (v0.6.8。05 §2.7.1)。
+/// フォルダ同士を比べた1件の結果 (v0.6.5。05 §2.7.1)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FolderDiff {
     /// 左だけにある
@@ -1574,7 +1574,7 @@ pub enum FolderDiff {
     Same,
 }
 
-/// フォルダ同士を比べた結果 (v0.6.8)。
+/// フォルダ同士を比べた結果 (v0.6.5)。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FolderComparison {
     /// 根からの相対のパスと結果 (パスの順)
@@ -1583,7 +1583,7 @@ pub struct FolderComparison {
     pub stopped: bool,
 }
 
-/// ファイルの情報 (`tree.info`。v0.6.7。05 §2.7.1)。
+/// ファイルの情報 (`tree.info`。v0.6.5。05 §2.7.1)。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileInfo {
     /// フォルダか
@@ -1947,9 +1947,9 @@ pub enum JobOutcome {
     DiffFailed(Message),
     /// フォルダの中身。`Err` は読めなかった理由 (OS の文)
     Listed(Result<DirListing, String>),
-    /// ファイルの情報 (v0.6.7)。`Err` は読めなかった理由 (OS の文)
+    /// ファイルの情報 (v0.6.5)。`Err` は読めなかった理由 (OS の文)
     FileInfo(Result<Box<FileInfo>, String>),
-    /// フォルダ同士を比べた結果 (v0.6.8)
+    /// フォルダ同士を比べた結果 (v0.6.5)
     FoldersCompared(Result<Box<FolderComparison>, String>),
     /// ファイルの操作の結果
     FileOpDone(Result<(), FileOpError>),

@@ -1,4 +1,4 @@
-//! ツリーで比べる (v0.6.8。05 §2.7.1、ADR-0084)。
+//! ツリーで比べる (v0.6.5。05 §2.7.1、ADR-0084)。
 //!
 //! 印の付いた2つのファイルは差分のビューで、2つのフォルダは一覧のタブ (文脈
 //! `folder_compare`) で比べる。フォルダの比較は読むだけで、ファイルを書き換えない。
@@ -18,7 +18,7 @@ use crate::sanitize::sanitize;
 /// フォルダの比較で数える件数の上限 (両方の和)。
 const FOLDER_LIMIT: usize = 100_000;
 
-/// フォルダ同士を比べた一覧のタブ (v0.6.8)。
+/// フォルダ同士を比べた一覧のタブ (v0.6.5)。
 #[derive(Debug, Clone)]
 pub(crate) struct FolderCompareList {
     left: PathBuf,

@@ -1257,7 +1257,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0084 Strengthen the file tree as a file manager (v0.6.5–v0.6.8)
 
-**Confirmed** (2026-12-21. The user decided the scope, the version split, and the split between the free and paid editions). Details such as keys and wording are **Proposed**, and become confirmed after each version is checked on real hardware. Details are in 05 §2.7.1, §7.1.1, and 08 §6.10.1.
+**Confirmed** (2026-12-21. The user decided the scope, the version split, and the split between the free and paid editions). Details such as keys and wording were also confirmed after checking on real hardware (2026-12-22). Details are in 05 §2.7.1, §7.1.1, and 08 §6.10.1.
 
 - **Reason**: In v0.6.4 the tree can show, open, create, rename, delete, move, and copy. However, several rows cannot be selected, typing letters does nothing, an existing name is only refused, the operations are spread over the "File" and "View" menus and are hard to find, and the tree cannot be used with the mouse. The user asked to add and organize file manager features (2026-12-21). Proposal: https://claude.ai/artifact/4BkMQeNpeZWCwFHxpw9dP4 .
 - **Review viewpoints**: Each feature was checked from five viewpoints: A, whether it suits a TUI (keys that reach the app in terminals, whether it means anything inside SSH, whether it is visible in a 30-column pane); B, whether it may go into the free edition; C, safety (no lost files, no trouble on a mistaken key); D, lightness (ADR-0039); E, overlap with existing features.
@@ -1271,6 +1271,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Free and paid**: Everything listed here goes into the free edition. Folder comparison is free up to viewing the list and the diff of each file. "Sync", which copies files in bulk to make folders match, and exporting comparison results are kept as candidates for the paid edition (not decided here).
 - **Not included**: a name filter box (Ctrl+P and jumping by first letters are enough), opening a terminal here (we are already in a terminal, and terminal apps differ), size and date columns (names get cut in 30 columns and every row's attributes must be read; the information box is enough), exchanging files with the OS clipboard, viewing inside archives, moving by drag.
 - **Boundary**: The context menu is built as a generic element of the public side (a floating element) so the paid GUI can use it too. Boundary types change (marks on tree rows and so on), so the minor of `CONTRACT_VERSION` is raised.
+- **Addendum** (2026-12-22): The content of the four versions is released together as v0.6.5. The user decided this after checking on real hardware, because everything is in one PR and one check and one signing are enough. The "Version split" above remains as the order of implementation.
 - Rejected alternatives: splitting into three minor versions v0.7.0–v0.7.2 (the first proposal; the user decided on patches from v0.6.5). Putting all folder comparison into the paid edition (comparison extends the diff view, a strength of the free edition).
 
 ## Open questions

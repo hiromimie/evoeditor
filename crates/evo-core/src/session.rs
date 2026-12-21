@@ -30,7 +30,7 @@ pub struct Session {
     pub focus: usize,
     /// キーで変えたツリーの幅 (v0.6.5。ADR-0084)
     pub tree_width: Option<u32>,
-    /// キーで変えたツリーの並べ方 (`size-desc` など。v0.6.7)
+    /// キーで変えたツリーの並べ方 (`size-desc` など。v0.6.5)
     pub tree_sort: Option<String>,
 }
 

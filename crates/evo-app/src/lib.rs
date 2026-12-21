@@ -164,7 +164,7 @@ impl App {
         let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
         core.set_trust_list(trust);
         warnings.extend(w);
-        // よく使うフォルダと最近のフォルダ、OS のファイラーを出せるか (v0.6.7)
+        // よく使うフォルダと最近のフォルダ、OS のファイラーを出せるか (v0.6.5)
         let (marks, recent, w) = config::read_bookmarks(opts.fs.as_ref(), &opts.dirs.config);
         core.set_places(marks, recent);
         core.set_desktop(evo_platform::filer::has_desktop());

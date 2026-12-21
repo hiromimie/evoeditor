@@ -955,7 +955,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
                 ts.apply(&mut st);
             }
         }
-        // 印を付けた行: 行の頭に `*` と色 (v0.6.6。スタイル `tree.marked`)
+        // 印を付けた行: 行の頭に `*` と色 (v0.6.5。スタイル `tree.marked`)
         let text = if r.marked {
             if !(r.selected && t.focused) {
                 st.fg = Color::Yellow;

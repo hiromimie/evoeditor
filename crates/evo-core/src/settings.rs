@@ -91,7 +91,7 @@ pub struct Settings {
     pub tree_show_ignored: bool,
     /// `tree.show_hidden` (v0.6.5。名前が `.` で始まるものと OS の隠し属性のものも出す。05 §2.7.1)
     pub tree_show_hidden: bool,
-    /// ツリーの並べ方 (`name`、`kind`、`modified`、`size`、逆は `-desc`。v0.6.7)
+    /// ツリーの並べ方 (`name`、`kind`、`modified`、`size`、逆は `-desc`。v0.6.5)
     pub tree_sort: String,
     /// `tree.exclude` (v0.3。05 §2.7)
     pub tree_exclude: Vec<String>,
@@ -320,7 +320,7 @@ pub fn parse_size(s: &str) -> Option<u64> {
     num.trim().parse::<u64>().ok()?.checked_mul(mult)
 }
 
-/// `tree.sort` の値として正しいか (v0.6.7)。
+/// `tree.sort` の値として正しいか (v0.6.5)。
 pub fn valid_tree_sort(v: &str) -> bool {
     matches!(
         v.strip_suffix("-desc").unwrap_or(v),

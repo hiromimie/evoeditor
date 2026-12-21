@@ -76,7 +76,7 @@ pub enum ReadOnly {
     GitIndex,
     /// Git のブランチ、stash、コミットの中身の一覧のタブ (v0.6)
     GitList,
-    /// フォルダ同士を比べた一覧のタブ (v0.6.8)
+    /// フォルダ同士を比べた一覧のタブ (v0.6.5)
     FolderCompare,
 }
 
@@ -133,7 +133,7 @@ pub(crate) enum DocRole {
     GitList(Box<crate::gitops::GitList>),
     /// 対話の rebase の予定の一覧 (v0.6.3)
     RebaseTodo(Box<crate::gitrewrite::RebaseTodo>),
-    /// フォルダ同士を比べた一覧 (v0.6.8)
+    /// フォルダ同士を比べた一覧 (v0.6.5)
     FolderCompare(Box<crate::tree::FolderCompareList>),
 }
 

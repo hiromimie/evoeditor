@@ -424,7 +424,7 @@ pub fn find_unencodable(enc: TextEncoding, s: &str) -> Option<usize> {
     e.encode(s, true, &mut sink).err()
 }
 
-/// 改行の見立て (`tree.info`。v0.6.7): `CRLF`、`LF`、`CR`、混ざっていれば `+` でつなぐ。
+/// 改行の見立て (`tree.info`。v0.6.5): `CRLF`、`LF`、`CR`、混ざっていれば `+` でつなぐ。
 /// 改行がなければ空。
 pub fn newline_kind(s: &str) -> String {
     let (mut crlf, mut lf, mut cr) = (0usize, 0usize, 0usize);

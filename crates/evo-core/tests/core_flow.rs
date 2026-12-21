@@ -2814,7 +2814,7 @@ fn tree_filer_basics() {
     assert!(job_of(&out, |k| matches!(k, JobKind::FileOp(_))).is_none());
 }
 
-/// 印と一括の操作、頭の文字で飛ぶ、同じ名前の選択、戻す、マウス (v0.6.6。05 §2.7.1)。
+/// 印と一括の操作、頭の文字で飛ぶ、同じ名前の選択、戻す、マウス (v0.6.5。05 §2.7.1)。
 #[test]
 fn tree_filer_marks_and_undo() {
     use evo_core::jobs::{DirListing, FileOp, TreeEntry};

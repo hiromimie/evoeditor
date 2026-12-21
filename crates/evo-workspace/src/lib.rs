@@ -190,7 +190,7 @@ pub fn walk_files(
     true
 }
 
-/// フォルダ同士を比べる (v0.6.8。05 §2.7.1)。ファイルだけを比べ、空のフォルダは出さない。
+/// フォルダ同士を比べる (v0.6.5。05 §2.7.1)。ファイルだけを比べ、空のフォルダは出さない。
 /// 大きさが違えば「違う」、大きさと変えた日時が同じなら「同じ」、大きさが同じで日時が違えば
 /// 中身のハッシュ (xxh3) で確かめる。`stop` が真を返したらやめる (`Err`)。
 /// 両方の件数の和が `limit` を超えたら、そこまでで止める。
@@ -431,7 +431,7 @@ pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
             }
         }
         FileOp::Overwrite(inner) => {
-            // 先にあるものをごみ箱へ送ってから行う (v0.6.6)。ごみ箱へ送れなければ何もしない
+            // 先にあるものをごみ箱へ送ってから行う (v0.6.5)。ごみ箱へ送れなければ何もしない
             let (FileOp::Copy { from, to } | FileOp::Move { from, to }) = inner.as_ref() else {
                 return Err(FileOpError::Other(String::new()));
             };
