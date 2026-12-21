@@ -84,6 +84,9 @@ pub fn session_toml(s: &Session) -> String {
         tree.insert("shown".into(), Toml::Boolean(*shown));
         t.insert("tree".into(), Toml::Table(tree));
     }
+    if let Some(v) = &s.tree_sort {
+        t.insert("tree_sort".into(), Toml::String(v.clone()));
+    }
     if let Some(w) = s.tree_width {
         t.insert("tree_width".into(), Toml::Integer(i64::from(w)));
     }
@@ -192,6 +195,11 @@ pub fn parse_session(src: &str) -> Result<Session, Message> {
             .and_then(Toml::as_integer)
             .and_then(|i| u32::try_from(i).ok())
             .map(|w| w.clamp(16, 200)),
+        tree_sort: t
+            .get("tree_sort")
+            .and_then(Toml::as_str)
+            .filter(|v| evo_core::settings::valid_tree_sort(v))
+            .map(str::to_owned),
     })
 }
 
@@ -293,6 +301,7 @@ mod tests {
             ],
             focus: 1,
             tree_width: Some(40),
+            tree_sort: Some("size-desc".into()),
         }
     }
 

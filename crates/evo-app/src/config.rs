@@ -83,6 +83,7 @@ version = 1
 # exclude = [".git"]
 # show_ignored = true       # .gitignore に当たるものも薄く出す / show git-ignored files dimmed
 # show_hidden = true        # 隠しファイルも出す / show hidden files (dotfiles, hidden attribute)
+# sort = "name"             # 並べ方 name・kind・modified・size (逆は -desc) / sort order (append -desc to reverse)
 
 [files]
 # auto_reload = true        # 外部で変わったら読み直す (未保存の変更がないとき) / reload files changed outside (when unmodified)
@@ -417,6 +418,13 @@ const KEYS: &[KeyDef] = &[
         flag!(tree_show_hidden),
     ),
     def("tree.exclude", Place::User, false, strings!(tree_exclude)),
+    def("tree.sort", Place::User, false, |s, v| match v.as_str() {
+        Some(m) if evo_core::settings::valid_tree_sort(m) => {
+            s.tree_sort = m.to_owned();
+            true
+        }
+        _ => false,
+    }),
     def("git.path", Place::UserOnly, false, |s, v| {
         v.as_str().map(|p| s.git_path = p.to_string()).is_some()
     }),
@@ -1010,6 +1018,103 @@ pub fn write_trust(
     .map_err(|e| e.message)
 }
 
+/// よく使うフォルダと最近のフォルダのファイルの名前 (v0.6.7。05 §2.7.1)。
+pub const BOOKMARKS_FILE: &str = "bookmarks.toml";
+
+/// よく使うフォルダと最近のフォルダを読む。なければ空。読めない行は警告する。
+pub fn read_bookmarks(
+    fs: &dyn FileSystem,
+    dir: &Path,
+) -> (
+    Vec<std::path::PathBuf>,
+    Vec<std::path::PathBuf>,
+    Vec<Message>,
+) {
+    let Some(src) = read_text(fs, &dir.join(BOOKMARKS_FILE)) else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+    parse_bookmarks(&src)
+}
+
+/// よく使うフォルダのファイルの中身を読む。
+pub fn parse_bookmarks(
+    src: &str,
+) -> (
+    Vec<std::path::PathBuf>,
+    Vec<std::path::PathBuf>,
+    Vec<Message>,
+) {
+    let mut w = Vec::new();
+    let table: Table = match src.parse() {
+        Ok(t) => t,
+        Err(e) => {
+            w.push(
+                Message::new("config-parse-error")
+                    .arg("file", BOOKMARKS_FILE)
+                    .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+            );
+            return (Vec::new(), Vec::new(), w);
+        }
+    };
+    let (mut marks, mut recent) = (Vec::new(), Vec::new());
+    for (k, v) in &table {
+        let out = match (k.as_str(), v) {
+            ("version", _) => continue,
+            ("bookmarks", Toml::Array(_)) => &mut marks,
+            ("recent", Toml::Array(_)) => &mut recent,
+            (k, _) => {
+                w.push(warn_unknown(k));
+                continue;
+            }
+        };
+        let Toml::Array(a) = v else { continue };
+        for x in a {
+            match x.as_str().map(|s| evo_core::paths::from_input(s, None)) {
+                Some(p) if p.is_absolute() => out.push(p),
+                _ => w.push(warn_bad(k)),
+            }
+        }
+    }
+    (marks, recent, w)
+}
+
+/// よく使うフォルダのファイルの中身を作る。
+pub fn bookmarks_toml(marks: &[std::path::PathBuf], recent: &[std::path::PathBuf]) -> String {
+    let list = |l: &[std::path::PathBuf]| {
+        Toml::Array(
+            l.iter()
+                .map(|p| Toml::String(p.to_string_lossy().into_owned()))
+                .collect(),
+        )
+    };
+    let mut t = Table::new();
+    t.insert("version".into(), Toml::Integer(1));
+    t.insert("bookmarks".into(), list(marks));
+    t.insert("recent".into(), list(recent));
+    let mut s = String::from(
+        "# よく使うフォルダと最近のフォルダ (evoeditor が書く。05 §2.7.1)\n# Bookmarked and recent folders (written by evoeditor)\n",
+    );
+    s.push_str(&toml::to_string(&t).unwrap_or_default());
+    s
+}
+
+/// よく使うフォルダと最近のフォルダを書く (原子的に)。
+pub fn write_bookmarks(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    marks: &[std::path::PathBuf],
+    recent: &[std::path::PathBuf],
+) -> Result<(), String> {
+    write_atomic(
+        fs,
+        &dir.join(BOOKMARKS_FILE),
+        bookmarks_toml(marks, recent).as_bytes(),
+        false,
+        false,
+    )
+    .map_err(|e| e.message)
+}
+
 /// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
 pub fn load_from(
     fs: &dyn FileSystem,
@@ -1341,6 +1446,12 @@ theme = "../x"
         assert_eq!(read_trust(&fs, dir).0, Vec::<std::path::PathBuf>::new());
         write_trust(&fs, dir, &[dir.to_path_buf()]).unwrap();
         assert_eq!(read_trust(&fs, dir).0, [dir.to_path_buf()]);
+        // よく使うフォルダ (v0.6.7)
+        assert!(read_bookmarks(&fs, dir).0.is_empty());
+        write_bookmarks(&fs, dir, &[dir.to_path_buf()], &[dir.join("r")]).unwrap();
+        let (m, r, w) = read_bookmarks(&fs, dir);
+        assert_eq!((m, r), (vec![dir.to_path_buf()], vec![dir.join("r")]));
+        assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]

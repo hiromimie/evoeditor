@@ -424,6 +424,37 @@ pub fn find_unencodable(enc: TextEncoding, s: &str) -> Option<usize> {
     e.encode(s, true, &mut sink).err()
 }
 
+/// 改行の見立て (`tree.info`。v0.6.7): `CRLF`、`LF`、`CR`、混ざっていれば `+` でつなぐ。
+/// 改行がなければ空。
+pub fn newline_kind(s: &str) -> String {
+    let (mut crlf, mut lf, mut cr) = (0usize, 0usize, 0usize);
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\r' if b.get(i + 1) == Some(&b'\n') => {
+                crlf += 1;
+                i += 1;
+            }
+            b'\r' => cr += 1,
+            b'\n' => lf += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    let mut out: Vec<&str> = Vec::new();
+    if crlf > 0 {
+        out.push("CRLF");
+    }
+    if lf > 0 {
+        out.push("LF");
+    }
+    if cr > 0 {
+        out.push("CR");
+    }
+    out.join("+")
+}
+
 /// 試験と小さな文字列のための、一度にまとめた変換。
 pub fn decode_all(enc: TextEncoding, bytes: &[u8]) -> (String, Option<usize>) {
     let mut d = StreamDecoder::new(enc);
@@ -435,6 +466,14 @@ pub fn decode_all(enc: TextEncoding, bytes: &[u8]) -> (String, Option<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newline_kinds() {
+        assert_eq!(newline_kind("a\r\nb\r\n"), "CRLF");
+        assert_eq!(newline_kind("a\nb"), "LF");
+        assert_eq!(newline_kind("a\r\nb\n"), "CRLF+LF");
+        assert_eq!(newline_kind("ab"), "");
+    }
 
     #[test]
     fn detect_order() {

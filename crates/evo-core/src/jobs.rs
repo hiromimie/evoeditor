@@ -74,6 +74,14 @@ pub enum ServiceEffect {
     Syntax(SyntaxRequest),
     /// ブラウザーで開く (https の URL だけ。v0.5)
     OpenUrl(String),
+    /// OS のファイラーで示すか、既定のアプリで開く (v0.6.7。05 §2.7.1)。
+    /// 実行ファイルとスクリプトはシェルの側でも断る
+    OpenPath {
+        /// パス
+        path: PathBuf,
+        /// 真なら OS のファイラーで示す
+        reveal: bool,
+    },
     /// 言語サーバーの係への依頼 (届いた順に処理する。v0.5。04 §11)
     Lsp(LspRequest),
 }
@@ -480,6 +488,17 @@ pub enum JobKind {
         show_ignored: bool,
         /// 隠しファイルも出す (`tree.show_hidden`。v0.6.5)
         show_hidden: bool,
+        /// 大きさと変えた日時も読む (名前以外で並べるとき。v0.6.7)
+        with_meta: bool,
+    },
+    /// ファイルの情報 (`tree.info`。v0.6.7)。フォルダは中を数える
+    FileInfo(PathBuf),
+    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.7)
+    WriteBookmarks {
+        /// 登録したフォルダ
+        bookmarks: Vec<PathBuf>,
+        /// 最近根にしたフォルダ
+        recent: Vec<PathBuf>,
     },
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
@@ -1523,6 +1542,39 @@ pub struct TreeEntry {
     pub ignored: bool,
     /// 隠しファイル (名前が `.` で始まるか OS の隠し属性。v0.6.5。ADR-0084)
     pub hidden: bool,
+    /// 大きさ (`with_meta` のときだけ。v0.6.7)
+    pub size: Option<u64>,
+    /// 変えた日時 (`with_meta` のときだけ。比べるだけに使う)
+    pub modified: Option<u64>,
+}
+
+/// ファイルの情報 (`tree.info`。v0.6.7。05 §2.7.1)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileInfo {
+    /// フォルダか
+    pub is_dir: bool,
+    /// 大きさ (フォルダは中の合計)
+    pub size: u64,
+    /// 作った日時 (UNIX 時刻の秒)
+    pub created: Option<i64>,
+    /// 変えた日時 (UNIX 時刻の秒)
+    pub modified: Option<i64>,
+    /// 地方時と UTC の差 (秒)
+    pub offset: i64,
+    /// 読み取り専用
+    pub readonly: bool,
+    /// OS の隠し属性
+    pub hidden: bool,
+    /// リンクの先
+    pub link: Option<PathBuf>,
+    /// クラウドだけにある
+    pub offline: bool,
+    /// テキストなら文字コードの名前と改行 (先頭 64KB の見立て)。テキストでなければ `None`
+    pub text: Option<(String, String)>,
+    /// フォルダの中の (ファイル、フォルダ) の数
+    pub counts: Option<(u64, u64)>,
+    /// 数えるのを上限で止めた
+    pub stopped: bool,
 }
 
 /// 読み込みの要求。
@@ -1860,6 +1912,8 @@ pub enum JobOutcome {
     DiffFailed(Message),
     /// フォルダの中身。`Err` は読めなかった理由 (OS の文)
     Listed(Result<DirListing, String>),
+    /// ファイルの情報 (v0.6.7)。`Err` は読めなかった理由 (OS の文)
+    FileInfo(Result<Box<FileInfo>, String>),
     /// ファイルの操作の結果
     FileOpDone(Result<(), FileOpError>),
     /// 設定などのファイルを書いた結果。`Err` は OS の文

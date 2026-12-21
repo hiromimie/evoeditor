@@ -30,6 +30,8 @@ pub struct Session {
     pub focus: usize,
     /// キーで変えたツリーの幅 (v0.6.5。ADR-0084)
     pub tree_width: Option<u32>,
+    /// キーで変えたツリーの並べ方 (`size-desc` など。v0.6.7)
+    pub tree_sort: Option<String>,
 }
 
 /// 分割の形。
@@ -89,6 +91,7 @@ impl Core {
                     .map(|r| (r.to_path_buf(), self.tree_shown()))
             }),
             tree_width: self.tree_width,
+            tree_sort: self.tree_sort_session(),
             ..Session::default()
         };
         let mut focus = None;
@@ -197,6 +200,7 @@ impl Core {
         if s.tree_width.is_some() {
             self.tree_width = s.tree_width;
         }
+        self.restore_tree_sort(s.tree_sort.as_deref());
         if let Some((root, shown)) = &s.tree {
             self.open_folder(root.clone());
             if let Some(t) = self.tree.as_mut() {

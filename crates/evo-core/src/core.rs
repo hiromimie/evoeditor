@@ -1203,7 +1203,9 @@ impl Core {
                 let git_reason = id.starts_with("git.")
                     && (self.git.repo.is_none()
                         || matches!(id, "git.continue" | "git.abort" | "git.skip"));
-                if !enabled && req.invoker != Invoker::Key && !git_reason {
+                // 画面のない環境の OS 連携も、わけを知らせる (v0.6.7)
+                let os_reason = matches!(id, "tree.reveal_in_os" | "tree.open_with_default");
+                if !enabled && req.invoker != Invoker::Key && !git_reason && !os_reason {
                     // メニュー、パレット、外部からは、条件を満たさないコマンドを実行しない。
                     // キーからは、コマンドの中の確かめ (読み取り専用の知らせなど) に任せる
                     self.notice_info(Message::new("notice-command-disabled"));

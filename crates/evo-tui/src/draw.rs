@@ -873,6 +873,14 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
                 };
                 (format!("{indent}{}{label} ({kind})", r.name), *empty)
             }
+            TreeRowKind::Place { recent } => {
+                let kind = tr.id(if *recent {
+                    "tui-place-recent"
+                } else {
+                    "tui-place-bookmark"
+                });
+                (format!("{indent}{} ({kind})", r.name), false)
+            }
             TreeRowKind::Loading => (format!("{indent}{}", tr.id("tui-tree-loading")), true),
             TreeRowKind::More(n) => (
                 format!(

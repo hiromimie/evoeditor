@@ -2731,6 +2731,8 @@ fn tree_filer_basics() {
         offline: false,
         ignored: false,
         hidden: name.starts_with('.'),
+        size: None,
+        modified: None,
     };
     let mut h = H::new();
     let root = PathBuf::from(wpath(""));
@@ -2823,6 +2825,8 @@ fn tree_filer_marks_and_undo() {
         offline: false,
         ignored: false,
         hidden: false,
+        size: None,
+        modified: None,
     };
     let mut h = H::new();
     let root = PathBuf::from(wpath(""));
@@ -2962,6 +2966,8 @@ fn tree_filer_git_bulk() {
         offline: false,
         ignored: false,
         hidden: false,
+        size: None,
+        modified: None,
     };
     let mut h = H::new();
     let root = PathBuf::from(wpath(""));
@@ -3043,4 +3049,147 @@ fn tree_filer_git_bulk() {
     };
     assert_eq!(paths, &vec![root.join("a.txt")]);
     assert_eq!(untracked, &vec![root.join("b.txt")]);
+}
+
+#[test]
+fn tree_filer_info_sort_history_places() {
+    use evo_core::jobs::{DirListing, FileInfo, TreeEntry};
+    let entry = |name: &str, is_dir: bool, size: Option<u64>| TreeEntry {
+        name: name.into(),
+        is_dir,
+        link: None,
+        offline: false,
+        ignored: false,
+        hidden: false,
+        size,
+        modified: size,
+    };
+    let mut h = H::new();
+    let root = PathBuf::from(wpath(""));
+    let sub = root.join("sub");
+    h.core.set_places(vec![sub.clone()], vec![]);
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("sub", true, None),
+                entry("a.txt", false, None),
+                entry("b.txt", false, None),
+            ],
+            more: 0,
+        })),
+    );
+    let names = |h: &H| -> Vec<String> {
+        h.core
+            .shell()
+            .tree
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.name.clone())
+            .collect()
+    };
+    // 画面がなければ OS 連携は断る (わけを知らせる)
+    h.cmd("tree.down");
+    h.cmd("tree.reveal_in_os");
+    assert!(
+        !h.effects
+            .iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::OpenPath { .. })))
+    );
+    h.core.set_desktop(true);
+    h.effects.clear();
+    h.cmd("tree.reveal_in_os");
+    assert!(h.effects.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenPath { reveal: true, .. })
+    )));
+    // 大きさで並べるときは、大きさを読み直す
+    let out = h.cmd("tree.sort_size");
+    let list = job_of(&out, |k| {
+        matches!(
+            k,
+            JobKind::ListDir {
+                with_meta: true,
+                ..
+            }
+        )
+    })
+    .expect("大きさも読む");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("sub", true, None),
+                entry("a.txt", false, Some(30)),
+                entry("b.txt", false, Some(10)),
+            ],
+            more: 0,
+        })),
+    );
+    assert_eq!(names(&h), ["sub", "b.txt", "a.txt"]);
+    h.cmd("tree.sort_reverse");
+    assert_eq!(names(&h), ["sub", "a.txt", "b.txt"]);
+    // 情報: ファイルはそのまま枠に出す
+    h.cmd("tree.home");
+    h.cmd("tree.down");
+    let out = h.cmd("tree.info");
+    let job = job_of(&out, |k| matches!(k, JobKind::FileInfo(_))).expect("情報");
+    h.done(
+        &job,
+        JobOutcome::FileInfo(Ok(Box::new(FileInfo {
+            size: 1234,
+            text: Some(("UTF-8".into(), "CRLF".into())),
+            ..Default::default()
+        }))),
+    );
+    let c = h.core.shell().confirm.expect("情報の枠");
+    assert_eq!(c.message.id, "confirm-tree-info");
+    assert!(
+        c.details.iter().any(|d| d.contains("1,234")),
+        "{:?}",
+        c.details
+    );
+    assert!(c.details.iter().any(|d| d.contains("UTF-8  CRLF")));
+    h.choose(0);
+    // フォルダは数えている間「やめる」を出し、Esc でやめる
+    h.cmd("tree.home");
+    let out = h.cmd("tree.info");
+    assert!(job_of(&out, |k| matches!(k, JobKind::FileInfo(_))).is_some());
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-tree-info-counting")
+    );
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert_eq!(h.confirm_message(), None);
+    // 根を変えて戻る・進む
+    h.cmd("tree.set_root");
+    assert_eq!(h.core.shell().tree.unwrap().root, "sub");
+    h.cmd("tree.back");
+    assert_eq!(
+        h.core.shell().tree.unwrap().root,
+        root.file_name().unwrap().to_string_lossy()
+    );
+    h.cmd("tree.forward");
+    assert_eq!(h.core.shell().tree.unwrap().root, "sub");
+    // よく使うフォルダはドライブの一覧の下に出る
+    h.cmd("tree.bookmarks");
+    let out = h.effects.clone();
+    let vols = job_of(&out, |k| matches!(k, JobKind::Volumes)).expect("ドライブ");
+    h.done(&vols, JobOutcome::Volumes(vec![]));
+    let rows = h.core.shell().tree.unwrap().rows;
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.kind, evo_ui::TreeRowKind::Place { recent: false })),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.kind, evo_ui::TreeRowKind::Place { recent: true }))
+    );
 }

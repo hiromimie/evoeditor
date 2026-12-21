@@ -3,6 +3,7 @@
 //! ほかのクレートは trait だけを使う。windows-sys と crossterm はこのクレートの中だけで使い、
 //! `unsafe` もここだけに置く (ADR-0035)。
 
+pub mod filer;
 pub mod fs;
 pub mod http;
 pub mod open;

@@ -181,6 +181,8 @@ impl Conditions {
     pub const HAS_REPO: Self = Self(1 << 8);
     /// Git の進行中の操作 (マージ、rebase など) がある (v0.6.0。ADR-0077)
     pub const GIT_OPERATION: Self = Self(1 << 9);
+    /// 画面のある環境 (OS のファイラーやアプリを出せる。v0.6.7)
+    pub const DESKTOP: Self = Self(1 << 10);
 
     /// 両方の条件。
     pub const fn and(self, other: Self) -> Self {
@@ -307,6 +309,26 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.unmark_all", Conditions::HAS_TREE),
     ("tree.peek", Conditions::HAS_TREE),
     ("tree.undo", Conditions::HAS_TREE),
+    (
+        "tree.reveal_in_os",
+        Conditions::HAS_TREE.and(Conditions::DESKTOP),
+    ),
+    (
+        "tree.open_with_default",
+        Conditions::HAS_TREE.and(Conditions::DESKTOP),
+    ),
+    ("tree.info", Conditions::HAS_TREE),
+    ("tree.sort", Conditions::HAS_TREE),
+    ("tree.sort_name", Conditions::HAS_TREE),
+    ("tree.sort_kind", Conditions::HAS_TREE),
+    ("tree.sort_modified", Conditions::HAS_TREE),
+    ("tree.sort_size", Conditions::HAS_TREE),
+    ("tree.sort_reverse", Conditions::HAS_TREE),
+    ("tree.back", Conditions::HAS_TREE),
+    ("tree.forward", Conditions::HAS_TREE),
+    ("tree.bookmarks", Conditions::HAS_TREE),
+    ("tree.add_bookmark", Conditions::HAS_TREE),
+    ("tree.remove_bookmark", Conditions::HAS_TREE),
     (
         "tree.git_stage",
         Conditions::HAS_TREE.and(Conditions::HAS_REPO),
@@ -741,6 +763,21 @@ const BUILTINS: &[Builtin] = &[
     ("tree.unmark_all", Some(MT), None, true),
     ("tree.peek", None, None, true),
     ("tree.undo", Some(MT), None, true),
+    // v0.6.7 (05 §2.7.1)
+    ("tree.reveal_in_os", Some(MT), None, true),
+    ("tree.open_with_default", Some(MT), None, true),
+    ("tree.info", Some(MT), None, true),
+    ("tree.sort", Some(MT), None, true),
+    ("tree.sort_name", None, None, true),
+    ("tree.sort_kind", None, None, true),
+    ("tree.sort_modified", None, None, true),
+    ("tree.sort_size", None, None, true),
+    ("tree.sort_reverse", None, None, true),
+    ("tree.back", Some(MT), None, true),
+    ("tree.forward", Some(MT), None, true),
+    ("tree.bookmarks", Some(MT), None, true),
+    ("tree.add_bookmark", Some(MT), None, true),
+    ("tree.remove_bookmark", Some(MT), None, true),
     ("tree.git_stage", Some(MT), None, true),
     ("tree.git_unstage", Some(MT), None, true),
     ("tree.git_discard", Some(MT), None, true),
@@ -845,10 +882,18 @@ pub(crate) const TREE_MENU: &[&str] = &[
     "tree.mark_all",
     "tree.unmark_all",
     "tree.undo",
+    "tree.reveal_in_os",
+    "tree.open_with_default",
+    "tree.info",
     "file.open_folder",
     "tree.parent",
     "tree.set_root",
     "tree.drives",
+    "tree.bookmarks",
+    "tree.add_bookmark",
+    "tree.back",
+    "tree.forward",
+    "tree.sort",
     "tree.toggle_ignored",
     "tree.toggle_hidden",
     "tree.collapse_all",
@@ -860,6 +905,7 @@ pub(crate) const TREE_MENU: &[&str] = &[
 pub(crate) const TREE_SEPARATORS: &[&str] = &[
     "tree.new_file",
     "tree.mark",
+    "tree.reveal_in_os",
     "file.open_folder",
     "tree.toggle_ignored",
     "tree.more",
@@ -1186,6 +1232,12 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+k n", "tree.new_folder"),
     (Context::Tree, "ctrl+k d", "tree.duplicate"),
     (Context::Tree, "ctrl+k c", "tree.copy_path"),
+    (Context::Tree, "ctrl+k e", "tree.reveal_in_os"),
+    (Context::Tree, "ctrl+k o", "tree.open_with_default"),
+    (Context::Tree, "ctrl+k i", "tree.info"),
+    (Context::Tree, "ctrl+k [", "tree.back"),
+    (Context::Tree, "ctrl+k ]", "tree.forward"),
+    (Context::Tree, "ctrl+k j", "tree.bookmarks"),
     (Context::Tree, "f5", "tree.refresh"),
     (Context::Tree, "ctrl+k r", "tree.refresh"),
     (Context::Tree, "ctrl+k left", "tree.collapse_all"),

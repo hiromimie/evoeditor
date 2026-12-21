@@ -2,7 +2,6 @@
 //!
 //! evo-platform の `FileSystem` の trait だけを使う (02 §4.1)。evo-app がジョブのスレッドで呼ぶ。
 
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use ignore::Match;
@@ -240,6 +239,8 @@ pub fn list_dir(
                 link,
                 offline: e.offline,
                 ignored,
+                size: None,
+                modified: None,
             }
         })
         .filter(|e| (show_ignored || !e.ignored) && (show_hidden || !e.hidden))
@@ -254,48 +255,7 @@ pub fn list_dir(
     Ok(DirListing { entries, more })
 }
 
-/// 名前の順: 大文字と小文字を区別せず、数字の並びは数の大きさで比べる。
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut x = a.chars().peekable();
-    let mut y = b.chars().peekable();
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let n = take_digits(&mut x);
-                let m = take_digits(&mut y);
-                let (nt, mt) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
-                let o = nt
-                    .len()
-                    .cmp(&mt.len())
-                    .then_with(|| nt.cmp(mt))
-                    .then_with(|| n.len().cmp(&m.len()));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                let o = c.to_lowercase().cmp(d.to_lowercase());
-                if o != Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
-}
-
-fn take_digits(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-    let mut s = String::new();
-    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-        s.push(c);
-        it.next();
-    }
-    s
-}
+pub use evo_core::paths::natural_cmp;
 
 /// ファイルの操作を行う。
 pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {

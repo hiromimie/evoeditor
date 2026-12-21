@@ -272,6 +272,9 @@ impl Core {
         {
             c = c.and(Conditions::GIT_OPERATION);
         }
+        if self.filer.desktop {
+            c = c.and(Conditions::DESKTOP);
+        }
         c
     }
 

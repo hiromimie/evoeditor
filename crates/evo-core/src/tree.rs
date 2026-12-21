@@ -14,6 +14,8 @@ use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
+mod places;
+
 /// フォルダの中身の状態。
 #[derive(Debug, Clone)]
 enum DirState {
@@ -46,6 +48,10 @@ pub(crate) enum TreeJob {
     Label(PathBuf),
     /// 戻す (v0.6.6)
     Undo(TreeUndo),
+    /// ファイルの情報 (v0.6.7)
+    Info(PathBuf),
+    /// `bookmarks.toml` を書いた (v0.6.7)
+    Places,
 }
 
 /// 戻せる操作 (v0.6.6。05 §2.7.1)。
@@ -68,6 +74,8 @@ pub(crate) enum TreeConfirm {
         cut: bool,
         conflict: Conflict,
     },
+    /// フォルダを数えるのをやめる (v0.6.7)
+    StopInfo,
 }
 
 /// 同じ名前があるときの選び方。
@@ -90,6 +98,19 @@ pub(crate) struct Filer {
     peek: Option<evo_ui::ViewId>,
     /// 前に押した行と時刻 (ダブルクリックの判定)
     click: Option<(PathBuf, std::time::Instant)>,
+    /// 並べ方 (v0.6.7。`None` は設定 `tree.sort` のまま)
+    sort: Option<places::TreeSort>,
+    /// 根の戻る・進む (新しいものが後ろ。50 件まで)
+    back: Vec<PathBuf>,
+    forward: Vec<PathBuf>,
+    /// 登録したフォルダ
+    places: Vec<PathBuf>,
+    /// 最近根にしたフォルダ (新しいものが先。10 件まで)
+    recent: Vec<PathBuf>,
+    /// 画面のある環境か (OS のファイラーやアプリを出せる)
+    pub(crate) desktop: bool,
+    /// 情報を読んでいるジョブ
+    info: Option<JobId>,
 }
 
 /// ドライブの一覧の1件。
@@ -108,6 +129,8 @@ struct Drives {
     items: Option<Vec<Drive>>,
     /// 一覧を出す前の根 (そのドライブを選ぶ)
     from: PathBuf,
+    /// よく使うフォルダ (偽) と最近のフォルダ (真)。ドライブの下に出す (v0.6.7)
+    places: Vec<(PathBuf, bool)>,
 }
 
 /// ファイルツリーの状態。
@@ -202,6 +225,12 @@ impl TreeState {
                         empty: matches!(v.label, Some(None)),
                     },
                 })
+                .chain(d.places.iter().map(|(p, recent)| Row {
+                    depth: 0,
+                    path: Some(p.clone()),
+                    name: sanitize(&p.to_string_lossy()),
+                    kind: TreeRowKind::Place { recent: *recent },
+                }))
                 .collect();
         }
         let mut out = Vec::new();
@@ -329,6 +358,21 @@ impl Core {
 
     /// フォルダを根にしてツリーを開く (`file.open_folder`、04 §8.3)。開いているタブはそのまま。
     pub(crate) fn open_folder(&mut self, path: PathBuf) {
+        // 根の戻る・進むと、最近のフォルダに記録する (v0.6.7)
+        if let Some(old) = self.tree.as_ref().map(|t| t.root.clone())
+            && old != path
+        {
+            self.filer.forward.clear();
+            self.filer.back.push(old);
+            let over = self.filer.back.len().saturating_sub(places::HISTORY_MAX);
+            self.filer.back.drain(..over);
+        }
+        self.open_root(path);
+    }
+
+    /// 戻る・進むの記録をせずに根を変える。
+    fn open_root(&mut self, path: PathBuf) {
+        self.record_recent(&path);
         let mut t = TreeState::new(path.clone());
         if let Some(old) = &self.tree {
             t.rows = old.rows;
@@ -384,6 +428,11 @@ impl Core {
         let exclude = self.settings.tree_exclude.clone();
         let show_ignored = self.settings.tree_show_ignored;
         let show_hidden = self.settings.tree_show_hidden;
+        let with_meta = self
+            .filer
+            .sort
+            .unwrap_or_else(|| self.settings_sort())
+            .needs_meta();
         let doc = self.main_id();
         self.start_job(
             doc,
@@ -393,6 +442,7 @@ impl Core {
                 exclude,
                 show_ignored,
                 show_hidden,
+                with_meta,
             },
             JobPurpose::Tree(TreeJob::List(dir)),
         );
@@ -417,6 +467,7 @@ impl Core {
         self.redraw = true;
         match (job, outcome) {
             (TreeJob::List(dir), JobOutcome::Listed(r)) => {
+                let sort = self.filer.sort.unwrap_or_else(|| self.settings_sort());
                 let Some(t) = self.tree.as_mut() else {
                     return;
                 };
@@ -424,7 +475,10 @@ impl Core {
                     return; // 根を置き換えた
                 }
                 let st = match r {
-                    Ok(l) => DirState::Loaded(l),
+                    Ok(mut l) => {
+                        sort.apply(&mut l.entries);
+                        DirState::Loaded(l)
+                    }
                     Err(e) => DirState::Failed(sanitize(&e)),
                 };
                 t.dirs.insert(dir.clone(), st);
@@ -518,6 +572,12 @@ impl Core {
                 Err(e) => self.tree_op_failed(&to, e),
             },
             (TreeJob::Volumes, JobOutcome::Volumes(list)) => self.drives_listed(list),
+            (TreeJob::Info(path), JobOutcome::FileInfo(r)) => self.tree_info_done(&path, r),
+            (TreeJob::Places, JobOutcome::Written(Err(e))) => {
+                self.notify(Notice::error(
+                    Message::new("notice-tree-places-write-failed").arg("reason", sanitize(&e)),
+                ));
+            }
             (TreeJob::Label(root), JobOutcome::VolumeLabel(label)) => {
                 if let Some(d) = self.tree.as_mut().and_then(|t| t.drives.as_mut())
                     && let Some(items) = d.items.as_mut()
@@ -701,6 +761,21 @@ impl Core {
             "tree.copy_path_full" => self.tree_copy_path(PathForm::Full),
             "tree.copy_path_relative" => self.tree_copy_path(PathForm::Relative),
             "tree.copy_name" => self.tree_copy_path(PathForm::Name),
+            // v0.6.7 (05 §2.7.1)
+            "tree.reveal_in_os" => self.tree_os_open(true),
+            "tree.open_with_default" => self.tree_os_open(false),
+            "tree.info" => self.tree_info(),
+            "tree.sort" => self.open_fixed_palette(places::SORT_MENU),
+            "tree.sort_name" => self.tree_set_sort(places::SortKey::Name),
+            "tree.sort_kind" => self.tree_set_sort(places::SortKey::Kind),
+            "tree.sort_modified" => self.tree_set_sort(places::SortKey::Modified),
+            "tree.sort_size" => self.tree_set_sort(places::SortKey::Size),
+            "tree.sort_reverse" => self.tree_sort_reverse(),
+            "tree.back" => self.tree_back(),
+            "tree.forward" => self.tree_forward(),
+            "tree.bookmarks" => self.tree_bookmarks(),
+            "tree.add_bookmark" => self.tree_add_bookmark(),
+            "tree.remove_bookmark" => self.tree_remove_bookmark(),
             "tree.git_stage" => {
                 let t = self.tree_targets();
                 self.tree_git(t, crate::gitops::TreeGitOp::Stage);
@@ -1310,6 +1385,7 @@ impl Core {
             TreeConfirm::Paste { ops, cut, conflict } => {
                 self.tree_run_transfer(ops, cut, conflict);
             }
+            TreeConfirm::StopInfo => self.tree_info_stop(),
         }
     }
 
@@ -1390,6 +1466,7 @@ impl Core {
 
     /// `tree.drives`。ツリーの区画にドライブの一覧を出す。
     fn tree_show_drives(&mut self) {
+        let places = self.place_rows();
         let Some(t) = self.tree.as_mut() else {
             return;
         };
@@ -1397,7 +1474,11 @@ impl Core {
             Some(d) => d.from.clone(),
             None => t.root.clone(),
         };
-        t.drives = Some(Drives { items: None, from });
+        t.drives = Some(Drives {
+            items: None,
+            from,
+            places,
+        });
         t.first = 0;
         self.tree_list_drives();
     }
@@ -2002,6 +2083,26 @@ pub(crate) const HINT_LABELS: &[&str] = &[
     "tree-hint-delete",
     "tree-hint-open",
     "tree-hint-back",
+    "tree-info-path",
+    "tree-info-kind",
+    "tree-info-file",
+    "tree-info-folder",
+    "tree-info-size",
+    "tree-info-bytes",
+    "tree-info-created",
+    "tree-info-modified",
+    "tree-info-attrs",
+    "tree-info-readonly",
+    "tree-info-hidden",
+    "tree-info-link",
+    "tree-info-offline",
+    "tree-info-text",
+    "tree-info-binary",
+    "tree-info-git",
+    "tree-info-contents",
+    "tree-info-files",
+    "tree-info-folders",
+    "tree-info-stopped",
 ];
 
 /// パスを写す形 (`tree.copy_path`)。
