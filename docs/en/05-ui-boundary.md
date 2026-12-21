@@ -368,7 +368,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.11 Version information (v0.6.6)
 
-**Proposed** (ADR-0085. The user decided to show it in a tab). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>". Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
+**Confirmed** (ADR-0085). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>". Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
 
 | Line | Contents |
 |---|---|
@@ -649,7 +649,7 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Commit skipping hooks | None | `git.commit_no_verify` | |
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
-| Version information (v0.6.6) | None | `help.about` | Also shown in the "Help" menu. §2.11 (ADR-0085. Proposed) |
+| Version information (v0.6.6) | None | `help.about` | Also shown in the "Help" menu. §2.11 (ADR-0085. Confirmed) |
 
 Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were added by ADR-0077. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
 
