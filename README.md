@@ -70,14 +70,14 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 You can check the SHA-256 of the zip against `SHA256SUMS` in the same release.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.1-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.2-x86_64-pc-windows-msvc.zip
 ```
 
 On Linux, extract the tar.gz and put the executable in a directory on your PATH, such as `~/.local/bin`.
 
 ```sh
-tar -xzf evoeditor-v0.6.1-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.1-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.2-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.2-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
