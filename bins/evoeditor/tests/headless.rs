@@ -3585,7 +3585,7 @@ fn path_field_completes_with_tab() {
     h.key(Key::Tab, NO);
     h.pump();
     assert_eq!(h.field(0), format!("{base}alpha"));
-    assert!(h.notice("alphabet.txt"), "{}", h.all());
+    assert!(h.notice(" alpha.txt  alphabet.txt"), "{}", h.all());
     h.key(Key::Down, NO);
     assert!(h.field(0).ends_with(".txt"), "{}", h.field(0));
     // 1つに合うフォルダ: 区切りまで付け、その中へ続けられる
@@ -3975,6 +3975,7 @@ fn git_without_a_folder_uses_the_files_repository() {
     for _ in 0..5 {
         h.pump();
     }
-    assert!(h.notice("?  sub/a.txt"), "{}", h.all());
+    let path = format!("?  sub{}a.txt", std::path::MAIN_SEPARATOR);
+    assert!(h.notice(&path), "{}", h.all());
     std::fs::remove_dir_all(&base).unwrap();
 }

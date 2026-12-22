@@ -952,7 +952,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
         active: i.active,
         toggles,
         hint,
-        candidates: i.candidates(),
+        candidates: i.shown_candidates(),
     })
 }
 

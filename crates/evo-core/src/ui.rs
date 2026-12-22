@@ -226,6 +226,21 @@ impl InputState {
                 .unwrap_or_default(),
         }
     }
+
+    /// 画面に並べる候補。パスの候補はどれも同じフォルダの中なので、最後の名前だけにする。
+    pub(crate) fn shown_candidates(&self) -> Vec<String> {
+        match &self.completion {
+            Some(c) => c.list.iter().map(|p| last_name(p).to_owned()).collect(),
+            None => self.candidates(),
+        }
+    }
+}
+
+/// パスの最後の名前 (フォルダの区切りは残す)。
+fn last_name(path: &str) -> &str {
+    let body = path.trim_end_matches(std::path::is_separator);
+    let start = body.rfind(std::path::is_separator).map_or(0, |i| i + 1);
+    &path[start..]
 }
 
 /// 確認の後に続ける操作。

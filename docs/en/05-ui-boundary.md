@@ -410,7 +410,7 @@ Selecting and copying work as in other read-only documents.
 
 - **Editing in input fields and the palette**: the palette input can be edited in the same way as an input field (moving the cursor to the middle, selection, Ctrl+A, paste). Both get moving by word (Ctrl+←→), deleting by word (Ctrl+Backspace, Ctrl+Delete; the form that arrives everywhere is Backspace and Delete after Ctrl+K), and selecting with Shift+←→, Shift+Home, and Shift+End. In path fields, separators (`/`, `\`) are also word boundaries.
 - **Completing paths**: pressing Tab in an input box with a single path field looks in the folder and completes the rest.
-  - With one candidate, it is completed to the end, and a separator is added for a folder. With two or more, the common part is completed and the candidates are listed. Choosing with ↑↓ puts it in the field. Pressing Tab again completes from the text in the field.
+  - With one candidate, it is completed to the end, and a separator is added for a folder. With two or more, the common part is completed and the names of the candidates are listed (without the location of the folder). Choosing with ↑↓ puts it in the field. Pressing Tab again completes from the text in the field.
   - Upper and lower case are not distinguished on Windows and macOS. Names starting with `.` become candidates only when `.` was typed. In fields that choose a folder, only folders are candidates. Up to 200 candidates, in name order.
   - A background job looks in the folder. If the text in the field changes before the result arrives, the result is not used.
   - In input boxes with two or more fields, Tab moves to the next field as before.
