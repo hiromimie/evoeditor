@@ -4167,6 +4167,27 @@ fn focus_fill_is_in_one_place() {
     };
     // ツリー: 選んでいる行だけ
     assert_eq!(filled(&h), [(1, 0)], "{}", h.all());
+    // 面: フォーカスのある側だけが手前の面になる (05 §5.5)
+    let theme = evo_tui::theme::Theme::builtin();
+    let bg = |n: &str| theme.lookup(n).and_then(|s| s.bg).unwrap();
+    let (front, back) = (bg("ui.text"), bg("ui.text.inactive"));
+    // ツリーと編集の区画の、何もない行の地 (地の色を決めていないセルは `ui.text` で出る)
+    let surfaces = |h: &Harness| {
+        let s = h.fe.screen().unwrap();
+        [5, 60].map(|x| match s.cell(x, 10).unwrap().style.bg {
+            evo_tui::screen::Color::Default => front,
+            c => c,
+        })
+    };
+    assert_eq!(surfaces(&h), [front, back]);
+    h.key(Key::F(6), none);
+    assert_eq!(surfaces(&h), [back, front]);
+    // 重なった部品では、面は変わらない (検索の欄は、見ている行を隠さない)
+    h.command("search.find", Value::Null);
+    assert_eq!(surfaces(&h), [back, front]);
+    h.key(Key::Esc, none);
+    h.key(Key::F(6), none);
+    assert_eq!(surfaces(&h), [front, back]);
     // 一覧: タブの名前と選んでいる行。ツリーは塗らない
     h.command(
         "search.in_project",

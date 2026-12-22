@@ -9,9 +9,9 @@ use super::{BOLD, ITALIC, UNDERLINE};
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Palette {
     // 地。面積の大きい順に、彩度を低く保つ
-    /// 本文の地
+    /// 本文の地 (フォーカスのあるツリーと編集の区画)
     pub ground: u32,
-    /// 奥まった面 (フォーカスのないツリー)
+    /// 奥まった面 (フォーカスのないツリーと編集の区画)
     pub panel: u32,
     /// 手前の面 (タブの帯、メニュー、パレット、入力欄の区画)
     pub bar: u32,
@@ -82,7 +82,7 @@ impl Palette {
     /// 紫みのある暗い配色 (`default`)。
     pub const DEFAULT: Self = Self {
         ground: 0x231f2c,
-        panel: 0x1c1824,
+        panel: 0x130f1a,
         bar: 0x2c2735,
         raised: 0x363141,
         line: 0x292532,
@@ -116,7 +116,7 @@ impl Palette {
     /// 夜の青 (`midnight`)。
     pub const MIDNIGHT: Self = Self {
         ground: 0x19202f,
-        panel: 0x121927,
+        panel: 0x0a101c,
         bar: 0x202939,
         raised: 0x293345,
         line: 0x1e2736,
@@ -150,7 +150,7 @@ impl Palette {
     /// 深い緑 (`forest`)。
     pub const FOREST: Self = Self {
         ground: 0x1a241f,
-        panel: 0x131d19,
+        panel: 0x0b1410,
         bar: 0x212d28,
         raised: 0x2a3831,
         line: 0x1f2b25,
@@ -184,7 +184,7 @@ impl Palette {
     /// 色を抑えた暗い灰色 (`graphite`)。
     pub const GRAPHITE: Self = Self {
         ground: 0x222325,
-        panel: 0x1b1c1e,
+        panel: 0x121314,
         bar: 0x2a2b2d,
         raised: 0x343538,
         line: 0x28292b,
@@ -218,14 +218,14 @@ impl Palette {
     /// 紫みのある明るい配色 (`light`)。
     pub const LIGHT: Self = Self {
         ground: 0xfaf8fd,
-        panel: 0xf1eff6,
-        bar: 0xebe8f1,
-        raised: 0xe1dee8,
+        panel: 0xe6e4ec,
+        bar: 0xedeaf2,
+        raised: 0xd9d7df,
         line: 0xf2f0f7,
         select: 0xddd7f4,
         text: 0x2d2934,
         dim: 0x5a5563,
-        faint: 0x827d8c,
+        faint: 0x7f7b89,
         ghost: 0xbfbbc8,
         accent: 0x5b3a9b,
         focus: 0x6b4cae,
@@ -238,7 +238,7 @@ impl Palette {
         comment: 0x65616e,
         red: 0x97182b,
         green: 0x1e7049,
-        yellow: 0x875d01,
+        yellow: 0x815903,
         red_tint: 0xfecfd4,
         green_tint: 0xcbf6de,
         yellow_tint: 0xfbe7b7,
@@ -252,14 +252,14 @@ impl Palette {
     /// 紙のような温かい明るい配色 (`paper`)。
     pub const PAPER: Self = Self {
         ground: 0xf8f3e8,
-        panel: 0xf2eadc,
-        bar: 0xede4d1,
-        raised: 0xe4dac5,
+        panel: 0xe8dfcc,
+        bar: 0xeee5d3,
+        raised: 0xdad2c0,
         line: 0xf3ebdd,
         select: 0xf5ccba,
         text: 0x302b20,
         dim: 0x5e574a,
-        faint: 0x867f72,
+        faint: 0x837d6f,
         ghost: 0xc3bdb1,
         accent: 0x823b15,
         focus: 0x954c28,
@@ -272,7 +272,7 @@ impl Palette {
         comment: 0x696355,
         red: 0x97182b,
         green: 0x1e7049,
-        yellow: 0x875d01,
+        yellow: 0x815903,
         red_tint: 0xf9c9ce,
         green_tint: 0xc6f1d8,
         yellow_tint: 0xf5e1b2,
@@ -286,14 +286,14 @@ impl Palette {
     /// 青みのある明るい配色 (`mist`)。
     pub const MIST: Self = Self {
         ground: 0xeff6fa,
-        panel: 0xe5eef3,
-        bar: 0xdce7ee,
-        raised: 0xd1dee6,
+        panel: 0xd7e3e9,
+        bar: 0xdee9f0,
+        raised: 0xcbd5dc,
         line: 0xe6eff4,
         select: 0xc2daf3,
         text: 0x222d34,
         dim: 0x4d5a63,
-        faint: 0x74838c,
+        faint: 0x718089,
         ghost: 0xb3c0c8,
         accent: 0x015493,
         focus: 0x1666aa,
@@ -306,7 +306,7 @@ impl Palette {
         comment: 0x58666e,
         red: 0x97182b,
         green: 0x1e7049,
-        yellow: 0x875d01,
+        yellow: 0x815903,
         red_tint: 0xfbcacf,
         green_tint: 0xc7f2d9,
         yellow_tint: 0xf6e2b3,
@@ -320,9 +320,9 @@ impl Palette {
     /// 暗い高コントラスト (`contrast-dark`)。
     pub const CONTRAST_DARK: Self = Self {
         ground: 0x0a0a0e,
-        panel: 0x0a0a0e,
+        panel: 0x26262e,
         bar: 0x1c1c24,
-        raised: 0x2c2c38,
+        raised: 0x3a3a48,
         line: 0x1c1c24,
         select: 0x263e6e,
         text: 0xf2f2f2,
@@ -354,9 +354,9 @@ impl Palette {
     /// 明るい高コントラスト (`contrast-light`)。
     pub const CONTRAST_LIGHT: Self = Self {
         ground: 0xffffff,
-        panel: 0xffffff,
+        panel: 0xe8e8f0,
         bar: 0xe8e8ee,
-        raised: 0xd6d6e0,
+        raised: 0xd4d4e0,
         line: 0xeeeef4,
         select: 0xb5d8fe,
         text: 0x101014,
@@ -371,10 +371,10 @@ impl Palette {
         string: 0x004e10,
         number: 0x672c00,
         kind: 0x03494f,
-        comment: 0x4a4a52,
+        comment: 0x44444c,
         red: 0x760a03,
         green: 0x02468b,
-        yellow: 0x624603,
+        yellow: 0x624602,
         red_tint: 0xfdd4c6,
         green_tint: 0xc3e2fe,
         yellow_tint: 0xf5ecbf,
@@ -395,6 +395,7 @@ impl Palette {
         vec![
             // 画面の部品
             on("ui.text", p.text, p.ground),
+            bg("ui.text.inactive", p.panel),
             fg("ui.gutter", p.faint),
             fg("ui.gutter.blame", p.dim),
             ("ui.gutter.current", Some(p.accent), None, BOLD),
@@ -422,7 +423,7 @@ impl Palette {
                 Some(p.raised),
                 BOLD,
             ),
-            bg("ui.tree.focused", p.bar),
+            bg("ui.tree.focused", p.ground),
             focus("ui.tree.selected"),
             on("ui.tree.selected.inactive", p.text, p.raised),
             fg("ui.tree.dim", p.dim),

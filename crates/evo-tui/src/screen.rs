@@ -434,6 +434,18 @@ impl Screen {
         x
     }
 
+    /// 地の色を決めていないセルの地を、まとめて塗る (フォーカスのない区画。05 §5.5)。
+    pub fn tint(&mut self, y: u16, x0: u16, x1: u16, bg: Color) {
+        let row = y as usize * self.width as usize;
+        for x in x0..x1.min(self.width) {
+            if let Some(c) = self.cells.get_mut(row + x as usize)
+                && c.style.bg == Color::Default
+            {
+                c.style.bg = bg;
+            }
+        }
+    }
+
     /// 端末の既定の色を、テーマの地の色 (`ui.text`) に置き換える (ADR-0059)。
     fn resolve(&self, mut s: Style) -> Style {
         if s.fg == Color::Default {

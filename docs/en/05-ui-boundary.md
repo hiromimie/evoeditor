@@ -1096,9 +1096,9 @@ A theme decides only the colors of the following roles. The assignment to style 
 
 | Role | `default` | Where used (style names) |
 |---|---|---|
-| Ground | `#231f2c` | Ground of the text (`ui.text`), the front tab, the field being typed in (`ui.field.active`) |
-| Back surface | `#1c1824` | The tree without focus (`ui.tree`) |
-| Front surface | `#2c2735` | The tab band, menus, the palette, completion and hover, the surface of input fields and notices (`ui.panel`), the focused tree (`ui.tree.focused`), the scrollbar track |
+| Ground | `#231f2c` | The focused editing pane (`ui.text`) and tree (`ui.tree.focused`), the front tab, the field being typed in (`ui.field.active`) |
+| Back surface | `#130f1a` | An editing pane (`ui.text.inactive`) and the tree (`ui.tree`) without focus |
+| Front surface | `#2c2735` | The tab band, menus, the palette, completion and hover, the surface of input fields and notices (`ui.panel`), the scrollbar track |
 | Surface further in front | `#363141` | The status display, fields not being typed in (`ui.field`), selected rows in places without focus (`*.inactive`), the root name of the focused tree |
 | Line with the cursor, selection | `#292532`, `#423855` | `current_line`; `selection` and `bracket.match` |
 | Text | `#d5d2dc` | `ui.text`, `syntax.property` |
@@ -1113,7 +1113,7 @@ A theme decides only the colors of the following roles. The assignment to style 
 | Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
 | Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-The style names of the screen parts are as follows (v0.6.10 adds `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
+The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
 `terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
 
@@ -1123,9 +1123,10 @@ The style names of the screen parts are as follows (v0.6.10 adds `ui.tab.focused
 
 | Rule | Value |
 |---|---|
-| Contrast of text and syntax (also on the ground, the selection and pale grounds) | 4.5 or more. 7 or more for high contrast |
+| Contrast of text and syntax (also on the ground, surfaces without focus, the selection and pale grounds) | 4.5 or more. 7 or more for high contrast |
 | Contrast of line numbers and auxiliary displays | 3 or more. 4.5 or more for high contrast. Whitespace symbols, `~` and separators are excluded |
 | Contrast between the focus fill and the surrounding surfaces | 3 or more. 4.5 or more for text on the fill |
+| Surfaces with and without focus | A difference in perceived lightness (L in OKLab) of 0.055 or more. They are also different colors in 256 colors |
 | Eye strain and blur | An upper limit is put on the saturation of grounds and text. Pure black and pure white are not used for grounds (except only the white of `contrast-light`). Complementary colors are not used on large adjacent surfaces |
 | Number of colors | At most five for syntax (plus the gray of comments). One color for the focus fill |
 | Color vision | Even when converted to how type 1 and type 2 color vision see them, the colors of added, removed and changed are far from each other |
@@ -1140,14 +1141,18 @@ The style names of the screen parts are as follows (v0.6.10 adds `ui.tab.focused
 |---|---|
 | Editing pane | The name of the front tab (`ui.tab.focused`). When split, only in the focused pane |
 | List tab | The tab name and the selected row (`list.current`. The whole row including the line number column) |
-| Tree | The selected row (`ui.tree.selected`). The root name is a light band, and the tree's ground is also one step lighter |
+| Tree | The selected row (`ui.tree.selected`). The root name is a light band |
 | Input field | The label of the field being typed in (`ui.field.label`). The field's ground is one step deeper and underlined |
 | Menu, palette, completion, confirmation | The selected item (`*.selected`, `ui.choice.selected`) |
 | Help | The title row (`ui.title`) |
 
+- **Surface colors** (**Confirmed**. Decided by the user on 2026-12-22): Of the tree and the editing panes, the side with focus uses the "ground" color and the side without focus uses the "back surface" color. The same applies between split panes. Before this, only the tree side changed, and with a single tab the editing side had no cue.
+  - In dark themes the focused side is lighter, and in light themes it is close to white. Only in `contrast-dark`, whose ground is almost black, the side without focus is raised to gray instead.
+  - The surface colors do not change when a menu, the palette or an input field is on top, so that they keep showing the side to return to. The ground of the text also stays visible while the box for choosing a theme is open.
+  - In a user theme that changes only the background of `ui.text`, the surface of the editing panes does not change unless `ui.text.inactive` is written.
 - Selected rows in places without focus remain with a faint surface and an underline (`*.inactive`). This is so that the position is known when coming back.
 - While a menu, palette, input field, confirmation or help is on top, the fill of the panes and the tree below is removed.
-- In `terminal`, reverse video is shown instead of the fill, and places without focus are shown with an underline.
+- In `terminal`, the surface colors do not change. Reverse video is shown instead of the fill, and places without focus are shown with an underline.
 
 ### 5.6 Switching themes (v0.6.10)
 

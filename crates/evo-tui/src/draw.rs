@@ -1003,9 +1003,10 @@ fn draw_tree(
     tr: &Translator,
     t: &TreeModel,
     (width, rows): (u16, u16),
-    focused: bool,
+    uncovered: bool,
 ) {
-    let ground = if focused {
+    let focused = t.focused && uncovered;
+    let ground = if t.focused {
         "ui.tree.focused"
     } else {
         "ui.tree"
@@ -1926,6 +1927,13 @@ pub fn draw(
     for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
         let focused = i == lay.focus && !in_tree;
         draw_view(scr, rect, vm, focused);
+        // フォーカスのない区画は、面を奥に下げる。重なった部品では変えない (打つたびに画面全体が
+        // 明滅し、配色を選ぶ枠でも本文の地が見えなくなるため)
+        if !focused && let Some(bg) = scr.theme().lookup("ui.text.inactive").and_then(|s| s.bg) {
+            for y in rect.y..rect.y + rect.rows {
+                scr.tint(y, rect.x, rect.x + rect.width, bg);
+            }
+        }
         if focused && shell.popup.as_ref().is_some_and(|p| p.view == vm.view) {
             popup_at = match scr.cursor {
                 CursorState::Bar(x, y) | CursorState::Block(x, y) => Some((rect.clone(), x, y)),
@@ -1940,7 +1948,7 @@ pub fn draw(
         draw_popup(scr, &rect, x, y, p);
     }
     if let (Some(t), Some((w, rows))) = (&shell.tree, lay.tree) {
-        draw_tree(scr, tr, t, (w, rows), t.focused && !covered);
+        draw_tree(scr, tr, t, (w, rows), !covered);
     }
     let sep = ui(scr, "ui.separator", fg(Color::Gray));
     for &(x, y, rows) in &lay.separators {

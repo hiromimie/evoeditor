@@ -1094,9 +1094,9 @@ inherits = "default"
 
 | 役目 | `default` | 使う所 (スタイルの名前) |
 |---|---|---|
-| 地 | `#231f2c` | 本文の地 (`ui.text`)、前に出ているタブ、打っている欄 (`ui.field.active`) |
-| 奥の面 | `#1c1824` | フォーカスのないツリー (`ui.tree`) |
-| 手前の面 | `#2c2735` | タブの帯、メニュー、パレット、補完とホバー、入力欄と知らせの面 (`ui.panel`)、フォーカスのあるツリー (`ui.tree.focused`)、スクロールバーの溝 |
+| 地 | `#231f2c` | フォーカスのある編集の区画 (`ui.text`) とツリー (`ui.tree.focused`)、前に出ているタブ、打っている欄 (`ui.field.active`) |
+| 奥の面 | `#130f1a` | フォーカスのない編集の区画 (`ui.text.inactive`) とツリー (`ui.tree`) |
+| 手前の面 | `#2c2735` | タブの帯、メニュー、パレット、補完とホバー、入力欄と知らせの面 (`ui.panel`)、スクロールバーの溝 |
 | さらに手前の面 | `#363141` | 状態表示、打っていない欄 (`ui.field`)、フォーカスのない所の選んでいる行 (`*.inactive`)、フォーカスのあるツリーの根の名前 |
 | カーソルのある行、選択 | `#292532`、`#423855` | `current_line`、`selection` と `bracket.match` |
 | 本文 | `#d5d2dc` | `ui.text`、`syntax.property` |
@@ -1111,7 +1111,7 @@ inherits = "default"
 | 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
 | スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-画面の部品のスタイルの名前は次のとおり (v0.6.10 で足したのは `ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
+画面の部品のスタイルの名前は次のとおり (v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
 `terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
 
@@ -1121,9 +1121,10 @@ inherits = "default"
 
 | 決まり | 値 |
 |---|---|
-| 本文と構文の対比 (地、選択、淡い地の上でも) | 4.5 以上。高コントラストは 7 以上 |
+| 本文と構文の対比 (地、フォーカスのない面、選択、淡い地の上でも) | 4.5 以上。高コントラストは 7 以上 |
 | 行番号と補助の表示の対比 | 3 以上。高コントラストは 4.5 以上。空白の記号、`~`、仕切りは除く |
 | フォーカスの塗りと周りの面の対比 | 3 以上。塗りの上の文字は 4.5 以上 |
+| フォーカスのある面とない面 | 見た目の明るさの差 (OKLab の L) が 0.055 以上。256色でも別の色になる |
 | 目の疲れとにじみ | 地と文字の彩度に上限を置く。地に真っ黒と真っ白を使わない (`contrast-light` の白だけは除く)。補色を隣り合わせの広い面に使わない |
 | 色の数 | 構文は5色まで (ほかにコメントの灰色)。フォーカスの塗りは1色 |
 | 色覚 | 1型と2型の色覚の見え方に直しても、追加、削除、変更の色が互いに離れている |
@@ -1138,14 +1139,18 @@ inherits = "default"
 |---|---|
 | 編集の区画 | 前に出ているタブの名前 (`ui.tab.focused`)。分割しているときは、フォーカスのある区画だけ |
 | 一覧のタブ | タブの名前と、選んでいる行 (`list.current`。行番号の欄も含む行の全体) |
-| ツリー | 選んでいる行 (`ui.tree.selected`)。根の名前は明るい帯、ツリーの地も一段明るくする |
+| ツリー | 選んでいる行 (`ui.tree.selected`)。根の名前は明るい帯にする |
 | 入力欄 | 打っている欄の見出し (`ui.field.label`)。欄の地は一段深くして下線を引く |
 | メニュー、パレット、補完、確認 | 選んでいる項目 (`*.selected`、`ui.choice.selected`) |
 | ヘルプ | 題名の行 (`ui.title`) |
 
+- **面の色** (**確定**。2026-12-22 にユーザーが決めた): ツリーと編集の区画は、フォーカスのある側を「地」、ない側を「奥の面」の色にする。分割しているときの区画どうしも同じ。前はツリーの側だけが変わり、タブが1つのときは編集の側に手がかりがなかった。
+  - 暗い配色ではフォーカスのある側が明るく、明るい配色では白に近い。`contrast-dark` だけは、地がほぼ黒なので、フォーカスのない側を灰色に上げる。
+  - 面の色は、メニュー、パレット、入力欄が重なっても変えない。閉じたときに戻る側を示し続けるため。配色を選ぶ枠を出している間も、本文の地がそのまま見える。
+  - `ui.text` の背景だけを変えた利用者のテーマでは、`ui.text.inactive` を書かない限り、編集の区画の面は変えない。
 - フォーカスのない所の選んでいる行は、薄い面と下線 (`*.inactive`) で残す。戻ったときの位置が分かるようにするため。
 - メニュー、パレット、入力欄、確認、ヘルプが重なっている間は、下の区画とツリーの塗りを外す。
-- `terminal` では、塗りの代わりに反転、フォーカスのない所は下線で見せる。
+- `terminal` では面の色は変わらない。塗りの代わりに反転、フォーカスのない所は下線で見せる。
 
 ### 5.6 テーマの切り替え (v0.6.10)
 

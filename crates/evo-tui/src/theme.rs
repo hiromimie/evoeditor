@@ -258,6 +258,14 @@ impl Theme {
                                 // 同じ名前は上の層が項目ごとに勝つ
                                 let e = self.styles.entry(name.clone()).or_default();
                                 *e = merge(*e, st);
+                                // 本文の地だけを変えたテーマで、フォーカスのない区画に下の層の地が
+                                // 残ると、文字が読めなくなることがある
+                                if name == "ui.text"
+                                    && st.bg.is_some()
+                                    && !styles.contains_key("ui.text.inactive")
+                                {
+                                    self.styles.remove("ui.text.inactive");
+                                }
                             }
                             None => w.push(bad(name)),
                         }
@@ -397,6 +405,33 @@ mod tests {
         assert_eq!(keys, ["extra", "Bad Name", "syntax.string"]);
     }
 
+    /// 本文の地だけを変えたテーマは、フォーカスのない区画にもその地を使う。
+    #[test]
+    fn inactive_ground_follows_text() {
+        let build = |styles: &[(&str, Value)]| {
+            Theme::build(
+                "default",
+                &[("mine".into(), obj(&[("styles", obj(styles))]))],
+            )
+            .0
+        };
+        let white = || obj(&[("bg", Value::from("#ffffff"))]);
+        let gray = || obj(&[("bg", Value::from("#dddddd"))]);
+        let inactive = |t: &Theme| t.lookup("ui.text.inactive").unwrap().bg;
+        assert_eq!(
+            inactive(&build(&[("ui.text", white())])),
+            Some(hex(0xffffff))
+        );
+        let both = [("ui.text", white()), ("ui.text.inactive", gray())];
+        assert_eq!(inactive(&build(&both)), Some(hex(0xdddddd)));
+        // 地に触れないテーマでは、組み込みのまま
+        let fg = obj(&[("fg", Value::from("#ffffff"))]);
+        assert_eq!(
+            inactive(&build(&[("ui.text", fg)])),
+            Some(hex(Palette::DEFAULT.panel))
+        );
+    }
+
     #[test]
     fn builtin_names_and_base() {
         assert_eq!(
@@ -508,6 +543,7 @@ mod tests {
             "conflict.ours",
             "conflict.base",
             "conflict.theirs",
+            "ui.text.inactive",
             "ui.field",
             "ui.field.active",
         ] {
@@ -563,11 +599,29 @@ mod tests {
                 assert!(c >= 4.0, "{name}: {on:06x} の上のアクセント {c:.2}");
                 assert!(chroma(on2) < 0.03, "{name}: {on:06x} が {on2:06x} になる");
             }
+            assert_ne!(to256(p.ground), to256(p.panel), "{name}: フォーカスの面");
             let c = contrast(hex(to256(p.focus)), hex(to256(p.ground)));
             assert!(c >= 3.0, "{name}: フォーカスと地 {c:.2}");
             let c = contrast(hex(to256(p.on_focus)), hex(to256(p.focus)));
             // 太字で出す。256色では近い色が粗いので、24ビット色の 4.5 より緩める
             assert!(c >= 3.5, "{name}: フォーカスの上の文字 {c:.2}");
+        }
+    }
+
+    /// ツリーと編集の区画の面は、フォーカスのある側とない側で見分けられる (05 §5.5)。
+    #[test]
+    fn focused_surface_differs() {
+        for (name, p) in PALETTES {
+            let t = Theme::from_palette(p);
+            for (on, off) in [
+                ("ui.text", "ui.text.inactive"),
+                ("ui.tree.focused", "ui.tree"),
+            ] {
+                assert_eq!(t.styles[on].bg, Some(hex(p.ground)), "{name}: {on}");
+                assert_eq!(t.styles[off].bg, Some(hex(p.panel)), "{name}: {off}");
+            }
+            let d = (oklab(linear(p.ground))[0] - oklab(linear(p.panel))[0]).abs();
+            assert!(d >= 0.055, "{name}: 面の明るさの差 {d:.3}");
         }
     }
 
