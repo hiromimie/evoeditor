@@ -27,6 +27,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
 | v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
+| v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -348,6 +349,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: Home and End in wrapped lines, editing in input fields and the palette, matching brackets, cleanup on save, completing paths, carrying over and recalling search terms, replacing inside a range, project-wide search and Git without a folder, closed tabs and recent files, save all, pane sizes, the mouse on tabs, the scrollbar, menus and the status bar, the line with the cursor, the light color scheme, and applying settings (FR-111, FR-112).
 
 **Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. Everything added for the mouse can also be done with keys alone. No default key uses Alt or Ctrl+Shift+letter. The settings that change the contents on save change nothing by default. On real hardware (Windows), check the mouse operations, the `light` color scheme, and applying settings.
+
+### 6.10.5 Contents of v0.6.10 (unified operations and colors)
+
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0089). Details are in 05 §3.6, §5.4–§5.6, and 06 §6.4.
+
+- Contents: common keys for lists and the list of operations, how focus is shown, reviewing the colors, ten built-in themes and switching them from the screen (FR-113).
+
+**Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. The built-in themes pass the tests of the rules in 05 §5.4 (contrast, saturation, number of colors, color vision). No default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check how each theme looks, how easy the focus is to see, and switching and saving the theme.
 
 ### 6.11 Assignment after v0.6
 

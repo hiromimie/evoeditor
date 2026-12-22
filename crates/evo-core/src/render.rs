@@ -145,6 +145,8 @@ struct LineCtx<'a> {
     scope: Option<std::ops::Range<usize>>,
     /// カーソルのある論理行 (示すときだけ。v0.6.9)
     current_line: Option<usize>,
+    /// その行の装飾の名前。一覧のタブでは、選んでいる行として強く示す (v0.6.10。05 §5.5)
+    current_name: &'static str,
 }
 
 /// 書記素の装飾を決めるもの。前の書記素と同じなら、装飾の列を作り直さない (ADR-0072)。
@@ -500,7 +502,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     }
     if c.current_line == Some(line) {
         // 差分や競合の色を上に重ねるので、先頭に置く
-        line_decorations.insert(0, Decoration::Named("current_line".to_owned()));
+        line_decorations.insert(0, Decoration::Named(c.current_name.to_owned()));
     }
     line_decorations.hash(&mut hasher);
     // 括弧と範囲の、この行に重なる部分 (行の始まりからの位置)
@@ -579,6 +581,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         }
         _ => Vec::new(),
     };
+    let is_list = doc.is_list();
     let ctx = LineCtx {
         text,
         doc,
@@ -596,12 +599,21 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             .map(|b| (core, b)),
         brackets: core.shown_brackets(view, doc),
         scope: core.search_scope_in(view),
-        current_line: (core.settings.current_line
-            && view.id == core.active_view()
-            && !core.tree_focused()
-            && !doc.is_diff()
-            && sel.primary().is_empty())
-        .then(|| text.line_of(sel.primary().head.min(text.len_bytes()))),
+        current_line: (is_list
+            || core.settings.current_line
+                && view.id == core.active_view()
+                && !core.tree_focused()
+                && !doc.is_diff())
+        .then_some(sel.primary())
+        .filter(|r| r.is_empty())
+        .map(|r| text.line_of(r.head.min(text.len_bytes()))),
+        current_name: if !is_list {
+            "current_line"
+        } else if view.id == core.active_view() && core.context() == Context::Editor {
+            "list.current"
+        } else {
+            "list.current.inactive"
+        },
     };
 
     let mut lines = Vec::new();
@@ -1020,11 +1032,17 @@ impl Core {
             .iter()
             .map(ToString::to_string)
             .collect();
-        // ツリーの操作は、ツリーの中のキーも出す (どこでも届くキーを先に。ADR-0084)
-        if id.starts_with("tree.") {
+        // ツリーと一覧の操作は、その中のキーも出す (どこでも届くキーを先に。ADR-0084、ADR-0089)
+        let inner = match id {
+            "view.actions" => Some(Context::List),
+            _ if id.starts_with("list.") => Some(Context::List),
+            _ if id.starts_with("tree.") => Some(Context::Tree),
+            _ => None,
+        };
+        if let Some(ctx) = inner {
             let mut tree: Vec<(bool, String)> = self
                 .keymap
-                .keys_for(Context::Tree, id)
+                .keys_for(ctx, id)
                 .iter()
                 .map(|k| (!k.portable(), k.to_string()))
                 .collect();

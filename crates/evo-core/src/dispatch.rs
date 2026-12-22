@@ -141,6 +141,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("help.about", |c, _, _| c.show_about()),
     ("help.keys", |c, _, e| c.cmd_help_keys(e)),
     ("help.show", |c, _, _| c.toggle_help()),
+    ("list.close", |c, _, e| c.list_close(e)),
+    ("list.refresh", |c, _, _| c.list_refresh()),
     ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
@@ -196,6 +198,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),
     ("tab.reopen_closed", |c, _, e| c.reopen_closed(e)),
+    ("view.actions", |c, _, _| c.show_actions()),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
     ("view.char_info", |c, _, e| c.char_info(e)),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
@@ -219,6 +222,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("view.set_language", |c, r, _| c.cmd_set_language(&r.args)),
     ("view.set_split", |c, r, _| c.set_split(&r.args)),
+    ("view.set_theme", |c, r, _| c.cmd_set_theme(&r.args)),
     ("view.split_down", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Vertical, e)
     }),

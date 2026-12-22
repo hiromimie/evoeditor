@@ -7,6 +7,7 @@ use std::path::Path;
 
 use evo_core::commands::UserBinding;
 use evo_core::settings::{AmbiguousWidth, LanguageSettings, Settings, UiLanguage, parse_size};
+use evo_core::themes::BUILTIN_THEMES;
 use evo_platform::FileSystem;
 use evo_text::Eol;
 use evo_ui::{Message, Value};
@@ -80,7 +81,7 @@ version = 1
 # show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
 # current_line = true       # カーソルのある行を薄く示す / tint the line with the cursor
 # match_brackets = true     # 対応する括弧を示す / show the matching bracket
-# theme = "default"         # "default"、"light"、"terminal" か、themes フォルダのテーマの名前 / or a theme name in the themes folder
+# theme = "default"         # 配色 (Ctrl+K Y で見ながら選べる) / color theme (pick with a live preview: Ctrl+K Y)
 
 [syntax]
 # enabled = true            # 構文の色付け / syntax highlighting
@@ -874,6 +875,12 @@ pub fn keymap_listing(fs: &dyn FileSystem, dir: &Path) -> String {
 
 /// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
 pub(crate) fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+    let s = String::from_utf8_lossy(&read_small(fs, path)?).into_owned();
+    Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
+}
+
+/// 設定の場所のファイルをそのまま読む。設定とテーマは小さいので、大きすぎるものは読まない。
+fn read_small(fs: &dyn FileSystem, path: &Path) -> Option<Vec<u8>> {
     let mut h = fs.open_read(path).ok()?;
     let mut bytes = Vec::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -884,19 +891,153 @@ pub(crate) fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
         }
         bytes.extend_from_slice(&buf[..n]);
         if bytes.len() > 1 << 20 {
-            // 設定とテーマは小さい。大きすぎるものは読まない
             return None;
         }
     }
-    let s = String::from_utf8_lossy(&bytes).into_owned();
-    Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
+    Some(bytes)
 }
 
 /// テーマのフォルダの名前 (設定の場所の下。05 §5.3)。
 pub const THEMES_DIR: &str = "themes";
 
-/// 組み込みのテーマの名前 (05 §5.3、ADR-0059)。最初が既定。
-const BUILTIN_THEMES: [&str; 3] = ["default", "light", "terminal"];
+/// 利用者のテーマの名前 (`themes` の下の `<名前>.toml`)。名前の順。
+pub fn user_themes(fs: &dyn FileSystem, dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs
+        .list_dir(&dir.join(THEMES_DIR))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_dir)
+        .filter_map(|e| e.name.strip_suffix(".toml").map(str::to_owned))
+        .filter(|n| is_theme_name(n))
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// 開いているフォルダの設定で決めたテーマ (06 §6.5)。
+pub fn workspace_theme(fs: &dyn FileSystem, root: &Path) -> Option<String> {
+    let t: Table = read_text(fs, &workspace_config_path(root))?.parse().ok()?;
+    theme_of(&t).map(str::to_owned)
+}
+
+fn theme_of(t: &Table) -> Option<&str> {
+    t.get("display")?.as_table()?.get("theme")?.as_str()
+}
+
+/// `config.toml` の `display.theme` だけを書き換える (05 §5.6)。ほかの行、コメント、改行は変えない。
+/// なければ雛形から作る。書いた結果を読み直して、ほかの設定が変わるなら書かない。
+pub fn write_theme(fs: &dyn FileSystem, dir: &Path, name: &str) -> Result<(), Message> {
+    let path = dir.join(CONFIG_FILE);
+    let fail = |reason: String| {
+        Message::new("notice-theme-not-saved")
+            .arg("theme", name)
+            .arg("file", path.display().to_string())
+            .arg("reason", evo_core::sanitize::sanitize(&reason))
+    };
+    let src = if fs.exists(&path) {
+        // 読めないもの (UTF-8 でないものも) は、壊さないように書かない
+        read_small(fs, &path)
+            .and_then(|b| String::from_utf8(b).ok())
+            .ok_or_else(|| fail("UTF-8".into()))?
+    } else {
+        CONFIG_TEMPLATE.to_owned()
+    };
+    let new = with_theme(&src, name).map_err(fail)?;
+    if new == src {
+        return Ok(());
+    }
+    write_atomic(fs, &path, new.as_bytes(), false, false).map_err(|e| fail(e.message))
+}
+
+/// 本文の `display.theme` を書き換えたもの。
+fn with_theme(src: &str, name: &str) -> Result<String, String> {
+    let parse = |s: &str| {
+        let s = s.strip_prefix('\u{feff}').unwrap_or(s);
+        s.parse::<Table>().map_err(|e| e.to_string())
+    };
+    let old = parse(src)?;
+    if theme_of(&old) == Some(name) {
+        return Ok(src.to_owned());
+    }
+    let eol = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = format!("theme = \"{name}\"");
+    let mut out: Vec<String> = src.split_inclusive('\n').map(str::to_owned).collect();
+    let mut inside = false;
+    // 書き換える行か、足す場所 (雛形のコメントの行の後ろ、なければ見出しの後ろ)
+    let (mut hit, mut after, mut commented) = (None, None, false);
+    for (i, l) in out.iter().enumerate() {
+        let t = l.trim_start_matches('\u{feff}').trim();
+        if t.starts_with('[') {
+            let head = t.split('#').next().unwrap_or(t).trim();
+            inside = head
+                .strip_prefix('[')
+                .and_then(|h| h.strip_suffix(']'))
+                .is_some_and(|h| h.trim() == "display");
+            if inside && after.is_none() {
+                after = Some(i);
+            }
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let is_theme = |s: &str| {
+            s.strip_prefix("theme")
+                .is_some_and(|r| r.trim_start().starts_with('='))
+        };
+        if is_theme(t) {
+            hit = Some(i);
+            break;
+        }
+        if !commented
+            && t.strip_prefix('#')
+                .is_some_and(|r| is_theme(r.trim_start()))
+        {
+            after = Some(i);
+            commented = true;
+        }
+    }
+    if let Some(i) = hit {
+        // 後ろのコメントは残す
+        let l = &out[i];
+        let body = l.trim_end_matches(['\r', '\n']);
+        let end = &l[body.len()..];
+        let indent = &body[..body.len() - body.trim_start().len()];
+        let value = body.split_once('=').map_or("", |(_, v)| v).trim_start();
+        let rest = match value.chars().next() {
+            Some(q @ ('"' | '\'')) => value[1..].split_once(q).map_or("", |(_, r)| r),
+            _ => value.find('#').map_or("", |i| &value[i..]),
+        };
+        let gap = if rest.starts_with('#') { "  " } else { "" };
+        out[i] = format!("{indent}{line}{gap}{rest}{end}");
+    } else {
+        if let Some(last) = out.last_mut()
+            && !last.ends_with('\n')
+        {
+            last.push_str(eol);
+        }
+        match after {
+            Some(i) => out.insert(i + 1, format!("{line}{eol}")),
+            None => out.push(format!("{eol}[display]{eol}{line}{eol}")),
+        }
+    }
+    let new = out.concat();
+    // 確かめ: 変わったのがテーマだけか
+    let without = |mut t: Table| {
+        if let Some(d) = t.get_mut("display").and_then(Toml::as_table_mut) {
+            d.remove("theme");
+            if d.is_empty() {
+                t.remove("display");
+            }
+        }
+        t
+    };
+    let table = parse(&new)?;
+    if theme_of(&table) != Some(name) || without(table) != without(old) {
+        return Err("display.theme".into());
+    }
+    Ok(new)
+}
 
 /// テーマの読み込みの結果 (05 §5.3)。
 #[derive(Debug, Default)]
@@ -1618,5 +1759,75 @@ bind = [
                 .is_empty()
         );
         assert_eq!(km.to_toml(), listing);
+    }
+
+    /// 選んだテーマは `display.theme` の1項目だけを書き換え、ほかの行とコメントと改行を残す。
+    #[test]
+    fn theme_is_written_in_place() {
+        for (src, want) in [
+            // 雛形のコメントの行のすぐ後ろ
+            (
+                "[display]\n# theme = \"default\"\n# x = 1\n[git]\n",
+                "[display]\n# theme = \"default\"\ntheme = \"mist\"\n# x = 1\n[git]\n",
+            ),
+            // ある行は値だけ。後ろのコメントは残す
+            (
+                "[display]\r\n  theme = 'light' # 昼用\r\nline_numbers = false\r\n",
+                "[display]\r\n  theme = \"mist\" # 昼用\r\nline_numbers = false\r\n",
+            ),
+            // 節がない、最後に改行がない、BOM がある
+            ("", "\n[display]\ntheme = \"mist\"\n"),
+            (
+                "\u{feff}[editor]\ntab_width = 2",
+                "\u{feff}[editor]\ntab_width = 2\n\n[display]\ntheme = \"mist\"\n",
+            ),
+            // ほかの節の theme は触らない
+            (
+                "[pro]\ntheme = \"a\"\n[ display ] # 表示\n",
+                "[pro]\ntheme = \"a\"\n[ display ] # 表示\ntheme = \"mist\"\n",
+            ),
+            // もう同じなら変えない
+            ("display.theme = \"mist\"\n", "display.theme = \"mist\"\n"),
+        ] {
+            assert_eq!(with_theme(src, "mist").as_deref(), Ok(want), "{src:?}");
+        }
+        // 1行では直せない書き方と、壊れた設定は、書かずに知らせる
+        for src in [
+            "display.theme = \"light\"\n",
+            "display = { theme = \"light\" }\n",
+            "[display]\ntheme = \"\"\"\nlight\"\"\"\n",
+            "[display\n",
+        ] {
+            assert!(with_theme(src, "mist").is_err(), "{src:?}");
+        }
+        let (s, w) = parse_config(&with_theme(CONFIG_TEMPLATE, "mist").unwrap());
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(
+            s,
+            Settings {
+                theme: "mist".into(),
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn theme_file_is_kept_when_unreadable() {
+        let fs = evo_testkit::FakeFs::new();
+        let dir = Path::new("C:\\cfg");
+        fs.mkdir(dir);
+        fs.put(dir.join(CONFIG_FILE), b"# \x83\x65\n[display]\n");
+        let e = write_theme(&fs, dir, "mist").unwrap_err();
+        assert_eq!(e.id, "notice-theme-not-saved");
+        assert_eq!(
+            fs.get(dir.join(CONFIG_FILE)).unwrap(),
+            b"# \x83\x65\n[display]\n"
+        );
+        // なければ雛形から作る
+        let new = Path::new("C:\\new");
+        fs.mkdir(new);
+        write_theme(&fs, new, "mist").unwrap();
+        let (s, _) = parse_config(&fs.get_string(new.join(CONFIG_FILE)).unwrap());
+        assert_eq!(s.theme, "mist");
     }
 }

@@ -247,7 +247,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - 同じ名前があるとき (貼り付け、移動): 「名前を変えて残す ((2) を付ける)」「上書き (前の版はごみ箱へ)」「飛ばす」「やめる」を、最初の名前と重なる件数を見せて1回尋ね、選んだ扱いを重なる全部に当てる。フォルダ同士は中身を混ぜずに、同じく尋ねる。上書きで前の版をごみ箱へ送れないときは、上書きせずに知らせる。
   - 戻す `tree.undo` (Ctrl+Z、ツリーにフォーカスがあるときだけ): ツリーで行った直前の名前の変更、移動、新規を1つ戻す。起動の間の最後の 10 件まで。戻す先にすでに何かある、戻すものが外で変わった、新規のファイルが空でない、のどれかなら戻さずに知らせる。削除とコピーは戻さない (削除は OS のごみ箱から戻す)。
   - マウス: クリックで選ぶ、ダブルクリックで開く、ホイールで送る、右クリックで文脈メニュー、フォルダの行の頭の印のクリックで展開と閉じる。ドラッグで動かす操作は入れない。端末が右クリックを貼り付けに使う場合でも、文脈メニューはキーで出せる。
-  - フォーカスの見せ方 (PC での確認で決めた): ツリーにフォーカスがあるときは、1行目 (根の名前) を帯にし、地の色を変え、選んでいる行を明るい色にする。ないときは地を暗くし、選んでいる行を控えめな色にする。テーマ `terminal` (16 色) では、フォーカスがあれば1行目と選んでいる行を反転にし、なければ選んでいる行を下線にする。スタイルは `ui.tree.focused`、`ui.tree.title.focused`、`ui.tree.selected.inactive` (§5.4)。
+  - フォーカスの見せ方 (PC での確認で決めた): ツリーにフォーカスがあるときは、1行目 (根の名前) を帯にし、地の色を変え、選んでいる行を明るい色にする。ないときは地を暗くし、選んでいる行を控えめな色にする。テーマ `terminal` (16 色) では、フォーカスがあれば1行目と選んでいる行を反転にし、なければ選んでいる行を下線にする。スタイルは `ui.tree.focused`、`ui.tree.title.focused`、`ui.tree.selected.inactive` (§5.4)。 v0.6.10 で、塗りは選んでいる行だけにし、根の名前は明るい帯にする (§5.5)。`terminal` では今までどおり、どちらも反転にする。
 - 情報と行き来:
   - OS のファイラーで示す `tree.reveal_in_os` (Ctrl+K E): Windows はエクスプローラー、macOS は Finder でその行を選んだ形で開く。Linux は既定のファイラーでフォルダを開く。既定のアプリで開く `tree.open_with_default` (Ctrl+K O。フォルダの行では OS のファイラーでそのフォルダを開く)。どちらも子プロセスの窓口 (06 §6.3) を通す。画面がない環境 (SSH の中、Linux で `DISPLAY` も `WAYLAND_DISPLAY` もない) では薄く出し、選ぶと理由を知らせる。実行ファイルとスクリプト (決まった拡張子の一覧と、Windows は PATHEXT に当たる拡張子、Linux と macOS は実行の属性があるもの) は開かずに断る。Core とシェルの両方で確かめる。
   - ファイルの情報 `tree.info` (Ctrl+K I): 浮かぶ枠に、フルパス、種類、大きさ、作った日時と変えた日時、属性 (読み取り専用、隠し、リンクとリンク先、クラウドだけにあるか)、テキストなら文字コードと改行の見立て (先頭 64KB を読む。クラウドだけにあるファイルはダウンロードさせないよう読まない)、Git の状態を出す。日時は地方時。フォルダは中の件数と合計の大きさを裏のジョブで数え (リンクはたどらない。100 万件で止める)、数えている間の枠で Esc を押すとやめる。
@@ -343,7 +343,7 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | Git LFS | `git.lfs` で、扱う形とファイルの一覧のタブ (`-` は中身が手元にない)。文脈 `lfs`: Enter 開く、L ロック、U ロックを外す、R ほかの人のロック、T 形を足す、Delete 形を外す、P 中身を取る、I このリポジトリに設定。`git.lfs_prune` はパレットだけ (ADR-0086。確定) | v0.6.7 |
 
 - 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
-- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Ctrl+K 1 今の側  Ctrl+K 2 取り込む側  Ctrl+K 3 両方  Ctrl+K 4 元  F7 次` を出す (ADR-0077、ADR-0080)。
+- 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Ctrl+K 1 今の側  Ctrl+K 2 取り込む側  Ctrl+K 3 両方  Ctrl+K 4 元  F7 次` を出す (ADR-0077、ADR-0080)。 v0.6.10 で、先頭に `? 操作`、最後に F5 と Esc を足す (§3.6)。
 - 確認の枠の選択肢が1行に入らないときは、折り返して全部を見せる。
 - 今使えない Git のコマンドは、パレットとメニューで薄く出し、選ぶとわけを知らせる。信頼していないフォルダなら信頼の確認 (§2.10) を出す (ADR-0077)。
 - 確認の枠の既定のボタンは「やめる」にする (ADR-0075)。
@@ -763,6 +763,24 @@ v0.6.9 で足すコマンドとキー (**確定**。ADR-0088):
 | パスを補う | Tab (文脈 `input`) | `input.next_field` | 欄が1つのパスの入力欄だけ |
 | 入力欄とパレットの単語ごとの移動、削除 | Ctrl+←→、Ctrl+Backspace、Ctrl+Delete、Ctrl+K の後の ←→、Backspace、Delete | `input.word_left` など、`palette.word_left` など | §2.13 |
 
+v0.6.10 で足すコマンドとキー、変えるキー (**確定**。ADR-0089。考え方は §3.6):
+
+| 操作 | キー | コマンド ID | 補足 |
+|---|---|---|---|
+| 配色を選ぶ | Ctrl+K Y | `view.set_theme` | §5.6。引数は `theme` (名前)。なければ選ぶ枠を出す |
+| この場所の操作の一覧 | Shift+F10。一覧とツリーでは ? も。一覧では Ctrl+K . も | `view.actions` | §3.6。ツリーでは `tree.context_menu` |
+| 一覧を更新 | F5 (文脈 `list`) | `list.refresh` | 求め直せない一覧では知らせる |
+| 一覧を閉じる | Esc (文脈 `list`) | `list.close` | §3.6 |
+| 一覧の中を探す | / (文脈 `list`) | `search.find` | 履歴では絞り込み (`git.log_filter`)、ツリーではファイル名で開く (`file.find`) |
+| fetch | 履歴の一覧でも F | `git.fetch` | **変更**: 履歴の F は絞り込みだった。絞り込みは / |
+| 変更を捨てる | 変更の一覧で Delete も | `git.discard` | D もそのまま |
+| stash に退避する、LFS の形を足す | それぞれの一覧で N も | `git.stash`、`git.lfs_track` | |
+| 差分を比べ直す | 差分のビューで F5 | `diff.refresh` | |
+| パレットと補完の1ページ分の移動 | PageUp、PageDown | `palette.page_up`、`palette.page_down`、`lsp.completion_page_up`、`lsp.completion_page_down` | |
+| メニューと確認の端への移動 | Home、End | `menu.first`、`menu.last`、`confirm.first`、`confirm.last` | |
+| 入力欄とパレットからメニュー、ヘルプ | F10、Ctrl+K M、Ctrl+K H | `menu.open`、`help.show` | |
+| パレットとメニューから終了 | Ctrl+Q | `app.quit` | |
+
 v0.6.0 で組み直すキー (**確定**。ADR-0078):
 
 - 既定のキーがある操作には、どの OS と端末でも届くキー (Ctrl+英字、F キー、矢印などと Shift つき、Enter、Tab、Esc、Backspace、Delete、Space、文字、Ctrl+K に続くキー) を必ず1つ付ける。上の表のほかのキーは別名として残す。
@@ -866,7 +884,7 @@ v0.6.0 で広げること (**確定**。ADR-0078):
 |---|---|
 | `key` | 2つ続けて押すキーも書ける。間を空白で区切る (`"ctrl+k g"`)。前置きにできるのは Ctrl か Alt つきのキーだけ。続けるキーを `ctrl+` つきで押しても、割り当てがなければ `ctrl+` なしの割り当てを使う |
 | `os` | その割り当てを使う OS。`"windows"`、`"linux"`、`"macos"` か、その配列。省くとどの OS でも使う。知らない名前は警告して、その割り当てを使わない |
-| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1)、`tags`、`remotes` (v0.6.2)、`rebase_todo` (v0.6.3)、`folder_compare` (v0.6.5)、`reflog`、`worktrees`、`bisect`、`lfs`、`sparse` (v0.6.7) |
+| `when` | すべての文脈を書ける: `editor`、`input`、`confirm`、`menu`、`palette`、`diff`、`tree`、`results`、`changes`、`commit`、`completion`、`hover`、`branches`、`stashes`、`commit_view`、`conflict`、`log` (v0.6.1)、`tags`、`remotes` (v0.6.2)、`rebase_todo` (v0.6.3)、`folder_compare` (v0.6.5)、`reflog`、`worktrees`、`bisect`、`lfs`、`sparse` (v0.6.7)、`list` (v0.6.10。どの一覧のタブにも共通。一覧ごとの文脈の次、`editor` の前に見る) |
 
 - 前置きのキーに割り当てた組があると、そのキーだけの割り当て (同じ文脈) より前置きが勝つ。
 - `help.keys` (Ctrl+K K) は、今効いているキーを `keymap.toml` にそのまま貼れる形 (`bind = [ { key = …, command = …, when = … }, … ]`) で新しいタブに出す。届かない端末があるキーには、行の終わりに印のコメントを付ける。端末から `evoeditor --keys` でも同じものを標準出力に書く。
@@ -883,6 +901,32 @@ key = "ctrl+t"
 command = "tab.next"
 os = ["linux", "macos"]
 ```
+
+### 3.6 操作の統一 (v0.6.10)
+
+**確定** (ADR-0089)。同じ働きには、どこでも同じキーを使う。キーを足すときは、先にこの表に合わせる。
+
+| キー | 働き | 例 |
+|---|---|---|
+| Enter | 開く、決める | 変更の差分、コミットの中身、ツリーのファイル |
+| Space | 印を付ける、外す | ステージ、取り出すフォルダ、ツリーの選択 |
+| N | 作る、足す | ブランチ、タグ、remote、作業ツリー、stash |
+| F2 | 名前を変える | ブランチ、remote、ツリー |
+| Delete | 消す、捨てる (前に確かめる) | ブランチ、stash、変更、ツリーのファイル |
+| F | fetch | Git の一覧 |
+| F5 | 更新 | どの一覧でも、ツリー、差分のビュー |
+| / | 探す、絞り込む | どの一覧でも、履歴の絞り込み、ツリー |
+| Esc | 1つ戻る | 枠を閉じる、強調を消す、一覧を閉じる |
+| ? | この場所の操作の一覧 | どの一覧でも、ツリー |
+| Ctrl+D (Ctrl+Enter も) | 書いた内容で実行する | コミット、置換、一括変換、rebase の予定 |
+
+- **一覧**とは、検索の結果、Git の一覧 (変更、ブランチ、stash、履歴、コミットの中身、タグ、remote、reflog、作業ツリー、二分探索、LFS、取り出すフォルダ)、フォルダの比較のタブ。
+- 一覧の1行目の案内は、先頭に `? 操作`、最後に F5 と Esc を足す。幅が足りないと右が切れるので、`?` を先に置く。
+- `list.close` (Esc) は、動いている検索や比較があれば止める。次に、選択と一致の強調があれば消す。どちらもなければタブを閉じる。予定の一覧 (rebase) と取り出すフォルダの一覧は、それぞれの「やめる」が先に効く。
+- `list.refresh` (F5) は、検索と比較なら同じ条件でやり直し、Git の一覧なら読み直す。コミットの中身のように変わらないものは、そのことを知らせる。
+- `view.actions` の枠には、その場所のキーの割り当てを、案内の行と同じ順 (よく使うものが先) に並べ、右にキーを出す。文字を打つと絞り込める。編集の区画では、切り取り、コピー、定義への移動、検索など、よく使う編集の操作を並べる。
+- 一覧とツリーのキーは、日本語入力がオンのままの全角の英数字と記号 (`？`、`Ｎ` など) でも効く。
+- ツリーから開いた一覧は、どれも一覧のほうにフォーカスを移す。検索の結果だけがツリーに残っていたのを直した。
 
 ## 4. 表示モデル (ViewModel)
 
@@ -1019,11 +1063,11 @@ os = ["linux", "macos"]
 | 項目 | 内容 |
 |---|---|
 | 置き場所 | 設定の場所の `themes\<名前>.toml` (06 §6.1)。設定 `display.theme` (既定 `"default"`) で選ぶ |
-| 組み込み | `default` (落ち着いた暗い配色。§5.4)、`light` (明るい配色。v0.6.9。§5.4.1)、`terminal` (端末の16色だけ。§5.1)。同じ名前のファイルがあれば、ファイルが勝つ。`inherits` のたどりは組み込みの名前で止まり、それを一番下に置く (ADR-0059) |
+| 組み込み | `default`、`midnight`、`forest`、`graphite`、`light`、`paper`、`mist`、`contrast-dark`、`contrast-light` (§5.4)、`terminal` (端末の16色だけ。§5.1)。同じ名前のファイルがあれば、ファイルが勝つ。`inherits` のたどりは組み込みの名前で止まり、それを一番下に置く (ADR-0059) |
 | 形式 | `version` (1)、`inherits` (省略できる。元にするテーマの名前)、`[styles]` の表。表のキーはスタイルの名前、値は `fg`、`bg`、`bold`、`italic`、`underline` を持つ表 |
 | 色 | 端末の16色の名前 (`black`、`red`、…、`bright_white`)、`#rrggbb`、`default` (端末の色) |
 | 名前の探し方 | 名前がなければ、最後の `.` から後ろを外した名前を探す (`syntax.keyword.control` → `syntax.keyword` → `syntax`)。どれもなければ既定の見た目 |
-| 24ビット色が使えない端末 | `#rrggbb` を、能力の宣言 (§8) で使える色のうち一番近いものに置き換える |
+| 24ビット色が使えない端末 | `#rrggbb` を、能力の宣言 (§8) で使える色のうち一番近いものに置き換える。256色では見た目の近さ (OKLab の距離) で選ぶ (v0.6.10。ADR-0089) |
 | 誤り | 知らないスタイルの名前、読めない色は警告して無視する。テーマが読めなければ警告して `default` を使う。`inherits` の循環は誤りにする |
 
 ```toml
@@ -1037,71 +1081,100 @@ inherits = "default"
 ```
 
 - 装飾のスタイルの名前: `selection`、`search.match`、`search.current`、`preedit`、`whitespace`、`control`、`control.bidi`、`diff.added`、`diff.removed`、`diff.changed`、`diff.inline.added` など、`diagnostic.<重要度>`、`diagnostic.unencodable` (保存の文字コードで表せない文字。v0.4.7。端末の色では赤の下線)、`suggestion`、`syntax.<名前>`、`Named` の名前。組み込みの `terminal` は `syntax.*` だけを持ち、ほかは §5.1 の見た目のまま。`default` は §5.4 の名前も持つ。テーマに名前があれば、その項目だけを上書きする。背景 (`bg`) のある項目は、反転をやめてその色で描く (ADR-0059)。構文の色の上に、選択と検索の一致を重ねる。
-- テーマの色の対比 (NFR-403) は、組み込みの `default` と `light` で確かめる。利用者のテーマは確かめない。
+- テーマの色の決まり (NFR-403、§5.4.2) は、`terminal` を除く組み込みのテーマすべてで確かめる。利用者のテーマは確かめない。
 - テーマは起動時に読む。v0.6.9 からは、設定を読み直すときにも読む (06 §6.5。確定)。
 
-### 5.4 既定の配色 (ADR-0059)
+### 5.4 組み込みの配色 (ADR-0059、ADR-0089)
 
-**確定** (ADR-0059。2026-12-19 にユーザーが実機で確かめた)。
+**確定** (ADR-0059): 既定のテーマ `default` は、24ビット色の落ち着いた暗い配色で、紫に寄せる。下の役目の分け方と色の値も **確定** (v0.6.10。ADR-0089)。
 
-組み込みの `default` は、24ビット色の落ち着いた暗い配色にする。彩度を抑え、全体を紫に寄せる。地の色は紫みのある暗い灰色にする (2026-12-19 ユーザーの指示)。画面の部品のスタイルの名前と、`default` の色は次のとおり (前景 / 背景)。`terminal` はこれらを持たず、§5.1 の見た目で描く。
+テーマが決めるのは、次の役目の色だけにする。スタイルの名前への割り当ては、どのテーマでも同じ。値の正本は実装 (`theme/palette.rs`) で、下の値は `default` のもの。
 
-| スタイルの名前 | 部品 | `default` の色 |
+#### 5.4.1 役目と割り当て
+
+| 役目 | `default` | 使う所 (スタイルの名前) |
 |---|---|---|
-| `ui.text` | 画面全体の地と本文。端末の既定の色 (`default`) はこの色に置き換える | `#cdc8d6` / `#221f2b` |
-| `ui.gutter` | 行番号 | `#756f84` |
-| `ui.gutter.blame` | blame の欄 (v0.6.1。ADR-0079。確定) | `#958fa3` |
-| `ui.nontext` | 文書の後ろの `~` | `#403a4d` |
-| `ui.separator` | 区画と左右の差分の区切りの線 | `#3d3749` |
-| `ui.tabbar`、`ui.tab.active` | タブの行と、前に出ているタブ | `#958fa3` / `#2a2633`、`#e2dee9` / `#221f2b` |
-| `ui.statusbar` | 状態表示 | `#d8d2e2` / `#3a3150` |
-| `ui.menubar`、`ui.menubar.open` | メニューの行と、開いているメニュー | `#cdc8d6` / `#2d2838`、`#f0edf5` / `#4a3d66` |
-| `ui.menu`、`ui.menu.selected` | メニューの項目と、選んでいる項目 | `#cdc8d6` / `#2d2838`、`#f0edf5` / `#4a3d66` |
-| `ui.palette`、`ui.palette.selected` | コマンドパレットと、選んでいる項目 | `ui.menu` と同じ |
-| `ui.tree`、`ui.tree.title`、`ui.tree.selected`、`ui.tree.dim` | ツリーの地、根の名前、選んでいる行、薄い行 | `#bdb7c9` / `#1d1a25`、`#b7a6d6`、`#f0edf5` / `#54467a`、`#756f84` |
-| `ui.tree.focused`、`ui.tree.title.focused`、`ui.tree.selected.inactive` (v0.6.5) | フォーカスのあるツリーの地と根の名前の帯、フォーカスのないときの選んでいる行 | 地 `#2a2440`、`#f0edf5` / `#6a579e`、`#cdc8d6` / `#2d2838` |
-| `ui.hint`、`ui.key` | 補助の文字 (候補、案内) と、キーの名前 | `#958fa3`、`#a99bd0` |
-| `ui.field` | 入力の欄 | `#2a2633` (背景) |
-| `ui.choice.selected` | 確認の選んでいる選択肢 | `ui.menu.selected` と同じ |
-| `ui.notice.error`、`ui.notice.warning` | 知らせと確認の見出し | `#de8686`、`#d6b56e` |
-| `ui.scrollbar`、`ui.scrollbar.thumb` | 縦のスクロールバーの溝とつまみ (§4.7) | `#2a2633` (背景)、`#4a3d66` (背景) |
-| `ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code` | 補完の一覧とホバー (§2.9)、選んでいる候補、候補の補足、ホバーのコードの囲みの行 (v0.5) | `ui.menu` と同じ、`#9a93a8` / `#2d2838`、`#b7a6d6` / `#2d2838` |
-| `ui.cursor.secondary` | 主でないカーソルのある文字 (v0.5。04 §2.2)。`terminal` では反転 | `#221f2b` (前景)、`#a99bd0` (背景) |
+| 地 | `#231f2c` | フォーカスのある編集の区画 (`ui.text`) とツリー (`ui.tree.focused`)、前に出ているタブ、打っている欄 (`ui.field.active`) |
+| 奥の面 | `#130f1a` | フォーカスのない編集の区画 (`ui.text.inactive`) とツリー (`ui.tree`) |
+| 手前の面 | `#2c2735` | タブの帯、メニュー、パレット、補完とホバー、入力欄と知らせの面 (`ui.panel`)、スクロールバーの溝 |
+| さらに手前の面 | `#363141` | 状態表示、打っていない欄 (`ui.field`)、フォーカスのない所の選んでいる行 (`*.inactive`)、フォーカスのあるツリーの根の名前 |
+| カーソルのある行、選択 | `#292532`、`#423855` | `current_line`、`selection` と `bracket.match` |
+| 本文 | `#d5d2dc` | `ui.text`、`syntax.property` |
+| 補助の文字 | `#a39fad` | 案内 (`ui.hint`)、前に出ていないタブ、blame |
+| 目立たせない文字 | `#7d7987`、`#494553` | 行番号、`suggestion`、今使えない項目 (`ui.disabled`)。空白の記号、`~`、仕切り |
+| アクセント | `#c1a9ed` | キーの名前 (`ui.key`)、根の名前、カーソルのある行番号、Markdown の見出し |
+| フォーカスの塗り | `#8064af` (上の文字は `#fdfdfe`、太字) | §5.5 の所だけ |
+| 構文 | `#c9abec`、`#99bbf8`、`#94cb95`、`#e5ae78`、`#68cecd` | キーワードとタグ、関数、文字列、数と定数、型と属性とラベル |
+| コメント | `#948f9e`、斜体 | `syntax.comment` |
+| 誤りと削除、追加、警告と変更 | `#e88384`、`#8bd0a3`、`#e9ca80` | `diagnostic.*`、`diff.*`、`tree.git.*`、`ui.notice.*` |
+| それぞれの淡い地と、青の淡い地 | `#53282a`、`#24463b`、`#443922`、`#263a4e` | 行の中の差分、保存できない文字、競合の塊、置換の範囲 |
+| 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
+| スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-装飾と構文の色も、`default` では次のようにする。書いていない名前は、上の階層か §5.1 の見た目になる。
+画面の部品のスタイルの名前は次のとおり (v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
-| スタイルの名前 | `default` の色 |
+`terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
+
+#### 5.4.2 配色の決まり
+
+**確定** (ADR-0089)。`terminal` を除く組み込みのテーマは、次を満たす。どれも試験で確かめる。
+
+| 決まり | 値 |
 |---|---|
-| `selection` | 背景 `#3a3350` (反転しない) |
-| `search.match`、`search.current` | `#e6dcc0` / `#574a33`、`#221f2b` / `#c9a46a` |
-| `whitespace`、`control`、`control.bidi` | `#4d4759`、`#8fbcc0`、`#ffffff` / `#a04848` |
-| `diagnostic.unencodable` | `#f2d6d6` / `#6a2f3a`、下線 (v0.4.7) |
-| `diagnostic.error`、`diagnostic.warning`、`diagnostic.info` | `#de8686`、`#d6b56e`、文字の色のまま。どれも下線 (v0.5) |
-| `diagnostic.gutter.error`、`diagnostic.gutter.warning`、`diagnostic.gutter.info` | 行番号の左の印。`#de8686` 太字、`#d6b56e` 太字、`#9a93a8` (v0.5) |
-| `diff.added`、`diff.removed`、`diff.changed` (と `diff.gutter.*`、`tree.git.*`) | `#a3bf8a`、`#de8686`、`#d6b56e` |
-| `diff.inline.added`、`diff.inline.removed`、`diff.inline.changed` | `#dbe8cf` / `#36472f`、`#f2d6d6` / `#55323a`、`#ece3c8` / `#4d4532` |
-| `syntax.keyword` | `#c39ad6` |
-| `syntax.string`、`syntax.character` | `#a3bf8a` |
-| `syntax.string.escape` | `#c9a46a` |
-| `syntax.number`、`syntax.constant` | `#d6a07a` |
-| `syntax.comment` | `#908aa0`、斜体 |
-| `syntax.function` | `#8fa3d9` |
-| `syntax.type` | `#d0b880` |
-| `syntax.property` | `#b8b0dc` |
-| `syntax.attribute`、`syntax.label` | `#d29bc0` |
-| `syntax.tag` | `#d6919a` |
-| `syntax.markup.heading` | `#a99bd0`、太字 |
-| `syntax.markup.link` | `#8fbcc0`、下線 |
-| `suggestion` | `#756f84` |
-| `current_line`、`ui.gutter.current` (v0.6.9。確定) | 背景 `#282433`、`#b7a6d6` |
-| `bracket.match` (v0.6.9。確定) | `#f2eefa`、背景 `#574a72`、太字。`terminal` では太字と下線 |
-| `search.scope` (v0.6.9。確定) | 背景 `#1c2737`。`terminal` では色を付けない |
+| 本文と構文の対比 (地、フォーカスのない面、選択、淡い地の上でも) | 4.5 以上。高コントラストは 7 以上 |
+| 行番号と補助の表示の対比 | 3 以上。高コントラストは 4.5 以上。空白の記号、`~`、仕切りは除く |
+| フォーカスの塗りと周りの面の対比 | 3 以上。塗りの上の文字は 4.5 以上 |
+| フォーカスのある面とない面 | 見た目の明るさの差 (OKLab の L) が 0.055 以上。256色でも別の色になる |
+| 目の疲れとにじみ | 地と文字の彩度に上限を置く。地に真っ黒と真っ白を使わない (`contrast-light` の白だけは除く)。補色を隣り合わせの広い面に使わない |
+| 色の数 | 構文は5色まで (ほかにコメントの灰色)。フォーカスの塗りは1色 |
+| 色覚 | 1型と2型の色覚の見え方に直しても、追加、削除、変更の色が互いに離れている |
+| 色だけに頼らない | 差分は `+`、`-`、`~`、診断は下線と印、選択は太字か下線でも分かる |
+| 256色 | 置き換えた後も、本文の対比 7 以上、フォーカスの塗りと地の対比 3 以上、塗りの上の文字は 3.5 以上。面の色が別の色みにならない |
 
-- 色の対比 (NFR-403): `ui.text` の地に対して、本文と構文の色は 4.5 以上、行番号と補助の文字は 3 以上にする。空白の記号と `~` は除く。試験で確かめる。
+### 5.5 フォーカスの見せ方 (v0.6.10)
 
-#### 5.4.1 明るい配色 `light` (v0.6.9)
+**確定** (ADR-0089)。フォーカスの塗りは、いまキーが届く所だけに付ける。塗りを探せば、次に押すキーがどこに効くかが分かるようにする。
 
-**確定** (ADR-0088)。`display.theme = "light"` で選ぶ。名前の一覧は `default` と同じで、色だけを変える。地は紫みのある白 `#faf8fc`、文字は `#2f2a3a`。色の対比は §5.4 と同じ条件で確かめる。端末の明暗を調べて自動で切り替えることはしない (答えない端末で起動が遅くなるため)。16色の端末では、`default` と同じく `terminal` を使う。色の値は実装 (theme.rs) を正本にする。
+| フォーカスのある所 | 塗りが付くもの |
+|---|---|
+| 編集の区画 | 前に出ているタブの名前 (`ui.tab.focused`)。分割しているときは、フォーカスのある区画だけ |
+| 一覧のタブ | タブの名前と、選んでいる行 (`list.current`。行番号の欄も含む行の全体) |
+| ツリー | 選んでいる行 (`ui.tree.selected`)。根の名前は明るい帯にする |
+| 入力欄 | 打っている欄の見出し (`ui.field.label`)。欄の地は一段深くして下線を引く |
+| メニュー、パレット、補完、確認 | 選んでいる項目 (`*.selected`、`ui.choice.selected`) |
+| ヘルプ | 題名の行 (`ui.title`) |
+
+- **面の色** (**確定**。2026-12-22 にユーザーが決めた): ツリーと編集の区画は、フォーカスのある側を「地」、ない側を「奥の面」の色にする。分割しているときの区画どうしも同じ。前はツリーの側だけが変わり、タブが1つのときは編集の側に手がかりがなかった。
+  - 暗い配色ではフォーカスのある側が明るく、明るい配色では白に近い。`contrast-dark` だけは、地がほぼ黒なので、フォーカスのない側を灰色に上げる。
+  - 面の色は、メニュー、パレット、入力欄が重なっても変えない。閉じたときに戻る側を示し続けるため。配色を選ぶ枠を出している間も、本文の地がそのまま見える。
+  - `ui.text` の背景だけを変えた利用者のテーマでは、`ui.text.inactive` を書かない限り、編集の区画の面は変えない。
+- フォーカスのない所の選んでいる行は、薄い面と下線 (`*.inactive`) で残す。戻ったときの位置が分かるようにするため。
+- メニュー、パレット、入力欄、確認、ヘルプが重なっている間は、下の区画とツリーの塗りを外す。
+- `terminal` では面の色は変わらない。塗りの代わりに反転、フォーカスのない所は下線で見せる。
+
+### 5.6 テーマの切り替え (v0.6.10)
+
+**確定** (ADR-0089)。
+
+| 名前 | 見た目 |
+|---|---|
+| `default` | 暗い・紫 |
+| `midnight` | 暗い・青 |
+| `forest` | 暗い・緑 |
+| `graphite` | 暗い・灰 (色みを抑える) |
+| `light` | 明るい・灰 |
+| `paper` | 明るい・紙の色 (青みを抑える) |
+| `mist` | 明るい・青 |
+| `contrast-dark`、`contrast-light` | 高コントラスト |
+| `terminal` | 端末の16色 |
+
+- `view.set_theme` (Ctrl+K Y、メニューの「表示」の最初、パレット) で、組み込みと `themes\` のテーマを並べる。今のテーマから始まり、「使用中」と出す。名前でも説明でも絞り込める。
+- 選んでいる間は、画面全体をそのテーマで見せる。Enter で決め、Esc で元に戻す。枠がどう閉じても、決めなければ元に戻る。
+- 決めたら、ユーザーの設定の `display.theme` の行だけを書き換える。なければ `[display]` の下に足す。ファイルがなければ雛形から作る。コメント、ほかの行、改行の種類、BOM は変えない。
+- 書いた後の内容を先に読み直し、変わるのが `display.theme` だけのときに置き換える。そうならない書き方 (`display = { … }` など)、読めない設定、書き込めない場所のときは、設定に手を付けずに知らせる。選んだテーマは、その起動の間だけ効く。
+- 開いているフォルダの設定が別のテーマを決めているときは、次に開くとそちらになることを知らせる。
+- 16色の端末では、どのテーマも `terminal` で出る。枠を開いたときに、そのことを知らせる。
+- 端末の明暗を調べて自動で切り替えることはしない (答えない端末で起動が遅くなるため。ADR-0088)。
 
 ## 6. 効果 (Effect)
 

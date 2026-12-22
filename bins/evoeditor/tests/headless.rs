@@ -2135,8 +2135,8 @@ fn git_history_compare_blame_and_lines() {
     assert!(all.contains("履歴 (2)"), "{all}");
     assert!(all.contains("(HEAD -> main) second"), "{all}");
     assert!(all.contains(&format!("* {first}")), "{all}");
-    // 絞り込み (F): メッセージの語
-    h.key(Key::Char('f'), KeyMods::default());
+    // 絞り込み (/。どの一覧でも探す・絞り込むのキー。ADR-0089): メッセージの語
+    h.key(Key::Char('/'), KeyMods::default());
     h.typ("FIRST");
     h.key(Key::Enter, KeyMods::default());
     h.pump();
@@ -2539,7 +2539,11 @@ fn git_cherry_pick_revert_reset_and_rebase() {
     // revert: 履歴の一番上の行で V
     h.command("git.log", Value::Null);
     h.pump();
-    assert!(h.all().contains("取り込む"), "{}", h.all());
+    // 案内の行に入りきらない操作も、? の一覧にある (ADR-0089)
+    h.key(Key::Char('?'), KeyMods::default());
+    h.typ("cherry");
+    assert!(h.all().contains("cherry-pick"), "{}", h.all());
+    h.key(Key::Esc, KeyMods::default());
     // 使わない文字や、日本語入力のままの文字は、そのわけを知らせる (v0.6.4)
     h.key(Key::Char('い'), KeyMods::default());
     assert!(
@@ -3140,7 +3144,7 @@ fn file_tree_hint_and_context_menu() {
     h.pump();
     let all = h.all();
     // 区画の一番下にキーの案内
-    assert!(all.contains("Ctrl+K . メニュー"), "{all}");
+    assert!(all.contains("? メニュー"), "{all}");
     assert!(all.contains(".env"), "{all}");
     // フォーカスがあれば見出しと選んでいる行を反転、なければ選んでいる行は下線 (16 色)
     let look = |h: &Harness| {
@@ -4005,4 +4009,195 @@ fn ctrl_b_opens_the_current_directory_without_asking() {
     h.command("tree.toggle", evo_app::ui::Value::Null);
     h.command("tree.toggle", evo_app::ui::Value::Null);
     assert!(!h.all().contains("Ctrl+K . メニュー"), "{}", h.all());
+}
+
+/// 配色を選ぶ枠: 選んでいる間だけ見せ、Esc で戻し、Enter で決めて設定に書く (05 §5.6、ADR-0089)。
+#[test]
+fn theme_pick_previews_and_saves() {
+    use evo_app::ui::Value;
+    use std::sync::Mutex;
+    let none = KeyMods::default();
+    let mut h = Harness::new(Lang::Ja, 90, 24);
+    let conf = Dirs::at("C:\\app\\evoeditor-config", "C:\\local").config;
+    let file = conf.join(evo_app::config::CONFIG_FILE);
+    h.fs.put(
+        &file,
+        "[display]\r\n# 昼\r\nline_numbers = true\r\n".as_bytes(),
+    );
+    h.fs.mkdir(conf.join("themes"));
+    h.fs.put(conf.join("themes").join("mine.toml"), b"version = 1\n");
+    h.command("settings.reload", Value::Null);
+    let shown = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s2 = shown.clone();
+    h.app.set_theme_hook(Box::new(move |n| {
+        s2.lock().unwrap().push(n.to_owned());
+        Vec::new()
+    }));
+    let take = || std::mem::take(&mut *shown.lock().unwrap());
+
+    // Ctrl+K Y。今の配色の行から始まり、動かすと見せる
+    let ctrl = KeyMods { ctrl: true, ..none };
+    h.key(Key::Char('k'), ctrl);
+    h.key(Key::Char('y'), none);
+    let all = h.all();
+    assert!(all.contains("default  暗い・紫 (既定)"), "{all}");
+    assert!(all.contains("mine  themes フォルダのテーマ"), "{all}");
+    assert!(all.contains("使用中"), "{all}");
+    assert!(take().is_empty());
+    h.key(Key::Down, none);
+    assert_eq!(take(), ["midnight"]);
+    h.key(Key::Esc, none);
+    assert_eq!(take(), ["default"]);
+    let kept = "[display]\r\n# 昼\r\nline_numbers = true\r\n";
+    assert_eq!(h.fs.get_string(&file).unwrap(), kept);
+
+    // 説明の言葉でも絞れる。Enter で決める
+    h.key(Key::Char('k'), ctrl);
+    h.key(Key::Char('y'), none);
+    h.typ("紙");
+    assert_eq!(take(), ["paper"]);
+    h.key(Key::Enter, none);
+    assert!(take().is_empty());
+    assert!(h.all().contains("配色を「paper」にしました"), "{}", h.all());
+    assert_eq!(
+        h.fs.get_string(&file).unwrap(),
+        "[display]\r\ntheme = \"paper\"\r\n# 昼\r\nline_numbers = true\r\n"
+    );
+
+    // 名前を渡せば枠を出さない。知らない名前では変えない
+    h.command(
+        "view.set_theme",
+        Value::object([("theme", Value::from("mine"))]),
+    );
+    assert_eq!(take(), ["mine"]);
+    h.command(
+        "view.set_theme",
+        Value::object([("theme", Value::from("x"))]),
+    );
+    assert!(take().is_empty());
+    assert!(
+        h.all().contains("テーマ「x」が見つかりません"),
+        "{}",
+        h.all()
+    );
+
+    // 書けなくても、この起動の間は選んだ配色で動き、そのことを知らせる
+    h.fs.put(&file, b"[display\n");
+    h.command(
+        "view.set_theme",
+        Value::object([("theme", Value::from("mist"))]),
+    );
+    assert_eq!(take(), ["mist"]);
+    assert!(h.all().contains("設定に書けませんでした"), "{}", h.all());
+    assert_eq!(h.fs.get_string(&file).unwrap(), "[display\n");
+}
+
+/// どの一覧でも同じキー: ? 操作の一覧、F5 更新、Esc 閉じる (05 §3.6、ADR-0089)。
+#[test]
+fn list_keys_are_common() {
+    use evo_app::ui::Value;
+    let none = KeyMods::default();
+    let mut h = Harness::new(Lang::Ja, 90, 24);
+    h.fs.mkdir(wp("C:\\work\\p"));
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"needle\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.pump();
+    h.command(
+        "search.in_project",
+        Value::object([("query", Value::from("needle"))]),
+    );
+    h.pump();
+    assert!(h.all().contains("a.txt (1)"), "{}", h.all());
+    // F5: 同じ条件で探し直す
+    h.fs.put(wp("C:\\work\\p\\b.txt"), b"needle\n");
+    h.key(Key::F(5), none);
+    h.pump();
+    assert!(h.all().contains("b.txt (1)"), "{}", h.all());
+    // ? (日本語入力のままの全角でも): 操作の一覧。Esc は枠だけを閉じる
+    for c in ['?', '？'] {
+        h.key(Key::Char(c), none);
+        let all = h.all();
+        assert!(all.contains("一覧を更新"), "{all}");
+        assert!(all.contains("一覧を閉じる"), "{all}");
+        h.key(Key::Esc, none);
+        assert!(!h.all().contains("一覧を閉じる"), "{}", h.all());
+        assert!(h.all().contains("b.txt (1)"), "{}", h.all());
+    }
+    // Esc: 強調や選択があれば先に消し、なければタブを閉じる
+    for _ in 0..2 {
+        h.key(Key::Esc, none);
+    }
+    assert!(!h.all().contains("b.txt (1)"), "{}", h.all());
+}
+
+/// フォーカスの塗りは、いまキーが届く所だけにある (05 §5.5、ADR-0089)。
+#[test]
+fn focus_fill_is_in_one_place() {
+    use evo_app::ui::Value;
+    let none = KeyMods::default();
+    let mut h = Harness::new(Lang::Ja, 90, 24);
+    h.fe.set_theme(
+        Arc::new(evo_tui::theme::Theme::builtin()),
+        evo_app::ui::ColorDepth::TrueColor,
+    );
+    h.fs.mkdir(wp("C:\\work\\p"));
+    h.fs.put(wp("C:\\work\\p\\a.txt"), b"needle\n");
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(wp("C:\\work\\p").as_str()))]),
+    );
+    h.pump();
+    let focus = evo_tui::theme::Theme::builtin()
+        .lookup("list.current")
+        .and_then(|s| s.bg)
+        .unwrap();
+    // 塗りのある行の番号と、その左端の桁
+    let filled = |h: &Harness| -> Vec<(u16, u16)> {
+        let s = h.fe.screen().unwrap();
+        (0..s.height)
+            .filter_map(|y| {
+                (0..s.width)
+                    .find(|x| s.cell(*x, y).unwrap().style.bg == focus)
+                    .map(|x| (y, x))
+            })
+            .collect()
+    };
+    // ツリー: 選んでいる行だけ
+    assert_eq!(filled(&h), [(1, 0)], "{}", h.all());
+    // 面: フォーカスのある側だけが手前の面になる (05 §5.5)
+    let theme = evo_tui::theme::Theme::builtin();
+    let bg = |n: &str| theme.lookup(n).and_then(|s| s.bg).unwrap();
+    let (front, back) = (bg("ui.text"), bg("ui.text.inactive"));
+    // ツリーと編集の区画の、何もない行の地 (地の色を決めていないセルは `ui.text` で出る)
+    let surfaces = |h: &Harness| {
+        let s = h.fe.screen().unwrap();
+        [5, 60].map(|x| match s.cell(x, 10).unwrap().style.bg {
+            evo_tui::screen::Color::Default => front,
+            c => c,
+        })
+    };
+    assert_eq!(surfaces(&h), [front, back]);
+    h.key(Key::F(6), none);
+    assert_eq!(surfaces(&h), [back, front]);
+    // 重なった部品では、面は変わらない (検索の欄は、見ている行を隠さない)
+    h.command("search.find", Value::Null);
+    assert_eq!(surfaces(&h), [back, front]);
+    h.key(Key::Esc, none);
+    h.key(Key::F(6), none);
+    assert_eq!(surfaces(&h), [front, back]);
+    // 一覧: タブの名前と選んでいる行。ツリーは塗らない
+    h.command(
+        "search.in_project",
+        Value::object([("query", Value::from("needle"))]),
+    );
+    h.pump();
+    let list = filled(&h);
+    assert_eq!(list.len(), 2, "{list:?}\n{}", h.all());
+    assert!(list.iter().all(|(_, x)| *x >= 30), "{list:?}\n{}", h.all());
+    // 枠を重ねると、枠の選んでいる行だけ
+    h.key(Key::Char('?'), none);
+    assert_eq!(filled(&h).len(), 1, "{}", h.all());
 }

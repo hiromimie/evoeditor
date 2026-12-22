@@ -114,24 +114,47 @@ fn nearest16(r: u8, g: u8, b: u8) -> u8 {
         .unwrap_or(7)
 }
 
-/// 256色の 6x6x6 の立方体と灰色の帯から一番近いもの。
-fn nearest256(r: u8, g: u8, b: u8) -> u8 {
+/// 256色の番号 (16 から) の色。6x6x6 の立方体と、灰色の帯。
+pub(crate) fn ansi256(i: u8) -> (u8, u8, u8) {
     const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-    let near = |v: u8| -> u8 {
-        (0..6u8)
-            .min_by_key(|&i| (STEPS[i as usize] as i32 - v as i32).unsigned_abs())
-            .unwrap_or(0)
-    };
-    let (ri, gi, bi) = (near(r), near(g), near(b));
-    let cube = (STEPS[ri as usize], STEPS[gi as usize], STEPS[bi as usize]);
-    let avg = ((r as u32 + g as u32 + b as u32) / 3) as u8;
-    let gi_ = (avg.saturating_sub(8) / 10).min(23);
-    let gray = 8 + gi_ * 10;
-    if dist((gray, gray, gray), (r, g, b)) < dist(cube, (r, g, b)) {
-        232 + gi_
-    } else {
-        16 + 36 * ri + 6 * gi + bi
+    if i >= 232 {
+        let v = 8 + (i - 232) * 10;
+        return (v, v, v);
     }
+    let n = usize::from(i - 16);
+    (STEPS[n / 36], STEPS[n / 6 % 6], STEPS[n % 6])
+}
+
+/// 見た目の近さで比べるための色 (OKLab)。RGB の近さでは、淡い地の色が別の色みに化ける。
+fn oklab((r, g, b): (u8, u8, u8)) -> [f32; 3] {
+    let [r, g, b] = [r, g, b].map(|v| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let l = (0.412_221_5 * r + 0.536_332_5 * g + 0.051_446 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_397 * b).cbrt();
+    let s = (0.088_302_5 * r + 0.281_718_8 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_3 * l + 0.793_617_8 * m - 0.004_072 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904 * l + 0.782_771_8 * m - 0.808_675_8 * s,
+    ]
+}
+
+/// 256色のうち、見た目が一番近いもの (最初の16色は端末ごとに違うので使わない)。
+pub(crate) fn nearest256(r: u8, g: u8, b: u8) -> u8 {
+    static LAB: std::sync::LazyLock<Vec<[f32; 3]>> =
+        std::sync::LazyLock::new(|| (16..=255).map(|i| oklab(ansi256(i))).collect());
+    let c = oklab((r, g, b));
+    let far = |x: &[f32; 3]| (0..3).map(|k| (x[k] - c[k]).powi(2)).sum::<f32>();
+    (16..=255u8)
+        .zip(LAB.iter())
+        .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+        .map_or(255, |(i, _)| i)
 }
 
 /// セルの見た目。
@@ -409,6 +432,18 @@ impl Screen {
             x += w;
         }
         x
+    }
+
+    /// 地の色を決めていないセルの地を、まとめて塗る (フォーカスのない区画。05 §5.5)。
+    pub fn tint(&mut self, y: u16, x0: u16, x1: u16, bg: Color) {
+        let row = y as usize * self.width as usize;
+        for x in x0..x1.min(self.width) {
+            if let Some(c) = self.cells.get_mut(row + x as usize)
+                && c.style.bg == Color::Default
+            {
+                c.style.bg = bg;
+            }
+        }
     }
 
     /// 端末の既定の色を、テーマの地の色 (`ui.text`) に置き換える (ADR-0059)。

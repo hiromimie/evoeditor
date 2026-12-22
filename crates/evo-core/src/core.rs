@@ -242,6 +242,10 @@ pub struct Core {
     pub(crate) clipboard_diff: bool,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
     pub(crate) config_dir: Option<PathBuf>,
+    /// 利用者のテーマの名前 (v0.6.10。05 §5.6)
+    pub(crate) user_themes: Vec<String>,
+    /// 画面に出しているテーマの名前 (選んでいる途中の試し見も)
+    pub(crate) shown_theme: String,
     /// 起動したときのカレントディレクトリ (`tree.toggle`、05 §2.7)。
     pub(crate) working_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
@@ -324,6 +328,8 @@ impl Core {
             save_all: None,
             clipboard_diff: false,
             config_dir: None,
+            user_themes: Vec::new(),
+            shown_theme: settings.theme.clone(),
             working_dir: None,
             labels: Default::default(),
             notice: None,
@@ -612,6 +618,7 @@ impl Core {
             CoreEvent::Service(e) => self.handle_service(e, env),
         }
         self.after_handle();
+        self.sync_theme();
         if self.redraw {
             self.out.push(CoreEffect::Ui(Effect::Redraw(Vec::new())));
         }
@@ -829,6 +836,10 @@ impl Core {
                 out.extend(self.git_todo_context());
                 out.extend(self.git_sparse_context());
                 out.extend(self.folder_compare_context());
+                // どの一覧にも共通のキー (05 §3.6)
+                if self.in_list() {
+                    out.push(Context::List);
+                }
                 out.push(Context::Editor);
             }
             Context::Tree => {
@@ -882,11 +893,12 @@ impl Core {
                         k.mods.shift = false;
                     }
                 }
-                if list.is_some()
+                if ctx == Context::Editor
+                    && self.in_list()
                     && let evo_ui::KeyCode::Char(c) = k.code
-                    && ('\u{ff21}'..='\u{ff5a}').contains(&c)
+                    && ('\u{ff01}'..='\u{ff5e}').contains(&c)
                 {
-                    // 全角の英字 (日本語入力の全角英数) も半角と同じにする
+                    // 全角の英数字と記号 (日本語入力の全角英数) も半角と同じにする
                     if let Some(h) = char::from_u32(c as u32 - 0xfee0) {
                         k.code = evo_ui::KeyCode::Char(h);
                     }
@@ -1080,6 +1092,7 @@ impl Core {
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
             Context::Editor
+            | Context::List
             | Context::Diff
             | Context::Results
             | Context::Changes
@@ -1358,7 +1371,7 @@ impl Core {
     }
 
     /// 文字のキーで操作する Git の一覧の文脈 (変更の一覧、一覧のタブ、rebase の予定)。
-    fn list_context(&self) -> Option<Context> {
+    pub(crate) fn list_context(&self) -> Option<Context> {
         self.git_context()
             .filter(|c| *c == Context::Changes)
             .or(self.git_list_context())

@@ -249,7 +249,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
   - When the same name exists (paste, move): shows the first name and the number of clashing items, and asks once "keep with a new name (adds (2))", "overwrite (the old version goes to the recycle bin)", "skip", or "cancel". The chosen handling applies to all clashing items. Folders are not merged; the same question is asked. If the old version cannot be sent to the recycle bin, nothing is overwritten and this is reported.
   - Undo `tree.undo` (Ctrl+Z, only while the tree has focus): undoes one of the last rename, move, or new done in the tree. Up to the last 10 in a run. If something already exists at the place to restore, the item was changed outside, or a new file is not empty, it does not undo and says so. Delete and copy are not undone (restore deletions from the OS recycle bin).
   - Mouse: click to select, double-click to open, wheel to scroll, right-click for the context menu, clicking the marker at the head of a folder row to expand and collapse. Moving by drag is not added. Even where the terminal uses right-click for paste, the context menu can be opened with keys.
-  - Showing focus (decided after trying it on a PC): when the tree has focus, the first line (root name) becomes a band, the background changes, and the selected row is bright. Without focus, the background is darker and the selected row is subdued. In the `terminal` theme (16 colors), the first line and the selected row are reversed with focus, and the selected row is underlined without focus. Styles: `ui.tree.focused`, `ui.tree.title.focused`, `ui.tree.selected.inactive` (§5.4).
+  - Showing focus (decided after trying it on a PC): when the tree has focus, the first line (root name) becomes a band, the background changes, and the selected row is bright. Without focus, the background is darker and the selected row is subdued. In the `terminal` theme (16 colors), the first line and the selected row are reversed with focus, and the selected row is underlined without focus. Styles: `ui.tree.focused`, `ui.tree.title.focused`, `ui.tree.selected.inactive` (§5.4). In v0.6.10, the fill is only on the selected row, and the root name becomes a light band (§5.5). In `terminal`, both are reversed as before.
 - Information and navigation:
   - Show in the OS file manager `tree.reveal_in_os` (Ctrl+K E): Explorer on Windows and Finder on macOS, with the row selected. On Linux, the default file manager opens the folder. Open with the default app `tree.open_with_default` (Ctrl+K O; on a folder row, the folder opens in the OS file manager). Both go through the child process gateway (06 §6.3). Where there is no display (inside SSH, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`) they are dimmed and choosing them explains why. Executables and scripts (a fixed list of extensions, plus extensions in PATHEXT on Windows and files with the execute attribute on Linux and macOS) are refused, not opened. Both the Core and the shell check this.
   - File information `tree.info` (Ctrl+K I): a floating box shows the full path, kind, size, creation and modification times, attributes (read-only, hidden, link and target, cloud only), for text the guessed encoding and line endings (reads the first 64KB; cloud-only files are not read, to avoid downloading them), and the Git status. Times are local. For folders, the item count and total size are counted by a background job (links are not followed; it stops at 1,000,000 items). Pressing Esc in the box shown while counting stops it.
@@ -345,7 +345,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Git LFS | `git.lfs` opens a tab listing tracked patterns and files (`-` means the contents are not local). Context `lfs`: Enter opens, L locks, U unlocks, R other people's locks, T adds a pattern, Delete removes a pattern, P fetches contents, I sets up this repository. `git.lfs_prune` is in the palette only (ADR-0086. Confirmed) | v0.6.7 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
-- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080).
+- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080). In v0.6.10, `? Actions` is added at the start and F5 and Esc at the end (§3.6).
 - When the choices of a confirmation box do not fit on one line, they wrap so that all are visible.
 - Git commands that cannot be used now are shown dim in the palette and menus, and choosing one reports why. In an untrusted folder, the trust confirmation (§2.10) is shown (ADR-0077).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
@@ -765,6 +765,24 @@ Commands and keys added in v0.6.9 (**Confirmed**. ADR-0088):
 | Complete a path | Tab (context `input`) | `input.next_field` | Only in input boxes with a single path field |
 | Move and delete by word in input fields and the palette | Ctrl+←→, Ctrl+Backspace, Ctrl+Delete, and ←→, Backspace, Delete after Ctrl+K | `input.word_left` and so on, `palette.word_left` and so on | §2.13 |
 
+Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. The idea is in §3.6):
+
+| Operation | Key | Command ID | Notes |
+|---|---|---|---|
+| Choose a color scheme | Ctrl+K Y | `view.set_theme` | §5.6. The argument is `theme` (a name). Without it, a box for choosing is shown |
+| List of operations for this place | Shift+F10. Also ? in lists and the tree. Also Ctrl+K . in lists | `view.actions` | §3.6. In the tree it is `tree.context_menu` |
+| Refresh the list | F5 (context `list`) | `list.refresh` | A list that cannot be obtained again reports this |
+| Close the list | Esc (context `list`) | `list.close` | §3.6 |
+| Search within the list | / (context `list`) | `search.find` | In history, filtering (`git.log_filter`); in the tree, open by file name (`file.find`) |
+| fetch | F in the history list too | `git.fetch` | **Changed**: F in history was filtering. Filtering is / |
+| Discard changes | Delete in the change list too | `git.discard` | D stays as it is |
+| Stash, add an LFS pattern | N in each list too | `git.stash`, `git.lfs_track` | |
+| Compare the diff again | F5 in the diff view | `diff.refresh` | |
+| Move one page in the palette and completion | PageUp, PageDown | `palette.page_up`, `palette.page_down`, `lsp.completion_page_up`, `lsp.completion_page_down` | |
+| Move to the ends in menus and confirmations | Home, End | `menu.first`, `menu.last`, `confirm.first`, `confirm.last` | |
+| Menu and help from input fields and the palette | F10, Ctrl+K M, Ctrl+K H | `menu.open`, `help.show` | |
+| Quit from the palette and menus | Ctrl+Q | `app.quit` | |
+
 Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 
 - Every operation that has a default key gets at least one key that arrives on every OS and terminal (Ctrl+letter, F keys, arrows and the like with or without Shift, Enter, Tab, Esc, Backspace, Delete, Space, letters, keys after Ctrl+K). The other keys in the tables above stay as aliases.
@@ -868,7 +886,7 @@ Widened in v0.6.0 (**Confirmed**. ADR-0078):
 |---|---|
 | `key` | Two keys pressed in sequence can be written, separated by a space (`"ctrl+k g"`). Only a key with Ctrl or Alt can be a prefix. If the second key is pressed with `ctrl+` and has no binding, the binding without `ctrl+` is used |
 | `os` | The OSes the binding is used on: `"windows"`, `"linux"`, `"macos"`, or an array of them. When omitted, every OS. An unknown name is warned about, and the binding is not used |
-| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`, `log` (v0.6.1), `tags`, `remotes` (v0.6.2), `rebase_todo` (v0.6.3), `folder_compare` (v0.6.5), `reflog`, `worktrees`, `bisect`, `lfs`, `sparse` (v0.6.7) |
+| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`, `log` (v0.6.1), `tags`, `remotes` (v0.6.2), `rebase_todo` (v0.6.3), `folder_compare` (v0.6.5), `reflog`, `worktrees`, `bisect`, `lfs`, `sparse` (v0.6.7), `list` (v0.6.10. Common to all list tabs. Looked at after the context of each list and before `editor`) |
 
 - When a sequence starts with a key, the prefix wins over a binding of that key alone (in the same context).
 - `help.keys` (Ctrl+K K) shows the keys in effect in a new tab, in a form that can be pasted into `keymap.toml` as is (`bind = [ { key = …, command = …, when = … }, … ]`). Keys that do not arrive in some terminals get a marker comment at the end of the line. `evoeditor --keys` writes the same to standard output from a terminal.
@@ -885,6 +903,32 @@ key = "ctrl+t"
 command = "tab.next"
 os = ["linux", "macos"]
 ```
+
+### 3.6 Unified operations (v0.6.10)
+
+**Confirmed** (ADR-0089). The same key is used everywhere for the same action. When adding a key, first match it to this table.
+
+| Key | Action | Examples |
+|---|---|---|
+| Enter | Open, decide | The diff of a change, the contents of a commit, a file in the tree |
+| Space | Mark, unmark | Staging, folders to check out, selection in the tree |
+| N | Create, add | Branch, tag, remote, working tree, stash |
+| F2 | Rename | Branch, remote, tree |
+| Delete | Delete, discard (confirmed first) | Branch, stash, change, a file in the tree |
+| F | fetch | Git lists |
+| F5 | Refresh | Every list, the tree, the diff view |
+| / | Search, filter | Every list, history filtering, the tree |
+| Esc | Go back one step | Close a box, clear highlighting, close a list |
+| ? | List of operations for this place | Every list, the tree |
+| Ctrl+D (Ctrl+Enter too) | Run with what was written | Commit, replace, batch conversion, rebase plan |
+
+- A **list** is search results, a Git list (changes, branches, stashes, history, commit contents, tags, remotes, reflog, working trees, bisect, LFS, folders to check out), or a folder comparison tab.
+- The guide on the first line of a list adds `? Actions` at the start and F5 and Esc at the end. When the width is not enough, the right side is cut off, so `?` is put first.
+- `list.close` (Esc) stops a running search or comparison if there is one. Next, it clears the selection and match highlighting if there is any. If there is neither, it closes the tab. In the plan list (rebase) and the list of folders to check out, their own "Cancel" takes effect first.
+- `list.refresh` (F5) runs search and comparison again with the same conditions, and rereads a Git list. For something that does not change, such as commit contents, it reports that.
+- The `view.actions` box lists the key bindings of the place in the same order as the guide line (the often used ones first), with the keys on the right. Typing characters narrows the list. In editing panes, it lists often used editing operations such as cut, copy, go to definition, and search.
+- The keys of lists and the tree also work with the full-width letters, digits and symbols (`？`, `Ｎ`, and so on) typed with Japanese input left on.
+- Every list opened from the tree moves focus to the list. Only search results had been left with focus on the tree, and this was fixed.
 
 ## 4. Display model (ViewModel)
 
@@ -1021,11 +1065,11 @@ Theme format:
 | Item | Content |
 |---|---|
 | Location | `themes\<name>.toml` in the settings location (06 §6.1). Chosen with the setting `display.theme` (default `"default"`) |
-| Built-in | `default` (calm dark color scheme, §5.4), `light` (a light color scheme, v0.6.9, §5.4.1), and `terminal` (only the terminal's 16 colors, §5.1). If a file with the same name exists, the file wins. Following `inherits` stops at a built-in name, which is placed at the bottom (ADR-0059) |
+| Built-in | `default`, `midnight`, `forest`, `graphite`, `light`, `paper`, `mist`, `contrast-dark`, `contrast-light` (§5.4), and `terminal` (only the terminal's 16 colors, §5.1). If a file with the same name exists, the file wins. Following `inherits` stops at a built-in name, which is placed at the bottom (ADR-0059) |
 | Format | `version` (1), `inherits` (optional; the name of the theme it is based on), and a `[styles]` table. The table's keys are style names, and values are tables with `fg`, `bg`, `bold`, `italic`, `underline` |
 | Colors | Names of the terminal's 16 colors (`black`, `red`, …, `bright_white`), `#rrggbb`, `default` (the terminal's color) |
 | Name lookup | If a name is missing, look for the name with the part after the last `.` removed (`syntax.keyword.control` → `syntax.keyword` → `syntax`). If none is found, the default look |
-| Terminals without 24-bit color | `#rrggbb` is replaced with the nearest color available according to the capability declaration (§8) |
+| Terminals without 24-bit color | `#rrggbb` is replaced with the nearest color available according to the capability declaration (§8). With 256 colors, it is chosen by how close it looks (OKLab distance) (v0.6.10. ADR-0089) |
 | Errors | Unknown style names and unreadable colors are warned about and ignored. If the theme cannot be read, a warning is given and `default` is used. A cycle in `inherits` is an error |
 
 ```toml
@@ -1039,71 +1083,100 @@ inherits = "default"
 ```
 
 - Decoration style names: `selection`, `search.match`, `search.current`, `preedit`, `whitespace`, `control`, `control.bidi`, `diff.added`, `diff.removed`, `diff.changed`, `diff.inline.added` and so on, `diagnostic.<severity>`, `diagnostic.unencodable` (characters that cannot be represented in the save encoding. v0.4.7. Red underline in terminal colors), `suggestion`, `syntax.<name>`, and `Named` names. The built-in `terminal` has only `syntax.*`; the others keep the look of §5.1. `default` also has the names of §5.4. If the theme has a name, only that item is overridden. Items with a background (`bg`) are drawn in that color instead of reverse video (ADR-0059). Selections and search matches are layered over syntax colors.
-- Theme color contrast (NFR-403) is checked with the built-in `default` and `light`. User themes are not checked.
+- The theme color rules (NFR-403, §5.4.2) are checked on all built-in themes except `terminal`. User themes are not checked.
 - Themes are read at startup. From v0.6.9, they are also read when the settings are reread (06 §6.5. Confirmed).
 
-### 5.4 Default color scheme (ADR-0059)
+### 5.4 Built-in color schemes (ADR-0059, ADR-0089)
 
-**Confirmed** (ADR-0059. Checked by the user on real hardware on 2026-12-19).
+**Confirmed** (ADR-0059): The default theme `default` is a calm dark color scheme in 24-bit color, shifted toward purple. The division into roles and the color values below are also **Confirmed** (v0.6.10. ADR-0089).
 
-The built-in `default` is a calm dark color scheme in 24-bit color. Saturation is kept low and the whole is shifted toward purple. The base color is a dark gray with a purple tint (2026-12-19, user instruction). The style names of screen parts and the colors of `default` are as follows (foreground / background). `terminal` does not have these and draws with the look of §5.1.
+A theme decides only the colors of the following roles. The assignment to style names is the same in every theme. The implementation (`theme/palette.rs`) is the source of truth for the values, and the values below are those of `default`.
 
-| Style name | Part | `default` color |
+#### 5.4.1 Roles and assignment
+
+| Role | `default` | Where used (style names) |
 |---|---|---|
-| `ui.text` | Base of the whole screen and the text. The terminal's default color (`default`) is replaced with this color | `#cdc8d6` / `#221f2b` |
-| `ui.gutter` | Line numbers | `#756f84` |
-| `ui.gutter.blame` | Blame column (v0.6.1. ADR-0079. Confirmed) | `#958fa3` |
-| `ui.nontext` | `~` after the document | `#403a4d` |
-| `ui.separator` | Lines separating panes and the left and right of diffs | `#3d3749` |
-| `ui.tabbar`, `ui.tab.active` | The tab row and the front tab | `#958fa3` / `#2a2633`, `#e2dee9` / `#221f2b` |
-| `ui.statusbar` | Status display | `#d8d2e2` / `#3a3150` |
-| `ui.menubar`, `ui.menubar.open` | The menu row and the open menu | `#cdc8d6` / `#2d2838`, `#f0edf5` / `#4a3d66` |
-| `ui.menu`, `ui.menu.selected` | Menu items and the chosen item | `#cdc8d6` / `#2d2838`, `#f0edf5` / `#4a3d66` |
-| `ui.palette`, `ui.palette.selected` | The command palette and the chosen item | Same as `ui.menu` |
-| `ui.tree`, `ui.tree.title`, `ui.tree.selected`, `ui.tree.dim` | Tree base, root name, chosen row, dim rows | `#bdb7c9` / `#1d1a25`, `#b7a6d6`, `#f0edf5` / `#54467a`, `#756f84` |
-| `ui.tree.focused`, `ui.tree.title.focused`, `ui.tree.selected.inactive` (v0.6.5) | Base and root name band of the focused tree, chosen row without focus | base `#2a2440`, `#f0edf5` / `#6a579e`, `#cdc8d6` / `#2d2838` |
-| `ui.hint`, `ui.key` | Auxiliary text (candidates, guidance) and key names | `#958fa3`, `#a99bd0` |
-| `ui.field` | Input fields | `#2a2633` (background) |
-| `ui.choice.selected` | The chosen option in confirmations | Same as `ui.menu.selected` |
-| `ui.notice.error`, `ui.notice.warning` | Headings of notices and confirmations | `#de8686`, `#d6b56e` |
-| `ui.scrollbar`, `ui.scrollbar.thumb` | Track and thumb of the vertical scrollbar (§4.7) | `#2a2633` (background), `#4a3d66` (background) |
-| `ui.popup`, `ui.popup.selected`, `ui.popup.detail`, `ui.popup.code` | The completion list and hover (§2.9), the chosen candidate, candidate details, code block lines in hover (v0.5) | Same as `ui.menu`, `#9a93a8` / `#2d2838`, `#b7a6d6` / `#2d2838` |
-| `ui.cursor.secondary` | The character under a non-primary cursor (v0.5, 04 §2.2). Reverse video in `terminal` | `#221f2b` (foreground), `#a99bd0` (background) |
+| Ground | `#231f2c` | The focused editing pane (`ui.text`) and tree (`ui.tree.focused`), the front tab, the field being typed in (`ui.field.active`) |
+| Back surface | `#130f1a` | An editing pane (`ui.text.inactive`) and the tree (`ui.tree`) without focus |
+| Front surface | `#2c2735` | The tab band, menus, the palette, completion and hover, the surface of input fields and notices (`ui.panel`), the scrollbar track |
+| Surface further in front | `#363141` | The status display, fields not being typed in (`ui.field`), selected rows in places without focus (`*.inactive`), the root name of the focused tree |
+| Line with the cursor, selection | `#292532`, `#423855` | `current_line`; `selection` and `bracket.match` |
+| Text | `#d5d2dc` | `ui.text`, `syntax.property` |
+| Auxiliary text | `#a39fad` | Guidance (`ui.hint`), tabs that are not in front, blame |
+| Unobtrusive text | `#7d7987`, `#494553` | Line numbers, `suggestion`, items that cannot be used now (`ui.disabled`). Whitespace symbols, `~`, separators |
+| Accent | `#c1a9ed` | Key names (`ui.key`), the root name, the line number of the cursor line, Markdown headings |
+| Focus fill | `#8064af` (text on it is `#fdfdfe`, bold) | Only the places in §5.5 |
+| Syntax | `#c9abec`, `#99bbf8`, `#94cb95`, `#e5ae78`, `#68cecd` | Keywords and tags; functions; strings; numbers and constants; types, attributes and labels |
+| Comments | `#948f9e`, italic | `syntax.comment` |
+| Errors and removals, additions, warnings and changes | `#e88384`, `#8bd0a3`, `#e9ca80` | `diagnostic.*`, `diff.*`, `tree.git.*`, `ui.notice.*` |
+| The pale ground of each, and a pale blue ground | `#53282a`, `#24463b`, `#443922`, `#263a4e` | Diffs within a line, characters that cannot be saved, conflict blocks, the replacement range |
+| Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
+| Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-Decoration and syntax colors in `default` are as follows. Names not listed fall back to the upper level of the hierarchy or to the look of §5.1.
+The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
-| Style name | `default` color |
+`terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
+
+#### 5.4.2 Color rules
+
+**Confirmed** (ADR-0089). The built-in themes except `terminal` satisfy the following. All are checked by tests.
+
+| Rule | Value |
 |---|---|
-| `selection` | Background `#3a3350` (no reverse video) |
-| `search.match`, `search.current` | `#e6dcc0` / `#574a33`, `#221f2b` / `#c9a46a` |
-| `whitespace`, `control`, `control.bidi` | `#4d4759`, `#8fbcc0`, `#ffffff` / `#a04848` |
-| `diagnostic.unencodable` | `#f2d6d6` / `#6a2f3a`, underline (v0.4.7) |
-| `diagnostic.error`, `diagnostic.warning`, `diagnostic.info` | `#de8686`, `#d6b56e`, text color unchanged. All underlined (v0.5) |
-| `diagnostic.gutter.error`, `diagnostic.gutter.warning`, `diagnostic.gutter.info` | Marks left of the line number. `#de8686` bold, `#d6b56e` bold, `#9a93a8` (v0.5) |
-| `diff.added`, `diff.removed`, `diff.changed` (and `diff.gutter.*`, `tree.git.*`) | `#a3bf8a`, `#de8686`, `#d6b56e` |
-| `diff.inline.added`, `diff.inline.removed`, `diff.inline.changed` | `#dbe8cf` / `#36472f`, `#f2d6d6` / `#55323a`, `#ece3c8` / `#4d4532` |
-| `syntax.keyword` | `#c39ad6` |
-| `syntax.string`, `syntax.character` | `#a3bf8a` |
-| `syntax.string.escape` | `#c9a46a` |
-| `syntax.number`, `syntax.constant` | `#d6a07a` |
-| `syntax.comment` | `#908aa0`, italic |
-| `syntax.function` | `#8fa3d9` |
-| `syntax.type` | `#d0b880` |
-| `syntax.property` | `#b8b0dc` |
-| `syntax.attribute`, `syntax.label` | `#d29bc0` |
-| `syntax.tag` | `#d6919a` |
-| `syntax.markup.heading` | `#a99bd0`, bold |
-| `syntax.markup.link` | `#8fbcc0`, underline |
-| `suggestion` | `#756f84` |
-| `current_line`, `ui.gutter.current` (v0.6.9. Confirmed) | background `#282433`, `#b7a6d6` |
-| `bracket.match` (v0.6.9. Confirmed) | `#f2eefa`, background `#574a72`, bold. In `terminal`, bold and underlined |
-| `search.scope` (v0.6.9. Confirmed) | background `#1c2737`. In `terminal`, no color |
+| Contrast of text and syntax (also on the ground, surfaces without focus, the selection and pale grounds) | 4.5 or more. 7 or more for high contrast |
+| Contrast of line numbers and auxiliary displays | 3 or more. 4.5 or more for high contrast. Whitespace symbols, `~` and separators are excluded |
+| Contrast between the focus fill and the surrounding surfaces | 3 or more. 4.5 or more for text on the fill |
+| Surfaces with and without focus | A difference in perceived lightness (L in OKLab) of 0.055 or more. They are also different colors in 256 colors |
+| Eye strain and blur | An upper limit is put on the saturation of grounds and text. Pure black and pure white are not used for grounds (except only the white of `contrast-light`). Complementary colors are not used on large adjacent surfaces |
+| Number of colors | At most five for syntax (plus the gray of comments). One color for the focus fill |
+| Color vision | Even when converted to how type 1 and type 2 color vision see them, the colors of added, removed and changed are far from each other |
+| Not relying on color alone | Diffs have `+`, `-`, `~`; diagnostics have underlines and marks; the selection can be told by bold or underline too |
+| 256 colors | Even after replacement, the text contrast is 7 or more, the contrast between the focus fill and the ground is 3 or more, and text on the fill is 3.5 or more. Surface colors do not turn into another tint |
 
-- Color contrast (NFR-403): against the `ui.text` base, text and syntax colors are 4.5 or more, and line numbers and auxiliary text are 3 or more. Whitespace symbols and `~` are excluded. Checked by tests.
+### 5.5 How focus is shown (v0.6.10)
 
-#### 5.4.1 The light color scheme `light` (v0.6.9)
+**Confirmed** (ADR-0089). The focus fill is put only where keys go now. Looking for the fill shows where the next key press will take effect.
 
-**Confirmed** (ADR-0088). Chosen with `display.theme = "light"`. The list of names is the same as `default`, and only the colors differ. The ground is a purplish white, `#faf8fc`, and the text is `#2f2a3a`. Color contrast is checked with the same conditions as §5.4. It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer). In 16-color terminals, `terminal` is used, as with `default`. The implementation (theme.rs) is the source of truth for the color values.
+| Where focus is | What gets the fill |
+|---|---|
+| Editing pane | The name of the front tab (`ui.tab.focused`). When split, only in the focused pane |
+| List tab | The tab name and the selected row (`list.current`. The whole row including the line number column) |
+| Tree | The selected row (`ui.tree.selected`). The root name is a light band |
+| Input field | The label of the field being typed in (`ui.field.label`). The field's ground is one step deeper and underlined |
+| Menu, palette, completion, confirmation | The selected item (`*.selected`, `ui.choice.selected`) |
+| Help | The title row (`ui.title`) |
+
+- **Surface colors** (**Confirmed**. Decided by the user on 2026-12-22): Of the tree and the editing panes, the side with focus uses the "ground" color and the side without focus uses the "back surface" color. The same applies between split panes. Before this, only the tree side changed, and with a single tab the editing side had no cue.
+  - In dark themes the focused side is lighter, and in light themes it is close to white. Only in `contrast-dark`, whose ground is almost black, the side without focus is raised to gray instead.
+  - The surface colors do not change when a menu, the palette or an input field is on top, so that they keep showing the side to return to. The ground of the text also stays visible while the box for choosing a theme is open.
+  - In a user theme that changes only the background of `ui.text`, the surface of the editing panes does not change unless `ui.text.inactive` is written.
+- Selected rows in places without focus remain with a faint surface and an underline (`*.inactive`). This is so that the position is known when coming back.
+- While a menu, palette, input field, confirmation or help is on top, the fill of the panes and the tree below is removed.
+- In `terminal`, the surface colors do not change. Reverse video is shown instead of the fill, and places without focus are shown with an underline.
+
+### 5.6 Switching themes (v0.6.10)
+
+**Confirmed** (ADR-0089).
+
+| Name | Look |
+|---|---|
+| `default` | Dark, purple |
+| `midnight` | Dark, blue |
+| `forest` | Dark, green |
+| `graphite` | Dark, gray (little tint) |
+| `light` | Light, gray |
+| `paper` | Light, paper (little blue) |
+| `mist` | Light, blue |
+| `contrast-dark`, `contrast-light` | High contrast |
+| `terminal` | Terminal's 16 colors |
+
+- `view.set_theme` (Ctrl+K Y, first in the "View" menu, the palette) lists the built-in themes and those in `themes\`. It starts at the current theme and shows "in use". The list can be narrowed by name or by description.
+- While choosing, the whole screen is shown in that theme. Enter decides, and Esc restores the previous one. However the box is closed, the previous theme is restored unless a decision was made.
+- Once decided, only the `display.theme` line of the user settings is rewritten. If there is none, it is added under `[display]`. If there is no file, it is made from the template. Comments, other lines, the kind of line ending, and the BOM do not change.
+- The content after writing is read first, and the file is replaced when only `display.theme` changes. When the way it is written does not allow that (such as `display = { … }`), the settings cannot be read, or the location cannot be written, the settings are left untouched and this is reported. The chosen theme takes effect only for that run.
+- When the settings of the open folder decide another theme, it is reported that that one will be used the next time it is opened.
+- On 16-color terminals, every theme comes out as `terminal`. This is reported when the box is opened.
+- It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer. ADR-0088).
 
 ## 6. Effects (Effect)
 

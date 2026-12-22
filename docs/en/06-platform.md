@@ -207,7 +207,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `cache.layout_screens` | 4 | Limit of the wrap cache (in screens. ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | Limit of the regex engine cache (ADR-0039) |
 | `ui.language` | `"auto"` | UI language (`"auto"` is the OS language, `"ja"`, `"en"`. ADR-0046) |
-| `display.theme` | `"default"` | Theme name (v0.3. 05 §5.3. Confirmed in ADR-0054). Built-in themes are `default` (a calm dark scheme), `light` (a light scheme. v0.6.9), and `terminal` (the terminal's 16 colors. ADR-0059) |
+| `display.theme` | `"default"` | Theme name (v0.3. 05 §5.3. Confirmed in ADR-0054). There are ten built-in themes (05 §5.6). When chosen from the screen (Ctrl+K Y), only this item is rewritten (v0.6.10. ADR-0089) |
 | `syntax.enabled` | true | Whether to do syntax highlighting (v0.3. 04 §9) |
 | `tree.width` | 30 | Width of the file tree (columns. v0.3. 05 §2.7) |
 | `tree.exclude` | `[".git"]` | Names not shown in the file tree (v0.3. 05 §2.7) |
@@ -253,6 +253,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, or a file under `themes\` in the settings location, or `.evoeditor\config.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.
   - When it cannot be read (written incorrectly), this is reported and the current settings stay. When only some values are invalid, a warning is shown and only those keys use the default, as at startup.
   - For wrapping and showing whitespace, only the open views that still have the value of the previous setting change to the new value. Views where it was switched do not change. For the width of the tree, hidden files, and the sort order, too, only the keys whose values changed are applied.
+  - When a color scheme is chosen from the screen (05 §5.6), only `display.theme` is rewritten and it is applied as it is. Other settings are not reread (v0.6.10. **Confirmed**, ADR-0089).
   - The following keys do not change until a restart: `ui.language`, `git.path`, `[lsp.<language>]`, and `syntax.enabled`. When these keys are changed and saved, it is reported that a restart is needed. The limits of `undo.*` take effect from the next document opened.
 
 ```toml

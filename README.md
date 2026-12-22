@@ -26,7 +26,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Git: changed-line markers, branch name, tree markers, a list of changes, staging by file and by hunk, and commits (v0.4).
 - Per-folder settings (`.evoeditor\config.toml`) and folder trust (v0.4).
 - Lightweight syntax highlighting for files larger than 2 MB, up to 10 MB. The status bar shows "(simple)" (v0.4.2).
-- The default color scheme is a calm, purple-leaning dark scheme. To follow the terminal's 16 colors, choose `theme = "terminal"`. A vertical scroll bar is shown at the right edge of the editing pane (v0.4.3).
+- The default color scheme is a calm, purple-leaning dark scheme. A vertical scroll bar is shown at the right edge of the editing pane (v0.4.3).
 - Open files under a folder by typing part of the file name (Ctrl+P) (v0.4.4).
 - Go to line (Ctrl+G), toggle comment (Ctrl+/), move lines (Ctrl+K ↑ / Ctrl+K ↓) and duplicate lines (Ctrl+K D / Ctrl+K Shift+D) (v0.4.5).
 - When started without a file, restores the tabs, splits and cursor positions from the last exit. Unsaved content is not restored (you are asked at exit, as before). Write `restore = false` under `[session]` in the settings to turn this off (v0.4.6).
@@ -45,7 +45,9 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Most Git operations can be done inside the editor: branches, pull, merge, resolving conflicts, stash (v0.6), history, blame, comparing revisions, staging by line (v0.6.1), tags, remotes, clone, submodules (v0.6.2), rebase, cherry-pick, revert, reset (v0.6.3), reflog, worktrees, bisect, patches, and Git LFS (v0.6.7).
 - In the file tree: selecting several items, duplicating, undo, sorting, file information, opening in the OS file manager, and comparing two files or folders (v0.6.5).
 - A new line keeps the indentation, and the Tab key follows the contents of the file and `.editorconfig`. You can also delete, join, and sort lines, change upper and lower case, count characters, select with double and triple clicks, and go back and forward (v0.6.8).
-- You can reopen closed tabs, open recent files, save all files, resize panes, go to the matching bracket, replace only inside the selection, and complete paths with Tab in path fields. Tabs, menus, the scrollbar, the status bar, and the borders between panes also work with the mouse (everything can also be done with the keyboard alone). Choose the light colors with `theme = "light"`. Settings take effect as soon as you save them. There are also settings to remove trailing spaces and to add a final newline when saving (both off by default) (v0.6.9).
+- You can reopen closed tabs, open recent files, save all files, resize panes, go to the matching bracket, replace only inside the selection, and complete paths with Tab in path fields. Tabs, menus, the scrollbar, the status bar, and the borders between panes also work with the mouse (everything can also be done with the keyboard alone). Settings take effect as soon as you save them. There are also settings to remove trailing spaces and to add a final newline when saving (both off by default) (v0.6.9).
+- Choose from 10 color themes (four dark, three light, two high-contrast, and the terminal's own 16 colors). Press Ctrl+K Y to open the list: the screen previews each theme as you move with ↑ and ↓, and Enter keeps it and saves it to your settings. You can put your own themes in the `themes` folder in the settings folder (v0.6.10).
+- Every list uses the same keys: Enter to open, N to create, F2 to rename, Delete to delete, F5 to refresh, `/` to find, and Esc to close. Press `?` to see what you can do there. A single fill color shows where your keys go (v0.6.10).
 
 ## Requirements
 

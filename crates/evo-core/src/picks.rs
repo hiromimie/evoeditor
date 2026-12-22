@@ -16,6 +16,8 @@ pub(crate) enum Pick {
     Notices,
     /// 最近のファイル (v0.6.9。04 §8.8)
     Recent,
+    /// 配色のテーマ (v0.6.10。05 §5.6)
+    Theme,
 }
 
 impl Core {
@@ -117,6 +119,7 @@ impl Core {
                     .collect()
             }
             Pick::Recent => self.recent_items(query),
+            Pick::Theme => self.theme_items(query),
             Pick::Notices => self
                 .notices
                 .iter()
@@ -151,6 +154,7 @@ impl Core {
                 self.cmd_set_language(&Value::object([("language", Value::from(id))]));
             }
             Some(Pick::Recent) => self.recent_accept(&p.query.text, p.selected, env),
+            Some(Pick::Theme) => self.theme_accept(&p.query.text, p.selected),
             Some(Pick::Notices) => {
                 let last = self.notices.len().saturating_sub(1);
                 let n = self.notices.iter().rev().nth(p.selected.min(last));
