@@ -91,10 +91,20 @@ pub enum Convert {
     Katakana,
     /// カタカナをひらがなに
     Hiragana,
+    /// 大文字に (v0.6.8)
+    Uppercase,
+    /// 小文字に (v0.6.8)
+    Lowercase,
 }
 
 /// 文字列を変換する。変わらない文字はそのまま残す。
 pub fn convert(s: &str, kind: Convert) -> String {
+    // 大文字と小文字は、文字ごとの Unicode の対応で変える (長さが変わることがある)
+    match kind {
+        Convert::Uppercase => return s.chars().flat_map(char::to_uppercase).collect(),
+        Convert::Lowercase => return s.chars().flat_map(char::to_lowercase).collect(),
+        _ => {}
+    }
     let mut out = String::with_capacity(s.len());
     let src: Vec<char> = s.chars().collect();
     let mut i = 0;
@@ -138,6 +148,7 @@ pub fn convert(s: &str, kind: Convert) -> String {
                 0x30A1..=0x30F6 | 0x30FD | 0x30FE => char::from_u32(u - 0x60),
                 _ => None,
             },
+            Convert::Uppercase | Convert::Lowercase => None,
         };
         out.push(to.unwrap_or(c));
         i += 1;

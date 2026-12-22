@@ -44,7 +44,139 @@ pub fn find_unencodable_from(
     None
 }
 
+/// 数えた文字数 (04 §2.1.1)。改行は数えない。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CharCount {
+    /// 文字数 (書記素)
+    pub chars: u64,
+    /// 空白を除いた文字数
+    pub solid: u64,
+    /// 行数
+    pub lines: u64,
+}
+
+/// 文書全体と、選んだ範囲の文字数。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CharReport {
+    /// 文書全体
+    pub total: CharCount,
+    /// 選んだ範囲 (選んでいなければ `None`)
+    pub selected: Option<CharCount>,
+}
+
+/// 一度に取り出して数える大きさ (とても長い行で、写しを大きくしない)。
+const COUNT_CHUNK: usize = 64 * 1024;
+
+fn count_range(
+    text: &Text,
+    range: std::ops::Range<usize>,
+    out: &mut CharCount,
+    cancelled: &dyn Fn() -> bool,
+) {
+    let mut line = text.line_of(range.start);
+    let mut at = range.start;
+    while at < range.end && !cancelled() {
+        let end = text.line_end(line).min(range.end);
+        while at < end {
+            let mut to = end.min(at + COUNT_CHUNK);
+            if to < end {
+                to = crate::core::snap(text, to);
+                if !evo_text::is_grapheme_boundary(text, to) {
+                    to = evo_text::prev_grapheme_boundary(text, to);
+                }
+                if to <= at {
+                    to = end;
+                }
+            }
+            let s = text.slice_to_string(at..to);
+            if s.is_ascii() {
+                out.chars += s.len() as u64;
+                out.solid += s.bytes().filter(|b| !b.is_ascii_whitespace()).count() as u64;
+            } else {
+                for (_, g) in evo_text::grapheme_indices(&s) {
+                    out.chars += 1;
+                    out.solid += u64::from(!g.chars().all(char::is_whitespace));
+                }
+            }
+            at = to;
+        }
+        line += 1;
+        at = text
+            .line_start(line.min(text.len_lines().saturating_sub(1)))
+            .max(at);
+        if line >= text.len_lines() {
+            break;
+        }
+    }
+}
+
+/// 文書全体と、選んだ範囲 `ranges` の文字数を数える。
+pub fn count_chars(
+    text: &Text,
+    ranges: &[std::ops::Range<usize>],
+    cancelled: &dyn Fn() -> bool,
+) -> CharReport {
+    let mut total = CharCount {
+        lines: text.len_lines() as u64,
+        ..CharCount::default()
+    };
+    count_range(text, 0..text.len_bytes(), &mut total, cancelled);
+    let selected = (!ranges.is_empty()).then(|| {
+        let mut c = CharCount::default();
+        for r in ranges {
+            count_range(text, r.clone(), &mut c, cancelled);
+        }
+        let sel = Selection::new(
+            ranges.iter().map(|r| Range::new(r.start, r.end)).collect(),
+            0,
+        );
+        c.lines = crate::multicursor::line_blocks(text, &sel)
+            .iter()
+            .map(|(a, b)| (b - a + 1) as u64)
+            .sum();
+        c
+    });
+    CharReport { total, selected }
+}
+
 impl Core {
+    /// `view.count_characters`。文書全体と選んだ範囲の文字数を、ジョブで数える。
+    pub(crate) fn count_characters(&mut self) {
+        let doc = self.cur_doc();
+        let (id, text) = (doc.id, doc.text.clone());
+        let ranges = self
+            .cur_view()
+            .selection
+            .ranges()
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| r.as_std())
+            .collect();
+        self.start_job(
+            id,
+            crate::jobs::JobKind::CountChars { text, ranges },
+            crate::core::JobPurpose::CountChars,
+        );
+    }
+
+    pub(crate) fn counted_chars(&mut self, r: CharReport) {
+        let mut m = Message::new(if r.selected.is_some() {
+            "notice-char-count-selection"
+        } else {
+            "notice-char-count"
+        })
+        .arg("chars", r.total.chars)
+        .arg("solid", r.total.solid)
+        .arg("lines", r.total.lines);
+        if let Some(s) = r.selected {
+            m = m
+                .arg("sel-chars", s.chars)
+                .arg("sel-solid", s.solid)
+                .arg("sel-lines", s.lines);
+        }
+        self.notice_info(m);
+    }
+
     /// `view.char_info`。カーソル位置の書記素の情報を知らせる。
     pub(crate) fn char_info(&mut self, env: &Env<'_>) {
         let text = self.main().text.clone();

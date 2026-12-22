@@ -815,11 +815,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
         InputKind::MovePath => "input-title-move",
         InputKind::ProjectFind => "input-title-project-find",
         InputKind::DiffDocument => "input-title-diff-document",
-        InputKind::Name => match &i.purpose {
-            crate::ui::InputPurpose::TreeNew { folder: true, .. } => "input-title-new-folder",
-            crate::ui::InputPurpose::TreeRename(_) => "input-title-rename",
-            _ => "input-title-new-file",
-        },
+        InputKind::Name => i.purpose.name_title(),
         InputKind::Encoding => match i.purpose {
             crate::ui::InputPurpose::Reopen => "input-title-reopen",
             crate::ui::InputPurpose::ConvertFolder(_) => "input-title-convert-folder",
@@ -832,10 +828,15 @@ fn input_model(core: &Core) -> Option<InputModel> {
         .iter()
         .map(|f| {
             let (text, cursor) = sanitize_with_cursor(&f.text, f.cursor);
+            let selection = f.selection().map(|r| {
+                let at = |i| sanitize_with_cursor(&f.text, i).1;
+                at(r.start)..at(r.end)
+            });
             InputField {
                 label: Message::new(f.label),
                 text,
                 cursor,
+                selection,
             }
         })
         .collect();
@@ -1002,6 +1003,19 @@ impl Core {
     }
 }
 
+impl Core {
+    /// キーの一覧の最後の行の番号 (これより先へは送らない)。
+    pub(crate) fn help_last_row(&self) -> u32 {
+        let rows = self
+            .registry
+            .all()
+            .iter()
+            .filter(|s| s.listed && !s.extension)
+            .count();
+        rows.saturating_sub(1) as u32
+    }
+}
+
 fn help_model(core: &Core) -> Option<HelpModel> {
     let h = core.help?;
     let rows = core
@@ -1120,6 +1134,7 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
             selected: c.selected,
         }),
         notice: core.notice.clone(),
+        notice_more: core.notice_more(),
         menu: menu_model(core),
         help: help_model(core),
         tree: core.tree_model(),

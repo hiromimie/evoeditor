@@ -142,6 +142,86 @@ pub(crate) fn toggle_comment_lines(
     Some(edits)
 }
 
+/// 行 (0から) と桁 (書記素。0から) の位置。範囲の外なら最後の行と行の末尾にする。
+/// 返すのは、行と位置 (バイト)。
+pub(crate) fn char_pos(text: &Text, line: usize, col: Option<usize>) -> (usize, usize) {
+    let l = line.min(text.len_lines().saturating_sub(1));
+    let start = text.line_start(l);
+    let Some(c) = col.filter(|c| *c > 0) else {
+        return (l, start);
+    };
+    let s = text.slice_to_string(start..text.line_end(l));
+    let off = evo_text::grapheme_indices(&s)
+        .get(c)
+        .map_or(s.len(), |(i, _)| *i);
+    (l, start + off)
+}
+
+/// 位置の、行の中での桁 (書記素。0から)。
+fn char_column(text: &Text, pos: usize) -> usize {
+    let start = text.line_start(text.line_of(pos));
+    evo_text::grapheme_indices(&text.slice_to_string(start..pos)).len()
+}
+
+/// 行をつなぐ編集 (04 §2.1.1)。`wide` は全角の文字か。つなぐ次の行がなければ `None`。
+fn join_edits(
+    text: &Text,
+    first: usize,
+    last: usize,
+    wide: &dyn Fn(char) -> bool,
+) -> Option<Vec<Edit>> {
+    let blank = |l: usize| indent_end(text, l) == text.line_end(l);
+    let mut last = last;
+    if first == last {
+        last += 1;
+        // 文書の末尾の空の行とはつながない (最後の改行を消すことになる)
+        let end = text.len_lines();
+        if last >= end || (last + 1 == end && text.line_start(last) == text.len_bytes()) {
+            return None;
+        }
+    }
+    let mut edits = Vec::new();
+    let mut from = content_end(text, first);
+    let mut empty = blank(first);
+    for l in first + 1..=last {
+        if blank(l) {
+            if l == last {
+                edits.push(Edit::new(from..text.line_end(l), ""));
+            }
+            continue;
+        }
+        let to = indent_end(text, l);
+        let both_wide =
+            text.char_before(from).is_some_and(wide) && text.char_at(to).is_some_and(wide);
+        edits.push(Edit::new(
+            from..to,
+            if empty || both_wide { "" } else { " " },
+        ));
+        from = content_end(text, l);
+        empty = false;
+    }
+    Some(edits)
+}
+
+/// 行を並べ替えた中身 (04 §2.1.1)。改行は行の場所の側に残す。
+fn sorted_block(text: &Text, first: usize, last: usize, descending: bool) -> String {
+    let mut lines: Vec<String> = (first..=last)
+        .map(|l| text.slice_to_string(text.line_start(l)..text.line_end(l)))
+        .collect();
+    // UTF-8 のバイト順は、コードポイントの順と同じ
+    if descending {
+        lines.sort_by(|a, b| b.cmp(a));
+    } else {
+        lines.sort();
+    }
+    let mut out = String::new();
+    for (l, s) in (first..=last).zip(lines) {
+        out.push_str(&s);
+        out.push_str(&text.slice_to_string(text.line_end(l)..text.line_end_with_eol(l)));
+    }
+    out
+}
+
 impl Core {
     /// `cursor.goto_line`。引数がなければ入力欄で尋ねる。
     pub(crate) fn cmd_goto_line(&mut self, args: &Value, env: &Env<'_>) {
@@ -151,6 +231,7 @@ impl Core {
                 self.notice_info(Message::new("notice-goto-invalid"));
                 return;
             }
+            self.nav_push();
             self.goto_line_char(line as usize - 1, col.map(|c| c as usize - 1), env);
             return;
         }
@@ -175,6 +256,7 @@ impl Core {
             return;
         };
         self.input = None;
+        self.nav_push();
         self.goto_line_char(line - 1, col.map(|c| c - 1), env);
     }
 
@@ -182,17 +264,8 @@ impl Core {
     /// 画面の外なら中ほどに出す。
     pub(crate) fn goto_line_char(&mut self, line: usize, col: Option<usize>, env: &Env<'_>) {
         let text = self.main().text.clone();
-        let l = line.min(text.len_lines().saturating_sub(1));
-        let start = text.line_start(l);
-        let end = text.line_end(l);
-        let s = text.slice_to_string(start..end);
-        let off = match col {
-            None => 0,
-            Some(c) => evo_text::grapheme_indices(&s)
-                .get(c)
-                .map_or(s.len(), |(i, _)| *i),
-        };
-        self.cur_view_mut().selection = Selection::point(start + off);
+        let (l, pos) = char_pos(&text, line, col);
+        self.cur_view_mut().selection = Selection::point(pos);
         let rows = self.pane().rows as usize;
         if self.wrap_options(self.cur_view()).is_none() && !self.side_by_side() {
             let v = self.cur_view_mut();
@@ -233,6 +306,117 @@ impl Core {
         let after = map_selection(&sel, &cs);
         self.main_mut().history.seal();
         self.apply_change(cs, after, GroupKind::Other, env);
+    }
+
+    /// `edit.delete_lines` (v0.6.8)。対象の行を改行ごと消す。
+    pub(crate) fn delete_lines(&mut self, env: &Env<'_>) {
+        if !self.line_op_ready() {
+            return;
+        }
+        let text = self.main().text.clone();
+        let sel = self.cur_view().selection.clone();
+        let mut edits = Vec::new();
+        // (消した後の行、桁、主選択か)
+        let mut cursors: Vec<(usize, usize)> = Vec::new();
+        let mut primary = 0;
+        let mut removed = 0;
+        for (first, last) in line_blocks(&text, &sel) {
+            let mut start = text.line_start(first);
+            let end = text.line_end_with_eol(last);
+            if text.line_end(last) == end && first > 0 {
+                // 最後の行は、前の行の改行ごと消す
+                start = text.line_end(first - 1);
+            }
+            let inside = |r: &Range| (first..=last).contains(&text.line_of(r.head.min(end)));
+            let main = sel.primary();
+            let head = if inside(&main) {
+                primary = cursors.len();
+                main.head
+            } else {
+                sel.ranges()
+                    .iter()
+                    .find(|r| inside(r))
+                    .map_or(start, |r| r.head)
+            };
+            cursors.push((first - removed, char_column(&text, head)));
+            removed += last - first + 1;
+            if start < end {
+                edits.push(Edit::new(start..end, ""));
+            }
+        }
+        if edits.is_empty() {
+            return;
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let mut new = text.clone();
+        cs.apply(&mut new);
+        let after = Selection::new(
+            cursors
+                .into_iter()
+                .map(|(l, c)| Range::point(char_pos(&new, l, Some(c)).1))
+                .collect(),
+            primary,
+        );
+        self.main_mut().history.seal();
+        self.apply_change(cs, after, GroupKind::Other, env);
+    }
+
+    /// `edit.join_lines` (v0.6.8)。対象が1行なら、次の行をつなぐ。
+    pub(crate) fn join_lines(&mut self, env: &Env<'_>) {
+        if !self.line_op_ready() {
+            return;
+        }
+        let text = self.main().text.clone();
+        let sel = self.cur_view().selection.clone();
+        let measure = env.layout.measure();
+        let wide = |c: char| measure.width(c.encode_utf8(&mut [0; 4])) == 2;
+        let edits: Vec<Edit> = line_blocks(&text, &sel)
+            .into_iter()
+            .filter_map(|(first, last)| join_edits(&text, first, last, &wide))
+            .flatten()
+            .collect();
+        if edits.is_empty() {
+            return;
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let after = map_selection(&sel, &cs);
+        self.main_mut().history.seal();
+        self.apply_change(cs, after, GroupKind::Other, env);
+    }
+
+    /// `edit.sort_lines_ascending`、`edit.sort_lines_descending` (v0.6.8)。
+    pub(crate) fn sort_lines(&mut self, descending: bool, env: &Env<'_>) {
+        if !self.line_op_ready() {
+            return;
+        }
+        let text = self.main().text.clone();
+        let sel = self.cur_view().selection.clone();
+        let blocks = line_blocks(&text, &sel);
+        if blocks.iter().all(|(first, last)| first == last) {
+            self.notice_info(Message::new("notice-sort-one-line"));
+            return;
+        }
+        let mut edits = Vec::new();
+        let mut ranges = Vec::new();
+        let mut primary = 0;
+        for (first, last) in blocks {
+            let range = text.line_start(first)..text.line_end_with_eol(last);
+            let new = sorted_block(&text, first, last, descending);
+            if new != text.slice_to_string(range.clone()) {
+                edits.push(Edit::new(range.clone(), new));
+            }
+            if range.start <= sel.primary().start() {
+                primary = ranges.len();
+            }
+            // 長さは変わらない。並べ替えた行を選んだままにする
+            ranges.push(Range::new(range.start, range.end));
+        }
+        if edits.is_empty() {
+            return;
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        self.main_mut().history.seal();
+        self.apply_change(cs, Selection::new(ranges, primary), GroupKind::Other, env);
     }
 
     /// `edit.duplicate_lines_down`、`edit.duplicate_lines_up`。行のまとまりごとに写す。

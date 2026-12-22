@@ -133,7 +133,7 @@ fn panel_rows(
         n += 1 + i.fields.len() as u16;
     }
     if let Some(notice) = &shell.notice {
-        n += lines(&notice.message);
+        n += notice_lines(shell, notice, tr, m, width).len() as u16;
     }
     n.min(height.saturating_sub(2))
 }
@@ -1118,8 +1118,47 @@ fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellMod
     scr.put_str(rx, y, &right, st, w);
 }
 
+/// 知らせの行。隠れた知らせがあれば、後ろにその数を添える (05 §2.12)。長くて入りきらないときは、
+/// 最後の行の終わりを詰めて残す。
+fn notice_lines(
+    shell: &ShellModel,
+    n: &Notice,
+    tr: &Translator,
+    m: &CellMeasure,
+    width: u16,
+) -> Vec<String> {
+    let width = message_width(width);
+    let text = tr.tr(&n.message);
+    let Some(more) = shell.notice_more.as_ref().map(|x| tr.tr(x)) else {
+        return wrap(&text, width, m);
+    };
+    let mut lines = wrap(&format!("{text} {more}"), width, m);
+    if lines.concat().ends_with(&more) {
+        return lines;
+    }
+    let tw = |s: &str| -> u32 { s.graphemes(true).map(|g| m.grapheme_width(g)).sum() };
+    if let Some(last) = lines.last_mut() {
+        while tw(last) + tw(&more) + 1 > u32::from(width) {
+            let Some((i, _)) = last.grapheme_indices(true).next_back() else {
+                break;
+            };
+            last.truncate(i);
+        }
+        last.push(' ');
+        last.push_str(&more);
+    }
+    lines
+}
+
 /// 知らせを描き、使った行数を返す。
-fn draw_notice(scr: &mut Screen, y: u16, max_rows: u16, tr: &Translator, n: &Notice) -> u16 {
+fn draw_notice(
+    scr: &mut Screen,
+    y: u16,
+    max_rows: u16,
+    tr: &Translator,
+    shell: &ShellModel,
+    n: &Notice,
+) -> u16 {
     let st = Style {
         fg: match n.severity {
             Severity::Error => Color::Red,
@@ -1135,7 +1174,7 @@ fn draw_notice(scr: &mut Screen, y: u16, max_rows: u16, tr: &Translator, n: &Not
         _ => st,
     };
     let w = scr.width;
-    let lines = wrap(&tr.tr(&n.message), message_width(w), &scr.measure());
+    let lines = notice_lines(shell, n, tr, &scr.measure(), w);
     let mut used = 0;
     for line in lines.iter().take(max_rows as usize) {
         scr.fill(y + used, 0, w, Style::default());
@@ -1198,7 +1237,20 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
             },
         );
         scr.fill(y, fx, w.saturating_sub(1), field_style);
-        scr.put_str(fx, y, &f.text[start..], field_style, w.saturating_sub(1));
+        let right = w.saturating_sub(1);
+        match &f.selection {
+            Some(r) => {
+                // 選んでいる部分は地の色を変える (左を切ったときは、見えている分だけ)
+                let (a, b) = (r.start.max(start), r.end.max(start));
+                let chosen = ui(scr, "ui.selection", Style::reversed());
+                let x = scr.put_str(fx, y, &f.text[start..a], field_style, right);
+                let x = scr.put_str(x, y, &f.text[a..b], chosen, right);
+                scr.put_str(x, y, &f.text[b..], field_style, right);
+            }
+            None => {
+                scr.put_str(fx, y, &f.text[start..], field_style, right);
+            }
+        }
         if i == input.active {
             let cx = fx + scr.text_width(&f.text[start..before.len()]);
             scr.cursor = CursorState::Bar(cx.min(w.saturating_sub(1)), y);
@@ -1639,7 +1691,7 @@ pub fn draw(
     if let Some(n) = &shell.notice
         && y < lay.status_row
     {
-        y += draw_notice(scr, y, lay.status_row - y, tr, n);
+        y += draw_notice(scr, y, lay.status_row - y, tr, shell, n);
     }
     if let Some(c) = &shell.confirm {
         let rows = lay.status_row.saturating_sub(y);

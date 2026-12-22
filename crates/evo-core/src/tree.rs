@@ -1041,10 +1041,16 @@ impl Core {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // フォルダの名前の `.` は拡張子ではないので、全体を選ぶ
+        let field = if self.tree_selected().is_some_and(|(_, folder)| folder) {
+            Field::new("input-name", name)
+        } else {
+            Field::file_name("input-name", name)
+        };
         self.open_input(InputState::new(
             InputKind::Name,
             InputPurpose::TreeRename(p),
-            vec![Field::new("input-name", name)],
+            vec![field],
         ));
     }
 

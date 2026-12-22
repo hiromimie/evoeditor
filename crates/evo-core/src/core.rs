@@ -8,8 +8,7 @@ use evo_text::layout::{DisplayOptions, Measure};
 use evo_text::{ChangeSet, Edit, Origin, Range, Selection, Text};
 use evo_ui::{
     Capabilities, CommandRequest, EditOrigin, Effect, Event, ImeEvent, Invoker, Message, Notice,
-    PasteSource, PointerButton, PointerEvent, PointerKind, ScrollAmount, ViewId, ViewModel,
-    ViewRequest,
+    PasteSource, ScrollAmount, ViewId, ViewModel, ViewRequest,
 };
 
 use crate::commands::{Context, Keymap, Registry};
@@ -111,6 +110,10 @@ pub(crate) enum JobPurpose {
     Finder,
     /// 保存できない文字を探す (ビュー、文書の版番号。ADR-0064)
     Unencodable(ViewId, u64),
+    /// 文字数を数えた (v0.6.8)
+    CountChars,
+    /// `.editorconfig` を読んだ (v0.6.8。読んだときのパス)
+    EditorConfig(PathBuf),
     /// ローカルの履歴の版の一覧 (文書。v0.4.8)
     History(DocId),
     /// プロジェクト全体の置換 (開いている文書の分の結果。v0.4.8)
@@ -144,6 +147,9 @@ pub(crate) enum AfterSave {
     GitPending,
 }
 
+/// 知らせの履歴に残す数 (05 §2.12)。
+const NOTICES_MAX: usize = 100;
+
 /// タイマーの目的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TimerPurpose {
@@ -165,6 +171,8 @@ pub(crate) enum TimerPurpose {
     UpdateCheck,
     /// 名前の途中の入力の後に補完を求める (v0.5。04 §11.3)
     LspComplete,
+    /// 区画の端を越えて選んでいる間の送り (v0.6.8。05 §2.12)
+    DragScroll,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -220,6 +228,12 @@ pub struct Core {
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
     pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
+    /// 知らせの履歴 (古い順。05 §2.12)
+    pub(crate) notices: VecDeque<Notice>,
+    /// 出している知らせの後に、まだ利用者の入力がない
+    notice_fresh: bool,
+    /// 出している知らせに隠れた知らせの数
+    pub(crate) notice_hidden: u64,
     pub(crate) search: SearchState,
     next_id: u64,
     pub(crate) jobs: BTreeMap<JobId, JobPurpose>,
@@ -236,7 +250,11 @@ pub struct Core {
     /// 復旧の確認を出しているか
     pub(crate) recovery_active: bool,
     /// 復旧の確認の後に開くファイル
-    pub(crate) deferred_open: Vec<(PathBuf, Option<crate::encoding::TextEncoding>, bool)>,
+    pub(crate) deferred_open: Vec<crate::files::OpenRequest>,
+    /// 戻る・進むの位置 (v0.6.8。05 §2.12)
+    pub(crate) nav: crate::nav::NavState,
+    /// マウスで選んでいる状態 (v0.6.8)
+    pub(crate) mouse: Option<crate::mouse::MouseState>,
     /// 監視を頼んでいるフォルダ (04 §5.6)
     pub(crate) watched: Vec<PathBuf>,
     /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
@@ -287,6 +305,9 @@ impl Core {
             config_dir: None,
             labels: Default::default(),
             notice: None,
+            notices: VecDeque::new(),
+            notice_fresh: false,
+            notice_hidden: 0,
             search: SearchState::default(),
             watched: Vec::new(),
             tree: None,
@@ -309,6 +330,8 @@ impl Core {
             recovery: VecDeque::new(),
             recovery_active: false,
             deferred_open: Vec::new(),
+            nav: Default::default(),
+            mouse: None,
             settings,
         };
         let doc = core.new_document();
@@ -441,7 +464,54 @@ impl Core {
 
     /// 文書に効く設定 (既定、ユーザー、言語ごとを重ねたもの。06 §6.5)。
     pub(crate) fn doc_settings(&self, doc: &Document) -> crate::settings::DocSettings {
-        self.settings.for_language(doc.language.map(|l| l.id))
+        let mut s = self.settings.for_language(doc.language.map(|l| l.id));
+        // 字下げだけは、中身からの判定と `.editorconfig` を重ねる (04 §2.1.1、06 §6.5)
+        if let Some(found) = doc.indent.filter(|_| s.detect_indent) {
+            s.insert_spaces = found.spaces;
+            s.indent_width = found.width.unwrap_or(s.indent_width);
+        }
+        if let Some(rules) = &doc.editorconfig {
+            s.insert_spaces = rules.spaces.unwrap_or(s.insert_spaces);
+            s.tab_width = rules.tab_width.unwrap_or(s.tab_width);
+            s.indent_width = rules.size.unwrap_or(s.indent_width);
+        }
+        s
+    }
+
+    /// 文書のパスが決まったら、`.editorconfig` を読むジョブを出す (06 §6.5)。
+    pub(crate) fn request_editorconfig(&mut self, doc: DocId) {
+        if !self.settings.editorconfig {
+            return;
+        }
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        if d.editorconfig_for == d.path {
+            return;
+        }
+        d.editorconfig_for = d.path.clone();
+        d.editorconfig = None;
+        if let Some(path) = d.path.clone() {
+            self.start_job(
+                doc,
+                crate::jobs::JobKind::EditorConfig(path.clone()),
+                JobPurpose::EditorConfig(path),
+            );
+        }
+    }
+
+    pub(crate) fn editorconfig_done(
+        &mut self,
+        doc: DocId,
+        path: &std::path::Path,
+        rules: crate::editorconfig::IndentRules,
+    ) {
+        if let Some(d) = self.docs.get_mut(&doc)
+            && d.path.as_deref() == Some(path)
+        {
+            d.editorconfig = Some(rules);
+            self.redraw = true;
+        }
     }
 
     /// パスと1行目から文書の言語を決め直す (04 §9.1)。利用者が選んだ言語は変えない。
@@ -451,6 +521,7 @@ impl Core {
         };
         let lang = self.language_for(d, &d.text);
         self.set_language(doc, lang);
+        self.request_editorconfig(doc);
     }
 
     /// 文書 `d` に本文 `text` を入れたときの言語。利用者が選んでいればそのまま。
@@ -497,6 +568,16 @@ impl Core {
     /// 1つの入力を処理して、効果を返す。
     pub fn handle(&mut self, event: CoreEvent, env: &Env<'_>) -> Vec<CoreEffect> {
         self.redraw = false;
+        if let CoreEvent::Ui(
+            Event::Key(_)
+            | Event::Ime(_)
+            | Event::Paste { .. }
+            | Event::Pointer(_)
+            | Event::TreePointer { .. },
+        ) = &event
+        {
+            self.notice_fresh = false;
+        }
         match event {
             CoreEvent::Ui(e) => self.handle_ui(e, env),
             CoreEvent::Service(e) => self.handle_service(e, env),
@@ -526,9 +607,33 @@ impl Core {
         self.out.push(CoreEffect::Service(e));
     }
 
-    /// 利用者に知らせる (ステータスにも出す)。
+    /// 利用者に知らせる (ステータスにも出す)。利用者の入力をはさまずに重なったら、重いほうを
+    /// 画面に残す (05 §2.12)。
     pub(crate) fn notify(&mut self, notice: Notice) {
-        self.notice = Some(notice.clone());
+        if self.notices.back() != Some(&notice) {
+            self.notices.push_back(notice.clone());
+            if self.notices.len() > NOTICES_MAX {
+                self.notices.pop_front();
+            }
+        }
+        match &self.notice {
+            Some(cur) if self.notice_fresh && *cur == notice => {}
+            Some(cur) if self.notice_fresh && cur.severity > notice.severity => {
+                self.notice_hidden += 1;
+            }
+            Some(cur) if self.notice_fresh => {
+                // 次の知らせに進んだだけの案内は、隠れた数に入れない
+                if cur.severity > evo_ui::Severity::Info {
+                    self.notice_hidden += 1;
+                }
+                self.notice = Some(notice.clone());
+            }
+            _ => {
+                self.notice_hidden = 0;
+                self.notice = Some(notice.clone());
+            }
+        }
+        self.notice_fresh = true;
         self.emit_ui(Effect::Notice(notice));
         self.redraw = true;
     }
@@ -1092,57 +1197,26 @@ impl Core {
         }
     }
 
-    fn pointer(&mut self, p: PointerEvent, env: &Env<'_>) {
-        if p.button != PointerButton::Left || self.context() != Context::Editor {
-            return;
-        }
-        if p.view != self.active_view()
-            && !(p.kind == PointerKind::Press && self.focus_view(p.view))
-        {
-            return;
-        }
-        let text = self.cur_doc().text.clone();
-        let pos = p.pos.min(text.len_bytes());
-        let pos = if evo_text::is_grapheme_boundary(&text, pos) {
-            pos
-        } else {
-            evo_text::prev_grapheme_boundary(&text, pos)
-        };
-        if p.kind == PointerKind::Press && p.mods.alt && !p.mods.shift && !p.mods.ctrl {
-            // Alt+クリック: カーソルを足す、外す (04 §2.2)
-            self.toggle_cursor_at(pos, env);
-            return;
-        }
-        let view = self.cur_view_mut();
-        match p.kind {
-            PointerKind::Press => {
-                let anchor = if p.mods.shift {
-                    view.selection.primary().anchor
-                } else {
-                    pos
-                };
-                view.selection = Selection::single(Range::new(anchor, pos));
-                view.dragging = true;
-            }
-            PointerKind::Drag if view.dragging => {
-                let anchor = view.selection.primary().anchor;
-                view.selection = Selection::single(Range::new(anchor, pos));
-            }
-            PointerKind::Release => view.dragging = false,
-            _ => {}
-        }
-        view.sticky_col = None;
-        self.main_mut().history.seal();
-        self.ensure_visible(env);
-        self.redraw = true;
-    }
-
     fn scroll(&mut self, view: ViewId, amount: ScrollAmount, env: &Env<'_>) {
         if self.help.is_some() {
             if let (Some(h), ScrollAmount::Lines(n)) = (self.help.as_mut(), amount) {
                 h.scroll = (h.scroll as i64 + n as i64).max(0) as u32;
             }
+            let last = self.help_last_row();
+            if let Some(h) = self.help.as_mut() {
+                h.scroll = h.scroll.min(last);
+            }
             self.redraw = true;
+            return;
+        }
+        // パレットを開いている間は、候補の選択を送る (05 §2.12)
+        if self.palette.is_some() {
+            if let ScrollAmount::Lines(n) = amount {
+                self.palette_scroll(n);
+            }
+            return;
+        }
+        if self.menu.is_some() {
             return;
         }
         // 区画に出ているビューなら、前に出ていなくても動かす (ポインタの下の区画)
@@ -1533,6 +1607,7 @@ impl Core {
             TimerPurpose::GitChanged => self.git_changed(),
             TimerPurpose::UpdateCheck => self.update_check(true),
             TimerPurpose::LspComplete => self.lsp_auto_timer(),
+            TimerPurpose::DragScroll => self.drag_scroll(env),
         }
     }
 

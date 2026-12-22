@@ -1840,7 +1840,7 @@ impl Core {
                     _ => return,
                 };
                 if !self.main().is_editable() {
-                    self.info("notice-readonly");
+                    self.read_only_notice();
                     return;
                 }
                 let Some(i) = conflict::block_at(&blocks, line) else {

@@ -295,11 +295,22 @@ impl Core {
         self.redraw = true;
     }
 
-    /// `view.set_language`: 文書の言語を利用者が選ぶ (04 §9.1)。`none` で色を付けない。
+    /// `view.set_language`: 文書の言語を利用者が選ぶ (04 §9.1)。`none` で色を付けず、`auto` で
+    /// 自動の判定に戻す。引数がなければ選ぶ枠を出す。
     pub(crate) fn cmd_set_language(&mut self, args: &Value) {
         let Some(name) = args.get("language").and_then(Value::as_str) else {
+            self.pick_language();
             return;
         };
+        if name == "auto" {
+            let id = self.shown_id();
+            let d = self.shown_mut();
+            d.language_fixed = false;
+            d.syntax.timed_out = false;
+            d.syntax.lite = false;
+            self.detect_language(id);
+            return;
+        }
         let lang = if name == "none" {
             None
         } else {

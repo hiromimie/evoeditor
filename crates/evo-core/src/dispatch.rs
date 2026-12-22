@@ -22,6 +22,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("cursor.add_below", |c, _, e| c.add_cursor_vertical(true, e)),
     ("cursor.back", |c, _, e| c.cursor_back(e)),
+    ("cursor.forward", |c, _, e| c.cursor_forward(e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
@@ -48,6 +49,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.cut", |c, _, e| c.copy(true, e)),
     ("edit.delete_backward", |c, _, e| c.delete(false, false, e)),
     ("edit.delete_forward", |c, _, e| c.delete(true, false, e)),
+    ("edit.delete_lines", |c, _, e| c.delete_lines(e)),
     ("edit.delete_word_backward", |c, _, e| {
         c.delete(false, true, e)
     }),
@@ -62,6 +64,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.indent", |c, _, e| c.indent(false, e)),
     ("edit.insert_text", insert_text),
+    ("edit.join_lines", |c, _, e| c.join_lines(e)),
     ("edit.move_lines_down", |c, _, e| c.move_lines(false, e)),
     ("edit.move_lines_up", |c, _, e| c.move_lines(true, e)),
     ("edit.newline", |c, _, e| c.newline(e)),
@@ -71,6 +74,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.redo", |c, _, e| c.redo(e)),
     ("edit.select_all", select_all),
+    ("edit.sort_lines_ascending", |c, _, e| {
+        c.sort_lines(false, e)
+    }),
+    ("edit.sort_lines_descending", |c, _, e| {
+        c.sort_lines(true, e)
+    }),
     ("edit.to_fullwidth", |c, _, e| {
         c.convert_selection(crate::fold::Convert::Fullwidth, e)
     }),
@@ -85,6 +94,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.to_katakana", |c, _, e| {
         c.convert_selection(crate::fold::Convert::Katakana, e)
+    }),
+    ("edit.to_lowercase", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Lowercase, e)
+    }),
+    ("edit.to_uppercase", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::Uppercase, e)
     }),
     ("edit.toggle_comment", |c, _, e| c.toggle_comment(e)),
     ("edit.undo", |c, _, e| c.undo(e)),
@@ -170,8 +185,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.char_info", |c, _, e| c.char_info(e)),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
+    ("view.count_characters", |c, _, _| c.count_characters()),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
     ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.notices", |c, _, _| c.pick_notices()),
     ("view.set_language", |c, r, _| c.cmd_set_language(&r.args)),
     ("view.split_down", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Vertical, e)

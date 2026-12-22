@@ -92,7 +92,13 @@ impl Core {
                 .as_ref()
                 .and_then(|s| s.find_next(&text, origin.min(text.len_bytes())))
             {
+                if r.start != origin {
+                    self.nav_search_from(origin);
+                }
                 self.cur_view_mut().selection = Selection::single(Range::new(r.start, r.end));
+                if r.start != origin {
+                    self.nav_search_landed();
+                }
                 self.ensure_visible(env);
             }
         }
@@ -182,8 +188,10 @@ impl Core {
         };
         match found {
             Some((r, wrapped)) => {
+                self.nav_search_from(sel.start());
                 self.cur_view_mut().selection = Selection::single(Range::new(r.start, r.end));
                 self.cur_view_mut().sticky_col = None;
+                self.nav_search_landed();
                 self.main_mut().history.seal();
                 if wrapped {
                     self.notice_info(Message::new(if forward {
@@ -230,6 +238,8 @@ impl Core {
             let after = Selection::point(sel.start() + rep.len());
             self.main_mut().history.seal();
             self.apply_change(cs, after, GroupKind::Other, env);
+            // 置き換えながら進むのは、検索の続き
+            self.nav_search_landed();
         }
         self.find_step(true, env);
     }

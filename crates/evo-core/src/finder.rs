@@ -124,7 +124,7 @@ fn match_entry(tokens: &[Vec<char>], e: &FileEntry) -> Option<(u32, Vec<usize>)>
 
 /// 入力を語に分ける (正規化し、区切りを `/` にする)。
 /// 入力の後ろの `:行` か `:行:桁` を分ける (ADR-0062)。行と桁は1から。
-fn split_goto(query: &str) -> (&str, Option<(usize, Option<usize>)>) {
+pub fn split_goto(query: &str) -> (&str, Option<(usize, Option<usize>)>) {
     fn number(s: &str) -> Option<usize> {
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -342,6 +342,7 @@ impl Core {
         self.finder_recent.truncate(50);
         // ツリーにフォーカスがあっても、開いた文書へ移す
         self.tree_unfocus();
+        self.nav_push();
         self.request_open(path, None, false, env);
         if let Some((line, col)) = split_goto(&p.query).1 {
             let at = (line - 1, col.map(|c| c - 1));

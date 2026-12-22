@@ -1,6 +1,6 @@
 //! 編集とカーソルのコマンド (05 §3.3)。
 
-use evo_text::{ChangeSet, Edit, Origin, Range, Selection, WordClass, word_class};
+use evo_text::{ChangeSet, Edit, Origin, Range, Selection};
 use evo_ui::{ClipboardRequest, CommandRequest, Effect, Message, Notice, Value};
 
 use crate::core::{Core, Env, edit_origin, snap};
@@ -85,7 +85,39 @@ impl Core {
         }
         let eol = self.main().eol.as_str().to_string();
         self.main_mut().history.seal();
-        self.replace_selection(&eol, GroupKind::Other, Origin::User, env);
+        if !self.doc_settings(self.main()).auto_indent {
+            self.replace_selection(&eol, GroupKind::Other, Origin::User, env);
+            return;
+        }
+        // 行の頭からカーソルまでの空白とタブを、次の行に引き継ぐ (04 §2.1.1)
+        let sel = self.cur_view().selection.clone();
+        let text = self.main().text.clone();
+        let mut edits: Vec<Edit> = Vec::new();
+        let mut after = Vec::new();
+        let mut delta = 0isize;
+        for r in sel.ranges() {
+            let start = r.start();
+            let line = text.line_of(start);
+            let head = text.line_start(line);
+            let mut end = head;
+            while end < start && matches!(text.byte(end), b' ' | b'\t') {
+                end += 1;
+            }
+            let new = format!("{eol}{}", text.slice_to_string(head..end));
+            // 空白だけの行の終わりなら、空白を次の行へ移す (前のカーソルの編集とは重ねない)
+            let blank = r.is_empty() && end == start && start == text.line_end(line);
+            let from = if blank && edits.last().is_none_or(|e| e.range.end <= head) {
+                head
+            } else {
+                start
+            };
+            delta += new.len() as isize - (r.end() - from) as isize;
+            after.push(Range::point((r.end() as isize + delta) as usize));
+            edits.push(Edit::new(from..r.end(), new));
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let after = Selection::new(after, sel.primary_index());
+        self.apply_change(cs, after, GroupKind::Other, env);
     }
 
     pub(crate) fn delete(&mut self, forward: bool, word: bool, env: &Env<'_>) {
@@ -148,8 +180,8 @@ impl Core {
         }
         let sel = self.cur_view().selection.clone();
         let text = self.main().text.clone();
-        let ds = self.doc_settings(self.cur_doc());
-        let tab = ds.tab_width.max(1) as usize;
+        let ds = self.doc_settings(self.main());
+        let tab = ds.indent_width.max(1) as usize;
         let unit: String = if ds.insert_spaces {
             " ".repeat(tab)
         } else {
@@ -381,12 +413,6 @@ impl Core {
         self.main_mut().history.seal();
         self.ensure_visible(env);
         self.redraw = true;
-    }
-
-    /// 単語の境界にある文字の種類 (ダブルクリックの選択などに使う)。
-    #[allow(dead_code)]
-    pub(crate) fn word_at(&self, pos: usize) -> Option<WordClass> {
-        self.cur_doc().text.char_at(pos).map(word_class)
     }
 
     pub(crate) fn notice_info(&mut self, m: Message) {
