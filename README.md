@@ -48,6 +48,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - You can reopen closed tabs, open recent files, save all files, resize panes, go to the matching bracket, replace only inside the selection, and complete paths with Tab in path fields. Tabs, menus, the scrollbar, the status bar, and the borders between panes also work with the mouse (everything can also be done with the keyboard alone). Settings take effect as soon as you save them. There are also settings to remove trailing spaces and to add a final newline when saving (both off by default) (v0.6.9).
 - Choose from 10 color themes (four dark, three light, two high-contrast, and the terminal's own 16 colors). Press Ctrl+K Y to open the list: the screen previews each theme as you move with ↑ and ↓, and Enter keeps it and saves it to your settings. You can put your own themes in the `themes` folder in the settings folder (v0.6.10).
 - Every list uses the same keys: Enter to open, N to create, F2 to rename, Delete to delete, F5 to refresh, `/` to find, and Esc to close. Press `?` to see what you can do there. A single fill color shows where your keys go (v0.6.10).
+- Rename several items marked in the tree at once in an editor tab (F2). You can use multiple cursors and replace, swap names, and undo it all in one step. Long copies and moves show their progress, and Ctrl+K Q stops them (v0.6.11).
 
 ## Requirements
 

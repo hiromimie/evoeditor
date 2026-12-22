@@ -300,6 +300,11 @@ Added in v0.5 (**Confirmed**. ADR-0068):
 - **Checked in one place**: the trust check before starting a child process is done in one function in the Core (06 §6.3, "put in one place on the Core side that asks for the start").
 - **Folders opened from startup arguments**: the screen is shown first, then the user is asked. git and language servers are not run before asking.
 
+What v0.6.11 adds (**Proposed**. ADR-0090):
+
+- **Merging writes**: when writing `trust.toml`, reread it just before writing, and apply only the folders added and removed this time. What another running evoeditor wrote stays. If the contents do not change, nothing is written. If the file is broken and cannot be read, it is not written, and this is reported. `bookmarks.toml` (05 §2.7.1) works the same way.
+- **When it takes effect**: trust added or removed in another evoeditor takes effect from the next start (as before).
+
 ### 6.7 Recycle bin and drive list (v0.4)
 
 **Confirmed** (ADR-0056). Placed in evo-platform.
@@ -315,6 +320,10 @@ Details decided during implementation (v0.4 implementation. **Confirmed**, check
 - On Linux, only items on the same file system as the home trash (`$XDG_DATA_HOME/Trash`) are sent to the trash. Others are treated as "places without a recycle bin".
 - When reading labels, `SetThreadErrorMode` is used so the "Please insert a disk" window is not shown for empty drives.
 - When moving to another volume and the source is in a place that cannot use the recycle bin, the source is deleted permanently after the copy is verified (the user is not asked, since the copy has been verified to match).
+
+What v0.6.11 adds (**Proposed**. ADR-0090):
+
+- Copying large files (16 MB or more) reports progress and can be stopped partway. Windows uses `CopyFileExW`, and Linux copies 8 MB at a time. When stopped, the half-written file is removed.
 
 ### 6.8 HTTP entry point (v0.5)
 

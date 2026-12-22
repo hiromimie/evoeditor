@@ -48,6 +48,8 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: a long path (over 260 characters) can be opened and saved (`long_path_open_and_save`).
 - [ ] Manual: in an environment with antivirus software running, save retries work. Reason: needs a situation where other software has the file open. The retry procedure itself is checked by the fault-injection tests (09 §2.3).
 - [x] Auto: a file downloaded from the internet (Zone.Identifier) keeps that mark after saving (`zone_identifier_survives_save`).
+- [ ] Manual: copy a large folder and a file of several GB in the tree, and the status bar shows the progress. After stopping with Ctrl+K Q, no half-written file or folder is left (v0.6.11). Reason: the progress of `CopyFileExW` and the cleanup when stopped can only be seen on a real disk.
+- [ ] Manual: stopping a move to another drive partway keeps the source file (v0.6.11). Reason: needs a second drive.
 
 ## 4. Distribution (ADR-0041)
 

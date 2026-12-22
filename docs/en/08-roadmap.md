@@ -358,6 +358,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. The built-in themes pass the tests of the rules in 05 §5.4 (contrast, saturation, number of colors, color vision). No default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check how each theme looks, how easy the focus is to see, and switching and saving the theme.
 
+### 6.10.6 Contents of v0.6.11 (rework of background work and file operations)
+
+**Confirmed** (the scope only. Decided by the user on 2026-12-22. ADR-0090). The version number is **proposed**. For details see 04 §5.6, §7.2, §8.6, 05 §2.7.1, and 06 §6.6.
+
+- Contents: always return the end of background work, put file operations in one queue with progress and stopping, merge writes of the trust list and the favorite folders, search the whole project in parallel, rebuild and reread the tree less often, checks of the rules, and renaming together (FR-114).
+
+**Done when**: the tests of the added operations pass. The existing tests pass as they are (tests of changed behavior are fixed). CI passes on Windows and Linux. After a crashed job, opening, saving, and exiting still work. No default key uses Alt or Ctrl+Shift+letter. In the tree measurement (09 §5), one key in a tree of 10,000 rows fits in half of 16 ms. On a real machine (Windows), check that no half-written file is left when copying a large folder is stopped, and check renaming together and undoing it.
+
 ### 6.11 Assignment after v0.6
 
 | Version | Contents | Requirements | To decide first |
