@@ -184,6 +184,9 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.eol_default` | `"crlf"` on Windows, `"lf"` elsewhere | Line ending of new documents (ADR-0022, ADR-0066. Up to v0.4.8, `"crlf"` on every OS) |
 | `editor.tab_width` | 4 | Tab width (05 §4.4) |
 | `editor.insert_spaces` | false | If true, the Tab key inserts spaces |
+| `editor.auto_indent` | true | Keep the indentation on a new line (v0.6.8. 04 §2.1.1. ADR-0087. Proposed) |
+| `editor.detect_indent` | true | Decide tabs or spaces and the width of one level from the contents of the document (v0.6.8. 04 §2.1.1. Proposed) |
+| `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Proposed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
 | `display.show_bidi_controls` | true | Show bidirectional text control characters in the form `<U+202E>` (05 §4.4) |
 | `display.show_zero_width` | true | Show standalone zero-width characters in the form `<U+200B>` (05 §4.4) |
@@ -239,7 +242,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | 3 | Workspace | `.evoeditor\config.toml` in the opened folder (05 §2.7) | v0.4 (together with trust) |
 | 4 | Per language | `[language.<name>]` tables in the user and workspace settings | v0.3 |
 
-- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
+- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
 - Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
 - Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
 - Settings are not reread while running. `settings.open` (05 §3.3) opens `config.toml` in a tab, and after saving, a Notice suggests a restart.
@@ -254,6 +257,13 @@ editor.insert_spaces = true
 [language.markdown]
 display.wrap = true
 ```
+
+**Indentation per document** (v0.6.8. ADR-0087. Proposed). For indentation only, after the four layers above come detection from the contents of the document (04 §2.1.1) and then `.editorconfig`.
+
+- `.editorconfig` is looked for from the document's folder upward, stopping at a file with `root = true`. Closer files win, and within one file later sections win. It is read when the path of the document is decided (opening, saving under a name). Changes made while running take effect when the document is opened again.
+- The items used are `indent_style` (`tab`, `space`), `indent_size` (a number or `tab`), and `tab_width`. `unset` means not decided. Without `tab_width`, the number of `indent_size` is also used as the width of tabs. Numbers outside 1–16 and unreadable values are ignored.
+- Section names accept `*`, `**`, `?`, `[chars]`, `[!chars]`, `{a,b}`, and `{1..9}`. A name without `/` matches file names at any depth.
+- Up to 64 KB of each file and up to 64 levels upward are read. Files that cannot be read are treated as missing. It is read even in folders that are not trusted.
 
 ### 6.6 Workspace trust (v0.4)
 

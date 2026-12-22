@@ -389,6 +389,21 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 Selecting and copying work as in other read-only documents.
 
+### 2.12 Input fields, notices, the mouse, back and forward (v0.6.8)
+
+**Proposed** (ADR-0087).
+
+- **Selection in input fields**: a field has one selection. A field with text opens with all of it selected, and typing, pasting, Backspace, and Delete replace it. ←, →, Home, and End clear it; ← goes to its start and → to its end. Ctrl+A selects all. Copy (Ctrl+C) and cut (Ctrl+X) take the selected part if there is one, otherwise the whole field. A field reached with Tab is also fully selected.
+  - Path fields that end with a separator (`/`, `\`), and fields that hold `HEAD` to be continued like `HEAD~3`, are not selected and have the cursor at the end. Renaming in the tree selects up to the last extension (all of it for folders and names starting with `.`).
+- **Titles of input fields**: a message for each situation is shown (go to line, rename, each Git operation, and so on).
+- **Notices**: the latest 100 since startup are kept. `view.notices` lists them in the palette box, newest first. Enter shows that notice again in the panel at the bottom (long text is wrapped and can be read). The same notice in a row is kept as one.
+  - If the next notice comes with no key, mouse, or paste input in between, they are considered overlapping. The more serious one stays on screen, followed by "(1 more: Ctrl+K W)". Hidden warnings and errors are counted, and so is information that could not be shown because of a more serious notice. Information replaced by the next information is not counted (notices during an operation often follow each other).
+- **Wheel**: over the key list, it scrolls the list. While the palette is open, it moves the selection of candidates (stopping at the ends). The document behind does not move.
+- **Number of clicks**: pressing the same place again within 0.5 seconds selects a word on the second click (the same boundaries as Ctrl+D in 04 §2.2; on characters that are not words, a run of the same kind of characters) and a line on the third (with its line ending). Dragging extends by that unit.
+- **Past the edge of the screen**: dragging above or below the pane scrolls while selecting, at a speed depending on how many rows past the edge. It keeps scrolling even if the pointer is still, until the button is released or the pointer comes back into the pane. When the pane is at the very top of the screen, the pointer cannot go above it, so a drag that started on a lower row and reaches the top row counts as one row past the edge. It does not scroll sideways.
+- **Back and forward**: `cursor.back` and `cursor.forward`. The positions remembered are those before going to a line, searching (in the input field and with F3; for repeated ones, only the starting position), opening by file name, opening a project search result, and going to a definition. Up to 50. Moving somewhere new after going back discards the forward positions.
+- **Status text of the change list**: only "read-only", because the first row of the list has the key hints.
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -696,6 +711,19 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 | Ignore whitespace | None | `diff.toggle_ignore_whitespace` | Context `diff` |
 | Line-level staging, unstaging | None | `git.stage_lines`, `git.unstage_lines` | Git diff views |
 | Set the name and email | None | `git.set_identity` | v0.6.2 |
+
+Commands and keys added in v0.6.8 (**Proposed**. ADR-0087):
+
+| Operation | Key | Command ID | Notes |
+|---|---|---|---|
+| Delete lines | Ctrl+K X | `edit.delete_lines` | 04 §2.1.1 |
+| Join lines | Ctrl+K J | `edit.join_lines` | 04 §2.1.1 |
+| Sort lines (ascending, descending) | None | `edit.sort_lines_ascending`, `edit.sort_lines_descending` | 04 §2.1.1 |
+| To upper case, to lower case | Ctrl+K U, Ctrl+K Shift+U | `edit.to_uppercase`, `edit.to_lowercase` | Selected ranges only |
+| Forward | Ctrl+K Shift+B | `cursor.forward` | The reverse of back (Ctrl+K B). §2.12 |
+| List of notices | Ctrl+K W | `view.notices` | §2.12 |
+| Count characters | None | `view.count_characters` | 04 §2.1.1 |
+| Choose the language | None | `view.set_language` | Without an argument, shows a box to choose from. In the "View" menu and the palette. 04 §9.1 |
 
 Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 

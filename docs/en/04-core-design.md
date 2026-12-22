@@ -90,6 +90,23 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Move lines** (`edit.move_lines_up`, `edit.move_lines_down`): swap the block of target lines with the one line above or below. Selections and cursors move with them. Nothing happens at the start of the document (`up`) or the end (`down`). When the last line has no line ending, the presence or absence of the line ending stays at the end of the document (the moved lines' line endings do not disappear or multiply).
 - **Common**: each makes one operation one transaction (§3), undoable with one undo. Repeated line moves are not merged; each is undone once. Not done in read-only documents or documents being loaded, and reported (the enabling condition is `editable`. 05 §3.2.2). Can also be used in the diff view on the editable side.
 
+### 2.1.1 Indentation on a new line, and deleting, joining, and sorting lines (v0.6.8)
+
+**Proposed** (ADR-0087). The target lines and the common rules are the same as in §2.1.
+
+- **Indentation on a new line** (`edit.newline`): the spaces and tabs at the start of the line that are before the cursor are put on the next line as they are. If the cursor is inside the indentation, only the part before the cursor. Full-width spaces are not treated as indentation. If the line has only spaces and tabs and the cursor is after them, they are moved to the next line so that no line with only spaces is left. The setting `editor.auto_indent` (default true) turns it off. It does not affect pasting.
+- **Unit of indentation** (`edit.indent`, `edit.outdent`): what the Tab key inserts (tab or spaces) and the width of one level are decided per document in this order. The first one decided wins.
+  1. `.editorconfig` (06 §6.5).
+  2. Detection from the contents. When loading, up to the first 2,000 lines or 256 KB are looked at. Lines starting with a tab and lines starting with two or more spaces are counted, and the larger group wins. For spaces, the width of one level is the most frequent increase in indentation from the previous line (2–8), the smaller one if tied. If the width cannot be decided, the width in the settings is used. If there are no indented lines, or as many lines with tabs as with spaces, nothing is decided.
+  3. The settings `editor.insert_spaces` and `editor.tab_width` (including per-language tables. 06 §6.5).
+  - The width of one level is used only for Tab and Shift+Tab. The display width of tab characters comes from `editor.tab_width` or `tab_width` in `.editorconfig`, and detection does not change it.
+- **Delete lines** (`edit.delete_lines`): deletes the target lines with their line endings. The cursor goes to the same column of the next line (or the previous line if there is none). When the last line is deleted, the line ending of the previous line is deleted too.
+- **Join lines** (`edit.join_lines`): makes the target lines one line. If the target is one line, the next line is joined to it. The line ending at each joint and the spaces around it are replaced with one space. No space is inserted when both sides of the joint are full-width characters, or when one side is an empty line.
+- **Sort lines** (`edit.sort_lines_ascending`, `edit.sort_lines_descending`): sorts the target lines in the order of character numbers (code points). Lines with the same contents keep their order. If there is only one target line, nothing is done and it is reported. The kinds of line endings, and whether the last line has one, stay with the place, not with the line.
+- **Upper and lower case** (`edit.to_uppercase`, `edit.to_lowercase`): only the selected ranges. Full-width letters are converted too. The per-character Unicode mapping is used, and language-specific exceptions (such as the Turkish i) are not handled.
+- **Count characters** (`view.count_characters`): for the whole document and, if there is a selection, the selected ranges, reports the number of characters (graphemes), the number without spaces, and the number of lines. Line endings are not counted. Spaces are Unicode white space such as half-width and full-width spaces and tabs. Counting is done in a background job.
+- **Tests**: line operations are tested with a last line without a line ending, with CRLF, and with multiple selections. Detection and `.editorconfig` are tested with a table of typical forms.
+
 ### 2.2 Multiple cursors and multiple selections (v0.5)
 
 **Confirmed** (ADR-0068, FR-103). Selections are already held as a list of ranges and a primary selection (§2). v0.5 lets the user add to them.
@@ -428,6 +445,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 |---|---|
 | (none) | Start with a new empty document |
 | `<file>` | Open that file. v0.1 has no tabs, so if several are passed, only the first is opened and the user is told the rest were not opened. v0.2 opens all of them in tabs (05 §2.5.3. ADR-0053) |
+| `<file>:<line>`, `<file>:<line>:<column>` | Open that file and go to the line and column (both counted from 1; columns in graphemes). If a file with exactly that name exists, it is treated as a file name, not a line (v0.6.8. ADR-0087. Proposed) |
 | `--encoding <name>` | Open with that encoding without detection (stage 0 of §4.2). The name is accepted as an encoding_rs label (`shift_jis`, `euc-jp`, `utf-16le`, and so on). For an unknown name, show the reason and do not start (proposal) |
 | `--version` | Print the version and the settings location, then exit (ADR-0041) |
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
@@ -531,7 +549,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | Highlighting rules (queries) | The ones included in the grammar crates are used. If they are lacking, we write our own. Their source and license are recorded in the inventory (07 §3.3) |
 | Language names | `bash`, `c`, `cpp`, `csharp`, `css`, `html`, `javascript`, `json`, `markdown`, `powershell`, `python`, `rust`, `toml`, `tsx`, `typescript`, `xml`, `yaml` (TypeScript and TSX have different grammars, so their names are separate). The extension table is held by the `language` module of `evo-core` |
 | How the language is decided | By a table of extensions and file names. If not in the table, by `#!` on the first line. Modelines are not read (NFR-307). If undecided, no highlighting |
-| Changing the language | The keyless command `view.set_language` (the argument is the language name; `none` turns highlighting off). Held per document and not saved |
+| Changing the language | The keyless command `view.set_language` (the argument is the language name; `none` turns highlighting off, and `auto` goes back to automatic detection). Without an argument, it is chosen in the palette box (v0.6.8. ADR-0087. Proposed). Held per document and not saved |
 | Status bar | Shows the language name (05 §7.3) |
 
 ### 9.2 Parsing and computing colors

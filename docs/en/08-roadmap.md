@@ -25,6 +25,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.5 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
+| v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Proposed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -330,6 +331,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: a reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, and Git LFS operations (FR-610).
 
 **Exit criteria**: The tests of the added operations (04 §10.7.9) pass with temporary repositories (no network). Existing tests pass unchanged. CI passes on Windows and Linux. Every operation is reachable from "More" in the menu or the palette, and no default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check that removing a worktree leaves the folder in the recycle bin, that a bisect reaches the commit that caused the problem, that a created patch applies to another clone, and that the checked-out folders can be reduced and restored.
+
+### 6.10.3 Contents of v0.6.8 (fixing defects and editing improvements)
+
+**Proposed** (ADR-0087. The scope and the version were decided by the user on 2026-12-22). Details are in 04 §2.1.1, 05 §2.12, and 06 §6.5.
+
+- Contents: fixing defects in input fields, notices, and lists, and indentation, line operations, mouse selection, back and forward, giving a line at startup, counting characters, and choosing the language (FR-110).
+
+**Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. Every operation is reachable from the menu and the palette, and no default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check that typing right after an input field opens replaces its text, double click and scrolling past the edge, and starting with `evoeditor file:line`.
 
 ### 6.11 Assignment after v0.6
 

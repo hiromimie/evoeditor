@@ -182,6 +182,9 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.eol_default` | Windows は `"crlf"`、ほかは `"lf"` | 新しい文書の改行 (ADR-0022、ADR-0066。v0.4.8 まではどの OS も `"crlf"`) |
 | `editor.tab_width` | 4 | タブの幅 (05 §4.4) |
 | `editor.insert_spaces` | false | true なら Tab キーで空白を入れる |
+| `editor.auto_indent` | true | 改行で字下げを引き継ぐ (v0.6.8。04 §2.1.1。ADR-0087。提案) |
+| `editor.detect_indent` | true | 文書の中身から、タブか空白かと段の幅を決める (v0.6.8。04 §2.1.1。提案) |
+| `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。提案) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
 | `display.show_bidi_controls` | true | 双方向テキストの制御文字を `<U+202E>` の形で見せる (05 §4.4) |
 | `display.show_zero_width` | true | 単独のゼロ幅の文字を `<U+200B>` の形で見せる (05 §4.4) |
@@ -237,7 +240,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 3 | ワークスペース | 開いたフォルダ (05 §2.7) の `.evoeditor\config.toml` | v0.4 (信頼と一緒に) |
 | 4 | 言語ごと | ユーザーとワークスペースの設定の `[language.<名前>]` の表 | v0.3 |
 
-- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
+- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
 - 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
 - ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る (§6.6)。
 - 動作中の読み直しはしない。`settings.open` (05 §3.3) で `config.toml` をタブで開き、保存したら Notice で再起動を勧める。
@@ -252,6 +255,13 @@ editor.insert_spaces = true
 [language.markdown]
 display.wrap = true
 ```
+
+**文書ごとの字下げ** (v0.6.8。ADR-0087。提案)。字下げだけは、上の4段の後に、文書の中身からの判定 (04 §2.1.1)、`.editorconfig` の順に重ねる。
+
+- `.editorconfig` は、文書のフォルダから上へ順に探し、`root = true` のファイルで止める。近いファイルが勝ち、1つのファイルの中では後の節が勝つ。文書のパスが決まったとき (開く、名前を付けて保存する) に読む。動作中の変更は、開き直すと効く。
+- 使うのは `indent_style` (`tab`、`space`)、`indent_size` (数か `tab`)、`tab_width`。`unset` は決めない扱い。`tab_width` がなければ `indent_size` の数をタブの幅にも使う。1〜16 の外の数と、読めない値は無視する。
+- 節の名前は `*`、`**`、`?`、`[文字]`、`[!文字]`、`{a,b}`、`{1..9}` を受ける。`/` を含まない名前は、どの深さのファイル名にも当てる。
+- 1つのファイルは 64KB まで、上へは 64 段まで読む。読めないファイルは、ないものとして扱う。信頼していないフォルダでも読む。
 
 ### 6.6 ワークスペースの信頼 (v0.4)
 

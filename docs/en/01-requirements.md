@@ -34,6 +34,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-107 | Make spaces, full-width spaces and line endings visible. Toggled per view (ADR-0052, ADR-0053, 05 §4.6) | Free | Confirmed |
 | FR-108 | Go to a given line number, toggle comments, duplicate and move lines (v0.4.5. ADR-0062, 04 §2.1) | Free | Confirmed |
 | FR-109 | Session restore. Restores the tabs, splits and cursor positions from the last exit. Unsaved changes are not restored (v0.4.6. ADR-0063, 04 §8.7) | Free | Confirmed |
+| FR-110 | Keep the indentation on a new line, indentation that follows the file and `.editorconfig`, delete, join and sort lines, upper and lower case conversion, count characters (v0.6.8. ADR-0087, 04 §2.1.1) | Free | Proposed |
 
 ### 2.2 Search and replace (FR-2xx)
 
