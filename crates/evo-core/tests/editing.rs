@@ -228,14 +228,14 @@ fn newline_keeps_the_indentation() {
     h.select(&[(3, 4), (7, 7), (9, 9)]);
     h.key(ENTER.0, ENTER.1);
     assert_eq!(h.text(), "  a\n  \n  \n    \n    \n");
-    // 貼り付けには効かない
-    let mut h = H::new("  a");
+    // 貼り付けには効かない (改行は文書に合わせるので、本文に改行を入れて OS の既定によらなくする)
+    let mut h = H::new("  a\n");
     h.select(&[(3, 3)]);
     h.ui(Event::Paste {
         text: "\nb".into(),
         source: PasteSource::Clipboard,
     });
-    assert_eq!(h.text(), "  a\nb");
+    assert_eq!(h.text(), "  a\nb\n");
     // 設定で切る
     let mut h = H::with(Settings {
         auto_indent: false,
