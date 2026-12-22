@@ -118,7 +118,7 @@ Dependencies added and removed in v0.5 (**Confirmed**. ADR-0068 to ADR-0071. Ver
 | Root certificates (only inside evo-platform) | rustls-platform-verifier (through ureq) | MIT OR Apache-2.0 | The OS certificate store (OQ-18). webpki-root-certs (CDLA), which is pulled in only for wasm, is not used, so `[graph] targets` in `deny.toml` is narrowed to the OSes we ship |
 | Credentials (only inside evo-platform) | On Linux, keyring-core 1.1.0 and zbus-secret-service-keyring-store 1.0.1 (`rt-async-io-crypto-rust`) | MIT OR Apache-2.0 | Talks to the Linux Secret Service without C libraries. The Windows Credential Manager is called directly through windows-sys (to avoid two versions of windows-sys) |
 | LSP types (only inside evo-lsp) | lsp-types | MIT | |
-| JSON (evo-lsp, evo-app) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
+| JSON (evo-lsp, evo-app, evo-vcs) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
 | Update verification (only inside evo-app) | sha2 0.11.3, minisign-verify 0.3.2 | MIT OR Apache-2.0, MIT | |
 | Update extraction (only inside evo-app) | zip 9.10.0 (`deflate-flate2` only), flate2 1.1.11, tar 0.4.47 (no default features) | MIT, MIT OR Apache-2.0, MIT OR Apache-2.0 | Only extraction is used. zip and tar are included on both OSes (so tests can create both) |
 | Tests (development, evo-app) | minisign 0.11.0 | MIT | Signs fake releases. Not included in the product |

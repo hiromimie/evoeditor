@@ -116,7 +116,7 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 | ルート証明書 (evo-platform の中だけ) | rustls-platform-verifier (ureq から) | MIT OR Apache-2.0 | OS の証明書ストア (OQ-18)。wasm 向けだけに入る webpki-root-certs (CDLA) は使わないので、`deny.toml` の `[graph] targets` で配る OS に絞る |
 | 資格情報 (evo-platform の中だけ) | Linux は keyring-core 1.1.0、zbus-secret-service-keyring-store 1.0.1 (`rt-async-io-crypto-rust`) | MIT OR Apache-2.0 | Linux の Secret Service に C のライブラリを使わずに話す。Windows の資格情報マネージャーは windows-sys で直接呼ぶ (windows-sys を2つの版で入れないため) |
 | LSP の型 (evo-lsp の中だけ) | lsp-types | MIT | |
-| JSON (evo-lsp、evo-app) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
+| JSON (evo-lsp、evo-app、evo-vcs) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
 | 更新の確かめ (evo-app の中だけ) | sha2 0.11.3、minisign-verify 0.3.2 | MIT OR Apache-2.0、MIT | |
 | 更新の展開 (evo-app の中だけ) | zip 9.10.0 (`deflate-flate2` だけ)、flate2 1.1.11、tar 0.4.47 (既定の機能なし) | MIT、MIT OR Apache-2.0、MIT OR Apache-2.0 | 展開の機能だけを使う。zip と tar は両方の OS で入れる (試験で両方を作るため) |
 | 試験 (開発用、evo-app) | minisign 0.11.0 | MIT | 偽のリリースに署名する。製品には入れない |
