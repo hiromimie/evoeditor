@@ -2729,7 +2729,13 @@ fn more_repo(name: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
         .join(format!("evo-headless-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("repo")).unwrap();
-    let base = std::path::absolute(&base).unwrap();
+    // Windows の一時フォルダは短い名前 (`RUNNER~1`) のことがある。git は長い名前で返すので、
+    // 信頼したフォルダと比べられるように、先に長い名前にそろえる
+    let base = std::fs::canonicalize(&base).unwrap();
+    let base = match base.to_string_lossy().strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => base.clone(),
+    };
     let repo = base.join("repo");
     git(&repo, &["init", "-q", "-b", "main"])?;
     for (k, v) in [
