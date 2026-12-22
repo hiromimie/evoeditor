@@ -33,6 +33,7 @@ pub use fs::{
 };
 pub use http::{HttpClient, HttpResponse, UreqClient};
 pub use open::open_url;
+pub(crate) use process::reap;
 pub use process::{ChildProcess, OsProcessSpawner, ProcessCommand, ProcessSpawner, find_program};
 pub use secret::{MemorySecretStore, SecretStore, os_secret_store};
 pub use terminal::{

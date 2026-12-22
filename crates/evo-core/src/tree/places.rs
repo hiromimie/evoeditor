@@ -369,14 +369,14 @@ impl Core {
         };
         // 大きさと日時が要るのにまだ読んでいなければ、読み直す
         let missing = sort.needs_meta()
-            && t.dirs.values().any(|d| match d {
+            && t.folders.dirs.values().any(|d| match d {
                 super::DirState::Loaded(l) => l
                     .entries
                     .iter()
                     .any(|e| e.modified.is_none() && e.size.is_none()),
                 _ => false,
             });
-        for d in t.dirs.values_mut() {
+        for d in t.folders.edit().dirs.values_mut() {
             if let super::DirState::Loaded(l) = d {
                 sort.apply(&mut l.entries);
             }
@@ -529,7 +529,11 @@ impl Core {
     /// ドライブの一覧を出していれば、その下の行を作り直す。
     fn refresh_places(&mut self) {
         let rows = self.place_rows();
-        if let Some(d) = self.tree.as_mut().and_then(|t| t.drives.as_mut()) {
+        if let Some(d) = self
+            .tree
+            .as_mut()
+            .and_then(|t| t.folders.edit().drives.as_mut())
+        {
             d.places = rows;
         }
         if let Some(t) = self.tree.as_mut() {

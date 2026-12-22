@@ -50,16 +50,13 @@ fn imp(url: &str) -> io::Result<()> {
         std::env::var_os("PATH").as_deref(),
     )
     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "xdg-open not found"))?;
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    // 待たずに片付ける
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::reap(child);
     Ok(())
 }
 

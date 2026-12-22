@@ -663,9 +663,7 @@ impl Core {
             return;
         };
         // 状態を読み直す前でも、すぐ次の印を付けられるように
-        if let Some(i) = self.git.info.as_mut() {
-            i.operation.get_or_insert(GitOperation::Bisect);
-        }
+        self.git.info.note_operation(GitOperation::Bisect);
         if let Some(c) = &b.found {
             self.git_ask(
                 Message::new("confirm-git-bisect-found").arg("hash", short(&c.hash)),

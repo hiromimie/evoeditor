@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
     DiffResult, DiffSource, ExternalState, FileRecord, JobKind, JobOutcome, JobRequest, LoadError,
@@ -384,7 +385,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::UpdatePlaces(change) => {
             JobOutcome::Written(crate::config::update_places(fs, &env.config, change))
         }
-        JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
+        JobKind::FileOps(ops) => JobOutcome::FileOpsDone(file_ops(env, req, ops, cancel)),
         JobKind::UpdateTrust { dir, trusted } => {
             JobOutcome::Written(crate::config::update_trust(fs, &env.config, dir, *trusted))
         }
@@ -654,6 +655,75 @@ fn remote_progress<'a>(env: &'a JobEnv, req: &'a JobRequest) -> impl FnMut(Strin
             outcome: JobOutcome::GitProgress(line),
         });
         (env.wake)();
+    }
+}
+
+/// ファイルの操作を順に行う。1つが失敗しても次へ進む。やめたら、残りはすべて `Cancelled`。
+fn file_ops(
+    env: &JobEnv,
+    req: &JobRequest,
+    ops: &[evo_core::jobs::FileOp],
+    cancel: &AtomicBool,
+) -> Vec<Result<(), evo_core::jobs::FileOpError>> {
+    let mut watch = OpsWatch {
+        env,
+        req,
+        cancel,
+        now: Default::default(),
+        // 短い操作では状態表示をちらつかせない
+        next: Instant::now() + OPS_QUIET,
+    };
+    ops.iter()
+        .map(|op| {
+            watch.now.files = 0;
+            let r = evo_workspace::file_op(env.fs.as_ref(), op, &mut watch);
+            watch.now.done += 1;
+            r
+        })
+        .collect()
+}
+
+/// 始めてからこの間は、進み具合を送らない。
+const OPS_QUIET: Duration = Duration::from_millis(300);
+/// 進み具合を送る間隔。
+const OPS_EVERY: Duration = Duration::from_millis(200);
+
+/// ファイルの操作の進み具合を Core に渡す (05 §2.7.1、ADR-0090)。
+struct OpsWatch<'a> {
+    env: &'a JobEnv,
+    req: &'a JobRequest,
+    cancel: &'a AtomicBool,
+    now: evo_core::jobs::FileOpsProgress,
+    /// 次に送ってよい時刻
+    next: Instant,
+}
+
+impl evo_workspace::OpWatch for OpsWatch<'_> {
+    fn stopped(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn at(&mut self, path: &Path, percent: Option<u8>) {
+        let now = Instant::now();
+        if now < self.next {
+            return;
+        }
+        self.next = now + OPS_EVERY;
+        self.now.name = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        self.now.percent = percent;
+        let _ = self.env.tx.send(ServiceEvent::Partial {
+            id: self.req.id,
+            outcome: JobOutcome::FileOpsProgress(self.now.clone()),
+        });
+        (self.env.wake)();
+    }
+
+    fn file_done(&mut self) {
+        self.now.files += 1;
     }
 }
 

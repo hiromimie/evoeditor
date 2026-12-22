@@ -1,0 +1,6 @@
+# 使わない決まりの関数 (ADR-0090)。使ってよい所には、わけを書いて #[expect] か #[allow] を付ける。
+disallowed-methods = [
+    { path = "std::path::Path::starts_with", reason = "Windows では大文字と小文字の違いで外れる。evo_core::paths の within か same を使う (04 §1.5)" },
+    { path = "std::thread::spawn", reason = "起こせないと panic になり、名前も付かない。std::thread::Builder で名前を付け、失敗を扱う" },
+    { path = "std::os::windows::ffi::OsStrExt::encode_wide", reason = "終わりの 0 を付け忘れやすい。evo-platform の win::wide か wide_path を使う", allow-invalid = true },
+]

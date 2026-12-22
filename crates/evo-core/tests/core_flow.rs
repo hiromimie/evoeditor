@@ -739,7 +739,7 @@ fn key_prefix_and_portable_keys() {
     h.key(KeyCode::Esc, Modifiers::NONE);
     // 割り当てのないキーは知らせるだけ
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
-    let out = h.key(KeyCode::Char('q'), Modifiers::NONE);
+    let out = h.key(KeyCode::Char('v'), Modifiers::NONE);
     assert!(format!("{out:?}").contains("notice-key-unbound"));
     // 文字は入らない
     assert_eq!(h.text(), "");
@@ -2769,6 +2769,16 @@ fn language_server_commands_say_why_not_attached() {
     );
 }
 
+/// 出たファイルの操作のジョブと、その中身。
+fn file_ops(out: &[CoreEffect]) -> Option<(JobRequest, Vec<evo_core::jobs::FileOp>)> {
+    let j = job_of(out, |k| matches!(k, JobKind::FileOps(_)))?;
+    let JobKind::FileOps(ops) = &j.kind else {
+        unreachable!()
+    };
+    let ops = ops.clone();
+    Some((j, ops))
+}
+
 /// ツリーのファイラーとしての操作 (v0.6.5。05 §2.7.1、ADR-0084)。
 #[test]
 fn tree_filer_basics() {
@@ -2805,12 +2815,27 @@ fn tree_filer_basics() {
     h.cmd("tree.down");
     // 複製は「a (2).txt」へのコピー
     let out = h.cmd("tree.duplicate");
-    let j = job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Copy { .. }))).expect("複製");
-    let JobKind::FileOp(FileOp::Copy { from, to }) = &j.kind else {
-        unreachable!()
+    let (j, ops) = file_ops(&out).expect("複製");
+    let [FileOp::Copy { from, to }] = &ops[..] else {
+        panic!("{ops:?}")
     };
     assert_eq!(from, &root.join("a.txt"));
     assert_eq!(to, &root.join("a (2).txt"));
+    let out = h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読み直す");
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing {
+            entries: vec![
+                entry("sub", true),
+                entry("a.txt", false),
+                entry("a (2).txt", false),
+            ],
+            more: 0,
+        })),
+    );
+    // 写したものを選んでいるので、元のファイルへ戻る
+    h.cmd("tree.down");
     // 文脈メニュー: ファイルの行の操作を決まった並びで出す
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
     h.key(KeyCode::Char('.'), Modifiers::NONE);
@@ -2848,19 +2873,16 @@ fn tree_filer_basics() {
     h.key(KeyCode::Char('n'), Modifiers::CTRL);
     h.typ("x/y.txt");
     let out = h.key(KeyCode::Enter, Modifiers::NONE);
-    let j = job_of(&out, |k| {
-        matches!(k, JobKind::FileOp(FileOp::CreateFile(_)))
-    })
-    .expect("作る");
-    let JobKind::FileOp(FileOp::CreateFile(p)) = &j.kind else {
-        unreachable!()
+    let (_, ops) = file_ops(&out).expect("作る");
+    let [FileOp::CreateFile(p)] = &ops[..] else {
+        panic!("{ops:?}")
     };
     assert_eq!(p, &root.join("x").join("y.txt"));
     // `..` は断る
     h.key(KeyCode::Char('n'), Modifiers::CTRL);
     h.typ("../z.txt");
     let out = h.key(KeyCode::Enter, Modifiers::NONE);
-    assert!(job_of(&out, |k| matches!(k, JobKind::FileOp(_))).is_none());
+    assert!(file_ops(&out).is_none());
 }
 
 /// 印と一括の操作、頭の文字で飛ぶ、同じ名前の選択、戻す、マウス (v0.6.5。05 §2.7.1)。
@@ -2937,39 +2959,45 @@ fn tree_filer_marks_and_undo() {
         Some("confirm-tree-trash-many")
     );
     h.choose(1);
-    // 切り取って dst へ貼り付ける: 2つの移動
+    // 切り取って dst へ貼り付ける: 2つの移動を1つのジョブで
     h.key(KeyCode::Char('x'), Modifiers::CTRL);
     h.key(KeyCode::Home, Modifiers::NONE);
     let out = h.key(KeyCode::Char('v'), Modifiers::CTRL);
-    let moves: Vec<JobRequest> = H::jobs(&out)
-        .into_iter()
-        .filter(|j| matches!(j.kind, JobKind::FileOp(FileOp::Move { .. })))
-        .collect();
-    assert_eq!(moves.len(), 2);
+    let (moves, ops) = file_ops(&out).expect("動かす");
+    assert!(matches!(
+        &ops[..],
+        [FileOp::Move { .. }, FileOp::Move { .. }]
+    ));
     // 印は切り取りで消えている
     assert!(h.core.shell().tree.unwrap().rows.iter().all(|r| !r.marked));
-    // 移動が終わったら戻せる
-    h.done(&moves[0], JobOutcome::FileOpDone(Ok(())));
+    // 移動が終わったら、1回で全部戻せる。1つだけ失敗したら、終わった分だけ
+    h.done(
+        &moves,
+        JobOutcome::FileOpsDone(vec![Ok(()), Err(evo_core::jobs::FileOpError::Exists)]),
+    );
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-tree-many-failed")
+    );
     let out = h.key(KeyCode::Char('z'), Modifiers::CTRL);
-    let j = job_of(&out, |k| {
-        matches!(k, JobKind::FileOp(FileOp::Rename { .. }))
-    })
-    .expect("戻す");
-    let JobKind::FileOp(FileOp::Rename { from, to }) = &j.kind else {
-        unreachable!()
+    let (undo, ops) = file_ops(&out).expect("戻す");
+    let [FileOp::Move { from, to }] = &ops[..] else {
+        panic!("{ops:?}")
     };
     assert_eq!(from, &root.join("dst").join("alpha.txt"));
     assert_eq!(to, &root.join("alpha.txt"));
+    h.done(&undo, JobOutcome::FileOpsDone(vec![Ok(())]));
     // 同じ名前があるとき: コピーで beta を同じフォルダへ貼ると「名前を変えて残す」
     h.key(KeyCode::End, Modifiers::NONE);
     h.key(KeyCode::Up, Modifiers::NONE);
     h.key(KeyCode::Char('c'), Modifiers::CTRL);
     let out = h.key(KeyCode::Char('v'), Modifiers::CTRL);
-    let j = job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Copy { .. }))).expect("写す");
-    let JobKind::FileOp(FileOp::Copy { to, .. }) = &j.kind else {
-        unreachable!()
+    let (j, ops) = file_ops(&out).expect("写す");
+    let [FileOp::Copy { to, .. }] = &ops[..] else {
+        panic!("{ops:?}")
     };
     assert_eq!(to, &root.join("beta (2).txt"));
+    h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
     // dst を選んで、別の場所の beta.txt を貼ると、同じ名前は無いので尋ねない。
     // 先のフォルダの中身が読めていて同じ名前があれば尋ねる
     h.key(KeyCode::Home, Modifiers::NONE);
@@ -2991,10 +3019,8 @@ fn tree_filer_marks_and_undo() {
     h.key(KeyCode::Char('v'), Modifiers::CTRL);
     assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-exists"));
     let out = h.choose(1);
-    assert!(
-        job_of(&out, |k| matches!(k, JobKind::FileOp(FileOp::Overwrite(_)))).is_some(),
-        "上書き"
-    );
+    let (_, ops) = file_ops(&out).expect("上書き");
+    assert!(matches!(&ops[..], [FileOp::Overwrite(_)]), "{ops:?}");
     // マウス: 右クリックで文脈メニュー
     h.ui(Event::TreePointer {
         kind: evo_ui::PointerKind::Press,
@@ -3341,4 +3367,264 @@ fn tree_filer_compare_files_and_folders() {
     };
     // 見えている順の上が左 (古い側)、下が右
     assert_eq!(r.path, root.join("b.txt"));
+}
+
+/// `names` のファイルがあるツリーを開く。
+fn open_tree(h: &mut H, names: &[&str]) -> PathBuf {
+    use evo_core::jobs::{DirListing, TreeEntry};
+    let out = h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("")))]),
+    );
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読む");
+    let entries = names
+        .iter()
+        .map(|n| TreeEntry {
+            name: (*n).into(),
+            is_dir: false,
+            link: None,
+            offline: false,
+            ignored: false,
+            hidden: false,
+            size: None,
+            modified: None,
+        })
+        .collect();
+    h.done(
+        &list,
+        JobOutcome::Listed(Ok(DirListing { entries, more: 0 })),
+    );
+    PathBuf::from(wpath(""))
+}
+
+fn notice_id(h: &H) -> Option<String> {
+    h.core.shell().notice.map(|n| n.message.id)
+}
+
+fn job_status(h: &H, id: &str) -> Option<evo_ui::Message> {
+    h.core.shell().status.iter().find_map(|s| match s {
+        evo_ui::StatusItem::Job(m) if m.id == id => Some(m.clone()),
+        _ => None,
+    })
+}
+
+/// ファイルの操作は1つずつ行い、進み具合を出し、やめられる (ADR-0090)。
+#[test]
+fn tree_ops_run_one_at_a_time_and_stop() {
+    use evo_core::jobs::{FileOp, FileOpError, FileOpsProgress};
+    let mut h = H::new();
+    let root = open_tree(&mut h, &["a.txt", "b.txt", "c.txt"]);
+    // 3つをまとめてごみ箱へ: ジョブは1つ
+    h.cmd("tree.mark_all");
+    h.key(KeyCode::Delete, Modifiers::NONE);
+    let out = h.choose(0);
+    let (trash, ops) = file_ops(&out).expect("ごみ箱");
+    assert_eq!(ops.len(), 3);
+    // 途中経過が届くまでは何も出さない
+    assert!(job_status(&h, "status-tree-trashing").is_none());
+    // 次の操作は、前の操作が終わるまで待つ
+    let out = h.cmd("tree.duplicate");
+    assert!(file_ops(&out).is_none());
+    h.send(CoreEvent::Service(ServiceEvent::Partial {
+        id: trash.id,
+        outcome: JobOutcome::FileOpsProgress(FileOpsProgress {
+            done: 1,
+            files: 0,
+            name: "b.txt".into(),
+            percent: None,
+        }),
+    }));
+    let m = job_status(&h, "status-tree-trashing").expect("進み具合");
+    assert_eq!(m.get("what"), Some(&"1/3 b.txt".into()));
+    assert!(job_status(&h, "status-tree-waiting").is_some());
+    // 終わったら、読み直しと知らせは1回。続きが動く
+    let before = h.effects.len();
+    let out = h.done(
+        &trash,
+        JobOutcome::FileOpsDone(vec![Ok(()), Err(FileOpError::NoTrash), Ok(())]),
+    );
+    assert_eq!(
+        H::jobs(&h.effects[before..])
+            .iter()
+            .filter(|j| matches!(j.kind, JobKind::ListDir { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-many-trashed"));
+    // ごみ箱へ送れなかったものは、最後にまとめて尋ねる
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-remove"));
+    let (copy, ops) = file_ops(&out).expect("次の操作");
+    assert!(matches!(&ops[..], [FileOp::Copy { .. }]));
+    h.choose(0);
+    // Ctrl+K Q: 今の操作を止め、後ろに並んだもの (完全に消す) を捨てる
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('q'), Modifiers::NONE);
+    assert!(
+        out.iter().any(
+            |e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(id)) if *id == copy.id)
+        )
+    );
+    assert!(job_status(&h, "status-tree-stopping").is_some());
+    let out = h.done(
+        &copy,
+        JobOutcome::FileOpsDone(vec![Err(FileOpError::Cancelled)]),
+    );
+    assert!(file_ops(&out).is_none());
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-stopped"));
+    h.cmd("tree.stop");
+    assert_eq!(
+        notice_id(&h).as_deref(),
+        Some("notice-tree-nothing-to-stop")
+    );
+    assert!(root.is_absolute());
+}
+
+/// 操作の途中で終了しようとしたら、どうするかを尋ねる (04 §8.6、ADR-0090)。
+#[test]
+fn quitting_during_tree_ops_asks_first() {
+    use evo_core::jobs::FileOpError;
+    let quits = |out: &[CoreEffect]| {
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Ui(Effect::Quit)))
+    };
+    let start = || {
+        let mut h = H::new();
+        open_tree(&mut h, &["a.txt"]);
+        let out = h.cmd("tree.duplicate");
+        let (j, _) = file_ops(&out).expect("写す");
+        let out = h.cmd("app.quit");
+        assert!(!quits(&out));
+        assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-quit"));
+        (h, j)
+    };
+    // 終わるまで待つ
+    let (mut h, j) = start();
+    assert!(!quits(&h.choose(0)));
+    assert!(quits(&h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]))));
+    // 待つと答えても、失敗したら終わらずに知らせる
+    let (mut h, j) = start();
+    h.choose(0);
+    let out = h.done(&j, JobOutcome::FileOpsDone(vec![Err(FileOpError::Exists)]));
+    assert!(!quits(&out));
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-exists"));
+    // やめて終わる
+    let (mut h, j) = start();
+    let out = h.choose(1);
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(_))))
+    );
+    let stopped = JobOutcome::FileOpsDone(vec![Err(FileOpError::Cancelled)]);
+    assert!(quits(&h.done(&j, stopped)));
+    // 戻る
+    let (mut h, j) = start();
+    h.choose(2);
+    assert!(!quits(&h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]))));
+}
+
+/// まとめて名前の変更 (05 §2.7.1、ADR-0090)。
+#[test]
+fn rename_many_in_an_editor_tab() {
+    use evo_core::jobs::{FileOp, FileOpError};
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    h.done(&a, loaded("x\n"));
+    let doc = h.core.main_document();
+    let root = open_tree(&mut h, &["a.txt", "b.txt", "c.txt"]);
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Char(' '), Modifiers::NONE);
+    h.key(KeyCode::F(2), Modifiers::NONE);
+    assert_eq!(h.text(), "a.txt\nb.txt");
+    assert!(!h.modified());
+    let hint = job_status(&h, "status-tree-rename-list").expect("案内");
+    assert_eq!(hint.get("key"), Some(&"Ctrl+D / Ctrl+Enter".into()));
+    // ぶつかる名前は、その行へ移って知らせる
+    let set = |h: &mut H, s: &str| {
+        h.key(KeyCode::Char('a'), Modifiers::CTRL);
+        h.ui(Event::Paste {
+            text: s.into(),
+            source: PasteSource::Bracketed,
+        });
+        assert!(!h.modified());
+    };
+    set(&mut h, "a.txt\nc.txt");
+    let out = h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    assert!(file_ops(&out).is_none());
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-rename-taken"));
+    let pos = h.core.shell().status.iter().find_map(|s| match s {
+        evo_ui::StatusItem::Position { line, .. } => Some(*line),
+        _ => None,
+    });
+    assert_eq!(pos, Some(2));
+    // 入れ替え
+    set(&mut h, "b.txt\na.txt\n");
+    let out = h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    let (j, ops) = file_ops(&out).expect("変える");
+    let (pa, pb) = (root.join("a.txt"), root.join("b.txt"));
+    assert_eq!(
+        ops,
+        [FileOp::RenameMany(vec![
+            (pa.clone(), pb.clone()),
+            (pb.clone(), pa.clone())
+        ])]
+    );
+    // もう一度押しても、二重には頼まない
+    assert!(file_ops(&h.key(KeyCode::Char('d'), Modifiers::CTRL)).is_none());
+    // 失敗したら一覧を残す
+    let e = FileOpError::At(pa.clone(), Box::new(FileOpError::Other("x".into())));
+    h.done(&j, JobOutcome::FileOpsDone(vec![Err(e)]));
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-rename-failed"));
+    assert_eq!(h.text(), "b.txt\na.txt\n");
+    let out = h.key(KeyCode::Enter, Modifiers::CTRL);
+    let (j, _) = file_ops(&out).expect("もう一度");
+    h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
+    // 一覧を閉じ、開いている文書のパスも入れ替わる
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-many-renamed"));
+    assert!(h.core.shell().tree.unwrap().focused);
+    assert_eq!(h.text(), "x\n");
+    assert_eq!(h.core.document(doc).unwrap().path.as_ref(), Some(&pb));
+    // 1回で戻る
+    let out = h.key(KeyCode::Char('z'), Modifiers::CTRL);
+    let (j, ops) = file_ops(&out).expect("戻す");
+    assert!(matches!(&ops[..], [FileOp::RenameMany(l)] if l.len() == 2));
+    h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
+    assert_eq!(h.core.document(doc).unwrap().path.as_ref(), Some(&pa));
+}
+
+/// 監視の通知が続いても、ツリーの読み直しは間をあけて行う (04 §5.6、ADR-0090)。
+#[test]
+fn tree_rereads_are_batched() {
+    use evo_core::jobs::{DirListing, FileChange};
+    let mut h = H::new();
+    let root = open_tree(&mut h, &["a.txt"]);
+    let timers = |out: &[CoreEffect]| -> Vec<(evo_core::jobs::TimerId, Instant)> {
+        out.iter()
+            .filter_map(|e| match e {
+                CoreEffect::Service(ServiceEffect::Timer { id, at }) => Some((*id, *at)),
+                _ => None,
+            })
+            .collect()
+    };
+    let changed = |h: &mut H, n: &str| {
+        h.send(CoreEvent::Service(ServiceEvent::FileChanged {
+            path: Some(root.join(n)),
+            kind: FileChange::Changed,
+        }))
+    };
+    let start = h.now;
+    let t = timers(&changed(&mut h, "x"));
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].1, start + Duration::from_millis(100));
+    // 続く通知は、同じタイマーに入る
+    h.now += Duration::from_millis(50);
+    let out = changed(&mut h, "y");
+    assert!(timers(&out).is_empty() && job_of(&out, |_| true).is_none());
+    h.now = t[0].1;
+    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t[0].0)));
+    let list = job_of(&out, |k| matches!(k, JobKind::ListDir { .. })).expect("読み直す");
+    h.done(&list, JobOutcome::Listed(Ok(DirListing::default())));
+    // 次の読み直しは、前から 500ms あける
+    let t2 = timers(&changed(&mut h, "z"));
+    assert_eq!(t2[0].1, t[0].1 + Duration::from_millis(500));
 }

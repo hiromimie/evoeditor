@@ -55,7 +55,11 @@ impl JobKind {
             Self::UpdatePlaces(_) | Self::UpdateTrust { .. } => {
                 told(JobOutcome::Written(Err(text)))
             }
-            Self::FileOp(_) => told(JobOutcome::FileOpDone(Err(FileOpError::Other(text)))),
+            // どこまで終わったか分からないので、全部を失敗にする (読み直せば今の形が出る)
+            Self::FileOps(ops) => told(JobOutcome::FileOpsDone(vec![
+                Err(FileOpError::Other(text));
+                ops.len()
+            ])),
             Self::Volumes => silent(JobOutcome::Volumes(Vec::new())),
             Self::VolumeLabel(_) => silent(JobOutcome::VolumeLabel(None)),
             Self::SearchProject(_) => told(JobOutcome::ProjectDone(ProjectSummary {

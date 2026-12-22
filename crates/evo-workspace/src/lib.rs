@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-use evo_core::jobs::{DirListing, FileOp, FileOpError, TreeEntry};
-use evo_platform::{FileSystem, FsErrorKind};
+use evo_core::jobs::{DirListing, TreeEntry};
+use evo_platform::FileSystem;
+
+mod ops;
 
 /// 1つのフォルダで出す項目の上限 (残りは「ほか N 件」にまとめる)。
 pub const MAX_ENTRIES: usize = 10_000;
@@ -100,6 +102,10 @@ impl IgnoreRules {
     }
 
     /// 除外するか。`path` は規則を読んだフォルダの下のパス。
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "次の照合は字のとおりに下にないと panic になるので、同じ比べ方で確かめる"
+    )]
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
         for g in self
             .levels
@@ -254,7 +260,9 @@ pub fn compare_folders(
                 let same = match (fs.metadata(&pl), fs.metadata(&pr)) {
                     (Ok(x), Ok(y)) if x.size != y.size => false,
                     (Ok(x), Ok(y)) if x.modified.is_some() && x.modified == y.modified => true,
-                    _ => matches!((digest(fs, &pl), digest(fs, &pr)), (Ok(x), Ok(y)) if x == y),
+                    _ => {
+                        matches!((digest(fs, &pl, stop), digest(fs, &pr, stop)), (Ok(x), Ok(y)) if x == y)
+                    }
                 };
                 (
                     l,
@@ -268,6 +276,10 @@ pub fn compare_folders(
             (None, None) => continue,
         };
         items.push(item);
+    }
+    // 最後のファイルを読む途中でやめたときも、途中の結果を出さない
+    if stop() {
+        return Err("cancelled".into());
     }
     items.sort_by(|x, y| natural_path_cmp(&x.0, &y.0));
     Ok(FolderComparison { items, stopped })
@@ -335,7 +347,7 @@ pub fn list_dir(
             let link = e.is_link.then(|| {
                 // 先が根の外なら印を付ける (先が読めなければ外とみなす)
                 fs.final_path(&dir.join(&e.name))
-                    .map_or(true, |p| !p.starts_with(&root_real))
+                    .map_or(true, |p| !evo_core::paths::within(&p, &root_real))
             });
             TreeEntry {
                 hidden: e.hidden || e.name.starts_with('.'),
@@ -361,190 +373,150 @@ pub fn list_dir(
 }
 
 pub use evo_core::paths::natural_cmp;
-
-/// ファイルの操作を行う。
-pub fn file_op(fs: &dyn FileSystem, op: &FileOp) -> Result<(), FileOpError> {
-    match op {
-        FileOp::CreateFile(p) => {
-            if fs.exists(p) {
-                return Err(FileOpError::Exists);
-            }
-            // 名前に `a/b/c.txt` と書いたときは、途中のフォルダも作る (v0.6.5。ADR-0084)
-            if let Some(parent) = p.parent()
-                && !fs.exists(parent)
-            {
-                fs.create_dir_all(parent, false).map_err(conv)?;
-            }
-            fs.create_new(p).map(drop).map_err(conv)
-        }
-        FileOp::CreateDir(p) => {
-            if fs.exists(p) {
-                return Err(FileOpError::Exists);
-            }
-            fs.create_dir_all(p, false).map_err(conv)
-        }
-        FileOp::Rename { from, to } => {
-            // 大文字と小文字だけを変える名前の変更は、同じものを指していても許す
-            let same = fs
-                .final_path(from)
-                .ok()
-                .zip(fs.final_path(to).ok())
-                .is_some_and(|(a, b)| a == b);
-            if fs.exists(to) && !same {
-                return Err(FileOpError::Exists);
-            }
-            fs.rename(from, to, false).map_err(conv)
-        }
-        FileOp::Trash(p) => {
-            if !fs.can_trash(p) {
-                return Err(FileOpError::NoTrash);
-            }
-            fs.trash(p).map_err(conv)
-        }
-        FileOp::Remove(p) => fs.remove_all(p).map_err(conv),
-        FileOp::Copy { from, to } => {
-            check_target(fs, from, to)?;
-            copy_tree(fs, from, to).inspect_err(|_| {
-                let _ = fs.remove_all(to);
-            })
-        }
-        FileOp::Move { from, to } => {
-            check_target(fs, from, to)?;
-            let same = to
-                .parent()
-                .and_then(|d| fs.volume_id(d))
-                .zip(fs.volume_id(from))
-                .is_some_and(|(a, b)| a == b);
-            if same {
-                return fs.rename(from, to, false).map_err(conv);
-            }
-            // 別のボリューム: コピーして確かめてから、元をごみ箱へ (送れなければ消す)
-            let copied = copy_tree(fs, from, to).and_then(|()| verify_tree(fs, from, to));
-            if let Err(e) = copied {
-                let _ = fs.remove_all(to);
-                return Err(e);
-            }
-            if fs.can_trash(from) {
-                fs.trash(from).map_err(conv)
-            } else {
-                fs.remove_all(from).map_err(conv)
-            }
-        }
-        FileOp::Overwrite(inner) => {
-            // 先にあるものをごみ箱へ送ってから行う (v0.6.5)。ごみ箱へ送れなければ何もしない
-            let (FileOp::Copy { from, to } | FileOp::Move { from, to }) = inner.as_ref() else {
-                return Err(FileOpError::Other(String::new()));
-            };
-            if to == from || to.starts_with(from) {
-                return Err(FileOpError::IntoItself);
-            }
-            if fs.exists(to) || is_dir(fs, to) {
-                if !fs.can_trash(to) {
-                    return Err(FileOpError::NoTrash);
-                }
-                fs.trash(to).map_err(conv)?;
-            }
-            file_op(fs, inner)
-        }
-        FileOp::TrashIfEmpty(p) => {
-            let empty = if is_dir(fs, p) {
-                fs.list_dir(p).map_err(conv)?.is_empty()
-            } else {
-                fs.metadata(p).map_err(conv)?.size == 0
-            };
-            if !empty {
-                return Err(FileOpError::NotEmpty);
-            }
-            if fs.can_trash(p) {
-                fs.trash(p).map_err(conv)
-            } else {
-                fs.remove_all(p).map_err(conv)
-            }
-        }
-        _ => Err(FileOpError::Other(String::new())),
-    }
-}
-
-fn conv(e: evo_platform::FsError) -> FileOpError {
-    match e.kind {
-        FsErrorKind::Exists => FileOpError::Exists,
-        _ => FileOpError::Other(e.message),
-    }
-}
-
-/// コピーと移動の先を確かめる。
-fn check_target(fs: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), FileOpError> {
-    if to != from && to.starts_with(from) {
-        return Err(FileOpError::IntoItself);
-    }
-    if to == from || fs.exists(to) || fs.list_dir(to).is_ok() {
-        return Err(FileOpError::Exists);
-    }
-    Ok(())
-}
-
-/// フォルダか (リンクのフォルダを含む)。
-fn is_dir(fs: &dyn FileSystem, p: &Path) -> bool {
-    fs.list_dir(p).is_ok()
-}
-
-/// 中身ごとコピーする。リンクのフォルダはたどらずに断る (輪になるのを防ぐ)。
-fn copy_tree(fs: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), FileOpError> {
-    if !is_dir(fs, from) {
-        return fs.copy(from, to).map_err(conv);
-    }
-    fs.create_dir_all(to, false).map_err(conv)?;
-    for e in fs.list_dir(from).map_err(conv)? {
-        let (a, b) = (from.join(&e.name), to.join(&e.name));
-        if e.is_dir {
-            if e.is_link {
-                return Err(FileOpError::LinkedFolder(a));
-            }
-            copy_tree(fs, &a, &b)?;
-        } else {
-            fs.copy(&a, &b).map_err(conv)?;
-        }
-    }
-    Ok(())
-}
-
-/// コピーした中身が元と合うか (大きさと xxh3)。
-fn verify_tree(fs: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), FileOpError> {
-    if !is_dir(fs, from) {
-        return if digest(fs, from)? == digest(fs, to)? {
-            Ok(())
-        } else {
-            Err(FileOpError::Mismatch(to.to_path_buf()))
-        };
-    }
-    for e in fs.list_dir(from).map_err(conv)? {
-        verify_tree(fs, &from.join(&e.name), &to.join(&e.name))?;
-    }
-    Ok(())
-}
-
-/// ファイルの大きさとハッシュ。
-fn digest(fs: &dyn FileSystem, p: &Path) -> Result<(u64, u64), FileOpError> {
-    let mut h = fs.open_read(p).map_err(conv)?;
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut size = 0u64;
-    loop {
-        let n = h.read(&mut buf).map_err(conv)?;
-        if n == 0 {
-            break;
-        }
-        size += n as u64;
-        hasher.update(&buf[..n]);
-    }
-    Ok((size, hasher.digest()))
-}
+use ops::digest;
+pub use ops::{OpWatch, file_op};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use evo_core::jobs::{FileOp, FileOpError};
     use evo_testkit::FakeFs;
     use std::path::PathBuf;
+
+    /// 決まった回数だけ場所を聞いたら、やめるように頼む。
+    #[derive(Default)]
+    struct Watch {
+        stop_after: Option<usize>,
+        seen: Vec<PathBuf>,
+        files: usize,
+    }
+
+    impl OpWatch for Watch {
+        fn stopped(&self) -> bool {
+            self.stop_after.is_some_and(|n| self.seen.len() >= n)
+        }
+        fn at(&mut self, path: &Path, _percent: Option<u8>) {
+            self.seen.push(path.to_path_buf());
+        }
+        fn file_done(&mut self) {
+            self.files += 1;
+        }
+    }
+
+    fn op(fs: &dyn FileSystem, o: &FileOp) -> Result<(), FileOpError> {
+        file_op(fs, o, &mut Watch::default())
+    }
+
+    fn op_until(fs: &dyn FileSystem, o: &FileOp, n: usize) -> Result<(), FileOpError> {
+        let mut w = Watch {
+            stop_after: Some(n),
+            ..Default::default()
+        };
+        file_op(fs, o, &mut w)
+    }
+
+    /// やめたら、書きかけを残さず、元と先にあるものを残す (ADR-0090)。
+    #[test]
+    fn stopping_leaves_no_partial_copy() {
+        use evo_platform::VolumeKind;
+        let fs = FakeFs::new();
+        let r = root();
+        let usb = if cfg!(windows) {
+            PathBuf::from(r"D:\")
+        } else {
+            PathBuf::from("/media/usb")
+        };
+        fs.add_volume(&r, VolumeKind::Fixed, Some(""));
+        fs.add_volume(&usb, VolumeKind::Removable, Some("USB"));
+        fs.mkdir(&usb);
+        for n in ["x", "y", "z"] {
+            fs.put(r.join("a").join(n), n.as_bytes());
+        }
+        let (from, to) = (r.join("a"), r.join("b"));
+        let copy = FileOp::Copy {
+            from: from.clone(),
+            to: to.clone(),
+        };
+        assert_eq!(op_until(&fs, &copy, 2), Err(FileOpError::Cancelled));
+        assert!(!fs.exists(&to));
+        assert_eq!(op_until(&fs, &copy, 0), Err(FileOpError::Cancelled));
+        let away = FileOp::Move {
+            from: from.clone(),
+            to: usb.join("a"),
+        };
+        assert_eq!(op_until(&fs, &away, 3), Err(FileOpError::Cancelled));
+        assert!(!fs.exists(&usb.join("a")));
+        assert_eq!(fs.get_string(from.join("z")).as_deref(), Some("z"));
+        // 上書きは、写し終えるまで先にあるものを残す
+        fs.put(to.join("old"), b"old");
+        let over = FileOp::Overwrite(Box::new(copy));
+        assert_eq!(op_until(&fs, &over, 3), Err(FileOpError::Cancelled));
+        assert_eq!(fs.get_string(to.join("old")).as_deref(), Some("old"));
+        assert_eq!(fs.list_dir(&r).unwrap().len(), 2, "一時のものを残さない");
+        let mut w = Watch::default();
+        assert_eq!(file_op(&fs, &over, &mut w), Ok(()));
+        assert_eq!(w.files, 3);
+        assert_eq!(fs.trashed(), vec![to.clone()]);
+        assert!(!fs.exists(&to.join("old")));
+        assert_eq!(fs.get_string(to.join("x")).as_deref(), Some("x"));
+        assert_eq!(fs.list_dir(&r).unwrap().len(), 2);
+    }
+
+    /// まとめて名前の変更: 入れ替え、ぶつかり、途中の失敗 (ADR-0090)。
+    #[test]
+    fn rename_many_swaps_and_rolls_back() {
+        use evo_testkit::{Fault, Op};
+        let fs = FakeFs::new();
+        let r = root();
+        for n in ["a", "b", "c", "keep"] {
+            fs.put(r.join(n), n.as_bytes());
+        }
+        let many = |l: &[(&str, &str)]| {
+            FileOp::RenameMany(l.iter().map(|(a, b)| (r.join(a), r.join(b))).collect())
+        };
+        let body = |n: &str| fs.get_string(r.join(n)).unwrap_or_default();
+        // 3つを回す
+        assert_eq!(
+            op(&fs, &many(&[("a", "b"), ("b", "c"), ("c", "a")])),
+            Ok(())
+        );
+        assert_eq!(
+            (body("a"), body("b"), body("c")),
+            ("c".into(), "a".into(), "b".into())
+        );
+        assert_eq!(
+            op(&fs, &many(&[("b", "a"), ("c", "b"), ("a", "c")])),
+            Ok(())
+        );
+        assert_eq!(
+            (body("a"), body("b"), body("c")),
+            ("a".into(), "b".into(), "c".into())
+        );
+        // 変えない項目の名前とぶつかったら、何も変えない
+        assert_eq!(
+            op(&fs, &many(&[("a", "x"), ("b", "keep")])),
+            Err(FileOpError::At(
+                r.join("keep"),
+                Box::new(FileOpError::Exists)
+            ))
+        );
+        assert_eq!(body("a"), "a");
+        // 途中で失敗したら、全部を元に戻す
+        fs.inject(Fault::once(Op::Rename, evo_platform::FsErrorKind::AccessDenied).on("zzz"));
+        let e = op(&fs, &many(&[("a", "b"), ("b", "a"), ("c", "zzz")])).unwrap_err();
+        assert!(matches!(e, FileOpError::At(p, _) if p == r.join("zzz")));
+        assert_eq!(
+            (body("a"), body("b"), body("c")),
+            ("a".into(), "b".into(), "c".into())
+        );
+        // やめたときも戻す
+        assert_eq!(
+            op_until(&fs, &many(&[("a", "b"), ("b", "a")]), 2),
+            Err(FileOpError::Cancelled)
+        );
+        assert_eq!((body("a"), body("b")), ("a".into(), "b".into()));
+        assert_eq!(fs.list_dir(&r).unwrap().len(), 4);
+    }
 
     #[test]
     fn natural_order() {
@@ -666,21 +638,21 @@ mod tests {
         let r = root();
         fs.mkdir(&r);
         let f = r.join("n.txt");
-        assert_eq!(file_op(&fs, &FileOp::CreateFile(f.clone())), Ok(()));
+        assert_eq!(op(&fs, &FileOp::CreateFile(f.clone())), Ok(()));
         assert_eq!(
-            file_op(&fs, &FileOp::CreateFile(f.clone())),
+            op(&fs, &FileOp::CreateFile(f.clone())),
             Err(FileOpError::Exists)
         );
         let d = r.join("d");
-        assert_eq!(file_op(&fs, &FileOp::CreateDir(d.clone())), Ok(()));
+        assert_eq!(op(&fs, &FileOp::CreateDir(d.clone())), Ok(()));
         assert_eq!(
-            file_op(&fs, &FileOp::CreateDir(d.clone())),
+            op(&fs, &FileOp::CreateDir(d.clone())),
             Err(FileOpError::Exists)
         );
         fs.put(d.join("in.txt"), b"x");
         let d2 = r.join("e");
         assert_eq!(
-            file_op(
+            op(
                 &fs,
                 &FileOp::Rename {
                     from: d,
@@ -691,7 +663,7 @@ mod tests {
         );
         assert_eq!(fs.get_string(d2.join("in.txt")).as_deref(), Some("x"));
         assert_eq!(
-            file_op(&fs, &FileOp::Rename { from: f, to: d2 }),
+            op(&fs, &FileOp::Rename { from: f, to: d2 }),
             Err(FileOpError::Exists)
         );
     }
@@ -715,7 +687,7 @@ mod tests {
         fs.mkdir(&other);
 
         // コピー: 中身ごと。同じ名前があれば失敗。自分の中へは断る
-        let copy = |from: PathBuf, to: PathBuf| file_op(&fs, &FileOp::Copy { from, to });
+        let copy = |from: PathBuf, to: PathBuf| op(&fs, &FileOp::Copy { from, to });
         assert_eq!(copy(r.join("a"), r.join("c")), Ok(()));
         assert_eq!(fs.get_string(r.join("c/b/y.txt")).as_deref(), Some("yy"));
         assert_eq!(copy(r.join("a"), r.join("c")), Err(FileOpError::Exists));
@@ -725,7 +697,7 @@ mod tests {
         );
 
         // 同じボリュームの中の移動は名前の変更
-        let mv = |from: PathBuf, to: PathBuf| file_op(&fs, &FileOp::Move { from, to });
+        let mv = |from: PathBuf, to: PathBuf| op(&fs, &FileOp::Move { from, to });
         assert_eq!(mv(r.join("c"), r.join("a/c")), Ok(()));
         assert!(fs.get(r.join("a/c/x.txt")).is_some());
         assert!(fs.trashed().is_empty());
@@ -747,13 +719,13 @@ mod tests {
 
         // ごみ箱: 送れない場所なら何もしない。完全に消すのは Remove
         assert_eq!(
-            file_op(&fs, &FileOp::Trash(other.join("c"))),
+            op(&fs, &FileOp::Trash(other.join("c"))),
             Err(FileOpError::NoTrash)
         );
         assert!(fs.is_dir(other.join("c")));
-        assert_eq!(file_op(&fs, &FileOp::Remove(other.join("c"))), Ok(()));
+        assert_eq!(op(&fs, &FileOp::Remove(other.join("c"))), Ok(()));
         assert!(!fs.is_dir(other.join("c")));
-        assert_eq!(file_op(&fs, &FileOp::Trash(r.join("a"))), Ok(()));
+        assert_eq!(op(&fs, &FileOp::Trash(r.join("a"))), Ok(()));
         assert!(fs.get(r.join("a/b/y.txt")).is_none());
     }
 

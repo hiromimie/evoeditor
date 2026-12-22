@@ -138,6 +138,15 @@ impl std::fmt::Debug for FakeFs {
     }
 }
 
+/// `key` の形にしたパスで、同じかその下か。
+#[expect(
+    clippy::disallowed_methods,
+    reason = "大文字と小文字は key でそろえてある"
+)]
+fn under_key(path: &str, base: &str) -> bool {
+    Path::new(path).starts_with(Path::new(base))
+}
+
 /// 表の鍵。Windows では大文字と小文字を区別せず `\\` にそろえる (NTFS と同じ)。
 /// ほかの OS ではそのまま使う (区別する)。
 fn key(p: &Path) -> String {
@@ -311,7 +320,7 @@ impl FakeFs {
     /// その下 (それ自身を含む) をすべて消す。
     fn drop_tree(s: &mut State, p: &Path) -> bool {
         let k = key(p);
-        let under = |x: &str| x == k || Path::new(x).starts_with(Path::new(&k));
+        let under = |x: &str| under_key(x, &k);
         let before = s.files.len() + s.dirs.len();
         s.files.retain(|x, _| !under(x));
         s.dirs.retain(|x| !under(x));
@@ -566,7 +575,7 @@ impl FileSystem for FakeFs {
         }
         if s.dirs.contains(&f) {
             // フォルダは、下のフォルダとファイルもまとめて移す
-            let under = |k: &str| k == f || Path::new(k).starts_with(Path::new(&f));
+            let under = |k: &str| under_key(k, &f);
             let moved = |k: &str| {
                 let rest = Path::new(k)
                     .strip_prefix(Path::new(&f))
@@ -728,11 +737,7 @@ impl FileSystem for FakeFs {
 
     fn can_trash(&self, path: &Path) -> bool {
         let k = key(path);
-        !self
-            .lock()
-            .no_trash
-            .iter()
-            .any(|p| k == *p || Path::new(&k).starts_with(Path::new(p)))
+        !self.lock().no_trash.iter().any(|p| under_key(&k, p))
     }
 
     fn trash(&self, path: &Path) -> FsResult<()> {
@@ -756,7 +761,7 @@ impl FileSystem for FakeFs {
             .volumes
             .iter()
             .enumerate()
-            .filter(|(_, (r, _, _))| Path::new(&k).starts_with(Path::new(&key(r))))
+            .filter(|(_, (r, _, _))| under_key(&k, &key(r)))
             .max_by_key(|(_, (r, _, _))| r.as_os_str().len())
             .map(|(i, _)| i as u64 + 1);
         Some(best.unwrap_or(0))

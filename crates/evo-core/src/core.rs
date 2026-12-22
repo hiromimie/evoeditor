@@ -173,6 +173,8 @@ pub(crate) enum TimerPurpose {
     GitBlame(DocId),
     /// Git の監視の通知をまとめてから読み直す (04 §10.1)
     GitChanged,
+    /// 監視の通知をまとめてからツリーのフォルダを読み直す (04 §5.6)
+    TreeChanged,
     /// 起動のときに更新を調べる (v0.5。06 §6.9)
     UpdateCheck,
     /// 名前の途中の入力の後に補完を求める (v0.5。04 §11.3)
@@ -836,6 +838,7 @@ impl Core {
                 out.extend(self.git_todo_context());
                 out.extend(self.git_sparse_context());
                 out.extend(self.folder_compare_context());
+                out.extend(self.rename_list_context());
                 // どの一覧にも共通のキー (05 §3.6)
                 if self.in_list() {
                     out.push(Context::List);
@@ -1112,6 +1115,7 @@ impl Core {
             | Context::Lfs
             | Context::Sparse
             | Context::FolderCompare
+            | Context::RenameList
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
@@ -1661,6 +1665,7 @@ impl Core {
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
             TimerPurpose::GitBlame(doc) => self.blame_job(doc),
             TimerPurpose::GitChanged => self.git_changed(),
+            TimerPurpose::TreeChanged => self.tree_reread(env.now),
             TimerPurpose::UpdateCheck => self.update_check(true),
             TimerPurpose::LspComplete => self.lsp_auto_timer(),
             TimerPurpose::DragScroll => self.drag_scroll(env),
@@ -1767,6 +1772,11 @@ impl Core {
                     }
                 }
                 Some(JobPurpose::Github) => self.github_partial(id, outcome),
+                Some(JobPurpose::Tree(_)) => {
+                    if let crate::jobs::JobOutcome::FileOpsProgress(p) = outcome {
+                        self.ops_progress(id, p);
+                    }
+                }
                 _ => {}
             },
             ServiceEvent::Progress {
@@ -1813,6 +1823,10 @@ impl Core {
     /// 終了。未保存の文書を順に前に出して尋ねる (04 §8.6、05 §2.5.3)。
     pub(crate) fn quit(&mut self, env: &Env<'_>) {
         self.target = None;
+        // ファイルの操作の途中なら、先にどうするかを決める (ADR-0090)
+        if self.ask_quit_during_ops() {
+            return;
+        }
         // 読み込み中は保存できないので、取り消して終わる
         let loading: Vec<JobId> = self
             .docs

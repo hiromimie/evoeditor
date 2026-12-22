@@ -64,6 +64,8 @@ pub enum Context {
     Sparse,
     /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.5)
     FolderCompare,
+    /// まとめて名前の変更の文書 (`editor` の中の文脈。v0.6.11)
+    RenameList,
     /// どの一覧のタブにも共通のキー (一覧ごとの文脈の次に見る。v0.6.10。ADR-0089)
     List,
 }
@@ -98,6 +100,7 @@ impl Context {
             "lfs" => Some(Context::Lfs),
             "sparse" => Some(Context::Sparse),
             "folder_compare" => Some(Context::FolderCompare),
+            "rename_list" => Some(Context::RenameList),
             "list" => Some(Context::List),
             _ => None,
         }
@@ -132,6 +135,7 @@ impl Context {
             Context::Lfs => "lfs",
             Context::Sparse => "sparse",
             Context::FolderCompare => "folder_compare",
+            Context::RenameList => "rename_list",
             Context::List => "list",
         }
     }
@@ -326,6 +330,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("tree.new_file", Conditions::HAS_TREE),
     ("tree.new_folder", Conditions::HAS_TREE),
     ("tree.rename", Conditions::HAS_TREE),
+    ("tree.rename_many", Conditions::HAS_TREE),
     ("tree.parent", Conditions::HAS_TREE),
     ("tree.set_root", Conditions::HAS_TREE),
     ("tree.delete", Conditions::HAS_TREE),
@@ -882,6 +887,8 @@ const BUILTINS: &[Builtin] = &[
     ("tree.new_file", Some(MT), None, true),
     ("tree.new_folder", Some(MT), None, true),
     ("tree.rename", Some(MT), None, true),
+    ("tree.rename_many", Some(MT), None, true),
+    ("tree.rename_apply", None, None, true),
     ("tree.delete", Some(MT), None, true),
     ("tree.cut", Some(MT), None, true),
     ("tree.copy", Some(MT), None, true),
@@ -909,6 +916,7 @@ const BUILTINS: &[Builtin] = &[
     ("tree.unmark_all", Some(MT), None, true),
     ("tree.peek", None, None, true),
     ("tree.undo", Some(MT), None, true),
+    ("tree.stop", Some(MT), None, true),
     // v0.6.5 (05 §2.7.1)
     ("tree.reveal_in_os", Some(MT), None, true),
     ("tree.open_with_default", Some(MT), None, true),
@@ -1055,6 +1063,7 @@ pub(crate) const TREE_MENU: &[&str] = &[
     "tree.new_file",
     "tree.new_folder",
     "tree.rename",
+    "tree.rename_many",
     "tree.delete",
     "tree.cut",
     "tree.copy",
@@ -1066,6 +1075,7 @@ pub(crate) const TREE_MENU: &[&str] = &[
     "tree.mark_all",
     "tree.unmark_all",
     "tree.undo",
+    "tree.stop",
     "tree.reveal_in_os",
     "tree.open_with_default",
     "tree.info",
@@ -1592,6 +1602,10 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+z", "tree.undo"),
     (Context::Menu, "ctrl+k m", "menu.close"),
     (Context::Menu, "ctrl+k h", "help.show"),
+    // ファイルの操作とまとめて名前の変更 (v0.6.11。05 §2.7.1、ADR-0090)
+    (Context::Editor, "ctrl+k q", "tree.stop"),
+    (Context::RenameList, "ctrl+enter", "tree.rename_apply"),
+    (Context::RenameList, "ctrl+d", "tree.rename_apply"),
     // 操作の統一 (v0.6.10。05 §3.6、ADR-0089)。どの一覧でも同じキー
     (Context::List, "esc", "list.close"),
     (Context::List, "f5", "list.refresh"),

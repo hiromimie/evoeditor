@@ -98,3 +98,43 @@ fn a_crashed_save_keeps_the_text_and_can_be_retried() {
     assert!(!a.core().document(d).unwrap().is_modified());
     assert_eq!(fs.get_string(&file).as_deref(), Some("xhello"));
 }
+
+/// まとめてのファイルの操作は、1つが落ちずに失敗しても次へ進み、Ctrl+K Q の後は残りをやめる
+/// (05 §2.7.1、ADR-0090)。
+#[test]
+fn file_operations_stop_between_items() {
+    use std::sync::mpsc::channel;
+    let fs = FakeFs::new();
+    let mut a = app(&fs);
+    let w = base("w");
+    for n in ["a", "b", "c"] {
+        fs.put(w.join(n), n.as_bytes());
+    }
+    let cmd = |id: &str| Event::Command(CommandRequest::user(id, Invoker::Palette));
+    let open = CommandRequest::user("file.open_folder", Invoker::External).with_args(
+        evo_app::ui::Value::object([("path", evo_app::ui::Value::from(&*w.to_string_lossy()))]),
+    );
+    let _ = a.handle(vec![Event::Command(open)]);
+    settle(&mut a);
+    let _ = a.handle(vec![cmd("tree.mark_all"), cmd("tree.delete")]);
+    // 1つ目を送っている間に、やめると頼む
+    let (at_first, reached) = channel();
+    let (go, wait) = channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    fs.before(Op::Trash, "a", move |_| {
+        let _ = at_first.send(());
+        let _ = wait.lock().unwrap().recv();
+    });
+    let _ = a.handle(vec![cmd("confirm.accept")]);
+    reached.recv_timeout(Duration::from_secs(10)).unwrap();
+    let _ = a.handle(vec![cmd("tree.stop")]);
+    go.send(()).unwrap();
+    // 取り消したジョブは数に入らないので、知らせが出るまで回す
+    let end = Instant::now() + Duration::from_secs(10);
+    while notices(&mut a) != ["notice-tree-stopped"] {
+        assert!(Instant::now() < end, "{:?}", notices(&mut a));
+        let _ = a.handle(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(fs.trashed(), vec![w.join("a")]);
+}

@@ -66,6 +66,14 @@ pub trait ChildProcess: Send + std::fmt::Debug {
     fn kill(&mut self) -> io::Result<()>;
 }
 
+/// 起こしただけで終わりを待たない子プロセスを、裏で片付ける。
+pub(crate) fn reap(mut child: std::process::Child) {
+    // スレッドを起こせなければ片付かないだけで、子プロセスは動き続けるので、失敗は見ない
+    let _ = std::thread::Builder::new()
+        .name("evo-reap".into())
+        .spawn(move || child.wait());
+}
+
 /// 子プロセスを起こす。
 pub trait ProcessSpawner: Send + Sync {
     /// 起動する。`cmd.program` が絶対パスでなければ断る。

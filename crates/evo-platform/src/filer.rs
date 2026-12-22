@@ -236,15 +236,13 @@ mod imp {
         if p.contains('"') {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad path"));
         }
-        let mut child = Command::new(explorer)
+        let child = Command::new(explorer)
             .raw_arg(format!("/select,\"{p}\""))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+        crate::reap(child);
         Ok(())
     }
 
@@ -281,16 +279,13 @@ mod imp {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, format!("{program} not found"))
             })?;
-        let mut child = Command::new(program)
+        let child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
-        // 待たずに片付ける
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+        crate::reap(child);
         Ok(())
     }
 

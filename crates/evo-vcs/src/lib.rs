@@ -115,6 +115,18 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// 読み書きのスレッドを起こせなければ、動かした git を止めて失敗にする。
+fn or_kill<T>(
+    started: std::io::Result<T>,
+    child: &mut dyn evo_platform::ChildProcess,
+) -> Result<T> {
+    started.map_err(|e| {
+        let _ = child.kill();
+        let _ = child.wait();
+        other(e)
+    })
+}
+
 fn other(e: impl std::fmt::Display) -> Error {
     Error::Other(e.to_string())
 }
@@ -459,20 +471,24 @@ impl Git {
         let stdout = child.take_stdout();
         let stderr = child.take_stderr();
         let input = input.map(<[u8]>::to_vec);
-        let writer = std::thread::spawn(move || {
+        // 名前の始まりはジョブのスレッドに合わせる (落ちても画面を続ける。ADR-0090)
+        let worker = |what: &str| std::thread::Builder::new().name(format!("evo-job-git-{what}"));
+        let started = worker("in").spawn(move || {
             if let (Some(mut w), Some(data)) = (stdin, input) {
                 let _ = w.write_all(&data);
             }
         });
-        let out_reader = std::thread::spawn(move || {
+        let writer = or_kill(started, child.as_mut())?;
+        let started = worker("out").spawn(move || {
             let mut buf = Vec::new();
             if let Some(mut r) = stdout {
                 let _ = r.read_to_end(&mut buf);
             }
             buf
         });
+        let out_reader = or_kill(started, child.as_mut())?;
         let (etx, erx) = std::sync::mpsc::channel::<Vec<u8>>();
-        let err_reader = std::thread::spawn(move || {
+        let started = worker("err").spawn(move || {
             if let Some(mut r) = stderr {
                 let mut chunk = [0u8; 4096];
                 while let Ok(n) = r.read(&mut chunk) {
@@ -482,6 +498,7 @@ impl Git {
                 }
             }
         });
+        let err_reader = or_kill(started, child.as_mut())?;
         let mut err = Vec::new();
         let mut last = String::new();
         let drain = |err: &mut Vec<u8>,

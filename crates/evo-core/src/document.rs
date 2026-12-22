@@ -140,6 +140,8 @@ pub(crate) enum DocRole {
     Sparse(Box<crate::gitsparse::SparseList>),
     /// フォルダ同士を比べた一覧 (v0.6.5)
     FolderCompare(Box<crate::tree::FolderCompareList>),
+    /// まとめて名前の変更の、名前の一覧 (v0.6.11)
+    RenameList(Box<crate::tree::RenameList>),
     /// バージョン情報 (v0.6.6)
     About,
 }
@@ -374,6 +376,7 @@ impl Document {
                 | DocRole::GitIndex
                 | DocRole::RebaseTodo(_)
                 | DocRole::Sparse(_)
+                | DocRole::RenameList(_)
         ) && self.saved_state != Some(self.history.state_id())
     }
 

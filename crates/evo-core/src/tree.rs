@@ -3,54 +3,47 @@
 //! 根のフォルダ1つと、展開しているフォルダの中身を持つ。フォルダの中身はジョブで読み
 //! (evo-workspace)、展開しているフォルダだけを監視する。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use evo_ui::{DriveKind, InputKind, Message, Notice, TreeModel, TreeRow, TreeRowKind, Value};
+use evo_ui::{InputKind, Message, Notice, TreeModel, TreeRow, TreeRowKind, Value};
 
-use crate::core::{Core, Env, JobPurpose};
-use crate::jobs::{DirListing, DriveInfo, FileOp, FileOpError, JobId, JobKind, JobOutcome};
-use crate::paths::{relative, same, within};
+use crate::core::{Core, Env, JobPurpose, TimerPurpose};
+use crate::jobs::{DirListing, DriveInfo, FileOp, JobId, JobKind, JobOutcome};
+use crate::paths::{key, relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 
 mod compare;
+mod ops;
 mod places;
+mod rename;
+mod rows;
+
+use ops::{Batch, Item, OpKind};
+use rows::{DirState, Drive, Drives, Folders, Row};
+
+/// 監視の通知が来てから、フォルダを読み直すまで (04 §5.6)。
+const CHANGED_DELAY_MS: u64 = 100;
+/// 通知が続くときの、読み直しの間。
+const CHANGED_GAP_MS: u64 = 500;
 
 pub(crate) use compare::FolderCompareList;
-
-/// フォルダの中身の状態。
-#[derive(Debug, Clone)]
-enum DirState {
-    /// 読んでいる (前の中身があれば出しておく)
-    Loading(Option<DirListing>),
-    /// 読めた
-    Loaded(DirListing),
-    /// 読めなかった (理由)
-    Failed(String),
-}
+pub(crate) use rename::RenameList;
 
 /// ツリーの操作 (ジョブの目的)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeJob {
     /// フォルダを読む
     List(PathBuf),
-    /// 新しいファイルかフォルダを作った
-    Create { path: PathBuf, folder: bool },
-    /// 名前を変えた
-    Rename { from: PathBuf, to: PathBuf },
-    /// ごみ箱へ送った (真) か完全に消した (偽)
-    Delete { path: PathBuf, trash: bool },
-    /// コピーした
-    Copy { to: PathBuf },
-    /// 動かした
-    Move { from: PathBuf, to: PathBuf },
+    /// ファイルの操作 (列の先頭。ADR-0090)
+    Ops,
     /// ドライブの一覧
     Volumes,
     /// ドライブのラベル
     Label(PathBuf),
-    /// 戻す (v0.6.5)
-    Undo(TreeUndo),
     /// ファイルの情報 (v0.6.5)
     Info(PathBuf),
     /// `bookmarks.toml` を書いた (v0.6.5)
@@ -62,8 +55,10 @@ pub(crate) enum TreeJob {
 /// 戻せる操作 (v0.6.5。05 §2.7.1)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeUndo {
-    /// 名前の変更か移動 (戻すときは `to` から `from` へ)
-    Move { from: PathBuf, to: PathBuf },
+    /// 移動 (元と先。戻すときは先から元へ)
+    Move(Vec<(PathBuf, PathBuf)>),
+    /// 名前の変更 (前の名前と新しい名前)
+    Rename(Vec<(PathBuf, PathBuf)>),
     /// 新しく作った (戻すときはごみ箱へ。中身があれば戻さない)
     Create { path: PathBuf, folder: bool },
 }
@@ -71,8 +66,8 @@ pub(crate) enum TreeUndo {
 /// ツリーの確認の枠の答え (v0.6.5)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeConfirm {
-    /// まとめてごみ箱へ
-    TrashMany(Vec<PathBuf>),
+    /// ごみ箱へ (真) か、完全に消す (偽)
+    Delete(Vec<PathBuf>, bool),
     /// 同じ名前があるときの貼り付け
     Paste {
         ops: Vec<(PathBuf, PathBuf)>,
@@ -81,6 +76,12 @@ pub(crate) enum TreeConfirm {
     },
     /// フォルダを数えるのをやめる (v0.6.5)
     StopInfo,
+    /// 終了: 操作が終わるまで待つ (ADR-0090)
+    QuitWait,
+    /// 終了: 操作をやめる
+    QuitStop,
+    /// 終了しない
+    QuitBack,
 }
 
 /// 同じ名前があるときの選び方。
@@ -97,12 +98,14 @@ pub(crate) enum Conflict {
 /// 起動の間だけ持つファイラーの状態 (根を変えても残す)。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Filer {
+    /// ファイルの操作の列 (ADR-0090)
+    pub(crate) ops: ops::OpQueue,
     /// 戻せる操作 (新しいものが後ろ。10 件まで)
     undo: Vec<TreeUndo>,
     /// 前に `tree.peek` で開いたタブ
     peek: Option<evo_ui::ViewId>,
     /// 前に押した行と時刻 (ダブルクリックの判定)
-    click: Option<(PathBuf, std::time::Instant)>,
+    click: Option<(PathBuf, Instant)>,
     /// 並べ方 (v0.6.5。`None` は設定 `tree.sort` のまま)
     pub(crate) sort: Option<places::TreeSort>,
     /// 根の戻る・進む (新しいものが後ろ。50 件まで)
@@ -118,39 +121,15 @@ pub(crate) struct Filer {
     compare_after: Option<(PathBuf, PathBuf)>,
 }
 
-/// ドライブの一覧の1件。
-#[derive(Debug, Clone)]
-struct Drive {
-    root: PathBuf,
-    kind: DriveKind,
-    /// `None` はまだ読んでいない。`Some(None)` は中身がない
-    label: Option<Option<String>>,
-}
-
-/// ドライブの一覧 (ツリーの区画に出す。05 §2.7)。
-#[derive(Debug, Clone)]
-struct Drives {
-    /// `None` は読んでいる
-    items: Option<Vec<Drive>>,
-    /// 一覧を出す前の根 (そのドライブを選ぶ)
-    from: PathBuf,
-    /// よく使うフォルダ (偽) と最近のフォルダ (真)。ドライブの下に出す (v0.6.5)
-    places: Vec<(PathBuf, bool)>,
-}
-
 /// ファイルツリーの状態。
 #[derive(Debug, Clone)]
 pub(crate) struct TreeState {
-    /// 根
-    root: PathBuf,
+    /// 根とフォルダの中身
+    folders: Folders,
     /// 出しているか
     pub shown: bool,
     /// フォーカスがあるか
     pub focused: bool,
-    /// フォルダの中身
-    dirs: BTreeMap<PathBuf, DirState>,
-    /// 展開しているフォルダ (根を含む)
-    expanded: BTreeSet<PathBuf>,
     /// 読み終えたらもう一度読むフォルダ (読んでいる間に監視の通知が来た)
     again: BTreeSet<PathBuf>,
     /// 選んでいる行のパス
@@ -164,27 +143,19 @@ pub(crate) struct TreeState {
     /// 印を付けた行 (v0.6.5。05 §2.7.1)
     marks: BTreeSet<PathBuf>,
     /// 頭の文字で飛ぶ: 打った文字と、最後に打った時刻
-    typed: Option<(String, std::time::Instant)>,
-    /// ドライブの一覧を出している
-    drives: Option<Drives>,
-}
-
-/// 1つの行 (計算したもの)。
-struct Row {
-    depth: u32,
-    path: Option<PathBuf>,
-    name: String,
-    kind: TreeRowKind,
+    typed: Option<(String, Instant)>,
+    /// 監視の通知で変わったと分かり、まだ読み直していないフォルダ (ADR-0090)
+    changed: BTreeSet<PathBuf>,
+    /// 前に監視の通知で読み直した時刻
+    reread: Option<Instant>,
 }
 
 impl TreeState {
     fn new(root: PathBuf) -> Self {
         Self {
-            expanded: BTreeSet::from([root.clone()]),
-            root,
+            folders: Folders::new(root),
             shown: true,
             focused: true,
-            dirs: BTreeMap::new(),
             again: BTreeSet::new(),
             selected: None,
             first: 0,
@@ -192,115 +163,87 @@ impl TreeState {
             clip: None,
             marks: BTreeSet::new(),
             typed: None,
-            drives: None,
+            changed: BTreeSet::new(),
+            reread: None,
         }
     }
 
     fn listing(&self, dir: &Path) -> Option<&DirListing> {
-        match self.dirs.get(dir)? {
-            DirState::Loading(l) => l.as_ref(),
-            DirState::Loaded(l) => Some(l),
-            DirState::Failed(_) => None,
+        self.folders.listing(dir)
+    }
+
+    fn rows(&self) -> Arc<Vec<Row>> {
+        self.folders.rows()
+    }
+
+    /// 監視するフォルダ (出していないときはない)。
+    pub(crate) fn watched_dirs(&self) -> Arc<Vec<PathBuf>> {
+        if self.shown {
+            self.folders.watched()
+        } else {
+            Arc::default()
         }
     }
 
-    /// 見える行 (根の直下から)。
-    fn rows(&self) -> Vec<Row> {
-        if let Some(d) = &self.drives {
-            let Some(items) = &d.items else {
-                return vec![Row {
-                    depth: 0,
-                    path: None,
-                    name: String::new(),
-                    kind: TreeRowKind::Loading,
-                }];
-            };
-            return items
-                .iter()
-                .map(|v| Row {
-                    depth: 0,
-                    path: Some(v.root.clone()),
-                    name: sanitize(&v.root.to_string_lossy()),
-                    kind: TreeRowKind::Drive {
-                        kind: v.kind,
-                        label: v
-                            .label
-                            .as_ref()
-                            .map(|l| sanitize(l.as_deref().unwrap_or(""))),
-                        empty: matches!(v.label, Some(None)),
-                    },
-                })
-                .chain(d.places.iter().map(|(p, recent)| Row {
-                    depth: 0,
-                    path: Some(p.clone()),
-                    name: sanitize(&p.to_string_lossy()),
-                    kind: TreeRowKind::Place { recent: *recent },
-                }))
-                .collect();
+    /// 消えたか、ほかへ移ったものを、切り取りとコピーの控えから外す。
+    fn drop_clip(&mut self, path: &Path) {
+        if let Some((list, _)) = self.clip.as_mut() {
+            list.retain(|p| !within(p, path));
+            if list.is_empty() {
+                self.clip = None;
+            }
         }
-        let mut out = Vec::new();
-        self.collect(&self.root, 0, &mut out);
-        out
     }
 
-    fn collect(&self, dir: &Path, depth: u32, out: &mut Vec<Row>) {
-        let special = |kind| Row {
-            depth,
-            path: None,
-            name: String::new(),
-            kind,
-        };
-        match self.dirs.get(dir) {
-            None | Some(DirState::Loading(None)) => {
-                out.push(special(TreeRowKind::Loading));
-                return;
-            }
-            Some(DirState::Failed(e)) => {
-                out.push(special(TreeRowKind::Error(e.clone())));
-                return;
-            }
-            _ => {}
+    /// 消えたものを忘れる。
+    fn forget(&mut self, path: &Path) {
+        let f = self.folders.edit();
+        f.expanded.retain(|p| !within(p, path));
+        f.dirs.retain(|p, _| !within(p, path));
+        self.drop_clip(path);
+        self.marks.retain(|p| !within(p, path));
+        if self.selected.as_deref() == Some(path) {
+            self.selected = path.parent().map(Path::to_path_buf);
         }
-        let Some(l) = self.listing(dir) else {
-            return;
-        };
-        for e in &l.entries {
-            let path = dir.join(&e.name);
-            let expanded = e.is_dir && self.expanded.contains(&path);
-            let kind = if e.is_dir {
-                TreeRowKind::Folder {
-                    expanded,
-                    link: e.link,
-                    ignored: e.ignored,
+    }
+
+    /// 名前か場所が変わったものを付け替える。展開していたフォルダは `reload` に足す
+    /// (中身は読み直す)。
+    fn rename_paths(
+        &mut self,
+        moved: &dyn Fn(&Path) -> Option<PathBuf>,
+        reload: &mut BTreeSet<PathBuf>,
+    ) {
+        let f = self.folders.edit();
+        f.dirs.retain(|p, _| moved(p).is_none());
+        f.expanded = std::mem::take(&mut f.expanded)
+            .into_iter()
+            .map(|p| match moved(&p) {
+                Some(np) => {
+                    reload.insert(np.clone());
+                    np
                 }
-            } else {
-                TreeRowKind::File {
-                    link: e.link,
-                    offline: e.offline,
-                    ignored: e.ignored,
-                }
-            };
-            out.push(Row {
-                depth,
-                path: Some(path.clone()),
-                name: sanitize(&e.name),
-                kind,
-            });
-            if expanded {
-                self.collect(&path, depth + 1, out);
-            }
-        }
-        if l.more > 0 {
-            out.push(special(TreeRowKind::More(l.more as u64)));
-        }
+                None => p,
+            })
+            .collect();
+        self.marks = std::mem::take(&mut self.marks)
+            .into_iter()
+            .map(|p| moved(&p).unwrap_or(p))
+            .collect();
     }
 
     /// 選んでいる行の番号 (選べる行がなければ `None`)。
     fn selected_index(&self, rows: &[Row]) -> Option<usize> {
-        let by_path = self
-            .selected
-            .as_ref()
-            .and_then(|s| rows.iter().position(|r| r.path.as_ref() == Some(s)));
+        // 行はたくさんあるので、まず文字の並びのまま比べる (パスとして比べるより速い)
+        let by_path = self.selected.as_ref().and_then(|s| {
+            rows.iter()
+                .position(|r| {
+                    r.path
+                        .as_ref()
+                        .is_some_and(|p| p.as_os_str() == s.as_os_str())
+                })
+                .or_else(|| rows.iter().position(|r| r.path.as_ref() == Some(s)))
+        });
         by_path.or_else(|| rows.iter().position(|r| r.path.is_some()))
     }
 
@@ -317,24 +260,6 @@ impl TreeState {
         }
         self.first = self.first.min(rows.len().saturating_sub(h));
     }
-
-    /// 展開しているフォルダのうち、根からたどれるもの (監視する)。
-    pub(crate) fn watched_dirs(&self) -> Vec<PathBuf> {
-        if !self.shown || self.drives.is_some() {
-            return Vec::new();
-        }
-        self.expanded
-            .iter()
-            .filter(|d| {
-                within(d, &self.root)
-                    && d.ancestors()
-                        .take_while(|a| within(a, &self.root))
-                        .skip(1)
-                        .all(|a| self.expanded.contains(a))
-            })
-            .cloned()
-            .collect()
-    }
 }
 
 impl Core {
@@ -347,13 +272,15 @@ impl Core {
     pub(crate) fn tree_root(&self) -> Option<&Path> {
         self.tree
             .as_ref()
-            .filter(|t| t.drives.is_none())
-            .map(|t| t.root.as_path())
+            .filter(|t| t.folders.drives.is_none())
+            .map(|t| t.folders.root.as_path())
     }
 
     /// ドライブの一覧を出しているか。
     fn in_drives(&self) -> bool {
-        self.tree.as_ref().is_some_and(|t| t.drives.is_some())
+        self.tree
+            .as_ref()
+            .is_some_and(|t| t.folders.drives.is_some())
     }
 
     /// ツリーを出しているか。
@@ -364,7 +291,7 @@ impl Core {
     /// フォルダを根にしてツリーを開く (`file.open_folder`、04 §8.3)。開いているタブはそのまま。
     pub(crate) fn open_folder(&mut self, path: PathBuf) {
         // 根の戻る・進むと、最近のフォルダに記録する (v0.6.5)
-        if let Some(old) = self.tree.as_ref().map(|t| t.root.clone())
+        if let Some(old) = self.tree.as_ref().map(|t| t.folders.root.clone())
             && old != path
         {
             self.filer.forward.clear();
@@ -399,7 +326,7 @@ impl Core {
         let start = self
             .tree
             .as_ref()
-            .map(|t| t.root.clone())
+            .map(|t| t.folders.root.clone())
             .or_else(|| {
                 self.main()
                     .path
@@ -421,17 +348,20 @@ impl Core {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
-        if matches!(t.dirs.get(&dir), Some(DirState::Loading(_))) {
+        if matches!(t.folders.dirs.get(&dir), Some(DirState::Loading(_))) {
             // 読んでいる途中なら、終わってからもう一度読む
             t.again.insert(dir);
             return;
         }
-        let prev = match t.dirs.remove(&dir) {
+        let prev = match t.folders.edit().dirs.remove(&dir) {
             Some(DirState::Loaded(l)) => Some(l),
             _ => None,
         };
-        t.dirs.insert(dir.clone(), DirState::Loading(prev));
-        let root = t.root.clone();
+        t.folders
+            .edit()
+            .dirs
+            .insert(dir.clone(), DirState::Loading(prev));
+        let root = t.folders.root.clone();
         let exclude = self.settings.tree_exclude.clone();
         let show_ignored = self.settings.tree_show_ignored;
         let show_hidden = self.settings.tree_show_hidden;
@@ -460,12 +390,12 @@ impl Core {
         let Some(t) = self.tree.as_ref() else {
             return;
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             self.tree_list_drives();
             return;
         }
-        for d in t.watched_dirs() {
-            self.tree_list(d);
+        for d in t.watched_dirs().iter() {
+            self.tree_list(d.clone());
         }
     }
 
@@ -478,7 +408,7 @@ impl Core {
                 let Some(t) = self.tree.as_mut() else {
                     return;
                 };
-                if !t.dirs.contains_key(&dir) {
+                if !t.folders.dirs.contains_key(&dir) {
                     return; // 根を置き換えた
                 }
                 let st = match r {
@@ -488,96 +418,13 @@ impl Core {
                     }
                     Err(e) => DirState::Failed(sanitize(&e)),
                 };
-                t.dirs.insert(dir.clone(), st);
+                t.folders.edit().dirs.insert(dir.clone(), st);
                 t.fix_scroll();
                 if t.again.remove(&dir) {
                     self.tree_list(dir);
                 }
             }
-            (TreeJob::Create { path, folder }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => {
-                    self.filer_record(TreeUndo::Create {
-                        path: path.clone(),
-                        folder,
-                    });
-                    if let Some(t) = self.tree.as_mut() {
-                        t.selected = Some(path.clone());
-                    }
-                    // 途中のフォルダも作ったときのために、根までの上のフォルダを読み直す
-                    let root = self.tree_root().map(Path::to_path_buf);
-                    for a in path.ancestors().skip(1) {
-                        if root.as_deref().is_none_or(|r| !within(a, r)) {
-                            break;
-                        }
-                        self.tree_list(a.to_path_buf());
-                    }
-                    if !folder {
-                        self.request_open(path, None, false, env);
-                    }
-                }
-                Err(e) => self.tree_op_failed(&path, e),
-            },
-            (TreeJob::Rename { from, to }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => {
-                    self.renamed(&from, &to);
-                    self.filer_record(TreeUndo::Move { from, to });
-                }
-                Err(e) => self.tree_op_failed(&to, e),
-            },
-            (TreeJob::Undo(u), JobOutcome::FileOpDone(r)) => match (u, r) {
-                (TreeUndo::Move { from, to }, Ok(())) => {
-                    // 戻した (to → from)
-                    self.renamed(&to, &from);
-                    self.info("notice-tree-undone");
-                }
-                (TreeUndo::Create { path, .. }, Ok(())) => {
-                    self.deleted(&path, true);
-                    self.info("notice-tree-undone");
-                }
-                (TreeUndo::Move { from, .. }, Err(e)) => self.tree_undo_failed(&from, e),
-                (TreeUndo::Create { path, .. }, Err(e)) => self.tree_undo_failed(&path, e),
-            },
-            (TreeJob::Delete { path, trash }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => self.deleted(&path, trash),
-                Err(FileOpError::NoTrash) => {
-                    // ごみ箱がない場所: 完全に消えることを示して確かめる
-                    let name = sanitize(&path.to_string_lossy());
-                    self.push_confirm(ConfirmState::new(
-                        Message::new("confirm-tree-remove").arg("path", name),
-                        vec![
-                            ("choice-remove-permanently", ConfirmAction::TreeRemove(path)),
-                            ("choice-cancel", ConfirmAction::Cancel),
-                        ],
-                    ));
-                }
-                Err(e) => self.tree_op_failed(&path, e),
-            },
-            (TreeJob::Copy { to }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => {
-                    if let Some(t) = self.tree.as_mut() {
-                        t.selected = Some(to.clone());
-                    }
-                    if let Some(parent) = to.parent() {
-                        self.tree_list(parent.to_path_buf());
-                    }
-                }
-                Err(e) => self.tree_op_failed(&to, e),
-            },
-            (TreeJob::Move { from, to }, JobOutcome::FileOpDone(r)) => match r {
-                Ok(()) => {
-                    if let Some(t) = self.tree.as_mut()
-                        && let Some((list, _)) = t.clip.as_mut()
-                    {
-                        list.retain(|p| !within(p, &from));
-                        if list.is_empty() {
-                            t.clip = None;
-                        }
-                    }
-                    self.renamed(&from, &to);
-                    self.filer_record(TreeUndo::Move { from, to });
-                }
-                Err(e) => self.tree_op_failed(&to, e),
-            },
+            (TreeJob::Ops, outcome) => self.ops_done(outcome, env),
             (TreeJob::Volumes, JobOutcome::Volumes(list)) => self.drives_listed(list),
             (TreeJob::Info(path), JobOutcome::FileInfo(r)) => self.tree_info_done(&path, r),
             (TreeJob::FolderCompare(doc), JobOutcome::FoldersCompared(r)) => {
@@ -589,7 +436,10 @@ impl Core {
                 ));
             }
             (TreeJob::Label(root), JobOutcome::VolumeLabel(label)) => {
-                if let Some(d) = self.tree.as_mut().and_then(|t| t.drives.as_mut())
+                if let Some(d) = self
+                    .tree
+                    .as_mut()
+                    .and_then(|t| t.folders.edit().drives.as_mut())
                     && let Some(items) = d.items.as_mut()
                     && let Some(v) = items.iter_mut().find(|v| v.root == root)
                 {
@@ -600,86 +450,45 @@ impl Core {
         }
     }
 
-    fn tree_op_failed(&mut self, path: &Path, e: FileOpError) {
-        let name = sanitize(&path.to_string_lossy());
-        let m = match e {
-            FileOpError::Exists => Message::new("notice-tree-exists").arg("path", name),
-            FileOpError::Other(s) => Message::new("notice-tree-failed")
-                .arg("path", name)
-                .arg("reason", sanitize(&s)),
-            FileOpError::NoTrash => Message::new("notice-tree-no-trash").arg("path", name),
-            FileOpError::IntoItself => Message::new("notice-tree-into-itself").arg("path", name),
-            FileOpError::LinkedFolder(p) => Message::new("notice-tree-linked-folder")
-                .arg("path", sanitize(&p.to_string_lossy())),
-            FileOpError::Mismatch(p) => {
-                Message::new("notice-tree-mismatch").arg("path", sanitize(&p.to_string_lossy()))
-            }
-            FileOpError::NotEmpty => Message::new("notice-tree-undo-not-empty").arg("path", name),
-        };
-        self.notify(Notice::error(m));
-    }
-
-    /// 名前を変えた。開いている文書のパスと、ツリーの状態を合わせる。
-    fn renamed(&mut self, from: &Path, to: &Path) {
-        let moved = |p: &Path| -> Option<PathBuf> {
-            let rest = relative(p, from)?;
-            Some(if rest.as_os_str().is_empty() {
-                to.to_path_buf()
-            } else {
-                to.join(rest)
-            })
-        };
-        let ids: Vec<_> = self.docs.keys().copied().collect();
-        for id in ids {
-            let d = self.docs.get_mut(&id).expect("ある");
-            if let Some(np) = d.path.as_deref().and_then(moved) {
-                d.path = Some(np);
-                self.detect_language(id);
-            }
-        }
-        if let Some(t) = self.tree.as_mut() {
-            t.expanded = std::mem::take(&mut t.expanded)
-                .into_iter()
-                .map(|p| moved(&p).unwrap_or(p))
-                .collect();
-            t.dirs.retain(|p, _| !within(p, from));
-            t.selected = Some(to.to_path_buf());
-        }
-        for d in [from.parent(), to.parent()].into_iter().flatten() {
-            self.tree_list(d.to_path_buf());
-        }
-        let expanded: Vec<PathBuf> = self
-            .tree
-            .as_ref()
-            .map(|t| {
-                t.expanded
-                    .iter()
-                    .filter(|p| within(p, to))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        for d in expanded {
-            self.tree_list(d);
-        }
-        self.redraw = true;
-    }
-
-    /// 監視の通知 (04 §5.6)。展開しているフォルダの中が変わったら読み直す。
-    pub(crate) fn tree_file_changed(&mut self, path: Option<&Path>) {
-        let Some(t) = self.tree.as_ref() else {
+    /// 監視の通知 (04 §5.6)。展開しているフォルダの中が変わったら、少しためてから読み直す。
+    pub(crate) fn tree_file_changed(&mut self, path: Option<&Path>, now: Instant) {
+        let Some(t) = self.tree.as_mut() else {
             return;
         };
         let watched = t.watched_dirs();
-        let targets: Vec<PathBuf> = match path {
-            None => watched,
-            Some(p) => watched
-                .into_iter()
-                .filter(|d| p.parent() == Some(d.as_path()) || p == d.as_path())
-                .collect(),
+        let before = t.changed.len();
+        match path {
+            None => t.changed.extend(watched.iter().cloned()),
+            Some(p) => t.changed.extend(
+                watched
+                    .iter()
+                    .filter(|d| p.parent() == Some(d.as_path()) || p == d.as_path())
+                    .cloned(),
+            ),
+        }
+        // 通知が続いてもタイマーを延ばさない (止まるのを待つと、古い一覧が残り続ける)
+        if before == 0 && !t.changed.is_empty() {
+            let soon = now + Duration::from_millis(CHANGED_DELAY_MS);
+            let at = t.reread.map_or(soon, |last| {
+                soon.max(last + Duration::from_millis(CHANGED_GAP_MS))
+            });
+            self.set_timer(TimerPurpose::TreeChanged, at);
+        }
+    }
+
+    /// ためたフォルダを読み直す。
+    pub(crate) fn tree_reread(&mut self, now: Instant) {
+        let Some(t) = self.tree.as_mut() else {
+            return;
         };
-        for d in targets {
-            self.tree_list(d);
+        t.reread = Some(now);
+        let changed = std::mem::take(&mut t.changed);
+        // 待っている間に閉じたフォルダは読まない
+        let watched = t.watched_dirs();
+        for d in changed {
+            if watched.contains(&d) {
+                self.tree_list(d);
+            }
         }
     }
 
@@ -719,6 +528,10 @@ impl Core {
             self.redraw = true;
             return;
         }
+        if id == "tree.stop" {
+            self.tree_stop();
+            return;
+        }
         if self.tree.is_none() {
             return;
         }
@@ -750,7 +563,9 @@ impl Core {
             "tree.set_root" => self.tree_set_root(),
             "tree.new_file" => self.tree_ask_new(false),
             "tree.new_folder" => self.tree_ask_new(true),
-            "tree.rename" => self.tree_ask_rename(),
+            // 印が2つ以上なら、名前の一覧を開く (ADR-0090)
+            "tree.rename" | "tree.rename_many" => self.tree_rename_many(),
+            "tree.rename_apply" => self.tree_rename_apply(env),
             "tree.delete" => self.tree_ask_delete(),
             "tree.cut" => self.tree_clip(true),
             "tree.copy" => self.tree_clip(false),
@@ -896,7 +711,7 @@ impl Core {
             return;
         }
         let t = self.tree.as_mut().expect("ある");
-        if t.expanded.insert(p.clone()) || !t.dirs.contains_key(&p) {
+        if t.folders.edit().expanded.insert(p.clone()) || !t.folders.dirs.contains_key(&p) {
             self.tree_list(p);
         }
     }
@@ -909,13 +724,13 @@ impl Core {
             return;
         };
         let t = self.tree.as_mut().expect("ある");
-        if folder && t.expanded.remove(&p) {
+        if folder && t.folders.edit().expanded.remove(&p) {
             return;
         }
         // 閉じたフォルダかファイルの上では、親へ移る
         if let Some(parent) = p.parent()
-            && !same(parent, &t.root)
-            && within(parent, &t.root)
+            && !same(parent, &t.folders.root)
+            && within(parent, &t.folders.root)
         {
             t.selected = Some(parent.to_path_buf());
             t.fix_scroll();
@@ -932,8 +747,8 @@ impl Core {
         };
         if folder {
             let t = self.tree.as_mut().expect("ある");
-            if !t.expanded.remove(&p) {
-                t.expanded.insert(p.clone());
+            if !t.folders.edit().expanded.remove(&p) {
+                t.folders.edit().expanded.insert(p.clone());
                 self.tree_list(p);
             }
             return;
@@ -950,18 +765,19 @@ impl Core {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             return;
         }
-        if !within(&path, &t.root) || same(&path, &t.root) {
+        if !within(&path, &t.folders.root) || same(&path, &t.folders.root) {
             return;
         }
         let mut need = Vec::new();
         for a in path.ancestors().skip(1) {
-            if !within(a, &t.root) {
+            if !within(a, &t.folders.root) {
                 break;
             }
-            if t.expanded.insert(a.to_path_buf()) || !t.dirs.contains_key(a) {
+            if t.folders.edit().expanded.insert(a.to_path_buf()) || !t.folders.dirs.contains_key(a)
+            {
                 need.push(a.to_path_buf());
             }
         }
@@ -978,10 +794,10 @@ impl Core {
         let Some(t) = self.tree.as_ref() else {
             return;
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             return;
         }
-        let old = t.root.clone();
+        let old = t.folders.root.clone();
         let (shown, focused) = (t.shown, t.focused);
         let Some(parent) = old.parent().map(Path::to_path_buf) else {
             // ドライブの一番上では、ドライブの一覧を出す
@@ -1002,10 +818,10 @@ impl Core {
         let Some(t) = self.tree.as_ref() else {
             return;
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             return;
         }
-        let (shown, focused, old) = (t.shown, t.focused, t.root.clone());
+        let (shown, focused, old) = (t.shown, t.focused, t.folders.root.clone());
         let Some(dir) = self.tree_target_dir() else {
             return;
         };
@@ -1063,11 +879,7 @@ impl Core {
 
     /// 入力欄の名前を確かめる。区切りを含む名前などは断る。
     fn valid_name(&mut self, name: &str) -> bool {
-        let ok = !name.is_empty()
-            && name != "."
-            && name != ".."
-            && !name.contains(['/', '\\'])
-            && !name.chars().any(char::is_control);
+        let ok = usable_name(name);
         if !ok && let Some(i) = self.input.as_mut() {
             i.error = Some(sanitize(name));
             self.redraw = true;
@@ -1088,11 +900,11 @@ impl Core {
         self.input = None;
         let mut path = dir.clone();
         if let Some(t) = self.tree.as_mut() {
-            t.expanded.insert(dir.clone());
+            t.folders.edit().expanded.insert(dir.clone());
             // 途中のフォルダを展開しておく (作った行が見えるように)
             for p in &parts[..parts.len() - 1] {
                 path.push(p);
-                t.expanded.insert(path.clone());
+                t.folders.edit().expanded.insert(path.clone());
             }
         }
         let path = dir.join(parts.iter().collect::<PathBuf>());
@@ -1101,7 +913,11 @@ impl Core {
         } else {
             FileOp::CreateFile(path.clone())
         };
-        self.start_tree_op(op, TreeJob::Create { path, folder });
+        self.queue_ops(Batch::one(
+            OpKind::Create,
+            op,
+            Item::Created { path, folder },
+        ));
     }
 
     /// 入力欄の確定 (名前の変更)。
@@ -1118,18 +934,14 @@ impl Core {
         if to == from {
             return;
         }
-        self.start_tree_op(
+        self.queue_ops(Batch::one(
+            OpKind::Rename,
             FileOp::Rename {
                 from: from.clone(),
                 to: to.clone(),
             },
-            TreeJob::Rename { from, to },
-        );
-    }
-
-    fn start_tree_op(&mut self, op: FileOp, job: TreeJob) -> JobId {
-        let doc = self.main_id();
-        self.start_job(doc, JobKind::FileOp(op), JobPurpose::Tree(job))
+            Item::Renamed(vec![(from, to)]),
+        ));
     }
 
     /// 選んでいる項目 (ドライブの一覧の中では `None`)。
@@ -1144,29 +956,14 @@ impl Core {
     fn tree_ask_delete(&mut self) {
         let targets = self.tree_targets();
         if targets.len() > 1 {
-            let names: Vec<String> = targets
-                .iter()
-                .take(10)
-                .map(|p| {
-                    sanitize(
-                        &p.file_name()
-                            .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy()),
-                    )
-                })
-                .collect();
-            let more = targets.len().saturating_sub(10);
-            let mut list = names.join("、");
-            if more > 0 {
-                list.push_str(&format!(" … (+{more})"));
-            }
             self.push_confirm(ConfirmState::new(
                 Message::new("confirm-tree-trash-many")
                     .arg("count", targets.len() as u64)
-                    .arg("names", list),
+                    .arg("names", name_list(&targets)),
                 vec![
                     (
                         "choice-trash",
-                        ConfirmAction::Tree(Box::new(TreeConfirm::TrashMany(targets))),
+                        ConfirmAction::Tree(Box::new(TreeConfirm::Delete(targets, true))),
                     ),
                     ("choice-cancel", ConfirmAction::Cancel),
                 ],
@@ -1180,57 +977,30 @@ impl Core {
         self.push_confirm(ConfirmState::new(
             Message::new("confirm-tree-trash").arg("path", name),
             vec![
-                ("choice-trash", ConfirmAction::TreeTrash(p)),
+                (
+                    "choice-trash",
+                    ConfirmAction::Tree(Box::new(TreeConfirm::Delete(vec![p], true))),
+                ),
                 ("choice-cancel", ConfirmAction::Cancel),
             ],
         ));
     }
 
-    /// ごみ箱へ送る (`trash`) か完全に消すジョブを出す。
-    pub(crate) fn tree_delete(&mut self, path: PathBuf, trash: bool) {
-        let op = if trash {
-            FileOp::Trash(path.clone())
-        } else {
-            FileOp::Remove(path.clone())
-        };
-        self.start_tree_op(op, TreeJob::Delete { path, trash });
-    }
-
-    /// 消した。開いている文書は「ファイルが消えた」状態にする (外部の変更の確かめで)。
-    fn deleted(&mut self, path: &Path, trash: bool) {
-        let ids: Vec<_> = self
-            .docs
-            .iter()
-            .filter(|(_, d)| d.path.as_deref().is_some_and(|p| within(p, path)))
-            .map(|(id, _)| *id)
+    /// ごみ箱へ送る (`trash`) か完全に消す。
+    fn tree_delete(&mut self, list: Vec<PathBuf>, trash: bool) {
+        let ops = list
+            .into_iter()
+            .map(|path| {
+                let op = if trash {
+                    FileOp::Trash(path.clone())
+                } else {
+                    FileOp::Remove(path.clone())
+                };
+                (op, Item::Deleted { path, trash })
+            })
             .collect();
-        for id in ids {
-            self.check_external_doc(id);
-        }
-        if let Some(t) = self.tree.as_mut() {
-            t.expanded.retain(|p| !within(p, path));
-            t.dirs.retain(|p, _| !within(p, path));
-            if let Some((list, _)) = t.clip.as_mut() {
-                list.retain(|p| !within(p, path));
-                if list.is_empty() {
-                    t.clip = None;
-                }
-            }
-            t.marks.retain(|p| !within(p, path));
-            if t.selected.as_deref() == Some(path) {
-                t.selected = path.parent().map(Path::to_path_buf);
-            }
-        }
-        if let Some(parent) = path.parent() {
-            self.tree_list(parent.to_path_buf());
-        }
-        let name = sanitize(&path.to_string_lossy());
-        let id = if trash {
-            "notice-tree-trashed"
-        } else {
-            "notice-tree-removed"
-        };
-        self.notify(Notice::info(Message::new(id).arg("path", name)));
+        let kind = if trash { OpKind::Trash } else { OpKind::Remove };
+        self.queue_ops(Batch::new(kind, ops));
     }
 
     /// `tree.cut` と `tree.copy`。
@@ -1273,8 +1043,8 @@ impl Core {
             return;
         };
         if let Some(t) = self.tree.as_mut()
-            && (t.expanded.insert(dir.clone()) || !t.dirs.contains_key(&dir))
-            && !t.dirs.contains_key(&dir)
+            && (t.folders.edit().expanded.insert(dir.clone()) || !t.folders.dirs.contains_key(&dir))
+            && !t.folders.dirs.contains_key(&dir)
         {
             self.tree_list(dir.clone());
         }
@@ -1288,25 +1058,20 @@ impl Core {
 
     /// 写すか動かす。先に同じ名前があれば、どうするかを尋ねる。
     fn tree_transfer(&mut self, ops: Vec<(PathBuf, PathBuf)>, cut: bool) {
-        let clashes = ops
+        let mut taken = TakenNames::default();
+        let clashing: Vec<&Path> = ops
             .iter()
-            .filter(|(from, to)| from != to && self.tree_name_taken(to))
-            .count();
-        // 同じ場所へのコピーは、いつも名前を変えて残す
-        let same_place = ops.iter().any(|(from, to)| from == to);
-        if clashes == 0 && !same_place {
-            self.tree_run_transfer(ops, cut, Conflict::Skip);
-            return;
-        }
-        if clashes == 0 {
+            .filter(|(from, to)| from != to && taken.has(self, to))
+            .map(|(_, to)| to.as_path())
+            .collect();
+        let Some(first) = clashing.first() else {
+            // 同じ場所へのコピーは、いつも名前を変えて残す
             self.tree_run_transfer(ops, cut, Conflict::KeepBoth);
             return;
-        }
-        let first = ops
-            .iter()
-            .find(|(_, to)| self.tree_name_taken(to))
-            .map(|(_, to)| sanitize(&to.to_string_lossy()))
-            .unwrap_or_default();
+        };
+        let message = Message::new("confirm-tree-exists")
+            .arg("path", sanitize(&first.to_string_lossy()))
+            .arg("count", clashing.len() as u64);
         let choice = |c| {
             ConfirmAction::Tree(Box::new(TreeConfirm::Paste {
                 ops: ops.clone(),
@@ -1315,9 +1080,7 @@ impl Core {
             }))
         };
         self.push_confirm(ConfirmState::new(
-            Message::new("confirm-tree-exists")
-                .arg("path", first)
-                .arg("count", clashes as u64),
+            message,
             vec![
                 ("choice-tree-keep-both", choice(Conflict::KeepBoth)),
                 ("choice-tree-overwrite", choice(Conflict::Overwrite)),
@@ -1327,51 +1090,30 @@ impl Core {
         ));
     }
 
-    /// 同じ名前のものがあるか (読んだフォルダの中身で見る。読んでいなければ、ないとみなす)。
-    fn tree_name_taken(&self, path: &Path) -> bool {
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-            return false;
-        };
-        let name = name.to_string_lossy().to_lowercase();
-        self.tree
-            .as_ref()
-            .and_then(|t| t.listing(dir))
-            .is_some_and(|l| l.entries.iter().any(|e| e.name.to_lowercase() == name))
-    }
-
-    /// 写す・動かすジョブを出す。`conflict` は同じ名前があったときの扱い。
+    /// 写すか動かす操作を1つのまとまりにする。`conflict` は同じ名前があったときの扱い。
     fn tree_run_transfer(&mut self, ops: Vec<(PathBuf, PathBuf)>, cut: bool, conflict: Conflict) {
-        let mut used: BTreeSet<String> = BTreeSet::new();
+        let mut taken = TakenNames::default();
+        // このまとまりの中で使った先 (別のフォルダの同じ名前を、互いに上書きしない)
+        let mut ours = HashSet::new();
+        let mut list = Vec::new();
         for (from, mut to) in ops {
-            let taken = from == to || self.tree_name_taken(&to);
             let mut overwrite = false;
-            if taken {
+            let twice = ours.contains(&to);
+            if from == to || twice || taken.has(self, &to) {
                 match conflict {
+                    _ if twice => match taken.fresh(self, &to) {
+                        Some(fresh) => to = fresh,
+                        None => continue,
+                    },
                     Conflict::Skip => continue,
                     Conflict::Overwrite if from != to => overwrite = true,
-                    _ => {
-                        let Some(dir) = to.parent().map(Path::to_path_buf) else {
-                            continue;
-                        };
-                        let listed: BTreeSet<String> = self
-                            .tree
-                            .as_ref()
-                            .and_then(|t| t.listing(&dir))
-                            .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
-                            .unwrap_or_default();
-                        let name = to
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        let fresh = duplicate_name(&name, |n| {
-                            let n = n.to_lowercase();
-                            listed.contains(&n) || used.contains(&n)
-                        });
-                        used.insert(fresh.to_lowercase());
-                        to = dir.join(fresh);
-                    }
+                    _ => match taken.fresh(self, &to) {
+                        Some(fresh) => to = fresh,
+                        None => continue,
+                    },
                 }
             }
+            ours.insert(to.clone());
             let op = if cut {
                 FileOp::Move {
                     from: from.clone(),
@@ -1388,25 +1130,25 @@ impl Core {
             } else {
                 op
             };
-            let job = if cut {
-                TreeJob::Move { from, to }
+            let item = if cut {
+                Item::Moved { from, to }
             } else {
-                TreeJob::Copy { to }
+                Item::Copied(to)
             };
-            self.start_tree_op(op, job);
+            list.push((op, item));
         }
+        let kind = if cut { OpKind::Move } else { OpKind::Copy };
+        self.queue_ops(Batch::new(kind, list));
         if cut && let Some(t) = self.tree.as_mut() {
             t.clip = None;
         }
     }
 
     /// 確認の枠の答え (v0.6.5)。
-    pub(crate) fn tree_confirmed(&mut self, c: TreeConfirm) {
+    pub(crate) fn tree_confirmed(&mut self, c: TreeConfirm, env: &Env<'_>) {
         match c {
-            TreeConfirm::TrashMany(list) => {
-                for p in list {
-                    self.tree_delete(p, true);
-                }
+            TreeConfirm::Delete(list, trash) => {
+                self.tree_delete(list, trash);
                 if let Some(t) = self.tree.as_mut() {
                     t.marks.clear();
                 }
@@ -1415,6 +1157,9 @@ impl Core {
                 self.tree_run_transfer(ops, cut, conflict);
             }
             TreeConfirm::StopInfo => self.tree_info_stop(),
+            TreeConfirm::QuitWait => self.quit_answered(true, false, env),
+            TreeConfirm::QuitStop => self.quit_answered(false, true, env),
+            TreeConfirm::QuitBack => self.quit_answered(false, false, env),
         }
     }
 
@@ -1484,13 +1229,14 @@ impl Core {
         if to == from {
             return;
         }
-        self.start_tree_op(
+        self.queue_ops(Batch::one(
+            OpKind::Move,
             FileOp::Move {
                 from: from.clone(),
                 to: to.clone(),
             },
-            TreeJob::Move { from, to },
-        );
+            Item::Moved { from, to },
+        ));
     }
 
     /// `tree.drives`。ツリーの区画にドライブの一覧を出す。
@@ -1499,11 +1245,11 @@ impl Core {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
-        let from = match &t.drives {
+        let from = match &t.folders.drives {
             Some(d) => d.from.clone(),
-            None => t.root.clone(),
+            None => t.folders.root.clone(),
         };
-        t.drives = Some(Drives {
+        t.folders.edit().drives = Some(Drives {
             items: None,
             from,
             places,
@@ -1513,7 +1259,11 @@ impl Core {
     }
 
     fn tree_list_drives(&mut self) {
-        if let Some(d) = self.tree.as_mut().and_then(|t| t.drives.as_mut()) {
+        if let Some(d) = self
+            .tree
+            .as_mut()
+            .and_then(|t| t.folders.edit().drives.as_mut())
+        {
             d.items = None;
         }
         let doc = self.main_id();
@@ -1525,7 +1275,7 @@ impl Core {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
-        let Some(d) = t.drives.as_mut() else {
+        let Some(d) = t.folders.edit().drives.as_mut() else {
             return;
         };
         // 一覧を出す前の根を含むドライブを選ぶ
@@ -1576,27 +1326,30 @@ impl Core {
         let Some(t) = self.tree.as_ref() else {
             return Vec::new();
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             return Vec::new();
         }
         if t.marks.is_empty() {
             return self.tree_item().into_iter().collect();
         }
-        let mut out: Vec<PathBuf> = t
-            .rows()
-            .into_iter()
-            .filter_map(|r| r.path)
-            .filter(|p| t.marks.contains(p))
+        let marked: HashSet<PathBuf> = t.marks.iter().map(|p| key(p)).collect();
+        // フォルダとその中の両方に印があれば、フォルダだけ
+        let inside = |p: &Path| p.ancestors().skip(1).any(|a| marked.contains(&key(a)));
+        let rows = t.rows();
+        let mut out: Vec<PathBuf> = rows
+            .iter()
+            .filter_map(|r| r.path.as_ref())
+            .filter(|p| t.marks.contains(*p) && !inside(p))
+            .cloned()
             .collect();
         // 閉じたフォルダの中に残った印も対象にする
-        for m in &t.marks {
-            if !out.contains(m) {
-                out.push(m.clone());
-            }
-        }
-        // フォルダとその中の両方に印があれば、フォルダだけ
-        let all = out.clone();
-        out.retain(|p| !all.iter().any(|q| q != p && within(p, q)));
+        let seen: HashSet<PathBuf> = out.iter().cloned().collect();
+        out.extend(
+            t.marks
+                .iter()
+                .filter(|p| !seen.contains(*p) && !inside(p))
+                .cloned(),
+        );
         out
     }
 
@@ -1663,32 +1416,38 @@ impl Core {
             self.info("notice-tree-nothing-to-undo");
             return;
         };
-        let op = match &u {
-            TreeUndo::Move { from, to } => FileOp::Rename {
-                from: to.clone(),
-                to: from.clone(),
-            },
-            TreeUndo::Create { path, .. } => FileOp::TrashIfEmpty(path.clone()),
-        };
-        // 移動は別のボリュームのこともあるので、名前の変更でなく移動で戻す
-        let op = match op {
-            FileOp::Rename { from, to } if !same_volume(&from, &to) => FileOp::Move { from, to },
-            o => o,
-        };
-        self.start_tree_op(op, TreeJob::Undo(u));
-    }
-
-    fn tree_undo_failed(&mut self, path: &Path, e: FileOpError) {
-        let name = sanitize(&path.to_string_lossy());
-        let m = match e {
-            FileOpError::NotEmpty => Message::new("notice-tree-undo-not-empty").arg("path", name),
-            FileOpError::Exists => Message::new("notice-tree-undo-exists").arg("path", name),
-            other => {
-                self.tree_op_failed(path, other);
-                return;
+        let list = match u {
+            // 移動は、行ったのと逆の順に戻す
+            TreeUndo::Move(l) => l
+                .into_iter()
+                .rev()
+                .map(|(from, to)| {
+                    (
+                        FileOp::Move {
+                            from: to.clone(),
+                            to: from.clone(),
+                        },
+                        Item::Moved { from: to, to: from },
+                    )
+                })
+                .collect(),
+            TreeUndo::Rename(l) => {
+                let back: Vec<_> = l.into_iter().map(|(from, to)| (to, from)).collect();
+                let op = match &back[..] {
+                    [(from, to)] => FileOp::Rename {
+                        from: from.clone(),
+                        to: to.clone(),
+                    },
+                    _ => FileOp::RenameMany(back.clone()),
+                };
+                vec![(op, Item::Renamed(back))]
             }
+            TreeUndo::Create { path, .. } => vec![(
+                FileOp::TrashIfEmpty(path.clone()),
+                Item::Deleted { path, trash: true },
+            )],
         };
-        self.notify(Notice::error(m));
+        self.queue_ops(Batch::new(OpKind::Undo, list));
     }
 
     /// `tree.peek` (ファイルの行の →): 開いて、フォーカスはツリーに残す。前に `tree.peek` で
@@ -1724,7 +1483,7 @@ impl Core {
     }
 
     /// 頭の文字で飛ぶ (v0.6.5): 見えている行のうち、名前が打った文字で始まる次の行へ。
-    pub(crate) fn tree_type(&mut self, text: &str, now: std::time::Instant) {
+    pub(crate) fn tree_type(&mut self, text: &str, now: Instant) {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
@@ -1817,8 +1576,8 @@ impl Core {
     /// 展開しているフォルダをすべて読み直す (表示の切り替えの後)。読み直しの途中の印も消す。
     pub(crate) fn tree_reload_all(&mut self) {
         let dirs = self.tree.as_ref().map(TreeState::watched_dirs);
-        for d in dirs.unwrap_or_default() {
-            self.tree_list(d);
+        for d in dirs.unwrap_or_default().iter() {
+            self.tree_list(d.clone());
         }
     }
 
@@ -1891,7 +1650,17 @@ impl Core {
                 ],
             }
         };
-        self.open_fixed_palette(ids);
+        let mut ids = ids.to_vec();
+        // 印が2つ以上なら、名前の変更はまとめて行う。操作の途中なら、やめるを先頭に出す (ADR-0090)
+        if self.tree.as_ref().is_some_and(|t| t.marks.len() > 1) {
+            for id in ids.iter_mut().filter(|id| **id == "tree.rename") {
+                *id = "tree.rename_many";
+            }
+        }
+        if self.filer.ops.busy() {
+            ids.insert(0, "tree.stop");
+        }
+        self.open_fixed_palette(&ids);
     }
 
     /// 決まったコマンドだけを並べた枠を開く。
@@ -1923,26 +1692,17 @@ impl Core {
         let Some(from) = self.tree_item() else {
             return;
         };
-        let Some(dir) = from.parent().map(Path::to_path_buf) else {
+        let Some(to) = TakenNames::default().fresh(self, &from) else {
             return;
         };
-        let taken: BTreeSet<String> = self
-            .tree
-            .as_ref()
-            .and_then(|t| t.listing(&dir))
-            .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
-            .unwrap_or_default();
-        let Some(name) = from.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let to = dir.join(duplicate_name(&name, |n| taken.contains(&n.to_lowercase())));
-        self.start_tree_op(
+        self.queue_ops(Batch::one(
+            OpKind::Copy,
             FileOp::Copy {
                 from,
                 to: to.clone(),
             },
-            TreeJob::Copy { to },
-        );
+            Item::Copied(to),
+        ));
     }
 
     /// `tree.copy_path`: 写す形を選ぶ枠を出す。
@@ -2004,11 +1764,11 @@ impl Core {
         let Some(t) = self.tree.as_mut() else {
             return;
         };
-        if t.drives.is_some() {
+        if t.folders.drives.is_some() {
             return;
         }
-        let root = t.root.clone();
-        t.expanded.retain(|p| *p == root);
+        let root = t.folders.root.clone();
+        t.folders.edit().expanded.retain(|p| *p == root);
         if let Some(s) = t.selected.clone()
             && let Some(top) = s
                 .ancestors()
@@ -2083,15 +1843,16 @@ impl Core {
                 },
             })
             .collect();
-        let drives = t.drives.is_some();
+        let drives = t.folders.drives.is_some();
         Some(TreeModel {
             root: if drives {
                 String::new()
             } else {
                 sanitize(
-                    &t.root
+                    &t.folders
+                        .root
                         .file_name()
-                        .map_or_else(|| t.root.to_string_lossy(), |n| n.to_string_lossy()),
+                        .map_or_else(|| t.folders.root.to_string_lossy(), |n| n.to_string_lossy()),
                 )
             },
             drives,
@@ -2189,14 +1950,68 @@ fn duplicate_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     }
 }
 
-/// 同じボリュームか (ドライブの文字と UNC の頭で見る)。
-fn same_volume(a: &Path, b: &Path) -> bool {
-    let head = |p: &Path| {
-        p.components()
-            .next()
-            .map(|c| c.as_os_str().to_ascii_lowercase())
-    };
-    head(a) == head(b)
+/// ファイルとフォルダの名前に使えるか (区切りを含むものなどは使えない)。
+fn usable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
+}
+
+/// フォルダごとの、使っている名前 (読んだフォルダの中身で見る。読んでいなければ、ないとみなす)。
+/// 項目ごとに一覧を作り直さないよう、フォルダごとに1回だけ集める。
+#[derive(Debug, Default)]
+struct TakenNames(HashMap<PathBuf, HashSet<String>>);
+
+impl TakenNames {
+    fn names(&mut self, core: &Core, dir: &Path) -> &mut HashSet<String> {
+        self.0.entry(dir.to_path_buf()).or_insert_with(|| {
+            core.tree
+                .as_ref()
+                .and_then(|t| t.listing(dir))
+                .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    /// 同じ名前のものがあるか。
+    fn has(&mut self, core: &Core, path: &Path) -> bool {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        self.names(core, dir).contains(&name)
+    }
+
+    /// 番号を付けて、使っていない名前にする。決めた名前は、使っている名前に足す。
+    fn fresh(&mut self, core: &Core, path: &Path) -> Option<PathBuf> {
+        let dir = path.parent()?;
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let used = self.names(core, dir);
+        let fresh = duplicate_name(&name, |n| used.contains(&n.to_lowercase()));
+        used.insert(fresh.to_lowercase());
+        Some(dir.join(fresh))
+    }
+}
+
+/// 確認の枠に出す名前の並び (10 個まで)。
+fn name_list(list: &[PathBuf]) -> String {
+    let mut out = list
+        .iter()
+        .take(10)
+        .map(|p| {
+            sanitize(
+                &p.file_name()
+                    .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy()),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("、");
+    if list.len() > 10 {
+        out.push_str(&format!(" … (+{})", list.len() - 10));
+    }
+    out
 }
 
 #[cfg(test)]
