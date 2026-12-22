@@ -97,6 +97,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0083](#adr-0083-make-the-interactive-rebase-plan-a-list-v064) | Make the interactive rebase plan a list (v0.6.4) | Confirmed | 2026-12-21 |
 | [ADR-0084](#adr-0084-strengthen-the-file-tree-as-a-file-manager-v065v068) | Strengthen the file tree as a file manager (v0.6.5–v0.6.8) | Confirmed | 2026-12-21 |
 | [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Confirmed | 2026-12-22 |
+| [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1053,6 +1054,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.2 (the v0.6.2 scope of ADR-0074, and ADR-0081).
 - **Addendum** (2026-12-21): The user checked it on real hardware and confirmed v0.6.3 (the v0.6.3 scope of ADR-0074, and ADR-0082).
 - **Addendum** (2026-12-21): The user checked it on real hardware and decided to release v0.6.4 (ADR-0083).
+- **Addendum** (2026-12-22): The user decided to add the Git features listed under "still not included" in v0.6.7 (ADR-0086).
 
 ## ADR-0075 Rules for Git operations that rewrite the working tree and history
 
@@ -1287,6 +1289,24 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (build information)**: The build script of the executable's crate asks git and rustc and embeds the answers. Without git, or when built outside this repository, it shows "unknown" and does not stop the build. The build time is not included (so that the same source gives the same executable; the commit date is shown instead).
 - **Boundary**: The boundary types (evo-ui) do not change. The executable passes the text through evo-app, so other executables can show their own version.
 - Rejected options: Showing it in the confirmation frame with a "Copy" choice that leaves out the locations (the first proposal; the user decided on a tab). Also checking online for a new version (no silent communication; "Check for Updates" is right next to it). Also showing the versions of git and language servers (this would start child processes, which fits neither the rule of not running them in untrusted folders (ADR-0068) nor showing the information at once).
+
+## ADR-0086 Add the remaining Git features (v0.6.7)
+
+**Confirmed** (2026-12-22. The user decided to build first the Git features that ADR-0074 again left out, and to release them as v0.6.7. The details below were drafted during implementation, and the user confirmed them on the same day). Details are in 04 §10.7.9 and 05 §2.8.1, §3.3, §3.5.
+
+- **Decision (scope)**: Add the following seven. A reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, and Git LFS operations. All go into the free edition.
+- **Decision (shared rules)**: The rules for the existing Git operations (ADR-0069, ADR-0074 to ADR-0077) apply unchanged. The PC's git is called, only in trusted folders; unsaved documents are asked about before the working tree is rewritten; and deleting or discarding is confirmed first (the default is "Cancel").
+- **Decision (entry)**: No items are added to the "Git" menu; the features are opened from "More" (`git.more`) and the palette. In list tabs, single-letter keys operate on rows, and the first row shows the hints. No default key with Alt or Ctrl+Shift+letter is added (ADR-0080). The history list gets W (worktree), B (bisect), and E (patch), and the branch list gets W.
+- **Decision (reflog)**: Only the movements of HEAD are shown, newest first, 500 at a time. To go back, the same "create a branch", "switch", and "reset" as in the history are used. There is no operation that deletes the reflog.
+- **Decision (worktree)**: The default place for a new one is `<repository>-<branch>` next to the repository. When removing, the folder is sent to the recycle bin and then the record is cleaned up (ADR-0075). Where the recycle bin cannot be used, it asks again whether to delete completely. The branch stays. The main worktree, the worktree open now, locked ones, and ones with unsaved documents are not removed.
+- **Decision (bisect)**: A dedicated tab shows the list of candidates and an estimate of the remaining steps. Good, bad, and skip are single-letter keys. Before starting, it checks that the good revision comes before the bad one. `bisect run`, which runs a command automatically, is not included (because it would run arbitrary commands).
+- **Decision (patches)**: There are two ways to create one: from commits (mail format; keeps the author and message) and from local changes (the diff only). When applying a patch in mail format, "Apply as commits" or "Apply changes only" is chosen. If it does not apply as is, nothing is changed and it asks whether to try a 3-way apply. Existing patch files of the same name are not overwritten.
+- **Decision (partial clone)**: It is a separate command, `git.clone_partial`, with a choice of "Fetch old contents when needed" (`--filter=blob:none`) and "Also choose which folders to check out" (`--sparse`). `--depth`, which cuts the history short, is not included (history, blame, and merges would stop partway).
+- **Decision (sparse checkout)**: Only the folder-based form (cone) is handled. Folders are marked in a list, and everything changes at once when applied. If folders being removed contain files that Git ignores, the count and names are shown in the confirmation (because they can disappear with the folder and may not be recoverable). In a repository set up with patterns, only going back to everything is available.
+- **Decision (Git LFS)**: Available only on a PC with git-lfs installed (otherwise a hint is shown; evoeditor does not install it). It covers tracked patterns, the file list, locks, fetching contents, setup, and cleaning up old contents. Opening the tab does not use the network. Other people's locks are asked of the remote only when R is pressed. `migrate`, which rewrites history, is not included.
+- **Boundary**: The boundary types (evo-ui) do not change. Five context names are added (`reflog`, `worktrees`, `bisect`, `lfs`, `sparse`).
+- **Dependencies**: To read the output of git-lfs (JSON), serde and serde_json are added to evo-vcs. Both are the same versions other crates already use, so no new crate enters the distribution (07 §3).
+- Rejected options: Splitting the output by hand to avoid serde_json (file names with quotes or Japanese would be misread). Removing worktrees with `git worktree remove` (nothing stays in the recycle bin, and ignored files are deleted too). A screen for writing sparse checkout patterns (git does not recommend that form, and choosing folders is enough). Splitting the seven into several versions (all follow the existing rules and are independent of each other, so they can be checked together).
 
 ## Open questions
 

@@ -24,6 +24,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
 | v0.6.5 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
+| v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -322,11 +323,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria** (every stage): tests for the added operations pass in a temporary folder (under `EVO_TMP`). Existing tests pass unchanged. CI passes on Windows and Linux. Every operation is reachable from the menu and the palette, and no default key uses Alt or Ctrl+Shift+letter. The added operations are checked on real hardware (Windows). Check that bulk deletion and overwriting leave the old versions in the recycle bin. Check that comparing folders with 10,000 items does not freeze.
 
+### 6.10.2 Contents of v0.6.7 (the remaining Git features)
+
+**Confirmed** (ADR-0086. Decided by the user on 2026-12-22). Details are in 04 §10.7.9 and 05 §2.8.1.
+
+- Contents: a reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, and Git LFS operations (FR-610).
+
+**Exit criteria**: The tests of the added operations (04 §10.7.9) pass with temporary repositories (no network). Existing tests pass unchanged. CI passes on Windows and Linux. Every operation is reachable from "More" in the menu or the palette, and no default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check that removing a worktree leaves the folder in the recycle bin, that a bisect reaches the commit that caused the problem, that a created patch applies to another clone, and that the checked-out folders can be reduced and restored.
+
 ### 6.11 Assignment after v0.6
 
 | Version | Contents | Requirements | To decide first |
 |---|---|---|---|
-| After v0.6 | LSP code actions and formatting, rectangular selection. Git LFS operations, worktree, bisect, a reflog screen, creating and applying patches, partial clone and sparse checkout (the items ADR-0074 again leaves out) | The rest of FR-402 | Encodings and line endings when formatting |
+| After v0.6 | LSP code actions and formatting, rectangular selection. (The rest of Git went into v0.6.7. §6.10.2) | The rest of FR-402 | Encodings and line endings when formatting |
 
 - The timing of macOS is decided in OQ-07.
 - AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.

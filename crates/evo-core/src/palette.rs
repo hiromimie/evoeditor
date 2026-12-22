@@ -73,6 +73,25 @@ impl Core {
             "git-todo-drop",
             "git-todo-heading",
             "git-todo-pushed",
+            // v0.6.7
+            "git-reflog-heading",
+            "git-worktrees-heading",
+            "git-worktree-detached",
+            "git-worktree-locked",
+            "git-worktree-missing",
+            "git-bisect-heading",
+            "git-bisect-steps",
+            "git-bisect-none",
+            "git-bisect-waiting",
+            "git-bisect-found",
+            "git-lfs-not-installed",
+            "git-lfs-patterns",
+            "git-lfs-files",
+            "git-lfs-lock",
+            "git-sparse-heading",
+            "git-sparse-on",
+            "git-sparse-off",
+            "git-sparse-patterns",
         ] {
             ids.push(id.into());
         }

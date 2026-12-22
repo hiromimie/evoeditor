@@ -124,6 +124,8 @@ pub(crate) struct GitState {
     pub(crate) reword_done: bool,
     /// 対話の rebase の予定の文書 (始めたら閉じる。v0.6.3)
     pub(crate) todo_doc: Option<DocId>,
+    /// 送り先に問い合わせた LFS のロック (v0.6.7。`git.lfs_locks`)
+    pub(crate) lfs_locks: Vec<crate::jobs::GitLfsLock>,
 }
 
 /// 文書ごとの変更行。
@@ -517,6 +519,10 @@ impl Core {
         let Some(repo) = &self.git.repo else {
             return false;
         };
+        // ブランチは、足した作業ツリーでも元の `.git` にある (v0.6.7)
+        if relative(path, &repo.common_dir.join("refs").join("heads")).is_some() {
+            return true;
+        }
         let Some(rel) = relative(path, &repo.git_dir) else {
             return false;
         };
@@ -524,10 +530,9 @@ impl Core {
         // マージなどの途中の印も見る (v0.6。ADR-0075)
         rel == "index"
             || rel == "HEAD"
-            || rel.starts_with("refs/heads/")
             || matches!(
                 rel.as_str(),
-                "MERGE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" | "REBASE_HEAD"
+                "MERGE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" | "REBASE_HEAD" | "BISECT_LOG"
             )
     }
 
@@ -557,7 +562,7 @@ impl Core {
     /// 監視する `.git` の中のフォルダ。
     pub(crate) fn git_watched_dirs(&self) -> Vec<PathBuf> {
         match &self.git.repo {
-            Some(r) => vec![r.git_dir.clone(), r.git_dir.join("refs").join("heads")],
+            Some(r) => vec![r.git_dir.clone(), r.common_dir.join("refs").join("heads")],
             None => Vec::new(),
         }
     }
@@ -640,6 +645,8 @@ impl Core {
                 Some(crate::jobs::GitOperation::Rebase(..)) => "|REBASING".to_string(),
                 Some(crate::jobs::GitOperation::CherryPick) => "|CHERRY-PICKING".to_string(),
                 Some(crate::jobs::GitOperation::Revert) => "|REVERTING".to_string(),
+                Some(crate::jobs::GitOperation::Am(n, m)) => format!("|AM {n}/{m}"),
+                Some(crate::jobs::GitOperation::Bisect) => "|BISECTING".to_string(),
                 None => String::new(),
             };
             // サブモジュールの中なら、その名前を前に付ける (v0.6.2。05 §2.8.1)
@@ -1530,6 +1537,8 @@ impl Core {
                     GitError::Conflicts => Message::new("notice-git-conflicts"),
                     GitError::Diverged => Message::new("notice-git-diverged"),
                     GitError::NotMerged => Message::new("notice-git-not-merged"),
+                    // v0.6.7 の操作の失敗は `git_more_failed` で知らせる
+                    e => Message::new("notice-git-failed").arg("reason", format!("{e:?}")),
                 };
                 self.notify(Notice::error(m));
             }

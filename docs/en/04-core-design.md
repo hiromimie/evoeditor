@@ -799,6 +799,38 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **Name and email**: Ask for the name and email in the input box, and choose "This repository only" or "All repositories (global)". When a commit is refused because the name or email is missing (§10.3), suggest this command.
 - **Tests**: Test stage all and unstage all (also before the first commit), that clean sends files to the recycle bin and keeps ignored files, the three forms of `.gitignore` and the case of stopping tracking, `--no-ff` and `--squash`, deleting a branch and prune with a bare remote, the two forms of range comparison, combinations of filters, comparison ignoring whitespace (proptest: text changed only in whitespace shows no changed rows), line-level staging (proptest: selecting all lines gives the same result as hunk staging, and selecting nothing leaves the index unchanged), and setting the name and email.
 
+#### 10.7.9 v0.6.7 The remaining Git features
+
+**Confirmed** (ADR-0086).
+
+| Operation | git command |
+|---|---|
+| reflog | `git log -g -n <count> HEAD` (500 at a time) |
+| List and add worktrees | `git worktree list --porcelain`, `git worktree add -- <folder> <branch>`. A branch that does not exist is created with `-b`; one that exists only on a remote is tracked. With an empty branch, `--detach` |
+| Remove a worktree | Send the folder to the recycle bin, then `git worktree prune`. If the recycle bin cannot be used, ask again and use `git worktree remove` |
+| Lock and clean up worktrees | `git worktree lock`, `unlock`, `git worktree prune -v` |
+| bisect | `git bisect start <bad> <good> --`, `good`, `bad`, `skip`, `reset`. The remaining count and estimated steps come from `git rev-list --bisect-vars` |
+| Create patches from commits | `git format-patch <range>` |
+| Create a patch from local changes | `git diff --binary` (`--cached` for staged changes, from `HEAD` for both) |
+| Apply a patch | `git apply` for changes only, `git apply --3way` for 3-way, `git am --3way` for commits |
+| Partial clone | `git clone --filter=blob:none [--sparse]` |
+| sparse checkout | `git sparse-checkout init --cone`, `set --stdin`, `disable` |
+| LFS | `git lfs track`, `untrack`, `ls-files --size`, `locks`, `lock`, `unlock`, `pull`, `prune --verify-remote`, `install --local` |
+
+- **Operation in progress**: The detection of §10.7.1 gains bisect (`BISECT_LOG`) and applying patches (`rebase-apply/applying`). For patches, the position is shown too. `BISECT_LOG` is added to the watching of `.git`. `git.skip` and `git.abort` also work for bisect and patches. During a bisect, `git.continue` opens the bisect tab.
+- **Unsaved documents**: Unsaved documents are also asked about before starting and marking a bisect, applying patches, changing the sparse checkout, adding an LFS pattern, and fetching LFS contents (ADR-0075).
+- **worktree**:
+  - Inside an added worktree, branches (`refs/`) live in the common `.git`. Changes to branches are watched in the common `.git`.
+  - An empty folder means `<repository>-<branch>` next to the repository. Characters that cannot be used in a folder name become `-`.
+  - Before removing, uncommitted changes are counted and shown in the confirmation. When deleting completely, `--force` is not used, so git refuses if there are changes.
+- **bisect**: Before starting, check that both revisions exist and that the good one comes before the bad one. The list of candidates holds up to 500. When the cause is found, ask "Finish" or "Keep looking".
+- **Creating patches**: They are first made in `.git/evoeditor-patches` and copied from there to the chosen folder. If even one file of the same name exists there, nothing is written and it is reported. Merge commits do not become patches, so zero patches is reported. A patch from local changes does not include untracked files or unsaved contents.
+- **Applying patches**: The contents are first read with `git apply --numstat`, and the number of files is shown in the confirmation. `git apply` changes nothing if any part does not apply, and then it asks whether to try 3-way. Parts that do not match in 3-way become conflicts (§10.7.3). `git am` is not started when there are staged changes. For a patch with LF headers and CRLF in the body, `--keep-cr` is added to keep the line endings.
+- **After a partial clone**: Even operations that only view history or diffs make git fetch missing contents. In a partially cloned repository (`remote.*.promisor`), the GitHub credentials are passed to every operation.
+- **sparse checkout**: What is checked out is everything under the chosen folders, plus the files placed directly in the folders above them. Choosing everything is the same as `disable`. Clearing one folder inside a parent chosen as a whole leaves its siblings chosen. Before changing, the ignored files in the folders being removed are counted with `git ls-files --others --ignored`.
+- **LFS**: If `git lfs version` fails, it reports that git-lfs is not installed. LFS patterns contain `*`, so `GIT_LITERAL_PATHSPECS=0` is set only when calling git-lfs. Lock owners are remembered when the remote is asked with `locks --verify`. Other people's locks are removed with `--force` after a confirmation.
+- **Tests**: With temporary repositories and a `file://` remote, the result of each operation is read back with git. For the screen, headless tests go through the lists, confirmation boxes, and keys. LFS locks need an HTTP server as the remote, so they are checked by hand. Without git-lfs, the LFS tests are skipped.
+
 ## 11. LSP (v0.5)
 
 **Confirmed** (ADR-0068, FR-402). The screens are in 05 §2.9. Communication with language servers is confined to the new crate evo-lsp (layer 3 in 02).

@@ -5,9 +5,9 @@ use super::*;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
-struct Repo {
-    dir: PathBuf,
-    g: Git,
+pub(super) struct Repo {
+    pub(super) dir: PathBuf,
+    pub(super) g: Git,
 }
 
 impl Drop for Repo {
@@ -16,7 +16,7 @@ impl Drop for Repo {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -32,7 +32,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// `git` があれば、空のリポジトリを作る。
-fn repo(name: &str) -> Option<Repo> {
+pub(super) fn repo(name: &str) -> Option<Repo> {
     if Command::new("git").arg("--version").output().is_err() {
         return None;
     }
@@ -57,7 +57,7 @@ fn repo(name: &str) -> Option<Repo> {
     Some(Repo { dir, g })
 }
 
-fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
+pub(super) fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
     let p = dir.join(name);
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).unwrap();
@@ -328,7 +328,7 @@ fn converts_line_endings_like_the_worktree() {
 }
 
 /// 最初のコミットまで作る。
-fn first_commit(r: &Repo) -> PathBuf {
+pub(super) fn first_commit(r: &Repo) -> PathBuf {
     let a = write(&r.dir, "a.txt", "one\ntwo\nthree\n");
     git(&r.dir, &["add", "."]);
     git(&r.dir, &["commit", "-q", "-m", "first"]);

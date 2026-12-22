@@ -86,10 +86,10 @@ impl Core {
         within(&p, &repo.workdir).then_some(p)
     }
 
-    /// 履歴の一覧の、カーソルの行のコミット。
+    /// 履歴と reflog の一覧の、カーソルの行のコミット。
     pub(crate) fn git_log_row(&self) -> Option<String> {
         match self.git_list_row() {
-            Some((GitListKind::Log { .. }, GitRow::Commit(h))) => Some(h),
+            Some((GitListKind::Log { .. } | GitListKind::Reflog, GitRow::Commit(h))) => Some(h),
             _ => None,
         }
     }
@@ -97,13 +97,13 @@ impl Core {
     /// 履歴の一覧で Enter: コミットの中身を開くか、続きを読む。
     pub(crate) fn git_log_enter(&mut self) {
         match self.git_list_row() {
-            Some((GitListKind::Log { .. }, GitRow::Commit(h))) => {
+            Some((_, GitRow::Commit(h))) => {
                 self.git_list_open(GitListKind::Commit {
                     rev: h,
                     parent: None,
                 });
             }
-            Some((kind @ GitListKind::Log { .. }, GitRow::More)) => {
+            Some((kind, GitRow::More)) => {
                 let id = self.cur_view().doc;
                 let limit = match self.docs.get_mut(&id).map(|d| &mut d.role) {
                     Some(DocRole::GitList(l)) => {

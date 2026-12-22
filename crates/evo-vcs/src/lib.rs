@@ -17,9 +17,16 @@ use std::time::Duration;
 
 use evo_platform::{ProcessCommand, ProcessSpawner, find_program};
 
+mod extra;
+mod lfs;
 mod manage;
 mod ops;
 mod rewrite;
+pub use extra::{
+    BISECT_MAX, Bisect, BisectCommit, BisectMark, CloneMode, PatchInfo, PatchSource, Sparse,
+    Worktree, in_cone,
+};
+pub use lfs::{Lfs, LfsFile, LfsLock};
 pub use manage::{Remote, Tag, url_for_display, url_has_secret};
 pub use ops::{
     BlameLine, Branch, CommitInfo, LogCommit, LogFilter, LogLine, MergeMode, Operation, PullMode,
@@ -57,6 +64,22 @@ pub enum Error {
     Diverged,
     /// マージしていないブランチ (v0.6)
     NotMerged,
+    /// 作業ツリーにコミットしていない変更がある (v0.6.7)
+    WorktreeDirty,
+    /// 版が見つからない (版の名前。v0.6.7)
+    NoRevision(String),
+    /// 二分探索の良い版が、悪い版より新しい (v0.6.7)
+    BisectOrder,
+    /// パッチが当たらない (何も変えていない。わけ。v0.6.7)
+    PatchFailed(String),
+    /// パッチの途中で止まった (続けるか、やめるかが要る。わけ。v0.6.7)
+    PatchStopped(String),
+    /// ステージした変更があるのでできない (v0.6.7)
+    HasStaged,
+    /// 同じ名前のファイルがある (パス。v0.6.7)
+    Exists(String),
+    /// git-lfs が入っていない (v0.6.7)
+    NoLfs,
     /// git が失敗した (標準エラー出力の最後の行たち)
     Failed(String),
     /// その他
@@ -77,7 +100,15 @@ impl std::fmt::Display for Error {
             Error::Conflicts => f.write_str("stopped with conflicts"),
             Error::Diverged => f.write_str("local and remote have diverged"),
             Error::NotMerged => f.write_str("the branch is not fully merged"),
-            Error::Failed(s) | Error::Other(s) => f.write_str(s),
+            Error::WorktreeDirty => f.write_str("the worktree has uncommitted changes"),
+            Error::NoRevision(r) => write!(f, "no such revision: {r}"),
+            Error::BisectOrder => f.write_str("the good revision is newer than the bad one"),
+            Error::HasStaged => f.write_str("there are staged changes"),
+            Error::Exists(p) => write!(f, "already exists: {p}"),
+            Error::NoLfs => f.write_str("git-lfs is not installed"),
+            Error::Failed(s) | Error::Other(s) | Error::PatchFailed(s) | Error::PatchStopped(s) => {
+                f.write_str(s)
+            }
         }
     }
 }
@@ -109,6 +140,27 @@ pub struct RepoRoot {
     pub workdir: PathBuf,
     /// `.git` のフォルダ
     pub git_dir: PathBuf,
+    /// 作業ツリーのみんなで使う `.git` のフォルダ (`git worktree` で足した作業ツリーでは、
+    /// `git_dir` と違う。ブランチと設定はこちらにある。v0.6.7)
+    pub common_dir: PathBuf,
+}
+
+/// `git_dir` に対する共通の `.git` のフォルダ (`commondir` のファイルに書いてある)。
+pub fn common_dir(git_dir: &Path) -> PathBuf {
+    let Ok(s) = std::fs::read_to_string(git_dir.join("commondir")) else {
+        return git_dir.to_path_buf();
+    };
+    let mut out = git_dir.to_path_buf();
+    for c in os_path(s.trim()).components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// HEAD の状態。
@@ -210,6 +262,9 @@ pub struct Git {
     config: Vec<String>,
     /// 遠くと通信するとき (fetch と push) だけ足すもの (GitHub のサインイン。06 §6.10)
     remote_auth: RemoteAuth,
+    /// `remote_auth` をどの操作にも足すか (部分的な clone では、git がどの操作でも足りない中身を
+    /// remote から取ることがある。v0.6.7)
+    lazy_fetch: bool,
 }
 
 /// 遠くと通信するときだけ git に足すもの (06 §6.10)。
@@ -301,6 +356,7 @@ impl Git {
             spawner,
             config: Vec::new(),
             remote_auth: RemoteAuth::default(),
+            lazy_fetch: false,
         };
         let out = g
             .run_raw(None, &[OsString::from("--version")], None, &[], None)
@@ -334,7 +390,21 @@ impl Git {
 
     /// fetch と push のときだけ足す設定と環境変数を決める (06 §6.10)。
     pub fn with_remote_auth(mut self, auth: RemoteAuth) -> Self {
+        // 部分的な clone では、もうどの操作にも足している
+        if !self.lazy_fetch {
+            self.remote_auth = auth;
+        }
+        self
+    }
+
+    /// 部分的な clone のリポジトリで使う: 通信する操作だけでなく、どの操作にも `auth` を足す
+    /// (v0.6.7。04 §10.7.9)。
+    pub fn with_lazy_fetch(mut self, workdir: &Path, mut auth: RemoteAuth) -> Self {
+        let ssh = self.remote_env(workdir);
+        auth.env
+            .extend(ssh.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         self.remote_auth = auth;
+        self.lazy_fetch = true;
         self
     }
 
@@ -363,6 +433,14 @@ impl Git {
         let mut cmd = ProcessCommand::new(&self.program);
         for c in &self.config {
             cmd = cmd.arg("-c").arg(c);
+        }
+        if self.lazy_fetch {
+            for c in &self.remote_auth.config {
+                cmd = cmd.arg("-c").arg(c);
+            }
+            for (k, v) in &self.remote_auth.env {
+                cmd.env.push((k.into(), v.into()));
+            }
         }
         for a in args {
             cmd = cmd.arg(a);
@@ -482,7 +560,12 @@ impl Git {
                 return None;
             }
         }
-        Some(RepoRoot { workdir, git_dir })
+        let common_dir = common_dir(&git_dir);
+        Some(RepoRoot {
+            workdir,
+            git_dir,
+            common_dir,
+        })
     }
 
     /// HEAD があるか (まだコミットのないリポジトリでは偽)。
@@ -709,7 +792,43 @@ impl Git {
         }
     }
 
-    /// 遠くと通信する操作を、進み具合を渡しながら動かす。
+    /// 遠くと通信する操作を、進み具合を渡しながら動かす (成功したかは見ない)。
+    fn run_remote_with(
+        &self,
+        workdir: &Path,
+        args: &[&str],
+        extra_env: &[(&str, &str)],
+        progress: &mut dyn FnMut(String),
+        cancel: &AtomicBool,
+    ) -> Result<Output> {
+        let mut all: Vec<OsString> = Vec::new();
+        let mut env = self.remote_env(workdir);
+        env.extend_from_slice(extra_env);
+        // 部分的な clone では `run_progress` がどの操作にも足す
+        if !self.lazy_fetch {
+            for c in &self.remote_auth.config {
+                all.push("-c".into());
+                all.push(c.into());
+            }
+            env.extend(
+                self.remote_auth
+                    .env
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str())),
+            );
+        }
+        all.extend(args.iter().map(OsString::from));
+        self.run_progress(
+            Some(workdir),
+            &all,
+            None,
+            &env,
+            Some(cancel),
+            Some(progress),
+        )
+    }
+
+    /// 遠くと通信する操作を動かし、成功しなければ失敗にする。
     fn run_remote(
         &self,
         workdir: &Path,
@@ -717,28 +836,7 @@ impl Git {
         progress: &mut dyn FnMut(String),
         cancel: &AtomicBool,
     ) -> Result<String> {
-        let mut all: Vec<OsString> = Vec::new();
-        for c in &self.remote_auth.config {
-            all.push("-c".into());
-            all.push(c.into());
-        }
-        all.extend(args.iter().map(OsString::from));
-        let args = all;
-        let mut env = self.remote_env(workdir);
-        env.extend(
-            self.remote_auth
-                .env
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str())),
-        );
-        let out = self.run_progress(
-            Some(workdir),
-            &args,
-            None,
-            &env,
-            Some(cancel),
-            Some(progress),
-        )?;
+        let out = self.run_remote_with(workdir, args, &[], progress, cancel)?;
         if !out.ok() {
             return Err(out.fail());
         }
@@ -905,3 +1003,5 @@ fn parse_status(workdir: &Path, out: &[u8]) -> Result<Status> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_extra;

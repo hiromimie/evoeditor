@@ -84,12 +84,24 @@ pub(crate) enum InputPurpose {
     GitRemoteRename(String),
     /// remote の新しい URL (名前)
     GitRemoteSetUrl(String),
-    /// clone の URL、置く場所、フォルダの名前
-    GitClone,
+    /// clone の URL、置く場所、フォルダの名前 (部分的な clone か)
+    GitClone(bool),
     /// サブモジュールの URL とパス
     GitSubmoduleAdd,
     /// 名前とメール
     GitIdentity,
+    /// 作業ツリーのブランチとフォルダ (起点。v0.6.7)
+    GitWorktreeAdd(Option<String>),
+    /// 二分探索の悪い版と良い版 (v0.6.7)
+    GitBisectStart,
+    /// パッチにする版か範囲と、置くフォルダ (v0.6.7)
+    GitPatchCreate,
+    /// 手元の変更から作るパッチのファイル (v0.6.7)
+    GitPatchChanges(crate::jobs::GitPatchSource),
+    /// 当てるパッチのファイル (v0.6.7)
+    GitPatchApply,
+    /// LFS で扱うファイルの形 (v0.6.7)
+    GitLfsTrack,
 }
 
 /// 入力欄の状態。
@@ -503,11 +515,20 @@ impl Core {
             | InputPurpose::GitRemoteAdd
             | InputPurpose::GitRemoteRename(_)
             | InputPurpose::GitRemoteSetUrl(_)
-            | InputPurpose::GitClone
+            | InputPurpose::GitClone(_)
             | InputPurpose::GitSubmoduleAdd
             | InputPurpose::GitIdentity => {
                 let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
                 self.git_repo_input_accept(&input.purpose, &fields);
+            }
+            InputPurpose::GitWorktreeAdd(_)
+            | InputPurpose::GitBisectStart
+            | InputPurpose::GitPatchCreate
+            | InputPurpose::GitPatchChanges(_)
+            | InputPurpose::GitPatchApply
+            | InputPurpose::GitLfsTrack => {
+                let fields: Vec<String> = input.fields.iter().map(|f| f.text.clone()).collect();
+                self.git_more_input_accept(&input.purpose, &fields);
             }
             InputPurpose::ConvertFolder(folder) => {
                 let field = |i: usize| {

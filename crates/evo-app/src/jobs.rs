@@ -373,11 +373,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         } => {
             let mut progress = remote_progress(env, req);
             JobOutcome::GitRan(git_or_fail(env).and_then(|g| {
-                let g = if crate::git::is_remote(cmd) {
-                    g.clone().with_remote_auth(env.github.git_auth())
-                } else {
-                    g.clone()
-                };
+                let mut g = crate::git::for_repo(g, workdir, || env.github.git_auth());
+                if crate::git::is_remote(cmd) {
+                    g = g.with_remote_auth(env.github.git_auth());
+                }
                 crate::git::run(env, &g, workdir, git_dir, cmd, &mut progress, cancel)
             }))
         }
@@ -423,7 +422,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     staged,
                 },
         } => match env.git.get() {
-            Ok(g) => crate::git::diff(g, workdir, path, *encoding, *staged, text),
+            Ok(g) => {
+                let g = crate::git::for_repo(g, workdir, || env.github.git_auth());
+                crate::git::diff(&g, workdir, path, *encoding, *staged, text)
+            }
             Err(_) => JobOutcome::DiffFailed(Message::new("notice-git-missing")),
         },
         JobKind::Diff {
@@ -436,7 +438,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     encoding,
                 },
         } => match env.git.get() {
-            Ok(g) => crate::git::diff_revision(g, workdir, path, rev, *encoding, text),
+            Ok(g) => {
+                let g = crate::git::for_repo(g, workdir, || env.github.git_auth());
+                crate::git::diff_revision(&g, workdir, path, rev, *encoding, text)
+            }
             Err(_) => JobOutcome::DiffFailed(Message::new("notice-git-missing")),
         },
         JobKind::Diff { text, other } => {

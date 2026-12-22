@@ -693,6 +693,7 @@ impl Core {
                 out.extend(self.git_list_context());
                 out.extend(self.conflict_context());
                 out.extend(self.git_todo_context());
+                out.extend(self.git_sparse_context());
                 out.extend(self.folder_compare_context());
                 out.push(Context::Editor);
             }
@@ -712,10 +713,11 @@ impl Core {
         match e {
             Event::Key(mut k) => {
                 let ctx = self.context();
-                // 変更の一覧では、日本語入力がオンのときの全角の空白も Space と同じにする (05 §2.8)
+                // 変更の一覧とフォルダの一覧では、日本語入力がオンのときの全角の空白も Space と
+                // 同じにする (05 §2.8)
                 if k.code == evo_ui::KeyCode::Char('\u{3000}')
                     && ctx == Context::Editor
-                    && self.git_context() == Some(Context::Changes)
+                    && self.space_list()
                 {
                     k.code = evo_ui::KeyCode::Char(' ');
                 }
@@ -725,6 +727,7 @@ impl Core {
                         .filter(|c| *c == Context::Changes)
                         .or(self.git_list_context())
                         .or(self.git_todo_context())
+                        .or(self.git_sparse_context())
                 } else {
                     None
                 };
@@ -956,6 +959,11 @@ impl Core {
             | Context::Tags
             | Context::Remotes
             | Context::RebaseTodo
+            | Context::Reflog
+            | Context::Worktrees
+            | Context::Bisect
+            | Context::Lfs
+            | Context::Sparse
             | Context::FolderCompare
             | Context::Conflict => {
                 if self.cur_view().source.is_some() {
@@ -998,7 +1006,7 @@ impl Core {
                 self.cur_view_mut().preedit = None;
                 if matches!(text.as_str(), " " | "\u{3000}")
                     && self.context() == Context::Editor
-                    && self.git_context() == Some(Context::Changes)
+                    && self.space_list()
                 {
                     // 変更の一覧で、日本語入力が確定した空白は Space と同じにする (05 §2.8)
                     let k = evo_ui::KeyEvent::new(
@@ -1227,12 +1235,18 @@ impl Core {
         }
     }
 
+    /// Space で操作する一覧か (変更の一覧、sparse checkout のフォルダの一覧)。
+    fn space_list(&self) -> bool {
+        self.git_context() == Some(Context::Changes) || self.git_sparse_context().is_some()
+    }
+
     /// 文字のキーで操作する Git の一覧の文脈 (変更の一覧、一覧のタブ、rebase の予定)。
     fn list_context(&self) -> Option<Context> {
         self.git_context()
             .filter(|c| *c == Context::Changes)
             .or(self.git_list_context())
             .or(self.git_todo_context())
+            .or(self.git_sparse_context())
             .or(self.folder_compare_context())
     }
 

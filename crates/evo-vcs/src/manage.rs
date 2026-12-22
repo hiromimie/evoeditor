@@ -256,27 +256,6 @@ impl Git {
         self.run_remote(workdir, &args, progress, cancel)
     }
 
-    /// clone する (`parent` の下に `name` のフォルダを作る)。
-    pub fn clone_repo(
-        &self,
-        parent: &Path,
-        url: &str,
-        name: &str,
-        progress: &mut dyn FnMut(String),
-        cancel: &AtomicBool,
-    ) -> Result<PathBuf> {
-        if url_has_secret(url) {
-            return Err(Error::Other("URL contains a password".into()));
-        }
-        self.run_remote(
-            parent,
-            &["clone", "--progress", "--", url, name],
-            progress,
-            cancel,
-        )?;
-        Ok(parent.join(name))
-    }
-
     /// フォルダを新しいリポジトリにする。
     pub fn init(&self, dir: &Path) -> Result<String> {
         let out = self.run(dir, &["init"])?;

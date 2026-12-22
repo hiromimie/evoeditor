@@ -797,6 +797,38 @@ v0.1 (ADR-0020) の中核になる、テキストの持ち方、編集と undo /
 - **名前とメール**: 入力欄で名前とメールを尋ね、「このリポジトリだけ」「すべてのリポジトリ (global)」を選ぶ。コミットで名前やメールがないと断るとき (§10.3) に、このコマンドを案内する。
 - **試験**: 全部ステージと全部外す (最初のコミットの前も)、clean がごみ箱に送り無視されたファイルを残すこと、`.gitignore` の3つの形と追跡をやめる場面、`--no-ff` と `--squash`、bare の remote でのブランチの削除と prune、範囲の比較の2つの形、絞り込みの組み合わせ、空白を無視した比較 (proptest で、空白だけを変えた本文は変更の行が出ないこと)、行単位のステージ (proptest で、全部の行を選ぶとハンクのステージと同じ結果になり、何も選ばないと index が変わらないこと)、名前とメールの設定を試す。
 
+#### 10.7.9 v0.6.7 残りの Git の機能
+
+**確定** (ADR-0086)。
+
+| 操作 | git のコマンド |
+|---|---|
+| reflog | `git log -g -n <件数> HEAD` (500 件ずつ) |
+| worktree の一覧、追加 | `git worktree list --porcelain`、`git worktree add -- <フォルダ> <ブランチ>`。ブランチがなければ `-b` で作り、remote にだけあれば追跡する。ブランチが空なら `--detach` |
+| worktree の削除 | フォルダをごみ箱へ送り、`git worktree prune`。ごみ箱へ送れなければ、もう一度尋ねて `git worktree remove` |
+| worktree のロック、片付け | `git worktree lock`、`unlock`、`git worktree prune -v` |
+| bisect | `git bisect start <悪い版> <良い版> --`、`good`、`bad`、`skip`、`reset`。残りの数と回数の目安は `git rev-list --bisect-vars` |
+| コミットからパッチを作る | `git format-patch <範囲>` |
+| 手元の変更からパッチを作る | `git diff --binary` (ステージした変更は `--cached`、両方は `HEAD` から) |
+| パッチを当てる | 変更だけなら `git apply`、3方向なら `git apply --3way`、コミットとしてなら `git am --3way` |
+| 部分的な clone | `git clone --filter=blob:none [--sparse]` |
+| sparse checkout | `git sparse-checkout init --cone`、`set --stdin`、`disable` |
+| LFS | `git lfs track`、`untrack`、`ls-files --size`、`locks`、`lock`、`unlock`、`pull`、`prune --verify-remote`、`install --local` |
+
+- **進行中の操作**: §10.7.1 の見分けに、bisect (`BISECT_LOG`) とパッチの適用 (`rebase-apply/applying`) を足す。パッチは何番目かも出す。`.git` の監視に `BISECT_LOG` を足す。`git.skip` と `git.abort` は bisect とパッチにも効く。bisect の途中の `git.continue` は、二分探索のタブを開く。
+- **未保存の文書**: bisect の開始と印付け、パッチの適用、sparse checkout の変更、LFS の形の追加と中身の取得の前にも、未保存の文書を尋ねる (ADR-0075)。
+- **worktree**:
+  - 足した作業ツリーの中では、ブランチの置き場所 (`refs/`) は共通の `.git` にある。ブランチの変化の監視は、共通の `.git` を見る。
+  - フォルダを空にすると、リポジトリの隣の `<リポジトリ>-<ブランチ>` にする。フォルダ名に使えない文字は `-` に変える。
+  - 消す前に、コミットしていない変更の件数を数えて確認に出す。完全に消すときは `--force` を付けないので、変更があれば git が断る。
+- **bisect**: 始める前に、2つの版があることと、良い版が悪い版より前にあることを確かめる。候補の一覧は 500 件まで。原因が見つかったら「終えて戻る」か「このまま調べる」を尋ねる。
+- **パッチを作る**: 先に `.git/evoeditor-patches` に作り、そこから選んだフォルダへ写す。写す先に同じ名前のファイルが1つでもあれば、何も書かずに知らせる。マージのコミットはパッチにならないので、0 件なら知らせる。手元の変更のパッチには、未追跡のファイルと未保存の内容は入らない。
+- **パッチを当てる**: 先に `git apply --numstat` で中身を読み、ファイルの件数を確認に出す。`git apply` は当たらない所が1つでもあれば何も変えないので、その後に3方向で当てるかを尋ねる。3方向で合わない所は競合になる (§10.7.3)。`git am` は、ステージした変更があると始めない。見出しが LF で本文に CRLF があるパッチには `--keep-cr` を付け、改行を保つ。
+- **部分的な clone の後**: 履歴や差分を見るだけの操作でも、git が足りない中身を取りに行く。部分的な clone のリポジトリ (`remote.*.promisor`) では、どの操作にも GitHub の資格情報を渡す。
+- **sparse checkout**: 取り出すのは、選んだフォルダの下と、その上のフォルダにじかに置いたファイル。全部を選んだら `disable` と同じにする。親ごと選んだフォルダの中の1つを外すと、残りの兄弟を選んだ形にする。変える前に `git ls-files --others --ignored` で、外すフォルダの無視されたファイルを数える。
+- **LFS**: `git lfs version` が通らなければ、入っていないと知らせる。LFS の形は `*` を含むので、git-lfs を呼ぶときだけ `GIT_LITERAL_PATHSPECS=0` にする。ロックの持ち主は、`locks --verify` で送り先に尋ねたときに覚える。ほかの人のロックは、確認してから `--force` で外す。
+- **試験**: 一時のリポジトリと `file://` の remote で、各操作の結果を git で読み返す。画面は、一覧の表示、確認の枠、キーをヘッドレスの試験で通す。LFS のロックは送り先の HTTP のサーバーが要るので、手で確かめる。git-lfs がない環境では、LFS の試験を飛ばす。
+
 ## 11. LSP (v0.5)
 
 **確定** (ADR-0068、FR-402)。画面は 05 §2.9。言語サーバーとのやり取りは新しいクレート evo-lsp に閉じ込める (02 の層3)。

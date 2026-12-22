@@ -879,6 +879,8 @@ pub enum GitCmd {
         url: String,
         /// 作るフォルダの名前
         name: String,
+        /// どこまで取るか (v0.6.7)
+        mode: GitCloneMode,
     },
     /// フォルダを新しいリポジトリにする (作業ツリーにそのフォルダを渡す)
     Init,
@@ -932,6 +934,245 @@ pub enum GitCmd {
         /// `--hard` で変わるファイルを写すローカルの履歴の上限 (`None` は写さない)
         history: Option<HistoryLimits>,
     },
+    /// HEAD の動いた記録 (読む数。`Log`。v0.6.7。04 §10.7.9)
+    Reflog(usize),
+    /// 作業ツリーの一覧 (`Worktrees`)
+    Worktrees,
+    /// 作業ツリーを足す
+    WorktreeAdd {
+        /// フォルダ
+        path: PathBuf,
+        /// ブランチ (空なら切り離した HEAD)
+        branch: String,
+        /// 起点 (`None` は HEAD。remote にだけあるブランチなら、それを追跡する)
+        start: Option<String>,
+    },
+    /// 作業ツリーにあるコミットしていない変更 (`Paths`)
+    WorktreeChanges(PathBuf),
+    /// 作業ツリーを消す。フォルダはごみ箱へ送る。送れない場所なら何もせずに `Bool(false)`、
+    /// `remove` なら git に消させる (変更があれば git が断る)
+    WorktreeRemove {
+        /// フォルダ
+        path: PathBuf,
+        /// ごみ箱を使わないか
+        remove: bool,
+    },
+    /// フォルダのなくなった作業ツリーの記録を片付ける
+    WorktreePrune,
+    /// 作業ツリーをロックする、外す
+    WorktreeLock {
+        /// フォルダ
+        path: PathBuf,
+        /// ロックするか
+        lock: bool,
+    },
+    /// 二分探索の状態 (`Bisect`)
+    Bisect,
+    /// 二分探索を始める (`Bisect`)
+    BisectStart {
+        /// 悪い版
+        bad: String,
+        /// 良い版
+        good: String,
+    },
+    /// 二分探索で、今のコミットに印を付ける (`Bisect`)
+    BisectMark(GitBisectMark),
+    /// コミットをパッチのファイルにする (`Paths`)
+    FormatPatch {
+        /// 版か範囲 (`A..B`)
+        range: String,
+        /// 置くフォルダ
+        dir: PathBuf,
+    },
+    /// 手元の変更をパッチのファイルにする (変更がなければ `Bool(false)`)
+    DiffPatch {
+        /// どの変更か
+        source: GitPatchSource,
+        /// 作るファイル
+        file: PathBuf,
+    },
+    /// パッチのファイルを調べる (`Patch`)
+    PatchInfo(PathBuf),
+    /// パッチの変更だけを当てる
+    PatchApply {
+        /// パッチのファイル
+        file: PathBuf,
+        /// 3方向で当てる (合わない所は競合にする) か
+        three_way: bool,
+    },
+    /// パッチをコミットとして当てる
+    PatchAm(PathBuf),
+    /// sparse checkout の状態 (`Sparse`)
+    Sparse,
+    /// 選んだフォルダだけにすると範囲の外になる、無視されたファイル (`Paths`)
+    SparseIgnored(Vec<String>),
+    /// 取り出すフォルダを決める
+    SparseSet(Vec<String>),
+    /// 全部のファイルを取り出す形に戻す
+    SparseDisable,
+    /// Git LFS の状態 (`Lfs`)
+    Lfs,
+    /// 送り先にある LFS のロック (`LfsLocks`)
+    LfsLocks,
+    /// LFS のファイルをロックする、外す
+    LfsLock {
+        /// ファイル
+        path: PathBuf,
+        /// ロックするか
+        lock: bool,
+        /// ほかの人のロックも外すか
+        force: bool,
+    },
+    /// 形 (`*.psd`) を LFS で扱う、扱わない
+    LfsTrack {
+        /// 形
+        pattern: String,
+        /// 扱うか
+        on: bool,
+    },
+    /// LFS の中身を取ってくる
+    LfsPull,
+    /// 古い LFS の中身を手元から消す
+    LfsPrune,
+    /// このリポジトリに LFS を設定する
+    LfsInstall,
+}
+
+/// clone でどこまで取るか (v0.6.7。04 §10.7.9)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitCloneMode {
+    /// 全部
+    Full,
+    /// ファイルの中身は、必要になったときに取る
+    Blobless,
+    /// さらに、最初は一番上のファイルだけを取り出す
+    Sparse,
+}
+
+/// 作業ツリー (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitWorktree {
+    /// フォルダ
+    pub path: PathBuf,
+    /// ブランチ (切り離した HEAD なら `None`)
+    pub branch: Option<String>,
+    /// HEAD の短いハッシュ
+    pub hash: String,
+    /// 元の作業ツリーか
+    pub main: bool,
+    /// 今の作業ツリーか
+    pub current: bool,
+    /// ロックしているか
+    pub locked: bool,
+    /// フォルダがなくなっているか
+    pub missing: bool,
+}
+
+/// 二分探索の印 (v0.6.7)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitBisectMark {
+    /// 良い
+    Good,
+    /// 悪い
+    Bad,
+    /// 飛ばす
+    Skip,
+}
+
+/// 二分探索の候補のコミット。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBisectCommit {
+    /// コミット
+    pub commit: GitLogCommit,
+    /// 付いている印
+    pub mark: Option<GitBisectMark>,
+    /// 今取り出しているか
+    pub current: bool,
+}
+
+/// 二分探索の状態。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBisect {
+    /// 良い版と悪い版の両方が決まっているか
+    pub ready: bool,
+    /// 候補 (新しい順。多ければ途中まで)
+    pub commits: Vec<GitBisectCommit>,
+    /// 候補の数
+    pub total: usize,
+    /// あと何回ほど試すか
+    pub steps: u32,
+    /// 原因のコミット (見つかったとき)
+    pub found: Option<GitLogCommit>,
+    /// 残りが飛ばしたコミットだけか
+    pub only_skipped: bool,
+}
+
+/// パッチにする手元の変更 (v0.6.7)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitPatchSource {
+    /// ステージした変更
+    Staged,
+    /// ステージしていない変更
+    Unstaged,
+    /// 両方
+    Both,
+}
+
+/// パッチのファイルの中身 (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitPatchInfo {
+    /// コミットとして当てられる (メールの形) か
+    pub mail: bool,
+    /// コミットの数
+    pub commits: usize,
+    /// 変えるファイル
+    pub files: Vec<String>,
+}
+
+/// sparse checkout の状態 (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSparse {
+    /// HEAD にあるフォルダ (相対。区切りは `/`。名前の順)
+    pub dirs: Vec<String>,
+    /// 取り出しているフォルダ (sparse checkout でなければ `None`)
+    pub chosen: Option<Vec<String>>,
+    /// フォルダ単位でない (パターンで決めている) か
+    pub patterns: bool,
+}
+
+/// LFS のファイル (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitLfsFile {
+    /// 絶対パス
+    pub path: PathBuf,
+    /// 中身が手元にあるか
+    pub downloaded: bool,
+    /// 大きさの表示
+    pub size: String,
+}
+
+/// LFS のロック (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitLfsLock {
+    /// 絶対パス
+    pub path: PathBuf,
+    /// ロックした人
+    pub owner: String,
+    /// 自分のロックか
+    pub ours: bool,
+}
+
+/// LFS の状態 (v0.6.7)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitLfs {
+    /// LFS で扱うファイルの形
+    pub patterns: Vec<String>,
+    /// ファイル
+    pub files: Vec<GitLfsFile>,
+    /// 手元で覚えている自分のロック
+    pub locks: Vec<GitLfsLock>,
+    /// `git lfs install` を済ませたか
+    pub installed: bool,
 }
 
 /// reset のやり方 (v0.6.3)。
@@ -1068,6 +1309,10 @@ pub enum GitOperation {
     CherryPick,
     /// revert
     Revert,
+    /// パッチの適用 (今の番号、全体の数。v0.6.7)
+    Am(u32, u32),
+    /// 二分探索 (v0.6.7)
+    Bisect,
 }
 
 /// ブランチ (04 §10.7.2)。
@@ -1152,6 +1397,18 @@ pub enum GitReply {
     Todo(Vec<GitTodo>, bool),
     /// 対話の rebase が止まった所 (言葉、元のハッシュ) と、HEAD のメッセージ (v0.6.3)
     RebaseStop(Option<(String, String)>, String),
+    /// 作業ツリーの一覧 (v0.6.7)
+    Worktrees(Vec<GitWorktree>),
+    /// 二分探索の状態 (探していなければ `None`)
+    Bisect(Option<Box<GitBisect>>),
+    /// パッチの中身
+    Patch(GitPatchInfo),
+    /// sparse checkout の状態
+    Sparse(GitSparse),
+    /// LFS の状態
+    Lfs(Box<GitLfs>),
+    /// LFS のロック
+    LfsLocks(Vec<GitLfsLock>),
 }
 
 /// Git のリポジトリの場所 (04 §10.1)。
@@ -1161,6 +1418,9 @@ pub struct GitRepo {
     pub workdir: PathBuf,
     /// `.git` のフォルダ
     pub git_dir: PathBuf,
+    /// 作業ツリーのみんなで使う `.git` のフォルダ (足した作業ツリーでは `git_dir` と違う。
+    /// ブランチはこちらにある。v0.6.7)
+    pub common_dir: PathBuf,
 }
 
 /// HEAD の状態。
@@ -1244,6 +1504,22 @@ pub enum GitError {
     NotMerged,
     /// remote がない (v0.6.2)
     NoRemote,
+    /// 作業ツリーにコミットしていない変更がある (v0.6.7)
+    WorktreeDirty,
+    /// 版が見つからない (版の名前)
+    NoRevision(String),
+    /// 二分探索の良い版が、悪い版より新しい
+    BisectOrder,
+    /// 同じ名前のファイルがある (パス)
+    Exists(String),
+    /// パッチが当たらない (何も変えていない。わけ)
+    PatchFailed(String),
+    /// パッチの途中で止まった (わけ)
+    PatchStopped(String),
+    /// ステージした変更があるのでできない
+    HasStaged,
+    /// git-lfs が入っていない
+    NoLfs,
     /// その他
     Other(String),
 }
