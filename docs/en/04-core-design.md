@@ -801,7 +801,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 #### 10.7.9 v0.6.7 The remaining Git features
 
-**Proposed** (ADR-0086. The scope and version are confirmed).
+**Confirmed** (ADR-0086).
 
 | Operation | git command |
 |---|---|

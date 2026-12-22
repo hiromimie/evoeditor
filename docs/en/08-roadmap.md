@@ -24,7 +24,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
 | v0.6.5 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
-| v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Scope and version confirmed, details proposed |
+| v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -325,7 +325,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.2 Contents of v0.6.7 (the remaining Git features)
 
-**Scope and version confirmed, details proposed** (ADR-0086. The user decided the scope and version on 2026-12-22). Details are in 04 §10.7.9 and 05 §2.8.1.
+**Confirmed** (ADR-0086. Decided by the user on 2026-12-22). Details are in 04 §10.7.9 and 05 §2.8.1.
 
 - Contents: a reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, and Git LFS operations (FR-610).
 

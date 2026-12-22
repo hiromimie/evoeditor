@@ -333,14 +333,14 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 | 空白を無視 | 差分のビューで `diff.toggle_ignore_whitespace`。無視している間は、ビューの見出しに「空白を無視」と出す。無視している間はハンクと行のステージを断る (ADR-0079。確定) | v0.6.1 |
 | 行単位のステージ | Git の差分のビューで行を選び、`git.stage_lines` (index と作業ツリーの差分) か `git.unstage_lines` (HEAD と index の差分) | v0.6.1 |
 | prune、名前とメール | 設定 `git.fetch_prune`。`git.set_identity` で名前とメールを設定する | v0.6.2 |
-| 操作の記録 (reflog) | `git.reflog`。HEAD の動きを新しい順に並べたタブ。文脈 `reflog`: Enter 中身、N ブランチを作る、C 切り替える、X reset、T タグを作る。最後の行「続きを読む」で次の 500 件 (ADR-0086。提案) | v0.6.7 |
-| 作業ツリー (worktree) | `git.worktrees` で一覧のタブ (`*` は今の場所。ロック中、フォルダがないものも示す)。文脈 `worktrees`: Enter ツリーの根をそこへ移す、N 足す、Delete 消す、L ロックの切り替え、P なくなったものの片付け。足すときはブランチとフォルダの2欄を尋ね、できたら開くかを尋ねる。履歴とブランチの一覧では W (選んだ行から足す) (ADR-0086。提案) | v0.6.7 |
-| 二分探索 (bisect) | `git.bisect` で候補の一覧のタブ (`>` 今の場所、`x` 悪い、`?` 飛ばした) と、残りの数と回数の目安。文脈 `bisect`: N 始める、G 良い、B 悪い、S 飛ばす、X 終える (確認)、Enter 中身。履歴では B (その行を良い版にして始める)。途中は状態表示に `git:main|BISECTING` (ADR-0086。提案) | v0.6.7 |
-| パッチを作る | `git.patch_create` (コミットか範囲と、置くフォルダの2欄。履歴では E)。`git.patch_from_changes` (ステージした変更としていない変更の両方があるときは、どれを入れるかを選ぶ) (ADR-0086。提案) | v0.6.7 |
-| パッチを当てる | `git.patch_apply`。ツリーで選んだファイルか今の文書が `.patch`、`.diff`、`.mbox`、`.eml` ならそれを、ほかは入力欄で尋ねる。確認の枠で「コミットとして当てる」「変更だけ当てる」を選ぶ。途中で止まったら状態表示に `AM 1/3` を出し、続ける・飛ばす・やめるが使える (ADR-0086。提案) | v0.6.7 |
-| 部分的な clone | `git.clone_partial`。clone と同じ3欄の後に、枠で取り方を選ぶ。リポジトリがなくても使える (ADR-0086。提案) | v0.6.7 |
-| 取り出すフォルダ (sparse checkout) | `git.sparse` でフォルダの一覧のタブ (`[x]` 取り出す、`[-]` 一部、`[ ]` 取り出さない)。文脈 `sparse`: Space 切り替え、Enter 開閉、Ctrl+D か Ctrl+Enter でこの形にする (確認)、X 全部に戻す、Esc 閉じる。この形にするまで作業ツリーは変えない (ADR-0086。提案) | v0.6.7 |
-| Git LFS | `git.lfs` で、扱う形とファイルの一覧のタブ (`-` は中身が手元にない)。文脈 `lfs`: Enter 開く、L ロック、U ロックを外す、R ほかの人のロック、T 形を足す、Delete 形を外す、P 中身を取る、I このリポジトリに設定。`git.lfs_prune` はパレットだけ (ADR-0086。提案) | v0.6.7 |
+| 操作の記録 (reflog) | `git.reflog`。HEAD の動きを新しい順に並べたタブ。文脈 `reflog`: Enter 中身、N ブランチを作る、C 切り替える、X reset、T タグを作る。最後の行「続きを読む」で次の 500 件 (ADR-0086。確定) | v0.6.7 |
+| 作業ツリー (worktree) | `git.worktrees` で一覧のタブ (`*` は今の場所。ロック中、フォルダがないものも示す)。文脈 `worktrees`: Enter ツリーの根をそこへ移す、N 足す、Delete 消す、L ロックの切り替え、P なくなったものの片付け。足すときはブランチとフォルダの2欄を尋ね、できたら開くかを尋ねる。履歴とブランチの一覧では W (選んだ行から足す) (ADR-0086。確定) | v0.6.7 |
+| 二分探索 (bisect) | `git.bisect` で候補の一覧のタブ (`>` 今の場所、`x` 悪い、`?` 飛ばした) と、残りの数と回数の目安。文脈 `bisect`: N 始める、G 良い、B 悪い、S 飛ばす、X 終える (確認)、Enter 中身。履歴では B (その行を良い版にして始める)。途中は状態表示に `git:main|BISECTING` (ADR-0086。確定) | v0.6.7 |
+| パッチを作る | `git.patch_create` (コミットか範囲と、置くフォルダの2欄。履歴では E)。`git.patch_from_changes` (ステージした変更としていない変更の両方があるときは、どれを入れるかを選ぶ) (ADR-0086。確定) | v0.6.7 |
+| パッチを当てる | `git.patch_apply`。ツリーで選んだファイルか今の文書が `.patch`、`.diff`、`.mbox`、`.eml` ならそれを、ほかは入力欄で尋ねる。確認の枠で「コミットとして当てる」「変更だけ当てる」を選ぶ。途中で止まったら状態表示に `AM 1/3` を出し、続ける・飛ばす・やめるが使える (ADR-0086。確定) | v0.6.7 |
+| 部分的な clone | `git.clone_partial`。clone と同じ3欄の後に、枠で取り方を選ぶ。リポジトリがなくても使える (ADR-0086。確定) | v0.6.7 |
+| 取り出すフォルダ (sparse checkout) | `git.sparse` でフォルダの一覧のタブ (`[x]` 取り出す、`[-]` 一部、`[ ]` 取り出さない)。文脈 `sparse`: Space 切り替え、Enter 開閉、Ctrl+D か Ctrl+Enter でこの形にする (確認)、X 全部に戻す、Esc 閉じる。この形にするまで作業ツリーは変えない (ADR-0086。確定) | v0.6.7 |
+| Git LFS | `git.lfs` で、扱う形とファイルの一覧のタブ (`-` は中身が手元にない)。文脈 `lfs`: Enter 開く、L ロック、U ロックを外す、R ほかの人のロック、T 形を足す、Delete 形を外す、P 中身を取る、I このリポジトリに設定。`git.lfs_prune` はパレットだけ (ADR-0086。確定) | v0.6.7 |
 
 - 一覧のタブの中で Delete や F2 などを押したとき、見出しや空の行なら「行を選んでください」と知らせる (変更の一覧と同じ)。
 - 一覧のタブ (変更、ブランチ、stash) の1行目に、その文脈で使えるキーを出す (例: `Enter 切り替え  N 作る  M マージ  F2 名前の変更  Del 削除  F fetch  P pull`)。今のキー割り当てから作る。行の終わりに「文字のキーは日本語入力をオフに」と添える。競合の塊の中にカーソルがあるときは、状態表示の左に `競合: Ctrl+K 1 今の側  Ctrl+K 2 取り込む側  Ctrl+K 3 両方  Ctrl+K 4 元  F7 次` を出す (ADR-0077、ADR-0080)。
@@ -682,11 +682,11 @@ v0.6 で足すコマンドとキー (**確定**。ADR-0074〜ADR-0076。キー�
 | clone、init、サブモジュール | なし | `git.clone`、`git.init`、`git.submodule_update`、`git.submodule_add` | |
 | rebase、対話の rebase | なし | `git.rebase`、`git.rebase_interactive` | 予定の一覧は文脈 `rebase_todo`。v0.6.3 (ADR-0082。確定)。v0.6.4 の一覧の文字のキー: P、R、E、S、F、D、Space、Shift+↑↓ (Ctrl+K ↑↓ も)、Ctrl+Z、Enter、Ctrl+D (Ctrl+Enter も)、Esc (ADR-0083。確定) |
 | cherry-pick、revert、reset、直前のコミットを取り消す | なし | `git.cherry_pick`、`git.revert`、`git.reset`、`git.undo_last_commit` | |
-| reflog、作業ツリー | なし | `git.reflog`、`git.worktrees`、`git.worktree_add`、`git.worktree_remove`、`git.worktree_lock`、`git.worktree_prune` | 文脈 `reflog`、`worktrees`。v0.6.7。Enter は `git.log_open` と `git.worktree_open` (後のほうはパレットに出さない)。文字のキーは §2.8.1 (ADR-0086。提案) |
-| 二分探索 | なし (履歴で B) | `git.bisect`、`git.bisect_start`、`git.bisect_good`、`git.bisect_bad`、`git.bisect_skip`、`git.bisect_reset` | 文脈 `bisect`。v0.6.7 (ADR-0086。提案) |
-| パッチ | なし (履歴で E) | `git.patch_create`、`git.patch_from_changes`、`git.patch_apply` | v0.6.7 (ADR-0086。提案) |
-| 部分的な clone、取り出すフォルダ | なし | `git.clone_partial`、`git.sparse`、`git.sparse_apply`、`git.sparse_disable` | 文脈 `sparse`。v0.6.7。`git.sparse_toggle`、`git.sparse_expand`、`git.sparse_cancel` は一覧の中だけ (ADR-0086。提案) |
-| Git LFS | なし | `git.lfs`、`git.lfs_lock`、`git.lfs_unlock`、`git.lfs_locks`、`git.lfs_track`、`git.lfs_untrack`、`git.lfs_pull`、`git.lfs_install`、`git.lfs_prune` | 文脈 `lfs`。v0.6.7。Enter は `git.lfs_open` (パレットに出さない) (ADR-0086。提案) |
+| reflog、作業ツリー | なし | `git.reflog`、`git.worktrees`、`git.worktree_add`、`git.worktree_remove`、`git.worktree_lock`、`git.worktree_prune` | 文脈 `reflog`、`worktrees`。v0.6.7。Enter は `git.log_open` と `git.worktree_open` (後のほうはパレットに出さない)。文字のキーは §2.8.1 (ADR-0086。確定) |
+| 二分探索 | なし (履歴で B) | `git.bisect`、`git.bisect_start`、`git.bisect_good`、`git.bisect_bad`、`git.bisect_skip`、`git.bisect_reset` | 文脈 `bisect`。v0.6.7 (ADR-0086。確定) |
+| パッチ | なし (履歴で E) | `git.patch_create`、`git.patch_from_changes`、`git.patch_apply` | v0.6.7 (ADR-0086。確定) |
+| 部分的な clone、取り出すフォルダ | なし | `git.clone_partial`、`git.sparse`、`git.sparse_apply`、`git.sparse_disable` | 文脈 `sparse`。v0.6.7。`git.sparse_toggle`、`git.sparse_expand`、`git.sparse_cancel` は一覧の中だけ (ADR-0086。確定) |
+| Git LFS | なし | `git.lfs`、`git.lfs_lock`、`git.lfs_unlock`、`git.lfs_locks`、`git.lfs_track`、`git.lfs_untrack`、`git.lfs_pull`、`git.lfs_install`、`git.lfs_prune` | 文脈 `lfs`。v0.6.7。Enter は `git.lfs_open` (パレットに出さない) (ADR-0086。確定) |
 | 全部ステージ、全部外す | 変更の一覧で A、U (見出しの行で Space も) | `git.stage_all`、`git.unstage_all` | ADR-0074 の追記。v0.6.0 |
 | 未追跡をまとめて消す、`.gitignore` に足す | 変更の一覧で I (`.gitignore`) | `git.clean`、`git.ignore` | |
 | マージのやり方を選ぶ | なし | `git.merge_no_ff`、`git.merge_squash` | |

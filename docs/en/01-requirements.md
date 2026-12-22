@@ -86,7 +86,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-607 | History list (with a graph), file history, comparing with past versions, blame. Range comparison, history filtering, diffs ignoring whitespace, line-level staging (v0.6.1. ADR-0074) | Free | Confirmed |
 | FR-608 | Tags, managing remotes, clone, init, submodules, prune, setting the name and email (v0.6.2. ADR-0074) | Free | Confirmed |
 | FR-609 | rebase (including interactive rebase), cherry-pick, revert, reset (v0.6.3. ADR-0074) | Free | Confirmed |
-| FR-610 | A reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, Git LFS operations (v0.6.7. ADR-0086) | Free | Confirmed (details proposed) |
+| FR-610 | A reflog screen, worktree, bisect, creating and applying patches, partial clone, sparse checkout, Git LFS operations (v0.6.7. ADR-0086) | Free | Confirmed |
 
 ### 2.7 AI integration and external control (FR-7xx, ADR-0043)
 

@@ -84,7 +84,7 @@ ID の付け方: `FR-<領域><番号>`。版の範囲は [§4](#4-版ごとの�
 | FR-607 | 履歴の一覧 (グラフ付き)、ファイルの履歴、過去の版との比較、blame。範囲の比較、履歴の絞り込み、空白を無視した差分、行単位のステージ (v0.6.1。ADR-0074) | 無償 | 確定 |
 | FR-608 | タグ、remote の管理、clone、init、サブモジュール、prune、名前とメールの設定 (v0.6.2。ADR-0074) | 無償 | 確定 |
 | FR-609 | rebase (対話の rebase も)、cherry-pick、revert、reset (v0.6.3。ADR-0074) | 無償 | 確定 |
-| FR-610 | reflog の画面、worktree、bisect、パッチの作成と適用、部分的な clone、sparse checkout、Git LFS の操作 (v0.6.7。ADR-0086) | 無償 | 確定 (細部は提案) |
+| FR-610 | reflog の画面、worktree、bisect、パッチの作成と適用、部分的な clone、sparse checkout、Git LFS の操作 (v0.6.7。ADR-0086) | 無償 | 確定 |
 
 ### 2.7 AI との連携と外部からの操作 (FR-7xx、ADR-0043)
 
