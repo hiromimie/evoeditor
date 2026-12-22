@@ -27,7 +27,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
 | v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
-| v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed (scope) |
+| v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -352,7 +352,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.5 Contents of v0.6.10 (unified operations and colors)
 
-**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0089). The details are **Proposed** in 05 §3.6 and §5.4–§5.6.
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0089). Details are in 05 §3.6, §5.4–§5.6, and 06 §6.4.
 
 - Contents: common keys for lists and the list of operations, how focus is shown, reviewing the colors, ten built-in themes and switching them from the screen (FR-113).
 

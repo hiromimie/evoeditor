@@ -249,7 +249,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
   - When the same name exists (paste, move): shows the first name and the number of clashing items, and asks once "keep with a new name (adds (2))", "overwrite (the old version goes to the recycle bin)", "skip", or "cancel". The chosen handling applies to all clashing items. Folders are not merged; the same question is asked. If the old version cannot be sent to the recycle bin, nothing is overwritten and this is reported.
   - Undo `tree.undo` (Ctrl+Z, only while the tree has focus): undoes one of the last rename, move, or new done in the tree. Up to the last 10 in a run. If something already exists at the place to restore, the item was changed outside, or a new file is not empty, it does not undo and says so. Delete and copy are not undone (restore deletions from the OS recycle bin).
   - Mouse: click to select, double-click to open, wheel to scroll, right-click for the context menu, clicking the marker at the head of a folder row to expand and collapse. Moving by drag is not added. Even where the terminal uses right-click for paste, the context menu can be opened with keys.
-  - Showing focus (decided after trying it on a PC): when the tree has focus, the first line (root name) becomes a band, the background changes, and the selected row is bright. Without focus, the background is darker and the selected row is subdued. In the `terminal` theme (16 colors), the first line and the selected row are reversed with focus, and the selected row is underlined without focus. Styles: `ui.tree.focused`, `ui.tree.title.focused`, `ui.tree.selected.inactive` (§5.4). In v0.6.10, the fill is only on the selected row, and the root name becomes a light band (§5.5. Proposed). In `terminal`, both are reversed as before.
+  - Showing focus (decided after trying it on a PC): when the tree has focus, the first line (root name) becomes a band, the background changes, and the selected row is bright. Without focus, the background is darker and the selected row is subdued. In the `terminal` theme (16 colors), the first line and the selected row are reversed with focus, and the selected row is underlined without focus. Styles: `ui.tree.focused`, `ui.tree.title.focused`, `ui.tree.selected.inactive` (§5.4). In v0.6.10, the fill is only on the selected row, and the root name becomes a light band (§5.5). In `terminal`, both are reversed as before.
 - Information and navigation:
   - Show in the OS file manager `tree.reveal_in_os` (Ctrl+K E): Explorer on Windows and Finder on macOS, with the row selected. On Linux, the default file manager opens the folder. Open with the default app `tree.open_with_default` (Ctrl+K O; on a folder row, the folder opens in the OS file manager). Both go through the child process gateway (06 §6.3). Where there is no display (inside SSH, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`) they are dimmed and choosing them explains why. Executables and scripts (a fixed list of extensions, plus extensions in PATHEXT on Windows and files with the execute attribute on Linux and macOS) are refused, not opened. Both the Core and the shell check this.
   - File information `tree.info` (Ctrl+K I): a floating box shows the full path, kind, size, creation and modification times, attributes (read-only, hidden, link and target, cloud only), for text the guessed encoding and line endings (reads the first 64KB; cloud-only files are not read, to avoid downloading them), and the Git status. Times are local. For folders, the item count and total size are counted by a background job (links are not followed; it stops at 1,000,000 items). Pressing Esc in the box shown while counting stops it.
@@ -345,7 +345,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Git LFS | `git.lfs` opens a tab listing tracked patterns and files (`-` means the contents are not local). Context `lfs`: Enter opens, L locks, U unlocks, R other people's locks, T adds a pattern, Delete removes a pattern, P fetches contents, I sets up this repository. `git.lfs_prune` is in the palette only (ADR-0086. Confirmed) | v0.6.7 |
 
 - When Delete, F2, and so on are pressed on a heading or empty row of a list tab, report "Select a row" (same as the change list).
-- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080). In v0.6.10, `? Actions` is added at the start and F5 and Esc at the end (§3.6. Proposed).
+- The first line of a list tab (changes, branches, stashes) shows the keys that work in that context (for example: `Enter switch  N create  M merge  F2 rename  Del delete  F fetch  P pull`). It is made from the current key bindings. The end of the line adds "turn Japanese input off for letter keys". When the cursor is inside a conflict block, the left of the status bar shows `Conflict: Ctrl+K 1 current  Ctrl+K 2 incoming  Ctrl+K 3 both  Ctrl+K 4 base  F7 next` (ADR-0077, ADR-0080). In v0.6.10, `? Actions` is added at the start and F5 and Esc at the end (§3.6).
 - When the choices of a confirmation box do not fit on one line, they wrap so that all are visible.
 - Git commands that cannot be used now are shown dim in the palette and menus, and choosing one reports why. In an untrusted folder, the trust confirmation (§2.10) is shown (ADR-0077).
 - The default button of confirmation boxes is "Cancel" (ADR-0075).
@@ -765,7 +765,7 @@ Commands and keys added in v0.6.9 (**Confirmed**. ADR-0088):
 | Complete a path | Tab (context `input`) | `input.next_field` | Only in input boxes with a single path field |
 | Move and delete by word in input fields and the palette | Ctrl+←→, Ctrl+Backspace, Ctrl+Delete, and ←→, Backspace, Delete after Ctrl+K | `input.word_left` and so on, `palette.word_left` and so on | §2.13 |
 
-Commands and keys added and keys changed in v0.6.10 (**Proposed**. ADR-0089. The idea is in §3.6):
+Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. The idea is in §3.6):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
@@ -906,7 +906,7 @@ os = ["linux", "macos"]
 
 ### 3.6 Unified operations (v0.6.10)
 
-**Proposed** (ADR-0089. The scope is confirmed). The same key is used everywhere for the same action. When adding a key, first match it to this table.
+**Confirmed** (ADR-0089). The same key is used everywhere for the same action. When adding a key, first match it to this table.
 
 | Key | Action | Examples |
 |---|---|---|
@@ -1069,7 +1069,7 @@ Theme format:
 | Format | `version` (1), `inherits` (optional; the name of the theme it is based on), and a `[styles]` table. The table's keys are style names, and values are tables with `fg`, `bg`, `bold`, `italic`, `underline` |
 | Colors | Names of the terminal's 16 colors (`black`, `red`, …, `bright_white`), `#rrggbb`, `default` (the terminal's color) |
 | Name lookup | If a name is missing, look for the name with the part after the last `.` removed (`syntax.keyword.control` → `syntax.keyword` → `syntax`). If none is found, the default look |
-| Terminals without 24-bit color | `#rrggbb` is replaced with the nearest color available according to the capability declaration (§8). With 256 colors, it is chosen by how close it looks (OKLab distance) (v0.6.10. Proposed, ADR-0089) |
+| Terminals without 24-bit color | `#rrggbb` is replaced with the nearest color available according to the capability declaration (§8). With 256 colors, it is chosen by how close it looks (OKLab distance) (v0.6.10. ADR-0089) |
 | Errors | Unknown style names and unreadable colors are warned about and ignored. If the theme cannot be read, a warning is given and `default` is used. A cycle in `inherits` is an error |
 
 ```toml
@@ -1088,7 +1088,7 @@ inherits = "default"
 
 ### 5.4 Built-in color schemes (ADR-0059, ADR-0089)
 
-**Confirmed** (ADR-0059): The default theme `default` is a calm dark color scheme in 24-bit color, shifted toward purple. The division into roles and the color values below are **Proposed** (v0.6.10. ADR-0089).
+**Confirmed** (ADR-0059): The default theme `default` is a calm dark color scheme in 24-bit color, shifted toward purple. The division into roles and the color values below are also **Confirmed** (v0.6.10. ADR-0089).
 
 A theme decides only the colors of the following roles. The assignment to style names is the same in every theme. The implementation (`theme/palette.rs`) is the source of truth for the values, and the values below are those of `default`.
 
@@ -1119,7 +1119,7 @@ The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inacti
 
 #### 5.4.2 Color rules
 
-**Proposed** (ADR-0089). The built-in themes except `terminal` satisfy the following. All are checked by tests.
+**Confirmed** (ADR-0089). The built-in themes except `terminal` satisfy the following. All are checked by tests.
 
 | Rule | Value |
 |---|---|
@@ -1135,7 +1135,7 @@ The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inacti
 
 ### 5.5 How focus is shown (v0.6.10)
 
-**Proposed** (ADR-0089). The focus fill is put only where keys go now. Looking for the fill shows where the next key press will take effect.
+**Confirmed** (ADR-0089). The focus fill is put only where keys go now. Looking for the fill shows where the next key press will take effect.
 
 | Where focus is | What gets the fill |
 |---|---|
@@ -1156,7 +1156,7 @@ The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inacti
 
 ### 5.6 Switching themes (v0.6.10)
 
-**Proposed** (ADR-0089. Adding more themes that can be switched is confirmed).
+**Confirmed** (ADR-0089).
 
 | Name | Look |
 |---|---|

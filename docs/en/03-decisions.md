@@ -100,7 +100,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
 | [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
 | [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed | 2026-12-22 |
-| [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed (scope and version). Details are proposed | 2026-12-22 |
+| [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1352,7 +1352,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0089 Make operations consistent and make focus and colors easier to see (v0.6.10)
 
-**Confirmed** (the scope and the version. On 2026-12-22 the user decided to put these into v0.6.10: unifying how things are operated, making focus easier to see, reviewing the TUI colors, and adding more themes that can be switched). The details below are **Proposed** (they become confirmed after checking on a real machine). Details are in 05 §3.6, §5.4, §5.5, §5.6, and 06 §6.4.
+**Confirmed** (the scope and the version. On 2026-12-22 the user decided to put these into v0.6.10: unifying how things are operated, making focus easier to see, reviewing the TUI colors, and adding more themes that can be switched. The details below were drafted during implementation, and the user confirmed them on the same day). Details are in 05 §3.6, §5.4, §5.5, §5.6, and 06 §6.4.
 
 - **Reason**: As the kinds of lists grew, the meaning of the same key differed from list to list (F was fetch in some lists and filtering in another, Esc closed some lists and did nothing in others, and F5 worked in some lists and not in others). The selected row had only a thin mark or an underline, so it was hard to tell where keys go now. Colors had been added part by part, so the number of colors grew, and the same meaning had different colors.
 - **Decision (scope)**: Unify how things are operated, how focus is shown, review the colors, add themes, and switch them from the screen. All go into the free edition.

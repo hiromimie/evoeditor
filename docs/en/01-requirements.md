@@ -37,7 +37,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-110 | Keep the indentation on a new line, indentation that follows the file and `.editorconfig`, delete, join and sort lines, upper and lower case conversion, count characters (v0.6.8. ADR-0087, 04 §2.1.1) | Free | Confirmed |
 | FR-111 | Show and go to the matching bracket; clean up trailing whitespace and the final newline on save (off by default) (v0.6.9. ADR-0088, 04 §2.1.2) | Free | Confirmed |
 | FR-112 | Reopen a closed tab, recent files, save all, close other tabs, resize panes (v0.6.9. ADR-0088, 05 §2.13) | Free | Confirmed |
-| FR-113 | Use the same keys in every list, and show a list of the operations for the place. Choose a color theme from the screen while looking at it (v0.6.10. ADR-0089, 05 §3.6, §5.6) | Free | Confirmed (scope). Details are proposed |
+| FR-113 | Use the same keys in every list, and show a list of the operations for the place. Choose a color theme from the screen while looking at it (v0.6.10. ADR-0089, 05 §3.6, §5.6) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -163,7 +163,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 |---|---|---|
 | NFR-401 | Every operation can be done with the keyboard alone | Proposed |
 | NFR-402 | The GUI supports screen readers (AccessKit). Check GPUI's support with a prototype | Proposed |
-| NFR-403 | Built-in themes have enough contrast (contrast ratio of 4.5 or more for text and syntax colors, 3 or more between the focus fill and its surroundings, 7 or more for the text of high-contrast themes. ADR-0059, ADR-0089). Meaning is not expressed by color alone; symbols and font styles show it too | Proposed |
+| NFR-403 | Built-in themes have enough contrast (contrast ratio of 4.5 or more for text and syntax colors, 3 or more between the focus fill and its surroundings, 7 or more for the text of high-contrast themes. ADR-0059, ADR-0089). Meaning is not expressed by color alone; symbols and font styles show it too | Confirmed |
 
 ### 3.5 Settings (NFR-5xx)
 
