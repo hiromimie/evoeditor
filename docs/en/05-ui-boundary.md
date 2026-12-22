@@ -391,7 +391,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.12 Input fields, notices, the mouse, back and forward (v0.6.8)
 
-**Proposed** (ADR-0087).
+**Confirmed** (ADR-0087).
 
 - **Selection in input fields**: a field has one selection. A field with text opens with all of it selected, and typing, pasting, Backspace, and Delete replace it. ←, →, Home, and End clear it; ← goes to its start and → to its end. Ctrl+A selects all. Copy (Ctrl+C) and cut (Ctrl+X) take the selected part if there is one, otherwise the whole field. A field reached with Tab is also fully selected.
   - Path fields that end with a separator (`/`, `\`), and fields that hold `HEAD` to be continued like `HEAD~3`, are not selected and have the cursor at the end. Renaming in the tree selects up to the last extension (all of it for folders and names starting with `.`).
@@ -712,7 +712,7 @@ Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were a
 | Line-level staging, unstaging | None | `git.stage_lines`, `git.unstage_lines` | Git diff views |
 | Set the name and email | None | `git.set_identity` | v0.6.2 |
 
-Commands and keys added in v0.6.8 (**Proposed**. ADR-0087):
+Commands and keys added in v0.6.8 (**Confirmed**. ADR-0087):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|

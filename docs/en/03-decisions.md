@@ -98,7 +98,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0084](#adr-0084-strengthen-the-file-tree-as-a-file-manager-v065v068) | Strengthen the file tree as a file manager (v0.6.5–v0.6.8) | Confirmed | 2026-12-21 |
 | [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Confirmed | 2026-12-22 |
 | [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
-| [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Proposed | 2026-12-22 |
+| [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1311,7 +1311,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0087 Fix defects and make small editing improvements (v0.6.8)
 
-**Proposed** (2026-12-22. The scope, and releasing it all as one version v0.6.8, were decided by the user. The details below are a draft made during implementation). Details are in 04 §2.1.1, §8.1, §9.1, 05 §2.12, §3.3, and 06 §6.4, §6.5.
+**Confirmed** (2026-12-22. The scope, and releasing it all as one version v0.6.8, were decided by the user. The details below were drafted during implementation, and the user tried them on a real machine and confirmed them on the same day). Details are in 04 §2.1.1, §8.1, §9.1, 05 §2.12, §3.3, and 06 §6.4, §6.5.
 
 - **Reason**: Reviewing all the screens added up to v0.6.7 turned up small defects in the input fields, notices, and lists, and gaps in basic editing behavior that other editors have.
 - **Decision (scope, defects)**: Select the text of an input field when it opens, make the titles of input fields match the situation, fix missing values in notices, do not lose notices that overlap, scroll the key list and the palette with the wheel, shorten the status text of the change list, and bring the README in line with the current behavior.

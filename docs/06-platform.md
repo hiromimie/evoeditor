@@ -182,9 +182,9 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.eol_default` | Windows は `"crlf"`、ほかは `"lf"` | 新しい文書の改行 (ADR-0022、ADR-0066。v0.4.8 まではどの OS も `"crlf"`) |
 | `editor.tab_width` | 4 | タブの幅 (05 §4.4) |
 | `editor.insert_spaces` | false | true なら Tab キーで空白を入れる |
-| `editor.auto_indent` | true | 改行で字下げを引き継ぐ (v0.6.8。04 §2.1.1。ADR-0087。提案) |
-| `editor.detect_indent` | true | 文書の中身から、タブか空白かと段の幅を決める (v0.6.8。04 §2.1.1。提案) |
-| `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。提案) |
+| `editor.auto_indent` | true | 改行で字下げを引き継ぐ (v0.6.8。04 §2.1.1。ADR-0087。確定) |
+| `editor.detect_indent` | true | 文書の中身から、タブか空白かと段の幅を決める (v0.6.8。04 §2.1.1。確定) |
+| `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
 | `display.show_bidi_controls` | true | 双方向テキストの制御文字を `<U+202E>` の形で見せる (05 §4.4) |
 | `display.show_zero_width` | true | 単独のゼロ幅の文字を `<U+200B>` の形で見せる (05 §4.4) |
@@ -256,7 +256,7 @@ editor.insert_spaces = true
 display.wrap = true
 ```
 
-**文書ごとの字下げ** (v0.6.8。ADR-0087。提案)。字下げだけは、上の4段の後に、文書の中身からの判定 (04 §2.1.1)、`.editorconfig` の順に重ねる。
+**文書ごとの字下げ** (v0.6.8。ADR-0087。確定)。字下げだけは、上の4段の後に、文書の中身からの判定 (04 §2.1.1)、`.editorconfig` の順に重ねる。
 
 - `.editorconfig` は、文書のフォルダから上へ順に探し、`root = true` のファイルで止める。近いファイルが勝ち、1つのファイルの中では後の節が勝つ。文書のパスが決まったとき (開く、名前を付けて保存する) に読む。動作中の変更は、開き直すと効く。
 - 使うのは `indent_style` (`tab`、`space`)、`indent_size` (数か `tab`)、`tab_width`。`unset` は決めない扱い。`tab_width` がなければ `indent_size` の数をタブの幅にも使う。1〜16 の外の数と、読めない値は無視する。

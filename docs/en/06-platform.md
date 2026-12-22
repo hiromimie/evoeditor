@@ -184,9 +184,9 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.eol_default` | `"crlf"` on Windows, `"lf"` elsewhere | Line ending of new documents (ADR-0022, ADR-0066. Up to v0.4.8, `"crlf"` on every OS) |
 | `editor.tab_width` | 4 | Tab width (05 §4.4) |
 | `editor.insert_spaces` | false | If true, the Tab key inserts spaces |
-| `editor.auto_indent` | true | Keep the indentation on a new line (v0.6.8. 04 §2.1.1. ADR-0087. Proposed) |
-| `editor.detect_indent` | true | Decide tabs or spaces and the width of one level from the contents of the document (v0.6.8. 04 §2.1.1. Proposed) |
-| `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Proposed) |
+| `editor.auto_indent` | true | Keep the indentation on a new line (v0.6.8. 04 §2.1.1. ADR-0087. Confirmed) |
+| `editor.detect_indent` | true | Decide tabs or spaces and the width of one level from the contents of the document (v0.6.8. 04 §2.1.1. Confirmed) |
+| `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
 | `display.show_bidi_controls` | true | Show bidirectional text control characters in the form `<U+202E>` (05 §4.4) |
 | `display.show_zero_width` | true | Show standalone zero-width characters in the form `<U+200B>` (05 §4.4) |
@@ -258,7 +258,7 @@ editor.insert_spaces = true
 display.wrap = true
 ```
 
-**Indentation per document** (v0.6.8. ADR-0087. Proposed). For indentation only, after the four layers above come detection from the contents of the document (04 §2.1.1) and then `.editorconfig`.
+**Indentation per document** (v0.6.8. ADR-0087. Confirmed). For indentation only, after the four layers above come detection from the contents of the document (04 §2.1.1) and then `.editorconfig`.
 
 - `.editorconfig` is looked for from the document's folder upward, stopping at a file with `root = true`. Closer files win, and within one file later sections win. It is read when the path of the document is decided (opening, saving under a name). Changes made while running take effect when the document is opened again.
 - The items used are `indent_style` (`tab`, `space`), `indent_size` (a number or `tab`), and `tab_width`. `unset` means not decided. Without `tab_width`, the number of `indent_size` is also used as the width of tabs. Numbers outside 1–16 and unreadable values are ignored.

@@ -25,7 +25,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.5 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
-| v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Proposed |
+| v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -334,7 +334,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.3 Contents of v0.6.8 (fixing defects and editing improvements)
 
-**Proposed** (ADR-0087. The scope and the version were decided by the user on 2026-12-22). Details are in 04 §2.1.1, 05 §2.12, and 06 §6.5.
+**Confirmed** (ADR-0087. The scope and the version were decided by the user on 2026-12-22). Details are in 04 §2.1.1, 05 §2.12, and 06 §6.5.
 
 - Contents: fixing defects in input fields, notices, and lists, and indentation, line operations, mouse selection, back and forward, giving a line at startup, counting characters, and choosing the language (FR-110).
 
