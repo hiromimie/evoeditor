@@ -26,7 +26,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
-| v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed (details proposed) |
+| v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -343,7 +343,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.4 Contents of v0.6.9 (the rest of the editing and screen improvements)
 
-**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0088). The details are **proposed** and are written in 04 §2.1.2, §7, §8.8, 05 §2.13, and 06 §6.5.
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0088). Details are in 04 §2.1.2, §7, §8.8, 05 §2.13, and 06 §6.5.
 
 - Contents: Home and End in wrapped lines, editing in input fields and the palette, matching brackets, cleanup on save, completing paths, carrying over and recalling search terms, replacing inside a range, project-wide search and Git without a folder, closed tabs and recent files, save all, pane sizes, the mouse on tabs, the scrollbar, menus and the status bar, the line with the cursor, the light color scheme, and applying settings (FR-111, FR-112).
 

@@ -187,10 +187,10 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.auto_indent` | true | Keep the indentation on a new line (v0.6.8. 04 §2.1.1. ADR-0087. Confirmed) |
 | `editor.detect_indent` | true | Decide tabs or spaces and the width of one level from the contents of the document (v0.6.8. 04 §2.1.1. Confirmed) |
 | `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Confirmed) |
-| `editor.trim_trailing_whitespace` | false | Remove spaces and tabs at the ends of lines on save (v0.6.9. 04 §2.1.2. ADR-0088. Proposed) |
-| `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Proposed) |
-| `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Proposed) |
-| `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Proposed) |
+| `editor.trim_trailing_whitespace` | false | Remove spaces and tabs at the ends of lines on save (v0.6.9. 04 §2.1.2. ADR-0088. Confirmed) |
+| `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Confirmed) |
+| `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
+| `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
 | `display.show_bidi_controls` | true | Show bidirectional text control characters in the form `<U+202E>` (05 §4.4) |
 | `display.show_zero_width` | true | Show standalone zero-width characters in the form `<U+200B>` (05 §4.4) |
@@ -215,7 +215,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `tree.show_hidden` | true | Whether to show hidden files (names starting with `.` and items with the OS hidden attribute) in the tree (v0.6.5. 05 §2.7.1) |
 | `tree.sort` | "name" | Default sort order of the tree: `name`, `kind` (extension), `modified`, `size`. Append `-desc` to reverse. An order changed with keys is kept in the session (v0.6.5. 05 §2.7.1) |
 | `session.restore` | true | When started without files, restore the tabs and splits from the last exit. If false, the session is neither saved nor restored (v0.4.6. 04 §8.7. ADR-0063) |
-| `session.recent_files` | 50 | Number of recent files to remember until the next start (0 to 500). 0 keeps nothing (v0.6.9. 04 §8.8. ADR-0088. Proposed) |
+| `session.recent_files` | 50 | Number of recent files to remember until the next start (0 to 500). 0 keeps nothing (v0.6.9. 04 §8.8. ADR-0088. Confirmed) |
 | `display.show_unencodable` | true | Mark characters that cannot be represented in the save encoding (Shift_JIS and so on). Only visible lines are checked (v0.4.7. ADR-0064) |
 | `history.enabled` | true | Before a save replaces a file, keep the previous file in `history\` in the per-PC location. Files over 10 MB and files matching `swap.exclude` are not kept (v0.4.8. ADR-0065) |
 | `history.max_versions` | 20 | Number of versions kept per file |
@@ -250,7 +250,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
 - Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
 - Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
-- **Rereading while running** (v0.6.9. **Proposed**, ADR-0088): when `config.toml`, `keymap.toml`, or a file under `themes\` in the settings location, or `.evoeditor\config.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.
+- **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, or a file under `themes\` in the settings location, or `.evoeditor\config.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.
   - When it cannot be read (written incorrectly), this is reported and the current settings stay. When only some values are invalid, a warning is shown and only those keys use the default, as at startup.
   - For wrapping and showing whitespace, only the open views that still have the value of the previous setting change to the new value. Views where it was switched do not change. For the width of the tree, hidden files, and the sort order, too, only the keys whose values changed are applied.
   - The following keys do not change until a restart: `ui.language`, `git.path`, `[lsp.<language>]`, and `syntax.enabled`. When these keys are changed and saved, it is reported that a restart is needed. The limits of `undo.*` take effect from the next document opened.

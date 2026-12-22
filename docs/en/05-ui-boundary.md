@@ -406,7 +406,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.13 The rest of the screen operations (v0.6.9)
 
-**Proposed** (ADR-0088). Every mouse operation is another way into an operation that can be done with keys.
+**Confirmed** (ADR-0088). Every mouse operation is another way into an operation that can be done with keys.
 
 - **Editing in input fields and the palette**: the palette input can be edited in the same way as an input field (moving the cursor to the middle, selection, Ctrl+A, paste). Both get moving by word (Ctrl+←→), deleting by word (Ctrl+Backspace, Ctrl+Delete; the form that arrives everywhere is Backspace and Delete after Ctrl+K), and selecting with Shift+←→, Shift+Home, and Shift+End. In path fields, separators (`/`, `\`) are also word boundaries.
 - **Completing paths**: pressing Tab in an input box with a single path field looks in the folder and completes the rest.
@@ -747,7 +747,7 @@ Commands and keys added in v0.6.8 (**Confirmed**. ADR-0087):
 | Count characters | None | `view.count_characters` | 04 §2.1.1 |
 | Choose the language | None | `view.set_language` | Without an argument, shows a box to choose from. In the "View" menu and the palette. 04 §9.1 |
 
-Commands and keys added in v0.6.9 (**Proposed**. ADR-0088):
+Commands and keys added in v0.6.9 (**Confirmed**. ADR-0088):
 
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
@@ -860,7 +860,7 @@ key = "ctrl+y"
 command = ""
 ```
 
-When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. From v0.6.9, saving in evoeditor rereads them (06 §6.5. Proposed).
+When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. From v0.6.9, saving in evoeditor rereads them (06 §6.5. Confirmed).
 
 Widened in v0.6.0 (**Confirmed**. ADR-0078):
 
@@ -979,7 +979,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 - It is shown even when the document fits on the screen (so that the text width does not change as it appears and disappears).
 - Colors are decided by the theme's `ui.scrollbar` (track) and `ui.scrollbar.thumb` (thumb) (§5.4). In `terminal`, the track is not drawn and the thumb is drawn in reverse video.
 - The mouse wheel works over the bar as before, as long as it is over the pane.
-- Pressing the bar scrolls to the line that brings the middle of the thumb there. Moving while pressed makes it follow. Pressing on the thumb itself does not move it. The cursor does not move (the same as the wheel). The side-by-side diff view works the same (v0.6.9. Proposed, ADR-0088).
+- Pressing the bar scrolls to the line that brings the middle of the thumb there. Moving while pressed makes it follow. Pressing on the thumb itself does not move it. The cursor does not move (the same as the wheel). The side-by-side diff view works the same (v0.6.9. Confirmed, ADR-0088).
 
 ## 5. Decorations and styles
 
@@ -1040,7 +1040,7 @@ inherits = "default"
 
 - Decoration style names: `selection`, `search.match`, `search.current`, `preedit`, `whitespace`, `control`, `control.bidi`, `diff.added`, `diff.removed`, `diff.changed`, `diff.inline.added` and so on, `diagnostic.<severity>`, `diagnostic.unencodable` (characters that cannot be represented in the save encoding. v0.4.7. Red underline in terminal colors), `suggestion`, `syntax.<name>`, and `Named` names. The built-in `terminal` has only `syntax.*`; the others keep the look of §5.1. `default` also has the names of §5.4. If the theme has a name, only that item is overridden. Items with a background (`bg`) are drawn in that color instead of reverse video (ADR-0059). Selections and search matches are layered over syntax colors.
 - Theme color contrast (NFR-403) is checked with the built-in `default` and `light`. User themes are not checked.
-- Themes are read at startup. From v0.6.9, they are also read when the settings are reread (06 §6.5. Proposed).
+- Themes are read at startup. From v0.6.9, they are also read when the settings are reread (06 §6.5. Confirmed).
 
 ### 5.4 Default color scheme (ADR-0059)
 
@@ -1095,15 +1095,15 @@ Decoration and syntax colors in `default` are as follows. Names not listed fall 
 | `syntax.markup.heading` | `#a99bd0`, bold |
 | `syntax.markup.link` | `#8fbcc0`, underline |
 | `suggestion` | `#756f84` |
-| `current_line`, `ui.gutter.current` (v0.6.9. Proposed) | background `#282433`, `#b7a6d6` |
-| `bracket.match` (v0.6.9. Proposed) | `#f2eefa`, background `#574a72`, bold. In `terminal`, bold and underlined |
-| `search.scope` (v0.6.9. Proposed) | background `#1c2737`. In `terminal`, no color |
+| `current_line`, `ui.gutter.current` (v0.6.9. Confirmed) | background `#282433`, `#b7a6d6` |
+| `bracket.match` (v0.6.9. Confirmed) | `#f2eefa`, background `#574a72`, bold. In `terminal`, bold and underlined |
+| `search.scope` (v0.6.9. Confirmed) | background `#1c2737`. In `terminal`, no color |
 
 - Color contrast (NFR-403): against the `ui.text` base, text and syntax colors are 4.5 or more, and line numbers and auxiliary text are 3 or more. Whitespace symbols and `~` are excluded. Checked by tests.
 
 #### 5.4.1 The light color scheme `light` (v0.6.9)
 
-**Proposed** (ADR-0088). Chosen with `display.theme = "light"`. The list of names is the same as `default`, and only the colors differ. The ground is a purplish white, `#faf8fc`, and the text is `#2f2a3a`. Color contrast is checked with the same conditions as §5.4. It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer). In 16-color terminals, `terminal` is used, as with `default`. The implementation (theme.rs) is the source of truth for the color values.
+**Confirmed** (ADR-0088). Chosen with `display.theme = "light"`. The list of names is the same as `default`, and only the colors differ. The ground is a purplish white, `#faf8fc`, and the text is `#2f2a3a`. Color contrast is checked with the same conditions as §5.4. It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer). In 16-color terminals, `terminal` is used, as with `default`. The implementation (theme.rs) is the source of truth for the color values.
 
 ## 6. Effects (Effect)
 

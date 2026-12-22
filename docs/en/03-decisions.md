@@ -99,7 +99,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Confirmed | 2026-12-22 |
 | [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
 | [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
-| [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed (details proposed) | 2026-12-22 |
+| [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1332,7 +1332,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0088 The remaining small improvements to editing and the screen (v0.6.9)
 
-**Confirmed** (the scope and the version. On 2026-12-22 the user decided to put everything among the candidates collected for ADR-0087, except the ones that are not urgent, into v0.6.9). The details below are **proposed**. Details are in 04 §2.1.2, §7, §7.2, §8.8, §10.1, 05 §2.13, §3.3, §4.7, §5.4, and 06 §6.4, §6.5.
+**Confirmed** (the scope and the version. On 2026-12-22 the user decided to put everything among the candidates collected for ADR-0087, except the ones that are not urgent, into v0.6.9. The details below were drafted during implementation, and the user tried them on a real machine and confirmed them on the same day). Details are in 04 §2.1.2, §7, §7.2, §8.8, §10.1, 05 §2.13, §3.3, §4.7, §5.4, and 06 §6.4, §6.5.
 
 - **Reason**: ADR-0087 fixed defects and the basics of editing. What remained was operating the screen (mouse, splits, colors) and reducing the steps needed in search and input fields.
 - **Decision (scope, editing)**: Home and End in wrapped lines, editing in the middle of the palette and input fields, matching brackets, and trailing whitespace and the final newline on save.
@@ -1343,7 +1343,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (settings that change the contents on save)**: `editor.trim_trailing_whitespace` and `editor.insert_final_newline` are both off by default. The rule of keeping the original bytes (NFR-104) is relaxed only when the user turns them on. The cleanup is an edit that one undo reverts. The items of the same names in `.editorconfig` are not read, as in ADR-0087, so that just opening a folder does not change what is saved.
 - **Decision (recent files)**: Only the names are kept, in the per-PC location. The contents are not kept. With `session.recent_files = 0`, nothing is kept.
 - **Decision (without an open folder)**: Project-wide search and Git use the folder of the current file as the root. Git is looked for only when the user uses a Git operation. Just opening a file does not ask about trust either.
-- **Decision (showing the tree; confirmed)**: When no folder is open, Ctrl+B opens the tree with the current directory at startup as the root, without asking for a path. Being asked for a path first is hard to understand (decided by the user on 2026-12-22).
+- **Decision (showing the tree)**: When no folder is open, Ctrl+B opens the tree with the current directory at startup as the root, without asking for a path. Being asked for a path first is hard to understand (decided by the user on 2026-12-22).
 - **Decision (applying settings)**: When settings, key bindings, or themes are saved in evoeditor, they are reread and applied. When they are changed outside, `settings.reload` rereads them. They are not reread on their own. A restart is needed for `ui.language`, `git.path`, `[lsp.*]`, and `syntax.enabled`.
 - **Boundary**: Size ratios in the split tree (`SplitModel::Node::weights`), scrolling to an absolute line (`ScrollAmount::ToLine`), and the selection of the palette input (`PaletteModel::selection`) are added. The contract version is 0.8. No decoration kind is added; the names of `Named` (`bracket.match`, `current_line`, `search.scope`) express them.
 - Rejected options: Turning on the cleanup of trailing whitespace by default (it goes against NFR-104). Cleaning up on save according to `.editorconfig` (for the reason above). Reordering tabs and the tree by dragging (there is no matching key after Ctrl+K yet). Watching the settings files and rereading them automatically (behavior would change with half-written settings). Telling strings and comments apart when matching brackets (it needs a syntax tree, so it would behave differently in documents without highlighting and in large documents).
