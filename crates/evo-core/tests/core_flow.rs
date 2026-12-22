@@ -1856,7 +1856,7 @@ fn git_waits_for_trust_and_asks_once() {
     h.cmd("git.changes");
     assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
     let out = h.choose(2);
-    assert!(job_of(&out, |k| matches!(k, JobKind::WriteTrust(_))).is_none());
+    assert!(job_of(&out, |k| matches!(k, JobKind::UpdateTrust { .. })).is_none());
     let disc = job_of(&out, |k| matches!(k, JobKind::GitDiscover(_))).expect("探す");
     assert_eq!(h.core.workspace_trusted(), Some(true));
     // git がないときは「未対応」

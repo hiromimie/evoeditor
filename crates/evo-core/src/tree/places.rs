@@ -10,14 +10,12 @@ use evo_ui::Message;
 
 use super::{TreeConfirm, TreeJob};
 use crate::core::{Core, JobPurpose};
-use crate::jobs::{FileInfo, JobKind, TreeEntry};
+use crate::jobs::{FileInfo, JobKind, PlaceChange, Places, TreeEntry};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState};
 
 /// 根の戻る・進むの記録の上限。
 pub(crate) const HISTORY_MAX: usize = 50;
-/// 最近のフォルダの上限。
-const RECENT_MAX: usize = 10;
 
 /// `tree.sort` の枠に出す項目。
 pub(crate) const SORT_MENU: &[&str] = &[
@@ -117,9 +115,8 @@ fn evo_workspace_name_cmp(a: &str, b: &str) -> Ordering {
 impl Core {
     /// 登録したフォルダと最近のフォルダ (起動のときにシェルが `bookmarks.toml` から渡す)。
     pub fn set_places(&mut self, bookmarks: Vec<PathBuf>, recent: Vec<PathBuf>) {
-        self.filer.places = bookmarks;
-        self.filer.recent = recent;
-        self.filer.recent.truncate(RECENT_MAX);
+        self.filer.places = Places { bookmarks, recent };
+        self.filer.places.recent.truncate(Places::RECENT_MAX);
     }
 
     /// 画面のある環境か (OS のファイラーやアプリを出せるか。シェルが起動のときに渡す)。
@@ -449,13 +446,7 @@ impl Core {
 
     /// 根にしたフォルダを最近のフォルダの先頭に置く。
     pub(crate) fn record_recent(&mut self, path: &Path) {
-        if self.filer.recent.first().is_some_and(|p| p == path) {
-            return;
-        }
-        self.filer.recent.retain(|p| p != path);
-        self.filer.recent.insert(0, path.to_path_buf());
-        self.filer.recent.truncate(RECENT_MAX);
-        self.write_places();
+        self.change_places(PlaceChange::Visit(path.to_path_buf()));
     }
 
     /// ドライブの一覧の下に出す行 (登録したもの、最近のもの。重なりは登録を先に)。
@@ -463,10 +454,11 @@ impl Core {
         let mut out: Vec<(PathBuf, bool)> = self
             .filer
             .places
+            .bookmarks
             .iter()
             .map(|p| (p.clone(), false))
             .collect();
-        for r in &self.filer.recent {
+        for r in &self.filer.places.recent {
             if !out.iter().any(|(p, _)| p == r) {
                 out.push((r.clone(), true));
             }
@@ -496,12 +488,10 @@ impl Core {
         let Some(dir) = dir else {
             return;
         };
-        if self.filer.places.contains(&dir) {
+        if !self.change_places(PlaceChange::Add(dir.clone())) {
             self.info("notice-tree-bookmark-exists");
             return;
         }
-        self.filer.places.push(dir.clone());
-        self.write_places();
         self.refresh_places();
         self.notify(evo_ui::Notice::info(
             Message::new("notice-tree-bookmark-added")
@@ -519,17 +509,16 @@ impl Core {
         let Some(dir) = dir else {
             return;
         };
-        let before = (self.filer.places.len(), self.filer.recent.len());
-        self.filer.places.retain(|p| p != &dir);
-        if self.in_drives() {
+        let change = if self.in_drives() {
             // 一覧の中では、最近のフォルダからも外せる
-            self.filer.recent.retain(|p| p != &dir);
-        }
-        if before == (self.filer.places.len(), self.filer.recent.len()) {
+            PlaceChange::Forget(dir.clone())
+        } else {
+            PlaceChange::Remove(dir.clone())
+        };
+        if !self.change_places(change) {
             self.info("notice-tree-bookmark-none");
             return;
         }
-        self.write_places();
         self.refresh_places();
         self.notify(evo_ui::Notice::info(
             Message::new("notice-tree-bookmark-removed")
@@ -549,20 +538,21 @@ impl Core {
         self.redraw = true;
     }
 
-    /// `bookmarks.toml` を書く (設定のフォルダがあるときだけ)。
-    fn write_places(&mut self) {
-        if self.config_dir.is_none() {
-            return;
+    /// 一覧を変え、設定のフォルダがあれば `bookmarks.toml` にも同じ変更を当てるジョブを出す。
+    /// 変わらなければ偽。
+    fn change_places(&mut self, change: PlaceChange) -> bool {
+        if !self.filer.places.apply(&change) {
+            return false;
         }
-        let doc = self.main_id();
-        self.start_job(
-            doc,
-            JobKind::WriteBookmarks {
-                bookmarks: self.filer.places.clone(),
-                recent: self.filer.recent.clone(),
-            },
-            JobPurpose::Tree(TreeJob::Places),
-        );
+        if self.config_dir.is_some() {
+            let doc = self.main_id();
+            self.start_job(
+                doc,
+                JobKind::UpdatePlaces(change),
+                JobPurpose::Tree(TreeJob::Places),
+            );
+        }
+        true
     }
 }
 

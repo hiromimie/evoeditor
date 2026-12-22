@@ -1213,20 +1213,49 @@ pub fn trust_toml(list: &[std::path::PathBuf]) -> String {
     s
 }
 
-/// 信頼の一覧を書く (原子的に)。
-pub fn write_trust(
+/// evoeditor が書く小さな一覧を、読み直してから書く間の鍵。1つの evoeditor の中のジョブは
+/// 別々のスレッドで動くので、間に割り込まれないようにする。
+static LIST_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 一覧のファイルを読み直し、`change` を当てて原子的に書く (ADR-0090)。ほかの evoeditor が
+/// 書いた分は残る。`change` が偽を返したら書かない。書き方が壊れていれば、書かずに `Err`。
+fn update_list<T>(
     fs: &dyn FileSystem,
-    dir: &Path,
-    list: &[std::path::PathBuf],
+    path: &Path,
+    parse: impl Fn(&str) -> T,
+    change: impl Fn(&mut T) -> bool,
+    render: impl Fn(&T) -> String,
 ) -> Result<(), String> {
-    write_atomic(
+    let _guard = LIST_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let src = match read_text(fs, path) {
+        Some(s) => s,
+        None if fs.exists(path) => return Err(format!("{}: unreadable", path.display())),
+        None => String::new(),
+    };
+    if let Err(e) = src.parse::<Table>() {
+        return Err(format!("{}: {e}", path.display()));
+    }
+    let mut list = parse(&src);
+    if !change(&mut list) {
+        return Ok(());
+    }
+    write_atomic(fs, path, render(&list).as_bytes(), false, false).map_err(|e| e.message)
+}
+
+/// 信頼の一覧に `dir` を足すか外す。
+pub fn update_trust(
+    fs: &dyn FileSystem,
+    config: &Path,
+    dir: &Path,
+    trusted: bool,
+) -> Result<(), String> {
+    update_list(
         fs,
-        &dir.join(TRUST_FILE),
-        trust_toml(list).as_bytes(),
-        false,
-        false,
+        &config.join(TRUST_FILE),
+        |s| parse_trust(s).0,
+        |l| evo_core::set_trusted(l, dir, trusted),
+        |l| trust_toml(l),
     )
-    .map_err(|e| e.message)
 }
 
 /// よく使うフォルダと最近のフォルダのファイルの名前 (v0.6.5。05 §2.7.1)。
@@ -1309,21 +1338,23 @@ pub fn bookmarks_toml(marks: &[std::path::PathBuf], recent: &[std::path::PathBuf
     s
 }
 
-/// よく使うフォルダと最近のフォルダを書く (原子的に)。
-pub fn write_bookmarks(
+/// よく使うフォルダと最近のフォルダに変更を当てる。
+pub fn update_places(
     fs: &dyn FileSystem,
-    dir: &Path,
-    marks: &[std::path::PathBuf],
-    recent: &[std::path::PathBuf],
+    config: &Path,
+    change: &evo_core::jobs::PlaceChange,
 ) -> Result<(), String> {
-    write_atomic(
+    use evo_core::jobs::Places;
+    update_list(
         fs,
-        &dir.join(BOOKMARKS_FILE),
-        bookmarks_toml(marks, recent).as_bytes(),
-        false,
-        false,
+        &config.join(BOOKMARKS_FILE),
+        |s| {
+            let (bookmarks, recent, _) = parse_bookmarks(s);
+            Places { bookmarks, recent }
+        },
+        |p| p.apply(change),
+        |p| bookmarks_toml(&p.bookmarks, &p.recent),
     )
-    .map_err(|e| e.message)
 }
 
 /// 動作中の読み直し (v0.6.9。06 §6.5)。どれかのファイルの書き方に誤りがあれば、何も読まずに
@@ -1695,14 +1726,52 @@ theme = "../x"
         let dir = std::path::Path::new(if cfg!(windows) { r"C:\cfg" } else { "/cfg" });
         fs.mkdir(dir);
         assert_eq!(read_trust(&fs, dir).0, Vec::<std::path::PathBuf>::new());
-        write_trust(&fs, dir, &[dir.to_path_buf()]).unwrap();
+        update_trust(&fs, dir, dir, true).unwrap();
         assert_eq!(read_trust(&fs, dir).0, [dir.to_path_buf()]);
         // よく使うフォルダ (v0.6.5)
         assert!(read_bookmarks(&fs, dir).0.is_empty());
-        write_bookmarks(&fs, dir, &[dir.to_path_buf()], &[dir.join("r")]).unwrap();
+        use evo_core::jobs::PlaceChange;
+        update_places(&fs, dir, &PlaceChange::Add(dir.to_path_buf())).unwrap();
+        update_places(&fs, dir, &PlaceChange::Visit(dir.join("r"))).unwrap();
         let (m, r, w) = read_bookmarks(&fs, dir);
         assert_eq!((m, r), (vec![dir.to_path_buf()], vec![dir.join("r")]));
         assert!(w.is_empty(), "{w:?}");
+    }
+
+    /// ほかの evoeditor が書いた分を消さず、壊れたファイルには書かない (ADR-0090)。
+    #[test]
+    fn list_files_are_merged_not_overwritten() {
+        use evo_core::jobs::PlaceChange;
+        let fs = evo_testkit::FakeFs::new();
+        let dir = Path::new(if cfg!(windows) { r"C:\cfg" } else { "/cfg" });
+        fs.mkdir(dir);
+        let at = |n: &str| dir.join(n);
+        // 別の evoeditor が a を足した後で、こちらが b を足す
+        fs.put(at(TRUST_FILE), trust_toml(&[at("a")]).as_bytes());
+        update_trust(&fs, dir, &at("b"), true).unwrap();
+        assert_eq!(read_trust(&fs, dir).0, [at("a"), at("b")]);
+        // 外した分は戻らず、ほかは残る
+        update_trust(&fs, dir, &at("a"), false).unwrap();
+        update_trust(&fs, dir, &at("c"), true).unwrap();
+        assert_eq!(read_trust(&fs, dir).0, [at("b"), at("c")]);
+        fs.put(
+            at(BOOKMARKS_FILE),
+            bookmarks_toml(&[at("x")], &[at("y")]).as_bytes(),
+        );
+        update_places(&fs, dir, &PlaceChange::Add(at("z"))).unwrap();
+        update_places(&fs, dir, &PlaceChange::Forget(at("y"))).unwrap();
+        let (m, r, _) = read_bookmarks(&fs, dir);
+        assert_eq!((m, r), (vec![at("x"), at("z")], vec![]));
+        // 変わらなければ書かない
+        fs.inject(evo_testkit::Fault::once(
+            evo_testkit::Op::CreateNew,
+            evo_platform::FsErrorKind::AccessDenied,
+        ));
+        update_trust(&fs, dir, &at("b"), true).unwrap();
+        // 壊れたファイルは、そのまま残す
+        fs.put(at(TRUST_FILE), b"trusted = [");
+        assert!(update_trust(&fs, dir, &at("d"), true).is_err());
+        assert_eq!(fs.get(at(TRUST_FILE)).as_deref(), Some(&b"trusted = ["[..]));
     }
 
     #[test]

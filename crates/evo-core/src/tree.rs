@@ -108,10 +108,8 @@ pub(crate) struct Filer {
     /// 根の戻る・進む (新しいものが後ろ。50 件まで)
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
-    /// 登録したフォルダ
-    places: Vec<PathBuf>,
-    /// 最近根にしたフォルダ (新しいものが先。10 件まで)
-    recent: Vec<PathBuf>,
+    /// 登録したフォルダと、最近根にしたフォルダ
+    places: crate::jobs::Places,
     /// 画面のある環境か (OS のファイラーやアプリを出せる)
     pub(crate) desktop: bool,
     /// 情報を読んでいるジョブ

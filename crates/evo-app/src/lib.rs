@@ -575,7 +575,7 @@ impl App {
                 if self.jobs_enabled {
                     jobs::spawn(env, req, cancel);
                 } else {
-                    let outcome = jobs::run(&env, &req, &cancel);
+                    let outcome = jobs::run_guarded(&env, &req, &cancel);
                     let _ = self.tx.send(ServiceEvent::JobDone {
                         id: req.id,
                         doc: req.doc,

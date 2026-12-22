@@ -536,17 +536,18 @@ pub enum JobKind {
         /// 件数の上限
         limit: usize,
     },
-    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.5)
-    WriteBookmarks {
-        /// 登録したフォルダ
-        bookmarks: Vec<PathBuf>,
-        /// 最近根にしたフォルダ
-        recent: Vec<PathBuf>,
-    },
+    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) に変更を当てる (v0.6.5)。
+    /// ほかの evoeditor が書いた分を消さないよう、一覧ではなく変更を渡す (ADR-0090)
+    UpdatePlaces(PlaceChange),
     /// ファイルの操作 (ファイルツリー。05 §2.7)
     FileOp(FileOp),
-    /// 信頼の一覧 (`trust.toml`) を書く (06 §6.6)
-    WriteTrust(Vec<PathBuf>),
+    /// 信頼の一覧 (`trust.toml`) に、このフォルダを足すか外す (06 §6.6、ADR-0090)
+    UpdateTrust {
+        /// フォルダ
+        dir: PathBuf,
+        /// 足すか (偽なら、このフォルダと下を外す)
+        trusted: bool,
+    },
     /// ドライブの一覧 (ラベルは読まない。05 §2.7)
     Volumes,
     /// ドライブのラベルを読む
@@ -1786,6 +1787,57 @@ pub struct DriveInfo {
     pub root: PathBuf,
     /// 種類
     pub kind: evo_ui::DriveKind,
+}
+
+/// よく使うフォルダと最近のフォルダ (05 §2.7.1)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Places {
+    /// 登録したフォルダ
+    pub bookmarks: Vec<PathBuf>,
+    /// 最近根にしたフォルダ (新しいものが先)
+    pub recent: Vec<PathBuf>,
+}
+
+/// [`Places`] の1つの変更。画面の一覧とファイルの両方に同じものを当てる (ADR-0090)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceChange {
+    /// 根にした (最近のフォルダの先頭へ)
+    Visit(PathBuf),
+    /// 登録する
+    Add(PathBuf),
+    /// 登録から外す
+    Remove(PathBuf),
+    /// 登録と最近のフォルダの両方から外す
+    Forget(PathBuf),
+}
+
+impl Places {
+    /// 最近のフォルダの上限。
+    pub const RECENT_MAX: usize = 10;
+
+    /// 変更を当てる。変わったら真。
+    pub fn apply(&mut self, change: &PlaceChange) -> bool {
+        use crate::paths::same;
+        let before = self.clone();
+        match change {
+            PlaceChange::Visit(d) => {
+                self.recent.retain(|p| !same(p, d));
+                self.recent.insert(0, d.clone());
+                self.recent.truncate(Self::RECENT_MAX);
+            }
+            PlaceChange::Add(d) => {
+                if !self.bookmarks.iter().any(|p| same(p, d)) {
+                    self.bookmarks.push(d.clone());
+                }
+            }
+            PlaceChange::Remove(d) => self.bookmarks.retain(|p| !same(p, d)),
+            PlaceChange::Forget(d) => {
+                self.bookmarks.retain(|p| !same(p, d));
+                self.recent.retain(|p| !same(p, d));
+            }
+        }
+        *self != before
+    }
 }
 
 /// ファイルツリーからのファイルの操作。

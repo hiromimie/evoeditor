@@ -113,22 +113,73 @@ impl LoadProgress for Progress<'_> {
     }
 }
 
-/// ジョブをスレッドで実行する。
+/// ジョブのスレッドの名前の始まり。
+const THREAD_PREFIX: &str = "evo-job-";
+
+/// 今のスレッドがジョブのものか。ジョブが落ちても画面は続けるので、panic のフックは
+/// 端末を閉じるかをこれで決める (ADR-0090)。
+pub fn on_job_thread() -> bool {
+    std::thread::current()
+        .name()
+        .is_some_and(|n| n.starts_with(THREAD_PREFIX))
+}
+
+/// ジョブの中で手伝いのスレッドを起こすときの名前 (`on_job_thread` が真になる)。
+pub(crate) fn helper_name(what: &str, n: usize) -> String {
+    format!("{THREAD_PREFIX}{what}-{n}")
+}
+
+/// ジョブをスレッドで実行する。途中で落ちても、スレッドを起こせなくても、結果を1つ返す
+/// (05 §6.2、ADR-0090)。
 pub fn spawn(env: JobEnv, req: JobRequest, cancel: Arc<AtomicBool>) {
-    let name = format!("evo-job-{}", req.id.0);
-    let r = std::thread::Builder::new().name(name).spawn(move || {
-        let outcome = run(&env, &req, &cancel);
-        let _ = env.tx.send(ServiceEvent::JobDone {
-            id: req.id,
-            doc: req.doc,
-            version: req.version,
-            outcome,
+    let shared = Arc::new((env, req));
+    let own = shared.clone();
+    let r = std::thread::Builder::new()
+        .name(format!("{THREAD_PREFIX}{}", shared.1.id.0))
+        .spawn(move || {
+            let (env, req) = &*own;
+            let outcome = run_guarded(env, req, &cancel);
+            finish(env, req, outcome);
         });
-        (env.wake)();
-    });
     if let Err(e) = r {
         log::error!("ジョブのスレッドを起こせない: {e}");
+        let (env, req) = &*shared;
+        let outcome = give_up(env, req, &e.to_string());
+        finish(env, req, outcome);
     }
+}
+
+/// ジョブを実行する。途中で落ちたら、その種類の失敗にする。
+pub fn run_guarded(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    catch_unwind(AssertUnwindSafe(|| run(env, req, cancel))).unwrap_or_else(|p| {
+        let why = p
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".to_owned());
+        log::error!("ジョブ {} が落ちた: {why}", req.id.0);
+        give_up(env, req, &why)
+    })
+}
+
+/// 終わりを返せなかったジョブの結果を決め、要れば知らせを送る。
+fn give_up(env: &JobEnv, req: &JobRequest, why: &str) -> JobOutcome {
+    let b = req.kind.broken(why);
+    if let Some(n) = b.notice {
+        let _ = env.tx.send(ServiceEvent::Notice(n));
+    }
+    b.outcome
+}
+
+fn finish(env: &JobEnv, req: &JobRequest, outcome: JobOutcome) {
+    let _ = env.tx.send(ServiceEvent::JobDone {
+        id: req.id,
+        doc: req.doc,
+        version: req.version,
+        outcome,
+    });
+    (env.wake)();
 }
 
 /// 文書のフォルダから上へ `.editorconfig` を集めて、字下げを決める (06 §6.5)。
@@ -330,12 +381,12 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 r => JobOutcome::FoldersCompared(r.map(Box::new)),
             }
         }
-        JobKind::WriteBookmarks { bookmarks, recent } => JobOutcome::Written(
-            crate::config::write_bookmarks(fs, &env.config, bookmarks, recent),
-        ),
+        JobKind::UpdatePlaces(change) => {
+            JobOutcome::Written(crate::config::update_places(fs, &env.config, change))
+        }
         JobKind::FileOp(op) => JobOutcome::FileOpDone(evo_workspace::file_op(fs, op)),
-        JobKind::WriteTrust(list) => {
-            JobOutcome::Written(crate::config::write_trust(fs, &env.config, list))
+        JobKind::UpdateTrust { dir, trusted } => {
+            JobOutcome::Written(crate::config::update_trust(fs, &env.config, dir, *trusted))
         }
         JobKind::Volumes => JobOutcome::Volumes(
             fs.volumes()

@@ -6,6 +6,7 @@
 mod about;
 mod blame;
 mod brackets;
+mod broken;
 pub mod chars;
 pub mod commands;
 mod complete;
@@ -64,7 +65,7 @@ mod scroll;
 pub mod search;
 pub mod session;
 pub mod settings;
-pub use trust::is_trusted;
+pub use trust::{is_trusted, set_trusted};
 pub(crate) mod syntax;
 mod tabs;
 pub mod themes;
