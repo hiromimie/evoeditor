@@ -13,6 +13,7 @@ use crate::jobs::{DocId, JobId, ServiceEffect, SyntaxRequest};
 impl Core {
     /// 読み終えた (開く、別の文字コードで開き直す)。`long` は長い行の目印を前もって作るか。
     pub(crate) fn on_doc_loaded(&mut self, doc: DocId, long: bool, env: &Env<'_>) {
+        self.remember_recent(doc);
         // Git の変更行 (04 §10.2)。変更の一覧から開いたら index との差分も開く
         self.git_refresh_doc(doc);
         // 競合の印 (v0.6。ADR-0076)
@@ -86,6 +87,7 @@ impl Core {
     /// 保存した。`renamed` は名前を付けて保存して、パスが変わったか。
     pub(crate) fn on_doc_saved(&mut self, doc: DocId, version: u64, renamed: bool) {
         if renamed {
+            self.remember_recent(doc);
             self.detect_language(doc);
             // 名前を付けて保存したら、古いスワップを消す
             self.delete_swap(doc, u64::MAX);

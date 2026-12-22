@@ -19,15 +19,15 @@ use std::time::{Duration, Instant};
 use evo_platform::{Clipboard, Key, KeyMods, MouseButton, MouseKind, TermEvent, Terminal};
 use evo_ui::{
     ClipboardRequest, Effect, Event, Host, KeyCode, KeyEvent, Modifiers, PaneId, PasteSource,
-    PointerButton, PointerEvent, PointerKind, ScrollAmount, ShellModel, ViewModel, ViewRequest,
-    Waker,
+    PointerButton, PointerEvent, PointerKind, ScrollAmount, ShellModel, Value, ViewModel,
+    ViewRequest, Waker,
 };
 
 pub use evo_text::layout::CellMeasure;
 pub use i18n::{Lang, Translator};
 
 use draw::Layout;
-use screen::Screen;
+use screen::{Hit, Screen};
 
 /// ループに届くもの。
 enum Msg {
@@ -83,6 +83,29 @@ fn map_mods(m: KeyMods) -> Modifiers {
     }
 }
 
+/// 引いている画面の部品 (05 §2.13)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Grab {
+    /// 分割の境目
+    Split(draw::Boundary),
+    /// ツリーの右の境目
+    Tree,
+    /// スクロールバー (区画の番号、つまみの上の端からつかんだ所までの行数)
+    Bar(usize, u16),
+    /// 押しただけで済んだもの (離すまでの動きを捨てる)
+    Done,
+}
+
+fn command(id: &str, args: impl IntoIterator<Item = (&'static str, Value)>) -> Vec<Event> {
+    vec![Event::Command(
+        evo_ui::CommandRequest::user(id, evo_ui::Invoker::Palette).with_args(Value::object(args)),
+    )]
+}
+
+fn int(n: impl TryInto<i64>) -> Value {
+    Value::Int(n.try_into().unwrap_or(i64::MAX))
+}
+
 /// 描画と入力の変換をまとめたもの。端末の入出力は持たない (試験で使える)。
 #[derive(Debug)]
 pub struct Frontend {
@@ -99,6 +122,8 @@ pub struct Frontend {
     last_shell: Option<ShellModel>,
     /// 左のボタンで引いている区画 (`layout.panes` の番号)
     dragging: Option<usize>,
+    /// 左のボタンで引いている、画面の部品 (05 §2.13)
+    grab: Option<Grab>,
     /// 押した行 (一番上の行から引き始めたかを見る)
     drag_row: u16,
     theme: Arc<theme::Theme>,
@@ -120,6 +145,7 @@ impl Frontend {
             views: Vec::new(),
             last_shell: None,
             dragging: None,
+            grab: None,
             drag_row: 0,
             // 16色の端末では terminal を使う (ADR-0059)
             theme: Arc::new(theme::Theme::terminal()),
@@ -248,34 +274,70 @@ impl Frontend {
         let (Some(shell), Some(scr)) = (&self.last_shell, &self.prev) else {
             return Vec::new();
         };
-        if shell.menu.is_some()
+        // 引いている画面の部品は、離すまでそれに渡す
+        if let Some(g) = self.grab.clone()
+            && kind != MouseKind::Press
+        {
+            if kind == MouseKind::Release {
+                self.grab = None;
+            }
+            return self.drag_part(&g, col, row);
+        }
+        self.grab = None;
+        let hit = (kind == MouseKind::Press && button == MouseButton::Left)
+            .then(|| scr.hit_at(col, row).cloned());
+        // 上に重なっているもの: 確認、キーの一覧、メニュー、パレットの順に、それだけが押せる
+        if shell.confirm.is_some()
             || shell.help.is_some()
-            || shell.confirm.is_some()
+            || shell.menu.is_some()
             || shell.palette.is_some()
         {
-            return Vec::new();
+            let Some(hit) = hit else {
+                return Vec::new();
+            };
+            let ev = match hit {
+                Some(Hit::Choice(i)) if shell.confirm.is_some() => {
+                    command("confirm.accept", [("index", int(i))])
+                }
+                _ if shell.confirm.is_some() || shell.help.is_some() => Vec::new(),
+                Some(Hit::Menu(i)) => command("menu.open", [("index", int(i))]),
+                Some(Hit::MenuItem(i)) => command("menu.accept", [("index", int(i))]),
+                Some(Hit::PaletteItem(i)) => command("palette.accept", [("index", int(i))]),
+                Some(Hit::Nothing) => Vec::new(),
+                // 外を押したら閉じる
+                _ if shell.menu.is_some() => command("menu.close", []),
+                _ => command("palette.cancel", []),
+            };
+            self.grab = Some(Grab::Done);
+            return ev;
         }
-        // 状態表示のブランチの名前を押したら、ブランチの一覧を開く (v0.6。05 §2.8.1)
+        // 入力欄を開いている間は、タブを切り替えない
+        match hit.flatten() {
+            Some(Hit::Tab(v)) if shell.input.is_none() => {
+                self.grab = Some(Grab::Done);
+                return command("tab.activate", [("view", int(v.0))]);
+            }
+            Some(Hit::Command(id)) => {
+                self.grab = Some(Grab::Done);
+                return command(id, []);
+            }
+            _ => {}
+        }
         // (選んでいる途中で通ったり離したりしたときは、下の区画の操作に渡す)
         if row == self.layout.status_row && self.dragging.is_none() {
-            if kind == MouseKind::Press && button == MouseButton::Left {
-                let branch = shell.status.iter().find_map(|it| match it {
-                    evo_ui::StatusItem::Branch(b) => Some(
-                        self.tr
-                            .tr(&evo_ui::Message::new("tui-status-branch").arg("name", b.as_str())),
-                    ),
-                    _ => None,
-                });
-                if let Some(text) = branch
-                    && hit_text(scr, row, col, &text)
-                {
-                    return vec![Event::Command(evo_ui::CommandRequest::user(
-                        "git.branches",
-                        evo_ui::Invoker::Palette,
-                    ))];
-                }
-            }
             return Vec::new();
+        }
+        if kind == MouseKind::Press
+            && button == MouseButton::Left
+            && let Some(g) = self.grab_at(col, row)
+        {
+            self.dragging = None;
+            self.grab = Some(g.clone());
+            // バーのつまみの外を押したら、すぐ送る。ほかは引いたときに動かす
+            return match g {
+                Grab::Bar(..) => self.drag_part(&g, col, row),
+                _ => Vec::new(),
+            };
         }
         let kind = match kind {
             MouseKind::Press => PointerKind::Press,
@@ -317,7 +379,7 @@ impl Frontend {
                     .iter()
                     .position(|p| p.contains_text(col, row))
                 else {
-                    // タブの行、境目、下の区画は v0.2 では扱わない
+                    // タブの行の端や、下の区画
                     return Vec::new();
                 };
                 i
@@ -401,6 +463,79 @@ impl Frontend {
             pos,
             overflow,
         })]
+    }
+
+    /// 押した所にある、引いて動かせる部品 (05 §2.13)。
+    fn grab_at(&self, col: u16, row: u16) -> Option<Grab> {
+        if row >= self.layout.editor_rows {
+            return None;
+        }
+        if self.layout.tree.is_some_and(|(tw, _)| col == tw) {
+            return Some(Grab::Tree);
+        }
+        let bar =
+            self.layout.panes.iter().enumerate().find(|(_, p)| {
+                p.scrollbar && col == p.x + p.width && row >= p.y && row < p.y + p.rows
+            });
+        if let Some((i, p)) = bar {
+            let (top, len) = draw::scroll_thumb(p.rows, &self.views.get(i)?.scroll);
+            let at = row - p.y;
+            // つまみの上なら、つかんだ所を保つ。外なら、つまみの真ん中をそこへ
+            let offset = if at >= top && at < top + len {
+                at - top
+            } else {
+                len / 2
+            };
+            return Some(Grab::Bar(i, offset));
+        }
+        // 内側の分割の境目が先に入っている
+        self.layout
+            .boundaries
+            .iter()
+            .find(|b| b.contains(col, row))
+            .cloned()
+            .map(Grab::Split)
+    }
+
+    /// つかんだ部品を、ポインタの位置まで動かす。
+    fn drag_part(&self, g: &Grab, col: u16, row: u16) -> Vec<Event> {
+        match g {
+            Grab::Done => Vec::new(),
+            Grab::Tree => command("tree.set_width", [("width", int(col))]),
+            Grab::Split(b) => command(
+                "view.set_split",
+                [
+                    (
+                        "path",
+                        Value::Array(b.path.iter().map(|i| int(*i)).collect()),
+                    ),
+                    ("index", int(b.index)),
+                    ("permille", int(b.permille(col, row))),
+                ],
+            ),
+            Grab::Bar(i, offset) => {
+                let (Some(p), Some(v)) = (self.layout.panes.get(*i), self.views.get(*i)) else {
+                    return Vec::new();
+                };
+                let top = row.saturating_sub(p.y).min(p.rows).saturating_sub(*offset);
+                if top == draw::scroll_thumb(p.rows, &v.scroll).0 {
+                    return Vec::new(); // つまみは動かない
+                }
+                let Some(line) = draw::scroll_line_at(p.rows, v.scroll.total_lines, top) else {
+                    return Vec::new();
+                };
+                vec![Event::Scroll {
+                    view: p.view,
+                    amount: ScrollAmount::ToLine(u32::try_from(line).unwrap_or(u32::MAX)),
+                }]
+            }
+        }
+    }
+
+    /// 文字の幅の測り方を変える (設定を読み直したとき。06 §6.5)。
+    pub fn set_measure(&mut self, measure: CellMeasure) {
+        self.measure = measure;
+        self.prev = None;
     }
 
     /// 画面を描き、端末に書くバイト列を返す。区画の大きさが変わればホストに知らせる。
@@ -503,11 +638,26 @@ pub struct TuiOptions {
     pub colors: evo_ui::ColorDepth,
 }
 
+/// 動いている間に替えられる見た目 (設定を読み直したとき。v0.6.9。06 §6.5)。
+#[derive(Debug, Clone)]
+pub struct Appearance {
+    /// テーマ
+    pub theme: Arc<theme::Theme>,
+    /// 使える色の数
+    pub colors: evo_ui::ColorDepth,
+    /// 幅の測り方
+    pub measure: CellMeasure,
+}
+
+/// 次に描くときに当てる見た目の置き場所。
+pub type AppearanceSlot = Arc<std::sync::Mutex<Option<Appearance>>>;
+
 /// 端末のフロントエンドの実行。
 pub struct Tui {
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     opts: TuiOptions,
+    next: AppearanceSlot,
 }
 
 impl std::fmt::Debug for Tui {
@@ -520,7 +670,17 @@ impl Tui {
     /// 作る。
     pub fn new(opts: TuiOptions) -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, opts }
+        Self {
+            tx,
+            rx,
+            opts,
+            next: AppearanceSlot::default(),
+        }
+    }
+
+    /// 見た目を替えるための置き場所。入れておくと、次に描くときに当てる。
+    pub fn appearance(&self) -> AppearanceSlot {
+        self.next.clone()
     }
 
     /// ホストがループを起こすための Waker。
@@ -627,27 +787,13 @@ impl Tui {
             if (w, h) != (fe.width, fe.height) {
                 fe.set_size(w, h);
             }
+            let next = self.next.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(a) = next {
+                fe.set_measure(a.measure);
+                fe.set_theme(a.theme, a.colors);
+            }
             let out = fe.render(host);
             term.write_all(out.as_bytes())?;
         }
     }
-}
-
-/// 画面の行 `row` の列 `col` が、文字列 `text` を描いたところに当たるか。
-fn hit_text(scr: &screen::Screen, row: u16, col: u16, text: &str) -> bool {
-    for x0 in 0..=col {
-        let mut s = String::new();
-        let mut x = x0;
-        while s.len() < text.len() {
-            let Some(c) = scr.cell(x, row) else {
-                break;
-            };
-            s.push_str(&c.text);
-            x += 1;
-        }
-        if s == text && col < x {
-            return true;
-        }
-    }
-    false
 }

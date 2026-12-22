@@ -248,24 +248,39 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         })),
         JobKind::Search {
             text,
+            range,
             query,
             cache_bytes,
         } => match query.compile(*cache_bytes) {
-            Ok(s) => JobOutcome::Matches(s.find_all(text, MATCH_CAP)),
+            Ok(s) => JobOutcome::Matches(s.find_all_in(text, range.clone(), MATCH_CAP)),
             Err(_) => JobOutcome::Matches(Matches::default()),
         },
         JobKind::ReplaceAll {
             text,
+            range,
             query,
             replacement,
             eol,
             cache_bytes,
         } => JobOutcome::ReplaceAll(match query.compile(*cache_bytes) {
             Ok(s) => s
-                .replace_all(text, replacement, *eol, MATCH_CAP)
+                .replace_all_in(text, range.clone(), replacement, *eol, MATCH_CAP)
                 .map_err(ReplaceAllError::TooMany),
             Err(e) => Err(ReplaceAllError::Pattern(e.0)),
         }),
+        JobKind::CompletePath {
+            dir,
+            prefix,
+            folders_only,
+        } => {
+            // 読めないフォルダは、候補がないとみなす
+            let list = fs.list_dir(dir).unwrap_or_default();
+            JobOutcome::PathNames(evo_core::matching_names(
+                list.into_iter().map(|e| (e.name, e.is_dir)),
+                prefix,
+                *folders_only,
+            ))
+        }
         JobKind::ListDir {
             path,
             root,

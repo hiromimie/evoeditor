@@ -54,6 +54,19 @@ pub enum ServiceEffect {
     Job(JobRequest),
     /// セッションを書く (正常な終了のとき。04 §8.7)。すぐに書き終える
     SaveSession(Box<crate::session::Session>),
+    /// 最近のファイルを書く (正常な終了のとき。v0.6.9。04 §8.8)。すぐに書き終える。
+    /// 今のファイルを読み直し、`opened` を先頭に、`gone` を除いて合わせる
+    SaveRecentFiles {
+        /// この起動の間に開いたファイル (新しい順)
+        opened: Vec<PathBuf>,
+        /// なくなっていたファイル
+        gone: Vec<PathBuf>,
+        /// 残す数 (0 なら残っていた分も消す)
+        limit: usize,
+    },
+    /// 設定、キー割り当て、テーマを読み直す (v0.6.9。06 §6.5)。
+    /// シェルは読めたら `ServiceEvent::Settings` を返す
+    ReloadConfig,
     /// ジョブを取り消す
     CancelJob(JobId),
     /// その時刻に `ServiceEvent::Timer` で起こす
@@ -442,15 +455,28 @@ pub enum JobKind {
     Search {
         /// 本文の写し
         text: Text,
+        /// 探す範囲 (v0.6.9。04 §7)
+        range: std::ops::Range<usize>,
         /// 条件
         query: SearchQuery,
         /// 正規表現のキャッシュの上限
         cache_bytes: usize,
     },
+    /// パスの補完の候補を調べる (v0.6.9。05 §2.13)
+    CompletePath {
+        /// 調べるフォルダ
+        dir: PathBuf,
+        /// 名前の始まり
+        prefix: String,
+        /// フォルダだけを候補にする
+        folders_only: bool,
+    },
     /// すべて置換の変更セットを作る (04 §7)
     ReplaceAll {
         /// 本文の写し
         text: Text,
+        /// 置き換える範囲 (v0.6.9。04 §7)
+        range: std::ops::Range<usize>,
         /// 条件
         query: SearchQuery,
         /// 置換の文字列
@@ -2179,6 +2205,8 @@ pub enum ServiceEvent {
     },
     /// 起動時に見つかった復旧の候補
     Recovery(Vec<RecoveryItem>),
+    /// 設定を読み直した (v0.6.9。06 §6.5)
+    Settings(Box<crate::reload::Reloaded>),
     /// 利用者に知らせること (設定の警告など)
     Notice(Notice),
     /// 監視しているファイルが変わったかもしれない (シェルの通知。04 §5.6)
@@ -2222,6 +2250,8 @@ pub enum JobOutcome {
     External(ExternalState),
     /// 一致
     Matches(Matches),
+    /// パスの補完の候補 (名前と、フォルダか。名前の順。v0.6.9)
+    PathNames(Vec<(String, bool)>),
     /// 長い行の目印
     Marks(Vec<evo_text::colcache::PrebuiltMarks>),
     /// すべて置換の変更セットと件数。`Err` は上限を超えた (ADR-0048) か、パターンの誤り

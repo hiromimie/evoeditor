@@ -2,14 +2,56 @@
 
 use std::time::Duration;
 
-use evo_text::{Assoc, ChangeSet, Range, Selection};
+use evo_text::{Assoc, ChangeSet, Range, Selection, WordClass};
 use evo_ui::{InputKind, Message, Value};
 
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::history::GroupKind;
-use crate::jobs::{JobKind, ReplaceAllError};
+use crate::jobs::{DocId, JobKind, ReplaceAllError};
 use crate::search::{MATCH_CAP, Matches};
 use crate::ui::{Field, InputPurpose, InputState};
+
+/// 覚えておく語の数 (04 §7)。
+const RECALL_MAX: usize = 50;
+
+/// 置換の対象の範囲 (04 §7)。置換の欄を開いたときの選択から作る。
+#[derive(Debug, Clone)]
+pub(crate) struct Scope {
+    doc: DocId,
+    range: std::ops::Range<usize>,
+    /// 範囲の中だけを対象にしている
+    on: bool,
+}
+
+/// 語を履歴の先頭に入れる。同じ語は1つにまとめる。
+fn remember(list: &mut Vec<String>, s: &str) {
+    if s.is_empty() {
+        return;
+    }
+    list.retain(|x| x != s);
+    list.insert(0, s.to_owned());
+    list.truncate(RECALL_MAX);
+}
+
+/// 位置の右、なければ左の単語。空白と記号は単語としない。
+fn word_near(text: &evo_text::Text, pos: usize) -> Option<Range> {
+    let is_word = |c: Option<char>| {
+        c.is_some_and(|c| {
+            !matches!(
+                evo_text::word_class(c),
+                WordClass::Space | WordClass::Eol | WordClass::Punct
+            )
+        })
+    };
+    let near = is_word(text.char_at(pos)) || is_word(text.char_before(pos));
+    let at = if is_word(text.char_at(pos)) {
+        pos
+    } else {
+        pos.saturating_sub(text.char_before(pos).map_or(0, char::len_utf8))
+    };
+    let r = near.then(|| crate::mouse::run_at(text, at))?;
+    (r.end() - r.start() < 1000).then_some(r)
+}
 
 /// 編集の後に一致を数え直すまでの間。
 const RECOUNT_DELAY: Duration = Duration::from_millis(300);
@@ -32,16 +74,24 @@ impl Core {
         if let Some(r) = args.get("replacement").and_then(Value::as_str) {
             self.search.replacement = r.to_string();
         }
-        // 1行の中の選択があれば、それを検索の文字列にする
         let sel = self.cur_view().selection.primary();
-        if !sel.is_empty() && args.get("query").is_none() {
-            let text = &self.cur_doc().text;
-            if text.line_of(sel.start()) == text.line_of(sel.end())
-                && sel.end() - sel.start() < 1000
-            {
-                self.search.query.pattern = text.slice_to_string(sel.as_std());
-            }
+        let mut origin = sel.start();
+        if args.get("query").is_none()
+            && let Some(r) = self.search_seed()
+        {
+            self.search.query.pattern = self.cur_doc().text.slice_to_string(r.as_std());
+            origin = r.start();
         }
+        // 選択があれば、その中だけを置換できる。2行以上なら初めから入れる (04 §7)
+        self.search.scope =
+            (replace && !sel.is_empty() && self.cur_view().source.is_none()).then(|| {
+                let doc = self.cur_doc();
+                Scope {
+                    doc: doc.id,
+                    range: sel.as_std(),
+                    on: doc.text.line_of(sel.start()) != doc.text.line_of(sel.end()),
+                }
+            });
         let mut fields = vec![Field::new("input-find", self.search.query.pattern.clone())];
         let (kind, purpose) = if replace {
             fields.push(Field::new(
@@ -54,8 +104,140 @@ impl Core {
         };
         self.open_input(InputState::new(kind, purpose, fields));
         let v = self.cur_view_mut();
-        v.search_origin = Some(sel.start());
+        v.search_origin = Some(origin);
         v.search_highlight = true;
+        self.incremental_search(env);
+    }
+
+    /// 検索の欄に初めに入れる所: 1行の中の選択か、カーソルの所の単語 (04 §7)。
+    pub(crate) fn search_seed(&self) -> Option<Range> {
+        let sel = self.cur_view().selection.primary();
+        let text = &self.cur_doc().text;
+        if sel.is_empty() {
+            return word_near(text, sel.head.min(text.len_bytes()));
+        }
+        (text.line_of(sel.start()) == text.line_of(sel.end()) && sel.end() - sel.start() < 1000)
+            .then_some(sel)
+    }
+
+    /// 入力欄の語を履歴に入れる。
+    pub(crate) fn remember_search(&mut self) {
+        remember(&mut self.search.finds, &self.search.query.pattern);
+    }
+
+    pub(crate) fn remember_replacement(&mut self) {
+        remember(&mut self.search.replaces, &self.search.replacement);
+    }
+
+    /// 欄で ↑↓ を押したとき、前に使った語を入れる。履歴のない欄なら false。
+    pub(crate) fn recall_search(&mut self, older: bool, env: &Env<'_>) -> bool {
+        let Some(input) = self.input.as_mut() else {
+            return false;
+        };
+        let list = match (&input.purpose, input.active) {
+            (InputPurpose::Find | InputPurpose::Replace | InputPurpose::ProjectFind, 0) => {
+                &self.search.finds
+            }
+            (InputPurpose::Replace, 1) | (InputPurpose::ProjectReplace, 0) => &self.search.replaces,
+            _ => return false,
+        };
+        let field = &mut input.fields[input.active];
+        let text = if older {
+            let (from, draft) = match input.recall.take() {
+                Some((i, d)) => (i + 1, d),
+                None => (0, field.text.clone()),
+            };
+            // 今の欄と同じ語は飛ばす
+            let next = (from..list.len()).find(|i| list[*i] != field.text);
+            let Some(i) = next else {
+                if from > 0 {
+                    input.recall = Some((from - 1, draft));
+                }
+                return true;
+            };
+            input.recall = Some((i, draft));
+            list[i].clone()
+        } else {
+            match input.recall.take() {
+                None => return true,
+                Some((0, draft)) => draft,
+                Some((i, draft)) => {
+                    let s = list[i - 1].clone();
+                    if i == 1 && s == draft {
+                        draft
+                    } else {
+                        input.recall = Some((i - 1, draft));
+                        s
+                    }
+                }
+            }
+        };
+        field.set(text);
+        let keep = input.recall.take();
+        self.input_changed(env);
+        if let Some(i) = self.input.as_mut() {
+            i.recall = keep;
+        }
+        true
+    }
+
+    /// 置換の対象の範囲 (入れているときだけ)。
+    fn active_scope(&self) -> Option<&Scope> {
+        self.search.scope.as_ref().filter(|s| {
+            s.on && self
+                .input
+                .as_ref()
+                .is_some_and(|i| i.purpose == InputPurpose::Replace)
+        })
+    }
+
+    /// 範囲の中だけを対象にしているか。
+    pub(crate) fn search_scope_on(&self) -> bool {
+        self.active_scope().is_some()
+    }
+
+    /// ビューに示す、置換の対象の範囲。
+    pub(crate) fn search_scope_in(
+        &self,
+        view: &crate::document::View,
+    ) -> Option<std::ops::Range<usize>> {
+        self.active_scope()
+            .filter(|s| s.doc == view.doc && view.source.is_none())
+            .map(|s| s.range.clone())
+    }
+
+    /// 文書の中で探す範囲。
+    fn search_bounds(&self, doc: DocId) -> std::ops::Range<usize> {
+        let len = self.docs[&doc].text.len_bytes();
+        match self.active_scope().filter(|s| s.doc == doc) {
+            Some(s) => s.range.start.min(len)..s.range.end.min(len),
+            None => 0..len,
+        }
+    }
+
+    /// `search.toggle_in_selection`。
+    pub(crate) fn toggle_search_scope(&mut self, env: &Env<'_>) {
+        let open = self
+            .input
+            .as_ref()
+            .is_some_and(|i| i.purpose == InputPurpose::Replace);
+        if !open {
+            // 欄の外から使ったら、選択の中を対象にして欄を開く
+            if self.cur_view().selection.primary().is_empty() {
+                self.info("notice-no-selection-scope");
+                return;
+            }
+            self.open_find(true, &Value::Null, env);
+        }
+        let Some(s) = self.search.scope.as_mut() else {
+            self.info("notice-no-selection-scope");
+            return;
+        };
+        s.on = !open || !s.on;
+        let start = s.range.start;
+        if s.on {
+            self.cur_view_mut().search_origin = Some(start);
+        }
         self.incremental_search(env);
     }
 
@@ -86,11 +268,12 @@ impl Core {
         self.cur_view_mut().search_highlight = true;
         if let Some(origin) = self.cur_view().search_origin {
             let text = self.cur_doc().text.clone();
+            let bounds = self.search_bounds(self.cur_doc().id);
             if let Some((r, _)) = self
                 .search
                 .searcher
                 .as_ref()
-                .and_then(|s| s.find_next(&text, origin.min(text.len_bytes())))
+                .and_then(|s| s.find_next_in(&text, bounds, origin))
             {
                 if r.start != origin {
                     self.nav_search_from(origin);
@@ -116,10 +299,12 @@ impl Core {
             self.cancel_job(j);
         }
         let text = self.docs[&id].text.clone();
+        let range = self.search_bounds(id);
         let job = self.start_job(
             id,
             JobKind::Search {
                 text,
+                range,
                 query: self.search.query.clone(),
                 cache_bytes: self.settings.cache_regex_bytes as usize,
             },
@@ -148,6 +333,11 @@ impl Core {
     /// 編集の後、持っている一致を写し、少し後で数え直す。
     pub(crate) fn map_matches(&mut self, cs: &ChangeSet, env: &Env<'_>) {
         let id = self.main_id();
+        if let Some(s) = self.search.scope.as_mut().filter(|s| s.doc == id) {
+            // 端に入れた文字も範囲に入れる
+            let start = cs.map_pos(s.range.start, Assoc::Before);
+            s.range = start..cs.map_pos(s.range.end, Assoc::After).max(start);
+        }
         if !self.highlighting(id) || self.search.searcher.is_none() {
             return;
         }
@@ -173,18 +363,20 @@ impl Core {
                 Err(_) => return,
             }
         }
+        self.remember_search();
         let v = self.cur_view_mut();
         v.search_highlight = true;
         v.search_origin = None;
         let text = self.cur_doc().text.clone();
+        let bounds = self.search_bounds(self.cur_doc().id);
         let sel = self.cur_view().selection.primary();
         let Some(s) = self.search.searcher.as_ref() else {
             return;
         };
         let found = if forward {
-            s.find_next(&text, sel.end())
+            s.find_next_in(&text, bounds, sel.end())
         } else {
-            s.find_prev(&text, sel.start())
+            s.find_prev_in(&text, bounds, sel.start())
         };
         match found {
             Some((r, wrapped)) => {
@@ -219,10 +411,16 @@ impl Core {
         let Some(s) = self.search.searcher.clone() else {
             return;
         };
+        self.remember_replacement();
         let text = self.main().text.clone();
         let sel = self.cur_view().selection.primary();
-        let is_match =
-            !sel.is_empty() && s.find_from(&text, sel.start()) == Some(sel.start()..sel.end());
+        let bounds = self.search_bounds(self.main_id());
+        let is_match = !sel.is_empty()
+            && bounds.start <= sel.start()
+            && s.find_all_in(&text, sel.start()..bounds.end, 1)
+                .ranges
+                .first()
+                == Some(&sel.as_std());
         if is_match {
             let rep = s.expand(
                 &text,
@@ -253,12 +451,16 @@ impl Core {
         if self.search.query.pattern.is_empty() {
             return;
         }
+        self.remember_search();
+        self.remember_replacement();
         let doc = self.main();
         let (id, text, eol) = (doc.id, doc.text.clone(), doc.eol);
+        let range = self.search_bounds(id);
         self.start_job(
             id,
             JobKind::ReplaceAll {
                 text,
+                range,
                 query: self.search.query.clone(),
                 replacement: self.search.replacement.clone(),
                 eol,

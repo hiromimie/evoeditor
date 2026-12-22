@@ -320,6 +320,20 @@ fn update_cli(lang: Lang, dirs: Option<&Dirs>) -> ExitCode {
     }
 }
 
+/// 読んだテーマを組み立てる。16色しか使えない端末では、地の色の違いが黒にまとまるので、
+/// 24ビット色の組み込みの代わりに terminal を下に置く (ADR-0059、ADR-0088)。
+fn build_theme(
+    chain: &evo_app::config::ThemeChain,
+    colors: evo_app::ui::ColorDepth,
+) -> (evo_tui::theme::Theme, Vec<Message>) {
+    let base = if colors == evo_app::ui::ColorDepth::Ansi16 {
+        evo_tui::theme::TERMINAL_THEME
+    } else {
+        chain.base.as_str()
+    };
+    evo_tui::theme::Theme::build(base, &chain.chain)
+}
+
 fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
     // 前の更新の残り (`.old`、`.new`) を消す (06 §6.9)
@@ -382,18 +396,10 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let expire = settings.swap_expire_days;
     let restore = settings.session_restore && args.files.is_empty();
     // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
+    let colors = color_depth();
     let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
     warnings.extend(w);
-    let colors = color_depth();
-    // 16色しか使えない端末では、地の色の違いが黒にまとまるので terminal を下に置く (ADR-0059)
-    let base = if colors == evo_app::ui::ColorDepth::Ansi16
-        && chain.base == evo_tui::theme::DEFAULT_THEME
-    {
-        evo_tui::theme::TERMINAL_THEME
-    } else {
-        chain.base.as_str()
-    };
-    let (theme, w) = evo_tui::theme::Theme::build(base, &chain.chain);
+    let (theme, w) = build_theme(&chain, colors);
     warnings.extend(w);
     // Capabilities は #[non_exhaustive] なので、外のクレートからは作った後に変える
     #[allow(clippy::field_reassign_with_default)]
@@ -478,6 +484,27 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         colors,
     });
     app.set_waker(tui.waker());
+    // 設定を読み直したら、テーマと文字の幅を替える (06 §6.5)
+    let slot = tui.appearance();
+    let (fs2, config) = (fs.clone(), dirs.config.clone());
+    app.set_settings_hook(Box::new(move |s| {
+        s.ui_language = match ui_lang(&s.ui_language) {
+            Lang::Ja => UiLanguage::Ja,
+            _ => UiLanguage::En,
+        };
+        let measure = CellMeasure {
+            ambiguous_wide: s.ambiguous_width == evo_app::AmbiguousWidth::Wide,
+        };
+        let (chain, mut w) = evo_app::config::theme_chain(fs2.as_ref(), &config, &s.theme);
+        let (theme, w2) = build_theme(&chain, colors);
+        w.extend(w2);
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(evo_tui::Appearance {
+            theme: Arc::new(theme),
+            colors,
+            measure,
+        });
+        w
+    }));
     let mut clipboard = OsClipboard::new();
     let result = tui.run(&mut app, term.as_mut(), &mut clipboard, App::next_deadline);
     swap.wait_idle(evo_app::CLOSE_WAIT);

@@ -35,7 +35,7 @@ pub use view::{
 /// 0.3: 状態表示の言語、ファイルツリー (v0.3。ADR-0054)。
 /// 0.6: ツリーのキーの案内、行の印、ツリーのマウス (v0.6.5。ADR-0084)。
 /// 0.7: 入力欄の選択、隠れた知らせの文、ポインタが区画の外に出た行数 (v0.6.8。ADR-0087)。
-pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 7 };
+pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 8 };
 
 /// 契約の版番号。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

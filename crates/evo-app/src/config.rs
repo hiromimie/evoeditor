@@ -21,8 +21,8 @@ pub const KEYMAP_FILE: &str = "keymap.toml";
 
 /// 初回に書く雛形。値はすべてコメントにして、既定のままにする。
 /// 最初の起動で書く `keymap.toml` の雛形 (説明だけで、割り当ては書かない。ADR-0078)。
-pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (再起動で反映)。既定の割り当てに重ねる。
-# Key bindings for evoeditor (applied on restart). These are layered over the defaults.
+pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (evoeditor の中で保存すると反映)。既定の割り当てに重ねる。
+# Key bindings for evoeditor (applied when saved in evoeditor). These are layered over the defaults.
 #
 # 今効いているキーの一覧は、Ctrl+K K (ヘルプの「キーの割り当てを書き出す」) か、
 # 端末から evoeditor --keys で出せる。そこから行を写して直す。
@@ -56,8 +56,8 @@ pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (再�
 # os = "linux"
 "#;
 
-pub const CONFIG_TEMPLATE: &str = r#"# evoeditor の設定 (再起動で反映)。行の先頭の # を外すと有効になる。
-# evoeditor settings (applied on restart). Remove the leading # to enable a line.
+pub const CONFIG_TEMPLATE: &str = r#"# evoeditor の設定 (evoeditor の中で保存すると反映)。行の先頭の # を外すと有効になる。
+# evoeditor settings (applied when saved in evoeditor). Remove the leading # to enable a line.
 version = 1
 
 [editor]
@@ -67,6 +67,8 @@ version = 1
 # auto_indent = true        # 改行で字下げを引き継ぐ / keep the indentation on a new line
 # detect_indent = true      # ファイルの中身から字下げを決める / detect the indentation from the file
 # editorconfig = true       # .editorconfig の字下げを読む / read the indentation from .editorconfig
+# trim_trailing_whitespace = false  # 保存で行末の空白を消す / remove trailing spaces on save
+# insert_final_newline = false      # 保存で最後に改行を足す / end the file with a newline on save
 
 [display]
 # ambiguous_width = "narrow"  # "narrow" | "wide"
@@ -76,7 +78,9 @@ version = 1
 # kinsoku = true
 # show_whitespace = false
 # show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
-# theme = "default"         # evoeditor-config の themes にあるテーマの名前 / theme name in the themes folder
+# current_line = true       # カーソルのある行を薄く示す / tint the line with the cursor
+# match_brackets = true     # 対応する括弧を示す / show the matching bracket
+# theme = "default"         # "default"、"light"、"terminal" か、themes フォルダのテーマの名前 / or a theme name in the themes folder
 
 [syntax]
 # enabled = true            # 構文の色付け / syntax highlighting
@@ -93,6 +97,7 @@ version = 1
 
 [session]
 # restore = true            # ファイルを渡さずに起動したとき、前回のタブを戻す / restore the last tabs when started without files
+# recent_files = 50         # 残しておく最近のファイルの数 (0 で残さない) / recent files to remember (0: none)
 
 [undo]
 # max_entries = 10000
@@ -126,7 +131,8 @@ version = 1
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
 
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
-# editor.auto_indent、editor.detect_indent、display.wrap、display.kinsoku、display.show_whitespace だけ。
+# editor.auto_indent、editor.detect_indent、editor.trim_trailing_whitespace、editor.insert_final_newline、
+# display.wrap、display.kinsoku、display.show_whitespace だけ。
 # Per-language settings (only the keys above).
 # [language.rust]
 # editor.insert_spaces = true
@@ -296,6 +302,36 @@ const KEYS: &[KeyDef] = &[
         Place::Workspace,
         false,
         flag!(editorconfig),
+    ),
+    def(
+        "editor.trim_trailing_whitespace",
+        Place::Workspace,
+        true,
+        flag!(trim_trailing_whitespace),
+    ),
+    def(
+        "editor.insert_final_newline",
+        Place::Workspace,
+        true,
+        flag!(insert_final_newline),
+    ),
+    def(
+        "display.current_line",
+        Place::Workspace,
+        false,
+        flag!(current_line),
+    ),
+    def(
+        "display.match_brackets",
+        Place::Workspace,
+        false,
+        flag!(match_brackets),
+    ),
+    def(
+        "session.recent_files",
+        Place::User,
+        false,
+        number!(session_recent_files, usize, 0..=500),
     ),
     def(
         "display.ambiguous_width",
@@ -592,6 +628,9 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                     cur.insert_spaces = l.insert_spaces.or(cur.insert_spaces);
                     cur.auto_indent = l.auto_indent.or(cur.auto_indent);
                     cur.detect_indent = l.detect_indent.or(cur.detect_indent);
+                    cur.trim_trailing_whitespace =
+                        l.trim_trailing_whitespace.or(cur.trim_trailing_whitespace);
+                    cur.insert_final_newline = l.insert_final_newline.or(cur.insert_final_newline);
                     cur.wrap = l.wrap.or(cur.wrap);
                     cur.kinsoku = l.kinsoku.or(cur.kinsoku);
                     cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
@@ -734,6 +773,12 @@ fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSett
                 "editor.insert_spaces" => l.insert_spaces = Some(tmp.insert_spaces),
                 "editor.auto_indent" => l.auto_indent = Some(tmp.auto_indent),
                 "editor.detect_indent" => l.detect_indent = Some(tmp.detect_indent),
+                "editor.trim_trailing_whitespace" => {
+                    l.trim_trailing_whitespace = Some(tmp.trim_trailing_whitespace);
+                }
+                "editor.insert_final_newline" => {
+                    l.insert_final_newline = Some(tmp.insert_final_newline);
+                }
                 "display.wrap" => l.wrap = Some(tmp.wrap),
                 "display.kinsoku" => l.kinsoku = Some(tmp.kinsoku),
                 _ => l.show_whitespace = Some(tmp.show_whitespace),
@@ -828,7 +873,7 @@ pub fn keymap_listing(fs: &dyn FileSystem, dir: &Path) -> String {
 }
 
 /// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
-fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+pub(crate) fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
     let mut h = fs.open_read(path).ok()?;
     let mut bytes = Vec::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -851,7 +896,7 @@ fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
 pub const THEMES_DIR: &str = "themes";
 
 /// 組み込みのテーマの名前 (05 §5.3、ADR-0059)。最初が既定。
-const BUILTIN_THEMES: [&str; 2] = ["default", "terminal"];
+const BUILTIN_THEMES: [&str; 3] = ["default", "light", "terminal"];
 
 /// テーマの読み込みの結果 (05 §5.3)。
 #[derive(Debug, Default)]
@@ -1140,6 +1185,46 @@ pub fn write_bookmarks(
     .map_err(|e| e.message)
 }
 
+/// 動作中の読み直し (v0.6.9。06 §6.5)。どれかのファイルの書き方に誤りがあれば、何も読まずに
+/// `Err` (知らせる文) を返す。`root` は開いているフォルダと、信頼しているか。
+pub fn reload(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    root: Option<(&Path, bool)>,
+) -> Result<(Settings, Vec<UserBinding>, Vec<Message>), Vec<Message>> {
+    let mut paths = vec![dir.join(CONFIG_FILE), dir.join(KEYMAP_FILE)];
+    paths.extend(root.map(|(r, _)| workspace_config_path(r)));
+    let bad: Vec<Message> = paths
+        .iter()
+        .filter_map(|p| {
+            let e = read_text(fs, p)?.parse::<Table>().err()?;
+            Some(
+                Message::new("config-parse-error")
+                    .arg("file", p.display().to_string())
+                    .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
+            )
+        })
+        .collect();
+    if !bad.is_empty() {
+        return Err(bad);
+    }
+    let (mut settings, mut warnings) = match read_text(fs, &paths[0]) {
+        Some(src) => parse_config(&src),
+        None => Default::default(),
+    };
+    let (binds, w) = match read_text(fs, &paths[1]) {
+        Some(src) => parse_keymap(&src),
+        None => Default::default(),
+    };
+    warnings.extend(w);
+    if let Some((root, trusted)) = root {
+        let (s, w) = apply_workspace(fs, root, settings, trusted);
+        settings = s;
+        warnings.extend(w);
+    }
+    Ok((settings, binds, warnings))
+}
+
 /// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
 pub fn load_from(
     fs: &dyn FileSystem,
@@ -1223,8 +1308,8 @@ mod tests {
                 assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
             }
         }
-        // 言語ごとの表に書けるキーは8つ (06 §6.5)
-        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 8);
+        // 言語ごとの表に書けるキーは10個 (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 10);
         // 同じキーを2度書かない
         for (i, d) in KEYS.iter().enumerate() {
             assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);

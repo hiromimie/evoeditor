@@ -43,7 +43,7 @@ pub(crate) struct MouseState {
 }
 
 /// 位置にある、同じ種類の文字の並び。改行の前なら、前の文字の並び。
-fn run_at(text: &Text, pos: usize) -> Range {
+pub(crate) fn run_at(text: &Text, pos: usize) -> Range {
     let class_of = |c: Option<char>| c.map(word_class).filter(|c| *c != WordClass::Eol);
     let Some(class) = class_of(text.char_at(pos)).or_else(|| class_of(text.char_before(pos)))
     else {

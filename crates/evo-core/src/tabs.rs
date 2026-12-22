@@ -1,6 +1,6 @@
 //! タブと分割の操作 (05 §2.5.3、§2.5.4。ADR-0053)。
 
-use evo_ui::{PaneId, SplitDir, ViewId};
+use evo_ui::{PaneId, SplitDir, Value, ViewId};
 
 use crate::core::{Core, Env};
 use crate::jobs::DocId;
@@ -183,6 +183,90 @@ impl Core {
             }
         }
         self.ensure_visible(env);
+    }
+
+    /// ほかのタブを閉じる (`tab.close_others`)。`keep` のある区画の、ほかのタブを順に閉じ、
+    /// 尋ねるものがあればそこで止まる (v0.6.9。04 §8.8)。
+    pub(crate) fn close_other_tabs(&mut self, keep: Option<ViewId>, env: &Env<'_>) {
+        self.target = None;
+        let keep = keep.unwrap_or_else(|| self.active_view());
+        loop {
+            let other = self
+                .panes
+                .values()
+                .find(|p| p.tabs.contains(&keep))
+                .and_then(|p| p.tabs.iter().copied().find(|v| *v != keep));
+            let Some(vid) = other else {
+                break;
+            };
+            let doc = self.views[&vid].doc;
+            if self.needs_ask_before_close(vid) {
+                self.show_view(vid);
+                self.with_doc(doc, |c| c.ask_save_before(Pending::CloseOthers(keep), env));
+                return;
+            }
+            self.discarded.remove(&doc);
+            self.close_view(vid);
+        }
+        self.show_view(keep);
+        self.ensure_visible(env);
+    }
+
+    /// タブを前に出す (`tab.activate`。マウスで押したとき)。
+    pub(crate) fn activate_tab(&mut self, args: &Value, env: &Env<'_>) {
+        let Some(vid) = args
+            .get("view")
+            .and_then(Value::as_i64)
+            .and_then(|v| u64::try_from(v).ok())
+            .map(ViewId)
+        else {
+            return;
+        };
+        self.target = None;
+        self.tree_unfocus();
+        self.show_view(vid);
+        self.ensure_visible(env);
+    }
+
+    // ---- 分割の大きさ (05 §2.13) ----
+
+    /// 前に出ている区画を、1回分 (5%) 大きくか小さくする。
+    pub(crate) fn resize_pane(&mut self, dir: SplitDir, grow: bool, env: &Env<'_>) {
+        let delta = if grow { 50 } else { -50 };
+        if crate::workspace::resize(&mut self.layout, self.focus, dir, delta) {
+            self.ensure_visible(env);
+        } else {
+            self.info("notice-no-split-in-direction");
+        }
+        self.redraw = true;
+    }
+
+    /// すべての区画を等分にする。
+    pub(crate) fn equalize_panes(&mut self, env: &Env<'_>) {
+        crate::workspace::equalize(&mut self.layout);
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
+    /// 境目を動かす (`view.set_split`。マウスのドラッグ)。
+    pub(crate) fn set_split(&mut self, args: &Value) {
+        let num = |v: Option<&Value>| {
+            v.and_then(Value::as_i64)
+                .and_then(|i| usize::try_from(i).ok())
+        };
+        let path: Option<Vec<usize>> = match args.get("path") {
+            Some(Value::Array(a)) => a.iter().map(|v| num(Some(v))).collect(),
+            _ => None,
+        };
+        let (Some(path), Some(index), Some(at)) =
+            (path, num(args.get("index")), num(args.get("permille")))
+        else {
+            return;
+        };
+        let at = at.min(crate::workspace::WHOLE as usize) as u32;
+        if crate::workspace::set_boundary(&mut self.layout, &path, index, at) {
+            self.redraw = true;
+        }
     }
 
     /// ビューを区画からつかむ (マウスで別の区画を押したとき)。

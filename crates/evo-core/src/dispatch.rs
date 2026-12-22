@@ -24,6 +24,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("cursor.back", |c, _, e| c.cursor_back(e)),
     ("cursor.forward", |c, _, e| c.cursor_forward(e)),
     ("cursor.goto_line", |c, r, e| c.cmd_goto_line(&r.args, e)),
+    ("cursor.matching_bracket", |c, _, e| {
+        c.goto_matching_bracket(e)
+    }),
     ("diff.apply_hunk", |c, _, e| c.diff_take_hunk(false, e)),
     ("diff.next_hunk", |c, _, e| c.diff_step_hunk(true, e)),
     ("diff.previous_hunk", |c, _, e| c.diff_step_hunk(false, e)),
@@ -104,6 +107,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.toggle_comment", |c, _, e| c.toggle_comment(e)),
     ("edit.undo", |c, _, e| c.undo(e)),
     ("file.cancel_load", |c, _, _| c.cmd_cancel_load()),
+    ("file.choose_encoding", |c, _, _| c.pick_encoding()),
     ("file.convert_folder", |c, r, _| {
         c.cmd_convert_folder(&r.args)
     }),
@@ -113,11 +117,13 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("file.new", |c, _, e| c.cmd_new(e)),
     ("file.open", |c, r, e| c.cmd_open(&r.args, e)),
     ("file.open_folder", |c, r, _| c.cmd_open_folder(&r.args)),
+    ("file.recent", |c, _, _| c.pick_recent()),
     ("file.reload", |c, _, _| c.cmd_reload()),
     ("file.reopen_with_encoding", |c, r, e| {
         c.cmd_reopen_with_encoding(&r.args, e)
     }),
     ("file.save", |c, _, e| c.cmd_save(None, e)),
+    ("file.save_all", |c, _, e| c.save_all(e)),
     ("file.save_as", |c, r, e| c.cmd_save_as(&r.args, None, e)),
     ("file.set_eol", |c, r, e| c.cmd_set_eol(&r.args, e)),
     ("file.set_save_encoding", |c, r, e| {
@@ -135,7 +141,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("help.about", |c, _, _| c.show_about()),
     ("help.keys", |c, _, e| c.cmd_help_keys(e)),
     ("help.show", |c, _, _| c.toggle_help()),
-    ("menu.open", |c, _, _| c.open_menu()),
+    ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
     ("search.in_project", |c, r, _| {
@@ -156,6 +162,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.replace_one", |c, _, e| c.replace_one(e)),
     ("search.toggle_case", |c, _, e| {
         c.toggle_search(|q| q.case_sensitive ^= true, e)
+    }),
+    ("search.toggle_in_selection", |c, _, e| {
+        c.toggle_search_scope(e)
     }),
     ("search.toggle_include_ignored", |c, _, _| {
         c.toggle_include_ignored()
@@ -178,18 +187,38 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("settings.open_keymap", |c, _, e| c.cmd_open_keymap(e)),
+    ("settings.reload", |c, _, _| {
+        c.emit(crate::jobs::ServiceEffect::ReloadConfig)
+    }),
+    ("tab.activate", |c, r, e| c.activate_tab(&r.args, e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
+    ("tab.close_others", |c, _, e| c.close_other_tabs(None, e)),
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),
+    ("tab.reopen_closed", |c, _, e| c.reopen_closed(e)),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
     ("view.char_info", |c, _, e| c.char_info(e)),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
     ("view.count_characters", |c, _, _| c.count_characters()),
+    ("view.equalize_panes", |c, _, e| c.equalize_panes(e)),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
     ("view.focus_previous", |c, _, _| c.focus_step(false)),
     ("view.notices", |c, _, _| c.pick_notices()),
+    ("view.pane_narrower", |c, _, e| {
+        c.resize_pane(evo_ui::SplitDir::Horizontal, false, e)
+    }),
+    ("view.pane_shorter", |c, _, e| {
+        c.resize_pane(evo_ui::SplitDir::Vertical, false, e)
+    }),
+    ("view.pane_taller", |c, _, e| {
+        c.resize_pane(evo_ui::SplitDir::Vertical, true, e)
+    }),
+    ("view.pane_wider", |c, _, e| {
+        c.resize_pane(evo_ui::SplitDir::Horizontal, true, e)
+    }),
     ("view.set_language", |c, r, _| c.cmd_set_language(&r.args)),
+    ("view.set_split", |c, r, _| c.set_split(&r.args)),
     ("view.split_down", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Vertical, e)
     }),
@@ -210,8 +239,8 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("git.", |c, r, e| c.git_command(&r.id, &r.args, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
     ("lsp.", |c, r, e| c.lsp_command(&r.id, e)),
-    ("menu.", |c, r, e| c.menu_command(&r.id, e)),
-    ("palette.", |c, r, e| c.palette_command(&r.id, e)),
+    ("menu.", |c, r, e| c.menu_command(&r.id, &r.args, e)),
+    ("palette.", |c, r, e| c.palette_command(&r.id, &r.args, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
     ("tree.", |c, r, e| c.tree_command(&r.id, &r.args, e)),
 ];
@@ -243,6 +272,8 @@ fn insert_text(c: &mut Core, r: &CommandRequest, env: &Env<'_>) {
 fn select_all(c: &mut Core, _: &CommandRequest, _: &Env<'_>) {
     if c.context() == Context::Input {
         c.input_select_all();
+    } else if c.context() == Context::Palette {
+        c.palette_select_all();
     } else {
         let len = c.cur_doc().text.len_bytes();
         c.cur_view_mut().selection = Selection::single(Range::new(0, len));
@@ -276,10 +307,13 @@ impl Core {
         if self.tree.is_some() {
             c = c.and(Conditions::HAS_TREE);
         }
+        if self.work_root().is_some() {
+            c = c.and(Conditions::HAS_ROOT);
+        }
         if self.panes.len() > 1 || self.tree_shown() {
             c = c.and(Conditions::CAN_FOCUS_STEP);
         }
-        if self.git.repo.is_some() {
+        if self.git.repo.is_some() || self.git_seek_dir().is_some() {
             c = c.and(Conditions::HAS_REPO);
         }
         if self

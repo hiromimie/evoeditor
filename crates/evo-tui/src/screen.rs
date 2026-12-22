@@ -221,6 +221,27 @@ pub struct Screen {
     theme: Arc<Theme>,
     /// テーマの地の色 (前景, 背景)
     base: (Color, Color),
+    /// 押せる所 (描いたときに足す。後のものが上)
+    hits: Vec<(u16, u16, u16, Hit)>,
+}
+
+/// 押せる所を押したときにすること (05 §2.13)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hit {
+    /// タブを前に出す
+    Tab(evo_ui::ViewId),
+    /// メニューの見出し
+    Menu(usize),
+    /// メニューの項目
+    MenuItem(usize),
+    /// パレットの候補
+    PaletteItem(usize),
+    /// 確認の選択肢
+    Choice(usize),
+    /// コマンド
+    Command(&'static str),
+    /// 何もしない (メニューやパレットの枠の中)
+    Nothing,
 }
 
 /// 端末に出してよい文字か。制御文字は出さない (NFR-306、多層の防御)。
@@ -243,7 +264,22 @@ impl Screen {
             depth: ColorDepth::Ansi16,
             theme: Arc::new(Theme::terminal()),
             base: (Color::Default, Color::Default),
+            hits: Vec::new(),
         }
+    }
+
+    /// 行 `y` の `x0`〜`x1` を、押せる所にする。
+    pub(crate) fn add_hit(&mut self, y: u16, x0: u16, x1: u16, hit: Hit) {
+        self.hits.push((y, x0, x1, hit));
+    }
+
+    /// 画面の位置の、押せる所。
+    pub fn hit_at(&self, col: u16, row: u16) -> Option<&Hit> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|(y, x0, x1, _)| *y == row && *x0 <= col && col < *x1)
+            .map(|(_, _, _, h)| h)
     }
 
     /// セル。

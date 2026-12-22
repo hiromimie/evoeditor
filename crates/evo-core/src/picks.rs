@@ -2,7 +2,7 @@
 
 use evo_ui::{Message, PaletteItem, Severity, Value};
 
-use crate::core::Core;
+use crate::core::{Core, Env};
 use crate::fold::{fold, fuzzy_match};
 use crate::language::LANGUAGES;
 use crate::palette::PaletteState;
@@ -14,11 +14,13 @@ pub(crate) enum Pick {
     Language,
     /// 起動してからの知らせ
     Notices,
+    /// 最近のファイル (v0.6.9。04 §8.8)
+    Recent,
 }
 
 impl Core {
     /// 選ぶ枠を開く。`selected` は最初に選んでおく候補の番号。
-    fn open_pick(&mut self, pick: Pick, selected: usize) {
+    pub(crate) fn open_pick(&mut self, pick: Pick, selected: usize) {
         self.close_palette();
         self.menu = None;
         self.help = None;
@@ -114,6 +116,7 @@ impl Core {
                     })
                     .collect()
             }
+            Pick::Recent => self.recent_items(query),
             Pick::Notices => self
                 .notices
                 .iter()
@@ -135,11 +138,11 @@ impl Core {
     }
 
     /// 選んだ候補を使う。
-    pub(crate) fn pick_accept(&mut self, p: PaletteState) {
+    pub(crate) fn pick_accept(&mut self, p: PaletteState, env: &Env<'_>) {
         self.redraw = true;
         match p.pick {
             Some(Pick::Language) => {
-                let ranked = self.language_ranked(&p.query);
+                let ranked = self.language_ranked(&p.query.text);
                 let Some((i, _)) = ranked.get(p.selected.min(ranked.len().saturating_sub(1)))
                 else {
                     return;
@@ -147,6 +150,7 @@ impl Core {
                 let id = self.language_choices()[*i].0;
                 self.cmd_set_language(&Value::object([("language", Value::from(id))]));
             }
+            Some(Pick::Recent) => self.recent_accept(&p.query.text, p.selected, env),
             Some(Pick::Notices) => {
                 let last = self.notices.len().saturating_sub(1);
                 let n = self.notices.iter().rev().nth(p.selected.min(last));

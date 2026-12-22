@@ -92,6 +92,8 @@ pub(crate) enum JobPurpose {
     Save { then: Option<AfterSave> },
     /// 外部の変更の確かめ
     CheckExternal(DocId),
+    /// パスの補完 (v0.6.9。05 §2.13)
+    CompletePath,
     /// 一致を数える
     Count,
     /// すべて置換
@@ -143,6 +145,10 @@ pub(crate) enum AfterSave {
     CloseView(ViewId),
     /// 区画を閉じる
     ClosePane(PaneId),
+    /// このタブのほかを閉じる (v0.6.9)
+    CloseOthers(ViewId),
+    /// すべて保存の1つ (v0.6.9)
+    All,
     /// 待っている Git の操作を動かす (v0.6。ADR-0075)
     GitPending,
 }
@@ -184,12 +190,19 @@ pub(crate) struct SearchState {
     pub replacement: String,
     /// 組み立てた検索
     pub searcher: Option<crate::search::Searcher>,
+    /// 置換の対象の範囲 (置換の欄を開いている間だけ。v0.6.9。04 §7)
+    pub scope: Option<crate::find::Scope>,
+    /// 前に探した語と、前に置き換えた語 (新しい順。v0.6.9)
+    pub finds: Vec<String>,
+    pub replaces: Vec<String>,
 }
 
 /// コアの本体。
 #[derive(Debug)]
 pub struct Core {
     pub(crate) settings: Settings,
+    /// 最後に読んだ設定 (`settings` は画面で切り替えた分を含む。v0.6.9。06 §6.5)
+    pub(crate) loaded: Settings,
     pub(crate) caps: Capabilities,
     pub(crate) registry: Registry,
     pub(crate) keymap: Keymap,
@@ -221,6 +234,10 @@ pub struct Core {
     pub(crate) filer: crate::tree::Filer,
     /// ファイル名で開くで、この起動の間に開いたファイル (新しい順。05 §3.2.3)
     pub(crate) finder_recent: Vec<std::path::PathBuf>,
+    /// 最近のファイルと、閉じたタブ (v0.6.9。04 §8.8)
+    pub(crate) recent: crate::recent::RecentState,
+    /// すべて保存の途中 (v0.6.9。04 §8.8)
+    pub(crate) save_all: Option<crate::recent::SaveAll>,
     /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
     pub(crate) clipboard_diff: bool,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
@@ -301,6 +318,8 @@ impl Core {
             tree_width: None,
             filer: crate::tree::Filer::default(),
             finder_recent: Vec::new(),
+            recent: Default::default(),
+            save_all: None,
             clipboard_diff: false,
             config_dir: None,
             labels: Default::default(),
@@ -332,6 +351,7 @@ impl Core {
             deferred_open: Vec::new(),
             nav: Default::default(),
             mouse: None,
+            loaded: settings.clone(),
             settings,
         };
         let doc = core.new_document();
@@ -1232,8 +1252,19 @@ impl Core {
             return;
         };
         if self.wrap_options(v).is_some() {
-            if let ScrollAmount::Lines(n) = amount {
-                self.scroll_rows(view, i64::from(n), env);
+            match amount {
+                ScrollAmount::Lines(n) => self.scroll_rows(view, i64::from(n), env),
+                ScrollAmount::ToLine(n) => {
+                    let last = self
+                        .docs
+                        .get(&v.doc)
+                        .map_or(0, |d| d.text.len_lines().saturating_sub(1));
+                    if let Some(v) = self.views.get_mut(&view) {
+                        v.scroll_line = (n as usize).min(last);
+                        v.scroll_off = 0;
+                    }
+                }
+                _ => {}
             }
             self.redraw = true;
             return;
@@ -1246,6 +1277,9 @@ impl Core {
             ScrollAmount::Lines(n) => {
                 let max = lines.saturating_sub(1) as i64;
                 v.scroll_line = (v.scroll_line as i64 + n as i64).clamp(0, max) as usize;
+            }
+            ScrollAmount::ToLine(n) => {
+                v.scroll_line = (n as usize).min(lines.saturating_sub(1));
             }
             ScrollAmount::Columns(n) => {
                 v.scroll_col = (v.scroll_col as i64 + n as i64).max(0) as u32;
@@ -1663,6 +1697,10 @@ impl Core {
                     self.convert_scanned(id, outcome);
                     return;
                 }
+                if let JobPurpose::CompletePath = purpose {
+                    self.completion_done(id, outcome, env);
+                    return;
+                }
                 if let JobPurpose::Finder = purpose {
                     self.finder_outcome(id, outcome);
                     return;
@@ -1741,6 +1779,7 @@ impl Core {
             }
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
+            ServiceEvent::Settings(r) => self.apply_reloaded(*r),
             ServiceEvent::RestoreSession(s, missing) => self.restore_session(*s, missing, env),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
             ServiceEvent::Syntax(r) => self.syntax_done(r),
@@ -1782,6 +1821,7 @@ impl Core {
             let s = self.session_snapshot();
             self.emit(ServiceEffect::SaveSession(Box::new(s)));
         }
+        self.save_recent_files();
         self.quit_requested = true;
         self.emit_ui(Effect::Quit);
     }
