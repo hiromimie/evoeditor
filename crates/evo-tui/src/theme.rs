@@ -10,14 +10,28 @@ use evo_ui::{Message, Value};
 
 use crate::screen::{Color, Style};
 
-/// 組み込みのテーマの名前 (落ち着いた暗い配色。05 §5.4、ADR-0059)。
-pub const DEFAULT_THEME: &str = "default";
+mod palette;
 
-/// 組み込みの明るい配色のテーマの名前 (05 §5.4.1、ADR-0088)。
-pub const LIGHT_THEME: &str = "light";
+use palette::Palette;
+
+/// 既定のテーマの名前 (落ち着いた暗い配色。05 §5.4、ADR-0059)。
+pub const DEFAULT_THEME: &str = "default";
 
 /// 組み込みの、端末の16色だけで作るテーマの名前 (05 §5.1、ADR-0059)。
 pub const TERMINAL_THEME: &str = "terminal";
+
+/// 24ビット色で作る組み込みのテーマ (05 §5.4、ADR-0089)。
+const PALETTES: &[(&str, Palette)] = &[
+    (DEFAULT_THEME, Palette::DEFAULT),
+    ("midnight", Palette::MIDNIGHT),
+    ("forest", Palette::FOREST),
+    ("graphite", Palette::GRAPHITE),
+    ("light", Palette::LIGHT),
+    ("paper", Palette::PAPER),
+    ("mist", Palette::MIST),
+    ("contrast-dark", Palette::CONTRAST_DARK),
+    ("contrast-light", Palette::CONTRAST_LIGHT),
+];
 
 /// テーマの形式の版。
 pub const THEME_VERSION: i64 = 1;
@@ -68,17 +82,12 @@ pub struct Theme {
 impl Theme {
     /// 組み込みの `default` (24ビット色の落ち着いた暗い配色。05 §5.4、ADR-0059)。
     pub fn builtin() -> Self {
-        Self::from_table(DEFAULT_STYLES)
+        Self::from_palette(&Palette::DEFAULT)
     }
 
-    /// 組み込みの `light` (明るい配色。05 §5.4.1、ADR-0088)。
-    pub fn light() -> Self {
-        Self::from_table(LIGHT_STYLES)
-    }
-
-    fn from_table(table: &[(&str, Option<u32>, Option<u32>, u8)]) -> Self {
+    fn from_palette(p: &Palette) -> Self {
         let mut t = Self::default();
-        for (name, fg, bg, flags) in table {
+        for (name, fg, bg, flags) in p.styles() {
             let st = ThemeStyle {
                 fg: fg.map(hex),
                 bg: bg.map(hex),
@@ -86,19 +95,25 @@ impl Theme {
                 italic: (flags & ITALIC != 0).then_some(true),
                 underline: (flags & UNDERLINE != 0).then_some(true),
             };
-            t.styles.insert((*name).to_owned(), st);
+            t.styles.insert(name.to_owned(), st);
         }
         t
     }
 
     /// 組み込みのテーマを名前で返す。組み込みでなければ `None`。
     pub fn builtin_named(name: &str) -> Option<Self> {
-        match name {
-            DEFAULT_THEME => Some(Self::builtin()),
-            LIGHT_THEME => Some(Self::light()),
-            TERMINAL_THEME => Some(Self::terminal()),
-            _ => None,
+        if name == TERMINAL_THEME {
+            return Some(Self::terminal());
         }
+        PALETTES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, p)| Self::from_palette(p))
+    }
+
+    /// 組み込みのテーマの名前。
+    pub fn builtin_names() -> impl Iterator<Item = &'static str> {
+        PALETTES.iter().map(|(n, _)| *n).chain([TERMINAL_THEME])
     }
 
     /// 組み込みの `terminal` (端末の16色だけ。地の色を塗らない。05 §5.1)。
@@ -258,223 +273,6 @@ const BOLD: u8 = 1;
 const ITALIC: u8 = 2;
 const UNDERLINE: u8 = 4;
 
-/// 組み込みの `default` の色 (05 §5.4)。(名前, 前景, 背景, 書体)。
-/// 色の対比 (NFR-403) は下の試験で確かめる。
-const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
-    // 画面の部品
-    ("ui.text", Some(0xcdc8d6), Some(0x221f2b), 0),
-    ("ui.gutter", Some(0x756f84), None, 0),
-    ("ui.gutter.blame", Some(0x958fa3), None, 0),
-    ("ui.gutter.current", Some(0xb7a6d6), None, 0),
-    ("ui.nontext", Some(0x403a4d), None, 0),
-    ("ui.separator", Some(0x3d3749), None, 0),
-    ("ui.tabbar", Some(0x958fa3), Some(0x2a2633), 0),
-    ("ui.tab.active", Some(0xe2dee9), Some(0x221f2b), 0),
-    ("ui.statusbar", Some(0xd8d2e2), Some(0x3a3150), 0),
-    ("ui.menubar", Some(0xcdc8d6), Some(0x2d2838), 0),
-    ("ui.menubar.open", Some(0xf0edf5), Some(0x4a3d66), BOLD),
-    ("ui.menu", Some(0xcdc8d6), Some(0x2d2838), 0),
-    ("ui.menu.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
-    ("ui.palette", Some(0xcdc8d6), Some(0x2d2838), 0),
-    ("ui.palette.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
-    ("ui.popup", Some(0xcdc8d6), Some(0x2d2838), 0),
-    ("ui.popup.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
-    ("ui.popup.detail", Some(0x9a93a8), Some(0x2d2838), 0),
-    ("ui.popup.code", Some(0xb7a6d6), Some(0x2d2838), 0),
-    ("ui.tree", Some(0xbdb7c9), Some(0x1d1a25), 0),
-    ("ui.tree.title", Some(0xb7a6d6), None, BOLD),
-    (
-        "ui.tree.title.focused",
-        Some(0xf0edf5),
-        Some(0x6a579e),
-        BOLD,
-    ),
-    ("ui.tree.focused", None, Some(0x2a2440), 0),
-    ("ui.tree.selected", Some(0xf0edf5), Some(0x54467a), 0),
-    (
-        "ui.tree.selected.inactive",
-        Some(0xcdc8d6),
-        Some(0x2d2838),
-        0,
-    ),
-    ("ui.tree.dim", Some(0x756f84), None, 0),
-    ("ui.hint", Some(0x958fa3), None, 0),
-    ("ui.key", Some(0xa99bd0), None, 0),
-    ("ui.field", None, Some(0x2a2633), 0),
-    ("ui.choice.selected", Some(0xf0edf5), Some(0x4a3d66), 0),
-    ("ui.scrollbar", None, Some(0x2a2633), 0),
-    ("ui.scrollbar.thumb", None, Some(0x4a3d66), 0),
-    ("ui.notice.error", Some(0xde8686), None, BOLD),
-    ("ui.notice.warning", Some(0xd6b56e), None, BOLD),
-    // 装飾
-    ("selection", None, Some(0x3a3350), 0),
-    ("ui.cursor.secondary", Some(0x221f2b), Some(0xa99bd0), 0),
-    // v0.6.9 (05 §2.13)
-    ("current_line", None, Some(0x282433), 0),
-    ("bracket.match", Some(0xf2eefa), Some(0x574a72), BOLD),
-    ("search.scope", None, Some(0x1c2737), 0),
-    ("search.match", Some(0xe6dcc0), Some(0x574a33), 0),
-    ("search.current", Some(0x221f2b), Some(0xc9a46a), BOLD),
-    ("whitespace", Some(0x4d4759), None, 0),
-    ("control", Some(0x8fbcc0), None, 0),
-    ("control.bidi", Some(0xffffff), Some(0xa04848), BOLD),
-    (
-        "diagnostic.unencodable",
-        Some(0xf2d6d6),
-        Some(0x6a2f3a),
-        UNDERLINE,
-    ),
-    ("diff.added", Some(0xa3bf8a), None, 0),
-    ("diff.removed", Some(0xde8686), None, 0),
-    ("diff.changed", Some(0xd6b56e), None, 0),
-    ("diff.inline.added", Some(0xdbe8cf), Some(0x36472f), BOLD),
-    ("diff.inline.removed", Some(0xf2d6d6), Some(0x55323a), BOLD),
-    ("diff.inline.changed", Some(0xece3c8), Some(0x4d4532), BOLD),
-    // 言語サーバーの診断 (v0.5。05 §2.9)
-    ("diagnostic.error", Some(0xde8686), None, UNDERLINE),
-    ("diagnostic.warning", Some(0xd6b56e), None, UNDERLINE),
-    ("diagnostic.info", None, None, UNDERLINE),
-    ("diagnostic.gutter.error", Some(0xde8686), None, BOLD),
-    ("diagnostic.gutter.warning", Some(0xd6b56e), None, BOLD),
-    ("diagnostic.gutter.info", Some(0x9a93a8), None, 0),
-    ("diff.gutter.added", Some(0xa3bf8a), None, 0),
-    ("diff.gutter.removed", Some(0xde8686), None, 0),
-    ("diff.gutter.modified", Some(0xd6b56e), None, 0),
-    ("tree.git.modified", Some(0xd6b56e), None, 0),
-    ("tree.git.added", Some(0xa3bf8a), None, 0),
-    ("tree.git.untracked", Some(0xa3bf8a), None, 0),
-    ("tree.git.conflicted", Some(0xde8686), None, 0),
-    ("tree.git.contains", Some(0xc9a46a), None, 0),
-    ("tree.git.submodule", Some(0x8fb3c9), None, 0),
-    ("suggestion", Some(0x756f84), None, 0),
-    // 競合の塊 (v0.6。ADR-0076)。行の地の色で側を分ける
-    ("conflict.marker", Some(0xd8cdf0), Some(0x4a3d66), BOLD),
-    ("conflict.ours", None, Some(0x283528), 0),
-    ("conflict.base", None, Some(0x36322a), 0),
-    ("conflict.theirs", None, Some(0x26304a), 0),
-    // 構文
-    ("syntax.keyword", Some(0xc39ad6), None, 0),
-    ("syntax.string", Some(0xa3bf8a), None, 0),
-    ("syntax.string.escape", Some(0xc9a46a), None, 0),
-    ("syntax.character", Some(0xa3bf8a), None, 0),
-    ("syntax.number", Some(0xd6a07a), None, 0),
-    ("syntax.constant", Some(0xd6a07a), None, 0),
-    ("syntax.comment", Some(0x908aa0), None, ITALIC),
-    ("syntax.function", Some(0x8fa3d9), None, 0),
-    ("syntax.type", Some(0xd0b880), None, 0),
-    ("syntax.property", Some(0xb8b0dc), None, 0),
-    ("syntax.attribute", Some(0xd29bc0), None, 0),
-    ("syntax.label", Some(0xd29bc0), None, 0),
-    ("syntax.tag", Some(0xd6919a), None, 0),
-    ("syntax.markup.heading", Some(0xa99bd0), None, BOLD),
-    ("syntax.markup.link", Some(0x8fbcc0), None, UNDERLINE),
-];
-
-/// 組み込みの `light` の色 (05 §5.4.1、ADR-0088)。名前と書体は `DEFAULT_STYLES` と同じ。
-const LIGHT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
-    ("ui.text", Some(0x2f2a3a), Some(0xfaf8fc), 0),
-    ("ui.gutter", Some(0x8a8398), None, 0),
-    ("ui.gutter.blame", Some(0x6b647a), None, 0),
-    ("ui.gutter.current", Some(0x5b4491), None, 0),
-    ("ui.nontext", Some(0xcfc8dc), None, 0),
-    ("ui.separator", Some(0xd5cee2), None, 0),
-    ("ui.tabbar", Some(0x5f586d), Some(0xebe6f3), 0),
-    ("ui.tab.active", Some(0x2f2a3a), Some(0xfaf8fc), 0),
-    ("ui.statusbar", Some(0x2f2a3a), Some(0xd9cff0), 0),
-    ("ui.menubar", Some(0x2f2a3a), Some(0xebe6f3), 0),
-    ("ui.menubar.open", Some(0x241d33), Some(0xcdbff0), BOLD),
-    ("ui.menu", Some(0x2f2a3a), Some(0xf1edf7), 0),
-    ("ui.menu.selected", Some(0x241d33), Some(0xcdbff0), 0),
-    ("ui.palette", Some(0x2f2a3a), Some(0xf1edf7), 0),
-    ("ui.palette.selected", Some(0x241d33), Some(0xcdbff0), 0),
-    ("ui.popup", Some(0x2f2a3a), Some(0xf1edf7), 0),
-    ("ui.popup.selected", Some(0x241d33), Some(0xcdbff0), 0),
-    ("ui.popup.detail", Some(0x5f586d), Some(0xf1edf7), 0),
-    ("ui.popup.code", Some(0x5b4491), Some(0xf1edf7), 0),
-    ("ui.tree", Some(0x3b3547), Some(0xf3eff8), 0),
-    ("ui.tree.title", Some(0x5b4491), None, BOLD),
-    (
-        "ui.tree.title.focused",
-        Some(0xffffff),
-        Some(0x6a579e),
-        BOLD,
-    ),
-    ("ui.tree.focused", None, Some(0xe9e2f5), 0),
-    ("ui.tree.selected", Some(0x241d33), Some(0xcdbff0), 0),
-    (
-        "ui.tree.selected.inactive",
-        Some(0x2f2a3a),
-        Some(0xe2dbee),
-        0,
-    ),
-    ("ui.tree.dim", Some(0x7b748a), None, 0),
-    ("ui.hint", Some(0x5f586d), None, 0),
-    ("ui.key", Some(0x5b4491), None, 0),
-    ("ui.field", None, Some(0xebe6f3), 0),
-    ("ui.choice.selected", Some(0x241d33), Some(0xcdbff0), 0),
-    ("ui.scrollbar", None, Some(0xebe6f3), 0),
-    ("ui.scrollbar.thumb", None, Some(0xbfb2dc), 0),
-    ("ui.notice.error", Some(0xa3262e), None, BOLD),
-    ("ui.notice.warning", Some(0x7a5200), None, BOLD),
-    ("selection", None, Some(0xd8ccf2), 0),
-    ("ui.cursor.secondary", Some(0xfaf8fc), Some(0x6a579e), 0),
-    ("current_line", None, Some(0xf1edf7), 0),
-    ("bracket.match", Some(0x241d33), Some(0xcdbff0), BOLD),
-    ("search.scope", None, Some(0xe6eef8), 0),
-    ("search.match", Some(0x3a2f10), Some(0xf3dfa0), 0),
-    ("search.current", Some(0x241a05), Some(0xeba94a), BOLD),
-    ("whitespace", Some(0xc3bbd3), None, 0),
-    ("control", Some(0x1f6a70), None, 0),
-    ("control.bidi", Some(0xffffff), Some(0xa04848), BOLD),
-    (
-        "diagnostic.unencodable",
-        Some(0x6a1420),
-        Some(0xf6d0d4),
-        UNDERLINE,
-    ),
-    ("diff.added", Some(0x3d6b1f), None, 0),
-    ("diff.removed", Some(0xa3262e), None, 0),
-    ("diff.changed", Some(0x7a5200), None, 0),
-    ("diff.inline.added", Some(0x1f3a0c), Some(0xc9e6b4), BOLD),
-    ("diff.inline.removed", Some(0x5a1018), Some(0xf4c6ca), BOLD),
-    ("diff.inline.changed", Some(0x4a3500), Some(0xf3e0a6), BOLD),
-    ("diagnostic.error", Some(0xa3262e), None, UNDERLINE),
-    ("diagnostic.warning", Some(0x7a5200), None, UNDERLINE),
-    ("diagnostic.info", None, None, UNDERLINE),
-    ("diagnostic.gutter.error", Some(0xa3262e), None, BOLD),
-    ("diagnostic.gutter.warning", Some(0x7a5200), None, BOLD),
-    ("diagnostic.gutter.info", Some(0x5f586d), None, 0),
-    ("diff.gutter.added", Some(0x3d6b1f), None, 0),
-    ("diff.gutter.removed", Some(0xa3262e), None, 0),
-    ("diff.gutter.modified", Some(0x7a5200), None, 0),
-    ("tree.git.modified", Some(0x7a5200), None, 0),
-    ("tree.git.added", Some(0x3d6b1f), None, 0),
-    ("tree.git.untracked", Some(0x3d6b1f), None, 0),
-    ("tree.git.conflicted", Some(0xa3262e), None, 0),
-    ("tree.git.contains", Some(0x85500c), None, 0),
-    ("tree.git.submodule", Some(0x245f80), None, 0),
-    ("suggestion", Some(0x8a8398), None, 0),
-    ("conflict.marker", Some(0x241d33), Some(0xcdbff0), BOLD),
-    ("conflict.ours", None, Some(0xe2f1da), 0),
-    ("conflict.base", None, Some(0xf5eed8), 0),
-    ("conflict.theirs", None, Some(0xdde7f8), 0),
-    ("syntax.keyword", Some(0x7d2f9e), None, 0),
-    ("syntax.string", Some(0x3d6b1f), None, 0),
-    ("syntax.string.escape", Some(0x85500c), None, 0),
-    ("syntax.character", Some(0x3d6b1f), None, 0),
-    ("syntax.number", Some(0x994a12), None, 0),
-    ("syntax.constant", Some(0x994a12), None, 0),
-    ("syntax.comment", Some(0x6b647a), None, ITALIC),
-    ("syntax.function", Some(0x2f51a8), None, 0),
-    ("syntax.type", Some(0x755700), None, 0),
-    ("syntax.property", Some(0x54489c), None, 0),
-    ("syntax.attribute", Some(0x97307a), None, 0),
-    ("syntax.label", Some(0x97307a), None, 0),
-    ("syntax.tag", Some(0xa0304a), None, 0),
-    ("syntax.markup.heading", Some(0x5b4491), None, BOLD),
-    ("syntax.markup.link", Some(0x1f6a70), None, UNDERLINE),
-];
-
 fn hex(n: u32) -> Color {
     Color::Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
 }
@@ -603,11 +401,12 @@ mod tests {
     fn builtin_names_and_base() {
         assert_eq!(
             Theme::builtin().base(),
-            (hex(0xcdc8d6), hex(0x221f2b)),
+            (hex(Palette::DEFAULT.text), hex(Palette::DEFAULT.ground)),
             "default は地の色を持つ"
         );
         assert_eq!(Theme::terminal().base(), (Color::Default, Color::Default));
         assert!(Theme::builtin_named("nope").is_none());
+        assert!(Theme::builtin_names().all(|n| Theme::builtin_named(n).is_some()));
         // 知らない名前を一番下に置こうとしたら default
         let (t, _) = Theme::build("nope", &[]);
         assert_eq!(t, Theme::builtin());
@@ -652,68 +451,234 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// 組み込みのテーマの色の対比 (NFR-403、05 §5.4、§5.4.1)。本文と構文は 4.5 以上、補助は 3 以上。
+    /// 組み込みのテーマの色の対比 (NFR-403、05 §5.4)。本文と構文は 4.5 以上、補助は 3 以上。
+    /// 高コントラストのテーマは 7 以上と 4.5 以上。
     #[test]
     fn builtins_have_enough_contrast() {
-        // 名前の一覧は同じ
-        assert!(
-            Theme::builtin()
-                .styles
-                .keys()
-                .eq(Theme::light().styles.keys())
-        );
-        for t in [Theme::builtin(), Theme::light()] {
-            enough_contrast(&t);
+        for (name, p) in PALETTES {
+            let high = name.starts_with("contrast-");
+            enough_contrast(
+                name,
+                &Theme::from_palette(p),
+                if high { 7.0 } else { 4.5 },
+                if high { 4.5 } else { 3.0 },
+            );
         }
     }
 
-    fn enough_contrast(t: &Theme) {
+    fn enough_contrast(theme: &str, t: &Theme, body: f64, aid: f64) {
         let (text, ground) = t.base();
+        let bg = |name: &str| t.styles[name].bg.unwrap();
+        let check = |name: &str, fg: Color, on: &str, ground: Color, min: f64| {
+            let c = contrast(fg, ground);
+            assert!(c >= min, "{theme}: {on} の上の {name}: 対比 {c:.2} < {min}");
+        };
         for (name, st) in &t.styles {
             let Some(fg) = st.fg else { continue };
-            let bg = st.bg.unwrap_or(match name.as_str() {
-                n if n.starts_with("ui.tree.") => t.styles["ui.tree"].bg.unwrap(),
-                _ => ground,
-            });
             let min = match name.as_str() {
                 // 目立たせないもの
                 "ui.nontext" | "ui.separator" | "whitespace" => continue,
-                "ui.gutter" | "ui.gutter.blame" | "ui.tree.dim" | "suggestion" => 3.0,
-                _ => 4.5,
+                "ui.gutter" | "suggestion" | "ui.disabled" => aid,
+                _ => body,
             };
-            let c = contrast(fg, bg);
-            assert!(c >= min, "{name}: 対比 {c:.2} < {min}");
-        }
-        // フォーカスのあるツリーの地の上 (名前、Git の印、薄い行)
-        let on = t.styles["ui.tree.focused"].bg.unwrap();
-        for (name, st) in &t.styles {
-            let min = match name.as_str() {
-                "ui.tree.dim" => 3.0,
-                "ui.tree" | "ui.hint" | "tree.marked" => 4.5,
-                n if n.starts_with("tree.git.") => 4.5,
-                _ => continue,
+            // 地を持つものはその上、持たないものは出る面の上
+            let grounds: Vec<(&str, Color)> = match (st.bg, name.as_str()) {
+                (Some(b), _) => vec![("自分の地", b)],
+                (None, n) if n.starts_with("ui.tree.") || n.starts_with("tree.") => vec![
+                    ("ui.tree", bg("ui.tree")),
+                    ("ui.tree.focused", bg("ui.tree.focused")),
+                ],
+                (None, n) if n.starts_with("ui.notice.") => vec![("ui.panel", bg("ui.panel"))],
+                (None, "ui.disabled") => vec![("ui.panel", bg("ui.panel"))],
+                (None, "ui.hint" | "ui.key") => vec![
+                    ("ui.text", ground),
+                    ("ui.panel", bg("ui.panel")),
+                    ("ui.tree.focused", bg("ui.tree.focused")),
+                ],
+                _ => vec![("ui.text", ground), ("current_line", bg("current_line"))],
             };
-            let Some(fg) = st.fg else { continue };
-            let c = contrast(fg, on);
-            assert!(
-                c >= min,
-                "{name}: フォーカスのあるツリーで対比 {c:.2} < {min}"
-            );
-        }
-        // 選択の上の本文
-        let sel = t.styles["selection"].bg.unwrap();
-        assert!(contrast(text, sel) >= 4.5);
-        // 地の色だけを変える装飾の上の、本文と構文 (v0.6.9)
-        for ground in ["current_line", "search.scope"] {
-            let bg = t.styles[ground].bg.unwrap();
-            for (name, st) in &t.styles {
-                let Some(fg) = st.fg.filter(|_| name.starts_with("syntax.")) else {
-                    continue;
-                };
-                let c = contrast(fg, bg);
-                assert!(c >= 4.5, "{ground} の上の {name}: 対比 {c:.2}");
+            for (on, g) in grounds {
+                check(name, fg, on, g, min);
             }
-            assert!(contrast(text, bg) >= 4.5);
+        }
+        // 地の色だけを変える装飾の上の、本文と構文
+        for on in [
+            "selection",
+            "search.scope",
+            "conflict.ours",
+            "conflict.base",
+            "conflict.theirs",
+            "ui.field",
+            "ui.field.active",
+        ] {
+            check("ui.text", text, on, bg(on), body);
+            for (name, st) in &t.styles {
+                if !name.starts_with("syntax.") || on.starts_with("ui.") {
+                    continue;
+                }
+                let min = if name == "syntax.comment" { 3.0 } else { 4.5 };
+                check(name, st.fg.unwrap(), on, bg(on), min);
+            }
+        }
+    }
+
+    /// フォーカスの塗りは、周りの面との対比が 3 以上で、どの部品でも同じ色 (05 §5.5、ADR-0089)。
+    #[test]
+    fn focus_is_visible() {
+        for (name, p) in PALETTES {
+            let t = Theme::from_palette(p);
+            for around in ["ui.text", "ui.tree", "ui.tree.focused", "ui.panel"] {
+                let c = contrast(hex(p.focus), t.styles[around].bg.unwrap());
+                assert!(c >= 3.0, "{name}: {around} とフォーカスの対比 {c:.2}");
+            }
+            for part in [
+                "ui.tab.focused",
+                "ui.tree.selected",
+                "ui.menu.selected",
+                "ui.palette.selected",
+                "ui.popup.selected",
+                "ui.choice.selected",
+                "ui.field.label",
+                "list.current",
+            ] {
+                assert_eq!(t.styles[part].bg, Some(hex(p.focus)), "{name}: {part}");
+            }
+        }
+    }
+
+    /// 256色に置き換えても、文字とフォーカスが見え、地の色が別の色みに化けない。
+    #[test]
+    fn readable_in_256_colors() {
+        let to256 = |c: u32| {
+            let [r, g, b] = [16, 8, 0].map(|s| (c >> s & 0xff) as u8);
+            let (r, g, b) = crate::screen::ansi256(crate::screen::nearest256(r, g, b));
+            u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
+        };
+        for (name, p) in PALETTES {
+            for on in [p.ground, p.panel, p.bar, p.raised] {
+                let (text, on2) = (hex(to256(p.text)), to256(on));
+                let c = contrast(text, hex(on2));
+                assert!(c >= 7.0, "{name}: {on:06x} の上の本文 {c:.2}");
+                let c = contrast(hex(to256(p.accent)), hex(on2));
+                assert!(c >= 4.0, "{name}: {on:06x} の上のアクセント {c:.2}");
+                assert!(chroma(on2) < 0.03, "{name}: {on:06x} が {on2:06x} になる");
+            }
+            let c = contrast(hex(to256(p.focus)), hex(to256(p.ground)));
+            assert!(c >= 3.0, "{name}: フォーカスと地 {c:.2}");
+            let c = contrast(hex(to256(p.on_focus)), hex(to256(p.focus)));
+            // 太字で出す。256色では近い色が粗いので、24ビット色の 4.5 より緩める
+            assert!(c >= 3.5, "{name}: フォーカスの上の文字 {c:.2}");
+        }
+    }
+
+    /// 24ビットの色を OKLab に (明るさ、a、b)。
+    fn oklab(c: [f64; 3]) -> [f64; 3] {
+        let [r, g, b] = c;
+        let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+        let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+        let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+        [
+            0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s,
+            1.977_998_495_1 * l - 2.428_592_205_0 * m + 0.450_593_709_9 * s,
+            0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766_0 * s,
+        ]
+    }
+
+    fn linear(c: u32) -> [f64; 3] {
+        [16, 8, 0].map(|s| {
+            let v = f64::from(c >> s & 0xff) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    }
+
+    fn chroma(c: u32) -> f64 {
+        let [_, a, b] = oklab(linear(c));
+        a.hypot(b)
+    }
+
+    /// 目の疲れとにじみ (ハレーション) を防ぐ決まり (05 §5.4): 広い面の彩度を抑え、鮮やかな地の上に
+    /// 鮮やかな文字を置かず、ふつうのテーマでは白と黒の両端を使わない。
+    #[test]
+    fn colors_are_calm() {
+        for (name, p) in PALETTES {
+            for (part, c) in [
+                ("ground", p.ground),
+                ("panel", p.panel),
+                ("bar", p.bar),
+                ("raised", p.raised),
+            ] {
+                assert!(chroma(c) <= 0.045, "{name}: {part} の彩度 {:.3}", chroma(c));
+            }
+            for (part, f, b, _) in p.styles() {
+                if let Some(f) = f {
+                    assert!(chroma(f) <= 0.17, "{name}: {part} の彩度 {:.3}", chroma(f));
+                    if let Some(b) = b {
+                        assert!(
+                            chroma(b) <= 0.06 || chroma(f) <= 0.04,
+                            "{name}: {part} は地と文字がどちらも鮮やか"
+                        );
+                    }
+                }
+            }
+            if !name.starts_with("contrast-") {
+                let c = contrast(hex(p.text), hex(p.ground));
+                assert!((7.0..=14.0).contains(&c), "{name}: 本文の対比 {c:.2}");
+                assert!(!matches!(p.ground, 0x000000 | 0xffffff), "{name}");
+            }
+        }
+    }
+
+    /// 構文の色は5つまで、画面全体でも決まった役目の色だけを使う (05 §5.4)。
+    #[test]
+    fn colors_are_few() {
+        for (name, p) in PALETTES {
+            let mut hues: Vec<u32> = p
+                .styles()
+                .iter()
+                .filter(|r| r.0.starts_with("syntax.") && !r.0.starts_with("syntax.markup"))
+                .filter_map(|r| r.1)
+                .filter(|c| *c != p.text && *c != p.comment)
+                .collect();
+            hues.sort_unstable();
+            hues.dedup();
+            assert!(hues.len() <= 5, "{name}: 構文の色が {} 色", hues.len());
+        }
+    }
+
+    /// 色の見え方が違う人にも、追加・削除・変更の色が区別できる (1型と2型の見え方をまねて比べる)。
+    #[test]
+    fn meaning_survives_color_blindness() {
+        const PROTAN: [[f64; 3]; 3] = [
+            [0.152_286, 1.052_583, -0.204_868],
+            [0.114_503, 0.786_281, 0.099_216],
+            [-0.003_882, -0.048_116, 1.051_998],
+        ];
+        const DEUTAN: [[f64; 3]; 3] = [
+            [0.367_322, 0.860_646, -0.227_968],
+            [0.280_085, 0.672_501, 0.047_413],
+            [-0.011_820, 0.042_940, 0.968_881],
+        ];
+        let seen = |c: u32, m: &[[f64; 3]; 3]| {
+            let v = linear(c);
+            oklab(m.map(|r| (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]).clamp(0.0, 1.0)))
+        };
+        for (name, p) in PALETTES {
+            for m in [&PROTAN, &DEUTAN] {
+                for (what, a, b, min) in [
+                    ("追加と削除", p.green, p.red, 0.045),
+                    ("変更と削除", p.yellow, p.red, 0.045),
+                    ("追加と変更", p.green, p.yellow, 0.045),
+                    ("追加と削除の地", p.green_tint, p.red_tint, 0.03),
+                ] {
+                    let (x, y) = (seen(a, m), seen(b, m));
+                    let d = (0..3).map(|i| (x[i] - y[i]).powi(2)).sum::<f64>().sqrt();
+                    assert!(d >= min, "{name}: {what}の差 {d:.3} < {min}");
+                }
+            }
         }
     }
 

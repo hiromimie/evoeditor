@@ -458,6 +458,10 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
             themed(theme, d, &mut s);
         }
     }
+    // 一覧で選んでいる行は、行の中の色より勝つ (v0.6.10。05 §5.5)
+    if let Some(d) = line.iter().find(|d| is_list_row(d)) {
+        s = list_row(theme, d);
+    }
     for d in decos {
         match d {
             Decoration::Selection => s.reverse = true,
@@ -507,7 +511,48 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
             themed(theme, d, &mut s);
         }
     }
+    // 今の一致は選択でもあるので、反転が残ると地と文字が入れ替わり、ほかの一致より目立たなくなる
+    if decos.iter().any(|d| matches!(d, Decoration::SearchCurrent)) {
+        s.reverse = false;
+    }
     s
+}
+
+/// 一覧で選んでいる行の装飾か (05 §5.5)。
+fn is_list_row(d: &Decoration) -> bool {
+    matches!(d, Decoration::Named(n) if n == "list.current" || n == "list.current.inactive")
+}
+
+/// 一覧で選んでいる行の見た目。テーマになければ、フォーカスがあれば反転、なければ下線。
+fn list_row(theme: &Theme, d: &Decoration) -> Style {
+    let mut s = if matches!(d, Decoration::Named(n) if n == "list.current") {
+        Style::reversed()
+    } else {
+        Style {
+            underline: true,
+            ..Style::default()
+        }
+    };
+    themed(theme, d, &mut s);
+    s
+}
+
+/// 地の上に重ねる見た目。前景のないテーマでは `fallback` の色にする。
+fn over(scr: &Screen, base: Style, name: &str, fallback: Color) -> Style {
+    ui(
+        scr,
+        name,
+        Style {
+            fg: fallback,
+            ..base
+        },
+    )
+}
+
+/// 今使えない項目の見た目。端末の薄い字は端末ごとに読みにくさが違うので、テーマの色があればそれを使う。
+fn disabled(scr: &Screen, base: Style) -> Style {
+    let dim = scr.theme().lookup("ui.disabled").is_none();
+    ui(scr, "ui.disabled", Style { dim, ..base })
 }
 
 /// 画面の部品の見た目 (05 §5.4)。テーマに `name` があれば `fallback` に重ねる。
@@ -570,10 +615,12 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
         .line_decorations
         .iter()
         .any(|d| matches!(d, Decoration::Named(n) if n == "current_line"));
-    let nstyle = if current {
-        ui(scr, "ui.gutter.current", gstyle)
-    } else {
-        gstyle
+    let row = line.line_decorations.iter().find(|d| is_list_row(d));
+    let row = row.map(|d| list_row(scr.theme(), d));
+    let nstyle = match row {
+        Some(st) => st,
+        None if current => ui(scr, "ui.gutter.current", gstyle),
+        None => gstyle,
     };
     let num = line
         .gutter
@@ -597,7 +644,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
             }
             (m, st)
         }
-        None => (" ", gstyle),
+        None => (" ", row.unwrap_or(gstyle)),
     };
     let gend = lay.x + lay.gutter;
     let x = scr.put_str(lay.x, y, &num, nstyle, gend);
@@ -633,7 +680,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
         scr.put_str(dx, y, m, st, gend);
     }
     let x = scr.put_str(x, y, mark, mstyle, gend);
-    scr.fill(y, x, gend, Style::default());
+    scr.fill(y, x, gend, row.unwrap_or_default());
     let max = gend + lay.text_width;
     let mut x = gend;
     for seg in &line.segments {
@@ -925,10 +972,19 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
         if x >= end {
             break;
         }
-        let st = if i == pane.active {
+        // キーが届く区画のタブだけを、フォーカスの塗りにする (05 §5.5)
+        let st = if i == pane.active && focused {
+            ui(
+                scr,
+                "ui.tab.focused",
+                Style {
+                    bold: true,
+                    ..active
+                },
+            )
+        } else if i == pane.active {
             Style {
-                bold: focused,
-                underline: !focused,
+                underline: true,
                 ..active
             }
         } else {
@@ -942,8 +998,14 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
 
 /// ファイルツリーを左の `width` 列に描く (05 §2.7)。1行目は根の名前。
 /// フォーカスがあるときは、見出しを帯にし、地の色と選んでいる行の色も変える (05 §2.7.1)。
-fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows: u16) {
-    let ground = if t.focused {
+fn draw_tree(
+    scr: &mut Screen,
+    tr: &Translator,
+    t: &TreeModel,
+    (width, rows): (u16, u16),
+    focused: bool,
+) {
+    let ground = if focused {
         "ui.tree.focused"
     } else {
         "ui.tree"
@@ -952,7 +1014,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
     for y in 0..=rows {
         scr.fill(y, 0, width, base);
     }
-    let head = if t.focused {
+    let head = if focused {
         let st = ui(
             scr,
             "ui.tree.title.focused",
@@ -1061,7 +1123,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
             ),
             _ => (indent, true),
         };
-        let mut st = if r.selected && t.focused {
+        let mut st = if r.selected && focused {
             ui(scr, "ui.tree.selected", Style::reversed())
         } else if r.selected {
             ui(
@@ -1095,7 +1157,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
             _ => ("*", Color::Yellow, "tree.git.contains"),
         });
         if let Some((_, fg, name)) = git
-            && !(r.selected && t.focused)
+            && !(r.selected && focused)
         {
             st.fg = fg;
             if let Some(ts) = scr.theme().lookup(name) {
@@ -1104,7 +1166,7 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
         }
         // 印を付けた行: 行の頭に `*` と色 (v0.6.5。スタイル `tree.marked`)
         let text = if r.marked {
-            if !(r.selected && t.focused) {
+            if !(r.selected && focused) {
                 st.fg = Color::Yellow;
                 if let Some(ts) = scr.theme().lookup("tree.marked") {
                     ts.apply(&mut st);
@@ -1342,25 +1404,21 @@ fn draw_notice(
     shell: &ShellModel,
     n: &Notice,
 ) -> u16 {
-    let st = Style {
-        fg: match n.severity {
-            Severity::Error => Color::Red,
-            Severity::Warning => Color::Yellow,
-            _ => Color::Default,
-        },
-        bold: n.severity != Severity::Info,
-        ..Style::default()
+    let panel = ui(scr, "ui.panel", Style::default());
+    let bold = Style {
+        bold: true,
+        ..panel
     };
     let st = match n.severity {
-        Severity::Error => ui(scr, "ui.notice.error", st),
-        Severity::Warning => ui(scr, "ui.notice.warning", st),
-        _ => st,
+        Severity::Error => over(scr, bold, "ui.notice.error", Color::Red),
+        Severity::Warning => over(scr, bold, "ui.notice.warning", Color::Yellow),
+        _ => panel,
     };
     let w = scr.width;
     let lines = notice_lines(shell, n, tr, &scr.measure(), w);
     let mut used = 0;
     for line in lines.iter().take(max_rows as usize) {
-        scr.fill(y + used, 0, w, Style::default());
+        scr.fill(y + used, 0, w, panel);
         scr.put_str(1, y + used, line, st, w);
         used += 1;
     }
@@ -1388,7 +1446,7 @@ fn put_field(
     // 選んでいる部分は地の色を変える (左を切ったときは、見えている分だけ)
     let r = selection.clone().unwrap_or(start..start);
     let (a, b) = (r.start.max(start), r.end.max(start));
-    let chosen = ui(scr, "ui.selection", Style::reversed());
+    let chosen = ui(scr, "selection", Style::reversed());
     let px = scr.put_str(x, y, &text[start..a], st, right);
     let px = scr.put_str(px, y, &text[a..b], chosen, right);
     scr.put_str(px, y, &text[b..], st, right);
@@ -1397,28 +1455,28 @@ fn put_field(
 
 fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
     let w = scr.width;
+    let panel = ui(scr, "ui.panel", Style::default());
+    let hint = over(scr, panel, "ui.hint", Color::Gray);
     let head = Style {
         bold: true,
-        ..Style::default()
+        ..panel
     };
-    scr.fill(top, 0, w, Style::default());
+    scr.fill(top, 0, w, panel);
     let mut x = scr.put_str(1, top, &tr.tr(&input.title), head, w);
     for t in &input.toggles {
         let label = format!(" [{}{}]", if t.on { "x " } else { "  " }, tr.tr(&t.label));
         let st = if t.on {
-            ui(scr, "ui.key", fg(Color::Cyan))
+            over(scr, panel, "ui.key", Color::Cyan)
         } else {
-            Style::default()
+            panel
         };
         x = scr.put_str(x, top, &label, st, w);
         if let Some(k) = &t.key {
-            let st = ui(scr, "ui.hint", fg(Color::Gray));
-            x = scr.put_str(x, top, &format!(" {k}"), st, w);
+            x = scr.put_str(x, top, &format!(" {k}"), hint, w);
         }
     }
     if let Some(h) = &input.hint {
-        let st = ui(scr, "ui.hint", fg(Color::Gray));
-        scr.put_str(x + 2, top, &tr.tr(h), st, w);
+        scr.put_str(x + 2, top, &tr.tr(h), hint, w);
     }
     let label_w = input
         .fields
@@ -1426,20 +1484,30 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
         .map(|f| scr.text_width(&tr.tr(&f.label)))
         .max()
         .unwrap_or(0);
+    let field = Style {
+        underline: true,
+        ..Style::default()
+    };
     for (i, f) in input.fields.iter().enumerate() {
         let y = top + 1 + i as u16;
-        scr.fill(y, 0, w, Style::default());
-        let x0 = scr.put_str(1, y, &tr.tr(&f.label), Style::default(), w);
-        let fx = (1 + label_w + 2).max(x0 + 1);
-        scr.put_str(x0, y, ":", Style::default(), w);
-        let field_style = ui(
-            scr,
-            "ui.field",
-            Style {
-                underline: true,
-                ..Style::default()
-            },
-        );
+        scr.fill(y, 0, w, panel);
+        let label = tr.tr(&f.label);
+        let fx = (1 + label_w + 2).max(1 + scr.text_width(&label) + 1);
+        // キーが届く欄は、見出しをフォーカスの塗りにし、欄の地も変える (05 §5.5)
+        let active = i == input.active;
+        let (label_style, field_style) = if active {
+            let st = Style {
+                bold: true,
+                ..Style::reversed()
+            };
+            let st = ui(scr, "ui.field.label", st);
+            scr.fill(y, 0, fx - 1, st);
+            (st, ui(scr, "ui.field.active", field))
+        } else {
+            (panel, ui(scr, "ui.field", field))
+        };
+        let x0 = scr.put_str(1, y, &label, label_style, w);
+        scr.put_str(x0, y, ":", label_style, w);
         let right = w.saturating_sub(1);
         let cx = put_field(
             scr,
@@ -1449,7 +1517,7 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
             (&f.text, f.cursor, &f.selection),
             field_style,
         );
-        if i == input.active {
+        if active {
             scr.cursor = CursorState::Bar(cx.min(right), y);
         }
     }
@@ -1457,8 +1525,7 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
         // 候補は見出しの行の右に、入る分だけ出す
         let text = input.candidates.join("  ");
         let x = w.saturating_sub(scr.text_width(&text).min(w / 2) + 1);
-        let st = ui(scr, "ui.hint", fg(Color::Gray));
-        scr.put_str(x, top, &text, st, w);
+        scr.put_str(x, top, &text, hint, w);
     }
 }
 
@@ -1491,18 +1558,15 @@ fn choice_lines(
 
 fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &ConfirmModel) {
     let w = scr.width;
+    let panel = ui(scr, "ui.panel", Style::default());
     for y in top..top + rows {
-        scr.fill(y, 0, w, Style::default());
+        scr.fill(y, 0, w, panel);
     }
-    let head = ui(
-        scr,
-        "ui.notice.warning",
-        Style {
-            bold: true,
-            fg: Color::Yellow,
-            ..Style::default()
-        },
-    );
+    let bold = Style {
+        bold: true,
+        ..panel
+    };
+    let head = over(scr, bold, "ui.notice.warning", Color::Yellow);
     let chosen = ui(scr, "ui.choice.selected", Style::reversed());
     let lines = wrap(&tr.tr(&c.message), message_width(w), &scr.measure());
     let choices = choice_lines(c, tr, &scr.measure(), w);
@@ -1515,7 +1579,7 @@ fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &Conf
     }
     let detail_rows = rows.saturating_sub(head_rows + choice_rows);
     for (i, d) in c.details.iter().take(detail_rows as usize).enumerate() {
-        scr.put_str(3, top + head_rows + i as u16, d, Style::default(), w);
+        scr.put_str(3, top + head_rows + i as u16, d, panel, w);
     }
     // 選択肢は下の行から詰める (入りきらないときは、選んでいる行が見えるように)
     let first = choices
@@ -1534,11 +1598,7 @@ fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &Conf
         let y = y0 + row as u16;
         let mut x = 1;
         for (i, text) in line {
-            let st = if *i == c.selected {
-                chosen
-            } else {
-                Style::default()
-            };
+            let st = if *i == c.selected { chosen } else { panel };
             let to = scr.put_str(x, y, text, st, w);
             scr.add_hit(y, x, to, Hit::Choice(*i));
             x = to + 1;
@@ -1630,23 +1690,14 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
         let Some(i) = *line else {
             scr.fill(y, x0, x0 + box_w, item);
             let rule = "─".repeat(box_w.saturating_sub(2) as usize);
-            scr.put_str(
-                x0 + 1,
-                y,
-                &rule,
-                Style { dim: true, ..item },
-                x0 + box_w - 1,
-            );
+            scr.put_str(x0 + 1, y, &rule, disabled(scr, item), x0 + box_w - 1);
             continue;
         };
         let (label, key, enabled) = &items[i];
-        let st = if i == m.selected {
-            picked
-        } else {
-            Style {
-                dim: !enabled,
-                ..item
-            }
+        let st = match (i == m.selected, enabled) {
+            (true, _) => picked,
+            (false, true) => item,
+            (false, false) => disabled(scr, item),
         };
         scr.fill(y, x0, x0 + box_w, st);
         scr.put_str(x0 + 1, y, label, st, x0 + box_w);
@@ -1675,7 +1726,7 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
     let head = ui(scr, "ui.palette", Style::reversed());
     let field = ui(
         scr,
-        "ui.field",
+        "ui.field.active",
         Style {
             underline: true,
             ..Style::default()
@@ -1720,11 +1771,15 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         .enumerate()
     {
         let y = 1 + row as u16;
-        let st = if i == p.selected { picked } else { base };
         // 今使えないコマンドは薄く出す (ADR-0077)
-        let st = Style {
-            dim: st.dim || !item.enabled,
-            ..st
+        let st = match (i == p.selected, item.enabled) {
+            (true, true) => picked,
+            (true, false) => Style {
+                dim: true,
+                ..picked
+            },
+            (false, true) => base,
+            (false, false) => disabled(scr, base),
         };
         scr.fill(y, x0, x1, st);
         scr.add_hit(y, x0, x1, Hit::PaletteItem(i));
@@ -1800,16 +1855,16 @@ fn draw_help(scr: &mut Screen, tr: &Translator, h: &HelpModel, rows: u16) {
     for y in 0..rows {
         scr.fill(y, 0, w, Style::default());
     }
-    scr.put_str(
-        1,
-        0,
-        &tr.id("tui-help-title"),
+    let title = ui(
+        scr,
+        "ui.title",
         Style {
             bold: true,
             ..Style::default()
         },
-        w,
     );
+    scr.fill(0, 0, w, title);
+    scr.put_str(1, 0, &tr.id("tui-help-title"), title, w);
     let footer: Vec<String> = h.footer.iter().map(|m| tr.tr(m)).collect();
     let body_rows = rows.saturating_sub(2 + footer.len() as u16) as usize;
     let labels: Vec<String> = h.rows.iter().map(|r| tr.tr(&r.label)).collect();
@@ -1860,6 +1915,13 @@ pub fn draw(
 ) {
     // ツリーにフォーカスがあるときは、編集の区画のカーソルを出さない
     let in_tree = shell.tree.as_ref().is_some_and(|t| t.focused);
+    // 上に重なる部品がキーを受けている間は、下の区画とツリーをフォーカスのない見た目にする
+    // (05 §5.5。フォーカスの塗りは、いまキーが届く所だけ)
+    let covered = shell.confirm.is_some()
+        || shell.input.is_some()
+        || shell.menu.is_some()
+        || shell.help.is_some()
+        || shell.palette.is_some();
     let mut popup_at = None;
     for (i, (rect, vm)) in lay.panes.iter().zip(views).enumerate() {
         let focused = i == lay.focus && !in_tree;
@@ -1871,14 +1933,14 @@ pub fn draw(
             };
         }
         if let Some(p) = shell.panes.iter().find(|p| p.id == rect.pane) {
-            draw_tabs(scr, tr, rect, p, focused);
+            draw_tabs(scr, tr, rect, p, focused && !covered);
         }
     }
     if let (Some(p), Some((rect, x, y))) = (&shell.popup, popup_at) {
         draw_popup(scr, &rect, x, y, p);
     }
     if let (Some(t), Some((w, rows))) = (&shell.tree, lay.tree) {
-        draw_tree(scr, tr, t, w, rows);
+        draw_tree(scr, tr, t, (w, rows), t.focused && !covered);
     }
     let sep = ui(scr, "ui.separator", fg(Color::Gray));
     for &(x, y, rows) in &lay.separators {
@@ -2044,8 +2106,8 @@ mod tests {
         let t = Theme::builtin();
         let kw = Decoration::Syntax("keyword".into());
         let s = deco_style(&t, &[kw, Decoration::Selection], &[]);
-        assert_eq!(s.fg, Color::Rgb(0xc3, 0x9a, 0xd6));
-        assert_eq!(s.bg, Color::Rgb(0x3a, 0x33, 0x50));
+        assert_eq!(s.fg, t.lookup("syntax.keyword").unwrap().fg.unwrap());
+        assert_eq!(s.bg, t.lookup("selection").unwrap().bg.unwrap());
         assert!(!s.reverse);
     }
 

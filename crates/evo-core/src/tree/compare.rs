@@ -30,7 +30,7 @@ pub(crate) struct FolderCompareList {
     show_same: bool,
     stopped: bool,
     /// 比べているジョブ
-    job: Option<JobId>,
+    pub(crate) job: Option<JobId>,
 }
 
 impl Core {

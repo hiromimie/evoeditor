@@ -67,6 +67,10 @@ pub enum ServiceEffect {
     /// 設定、キー割り当て、テーマを読み直す (v0.6.9。06 §6.5)。
     /// シェルは読めたら `ServiceEvent::Settings` を返す
     ReloadConfig,
+    /// テーマを画面に当てる (選んでいる途中の試し見も。v0.6.10。05 §5.6)。設定は変えない
+    ShowTheme(String),
+    /// 選んだテーマを `config.toml` の `display.theme` に書く (v0.6.10。06 §6.5)
+    SaveTheme(String),
     /// ジョブを取り消す
     CancelJob(JobId),
     /// その時刻に `ServiceEvent::Timer` で起こす

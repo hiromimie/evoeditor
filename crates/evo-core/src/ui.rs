@@ -661,6 +661,8 @@ impl Core {
         match id {
             "confirm.prev" => c.selected = (c.selected + n - 1) % n,
             "confirm.next" => c.selected = (c.selected + 1) % n,
+            "confirm.first" => c.selected = 0,
+            "confirm.last" => c.selected = n - 1,
             "confirm.accept" => {
                 if let Some(i) = args.get("index").and_then(Value::as_i64) {
                     c.selected = (i.max(0) as usize).min(n - 1);
@@ -875,6 +877,8 @@ impl Core {
                 "menu.down" => h.scroll += 1,
                 "menu.page_up" => h.scroll = h.scroll.saturating_sub(rows),
                 "menu.page_down" => h.scroll += rows,
+                "menu.first" => h.scroll = 0,
+                "menu.last" => h.scroll = last,
                 "menu.close" | "menu.accept" => {
                     self.help = None;
                     self.redraw = true;
@@ -902,8 +906,8 @@ impl Core {
             }
             "menu.up" => m.selected = (m.selected + count - 1) % count,
             "menu.down" => m.selected = (m.selected + 1) % count,
-            "menu.page_up" => m.selected = 0,
-            "menu.page_down" => m.selected = count - 1,
+            "menu.page_up" | "menu.first" => m.selected = 0,
+            "menu.page_down" | "menu.last" => m.selected = count - 1,
             "menu.close" => {
                 self.menu = None;
                 self.redraw = true;
@@ -936,6 +940,14 @@ impl Core {
     pub(crate) fn view_cancel(&mut self, env: &Env<'_>) {
         if self.cur_doc().is_diff() {
             self.close_diff(env);
+            return;
+        }
+        // 見るだけのタブも Esc で閉じる (05 §3.6)
+        if matches!(self.cur_doc().role, crate::document::DocRole::About)
+            && self.cur_view().selection.primary().is_empty()
+            && !self.cur_view().search_highlight
+        {
+            self.close_tab(None, env);
             return;
         }
         // カーソルが2つ以上なら、主のカーソルだけを残す (04 §2.2)

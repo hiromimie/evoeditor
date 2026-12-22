@@ -555,9 +555,9 @@ impl Core {
         }
     }
 
-    /// 一覧のタブの1行目に出すキーの案内 (今のキー割り当てから作る。ADR-0077)。
-    pub(crate) fn git_list_hint(&self, ctx: Context) -> String {
-        let cmds: &[(&str, &str)] = match ctx {
+    /// 一覧のタブの文脈ごとの、案内に出すコマンドと英語の言葉。
+    pub(crate) fn list_hint_commands(ctx: Context) -> &'static [(&'static str, &'static str)] {
+        match ctx {
             // よく使うものを先に (幅が足りないと右が切れるため)
             Context::Changes => &[
                 ("git.stage", "Stage"),
@@ -669,8 +669,6 @@ impl Core {
             Context::FolderCompare => &[
                 ("tree.compare_open", "Open"),
                 ("tree.compare_toggle_same", "Show same"),
-                ("tree.compare_refresh", "Compare again"),
-                ("tree.compare_stop", "Stop"),
             ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
@@ -679,10 +677,27 @@ impl Core {
                 ("git.stash", "Stash"),
                 ("git.stash_drop", "Delete"),
             ],
-            _ => return String::new(),
-        };
+            // どの一覧にも共通 (05 §3.6)
+            Context::List => &[("list.refresh", "Refresh"), ("list.close", "Close")],
+            _ => &[],
+        }
+    }
+
+    /// 一覧のタブの1行目に出すキーの案内 (今のキー割り当てから作る。ADR-0077)。
+    /// 操作の一覧 (?) は、右が切れても見えるように先頭に置く (05 §3.6)。
+    pub(crate) fn git_list_hint(&self, ctx: Context) -> String {
         let mut parts = Vec::new();
-        for (cmd, fallback) in cmds {
+        if let Some(k) = self.keymap.keys_for(Context::List, "view.actions").first() {
+            parts.push(format!(
+                "{k} {}",
+                self.label_or("hint-view-actions", "Actions")
+            ));
+        }
+        let own = Self::list_hint_commands(ctx).iter().map(|c| (ctx, c));
+        let common = Self::list_hint_commands(Context::List)
+            .iter()
+            .map(|c| (Context::List, c));
+        for (ctx, (cmd, fallback)) in own.chain(common) {
             let Some(key) = self
                 .keymap
                 .keys_for(ctx, cmd)
@@ -787,8 +802,9 @@ impl Core {
         for c in [
             "tree.compare_open",
             "tree.compare_toggle_same",
-            "tree.compare_refresh",
-            "tree.compare_stop",
+            "view.actions",
+            "list.refresh",
+            "list.close",
         ] {
             ids.push(format!("hint-{}", c.replace(['.', '_'], "-")));
         }

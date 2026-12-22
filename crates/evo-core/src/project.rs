@@ -137,6 +137,16 @@ impl Results {
         r
     }
 
+    /// F5 で探し直せるか (決まった一覧と、確認の途中のものは探し直さない。05 §3.6)。
+    pub(crate) fn can_refresh(&self) -> bool {
+        self.fixed_title.is_none() && self.convert.is_none() && self.replace.is_none()
+    }
+
+    /// 置換や名前の変更の確認の途中か。
+    pub(crate) fn is_review(&self) -> bool {
+        self.replace.is_some() || self.convert.is_some()
+    }
+
     /// 一括変換の一覧か。
     pub(crate) fn is_convert(&self) -> bool {
         self.convert.is_some()
@@ -292,6 +302,20 @@ impl Core {
         self.redraw = true;
     }
 
+    /// 結果のタブで、同じ文字列を今の条件で探し直す (05 §3.6)。
+    pub(crate) fn project_search_again(&mut self) {
+        let DocRole::Results(r) = &self.cur_doc().role else {
+            return;
+        };
+        let pattern = r.pattern.clone();
+        if pattern.is_empty() {
+            return;
+        }
+        self.search.query.pattern = pattern;
+        self.search.searcher = None;
+        self.start_project_search();
+    }
+
     fn start_project_search(&mut self) {
         let Some(root) = self.work_root() else {
             return;
@@ -359,6 +383,8 @@ impl Core {
                 v.scroll_line = 0;
             }
         }
+        // ツリーから探しても、ほかの一覧と同じように編集の領域にフォーカスを移す (ADR-0089)
+        self.tree_unfocus();
         self.project.doc = Some(doc);
         self.set_results(doc, results);
         doc

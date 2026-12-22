@@ -64,6 +64,8 @@ pub enum Context {
     Sparse,
     /// フォルダ同士を比べた一覧のタブ (`editor` の中の文脈。v0.6.5)
     FolderCompare,
+    /// どの一覧のタブにも共通のキー (一覧ごとの文脈の次に見る。v0.6.10。ADR-0089)
+    List,
 }
 
 impl Context {
@@ -96,6 +98,7 @@ impl Context {
             "lfs" => Some(Context::Lfs),
             "sparse" => Some(Context::Sparse),
             "folder_compare" => Some(Context::FolderCompare),
+            "list" => Some(Context::List),
             _ => None,
         }
     }
@@ -129,6 +132,7 @@ impl Context {
             Context::Lfs => "lfs",
             Context::Sparse => "sparse",
             Context::FolderCompare => "folder_compare",
+            Context::List => "list",
         }
     }
 }
@@ -559,6 +563,7 @@ const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
 const APPLY_ARGS: &str = r#"{"type":"object","properties":{"version":{"type":"integer"},"edits":{"type":"array","items":{"type":"object","properties":{"start":{"type":"integer"},"end":{"type":"integer"},"text":{"type":"string"}},"required":["start","end","text"]}}},"required":["version","edits"]}"#;
 const LANGUAGE_ARGS: &str = r#"{"type":"object","properties":{"language":{"type":"string"}}}"#;
+const THEME_ARGS: &str = r#"{"type":"object","properties":{"theme":{"type":"string"}}}"#;
 const TAB_ARGS: &str =
     r#"{"type":"object","properties":{"view":{"type":"integer"}},"required":["view"]}"#;
 const WIDTH_ARGS: &str =
@@ -670,6 +675,8 @@ const BUILTINS: &[Builtin] = &[
     ("search.open_result", None, None, false),
     ("search.toggle_include_ignored", None, None, true),
     // 表示
+    // 見つけやすいように「表示」の最初に置く (ADR-0089)
+    ("view.set_theme", Some(MV), Some(THEME_ARGS), true),
     ("diff.with_saved", Some(MV), None, true),
     ("diff.with_file", Some(MV), Some(PATH_ARGS), true),
     ("diff.next_hunk", Some(MV), None, true),
@@ -703,6 +710,9 @@ const BUILTINS: &[Builtin] = &[
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", Some(MV), Some(LANGUAGE_ARGS), true),
+    ("view.actions", None, None, true),
+    ("list.refresh", None, None, false),
+    ("list.close", None, None, false),
     // Git (v0.6 でメニュー「Git」に移す。ADR-0075)
     ("git.changes", Some(MG), None, true),
     ("git.commit", Some(MG), None, true),
@@ -853,6 +863,8 @@ const BUILTINS: &[Builtin] = &[
     ("cursor.forward", Some(MV), None, true),
     // 補完の一覧とホバーの中の操作 (一覧には出さない)
     ("lsp.completion_next", None, None, false),
+    ("lsp.completion_page_up", None, None, false),
+    ("lsp.completion_page_down", None, None, false),
     ("lsp.completion_previous", None, None, false),
     ("lsp.completion_accept", None, None, false),
     ("lsp.popup_close", None, None, false),
@@ -935,6 +947,8 @@ const BUILTINS: &[Builtin] = &[
     ("palette.accept", None, None, false),
     ("palette.cancel", None, None, false),
     ("palette.next", None, None, false),
+    ("palette.page_up", None, None, false),
+    ("palette.page_down", None, None, false),
     ("palette.previous", None, None, false),
     ("palette.delete_backward", None, None, false),
     ("palette.cursor_left", None, None, false),
@@ -1017,6 +1031,8 @@ const BUILTINS: &[Builtin] = &[
     ("input.candidate_next", None, None, false),
     ("confirm.prev", None, None, false),
     ("confirm.next", None, None, false),
+    ("confirm.first", None, None, false),
+    ("confirm.last", None, None, false),
     ("confirm.accept", None, None, false),
     ("confirm.cancel", None, None, false),
     ("menu.left", None, None, false),
@@ -1025,6 +1041,8 @@ const BUILTINS: &[Builtin] = &[
     ("menu.down", None, None, false),
     ("menu.page_up", None, None, false),
     ("menu.page_down", None, None, false),
+    ("menu.first", None, None, false),
+    ("menu.last", None, None, false),
     ("menu.accept", None, None, false),
     ("menu.close", None, None, false),
 ];
@@ -1102,7 +1120,6 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "shift+f3", "search.previous"),
     (Context::Editor, "ctrl+shift+f", "search.in_project"),
     (Context::Results, "enter", "search.open_result"),
-    (Context::Results, "esc", "search.cancel_project"),
     (Context::Results, "r", "search.replace_in_project"),
     (Context::Results, "space", "search.toggle_replace_line"),
     (
@@ -1146,7 +1163,9 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::CommitView, "enter", "git.open_change"),
     // 履歴の一覧 (v0.6.1)
     (Context::Log, "enter", "git.log_open"),
-    (Context::Log, "f", "git.log_filter"),
+    // F はどの Git の一覧でも fetch、/ は探す・絞り込む (v0.6.10。ADR-0089)
+    (Context::Log, "/", "git.log_filter"),
+    (Context::Log, "f", "git.fetch"),
     (Context::Log, "n", "git.branch_create"),
     (Context::Log, "c", "git.checkout_revision"),
     (Context::Log, "d", "git.diff_with_revision"),
@@ -1287,6 +1306,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "backspace", "tree.parent"),
     (Context::Tree, "ctrl+o", "file.open_folder"),
     (Context::Diff, "f7", "diff.next_hunk"),
+    (Context::Diff, "f5", "diff.refresh"),
     (Context::Diff, "shift+f7", "diff.previous_hunk"),
     (Context::Palette, "ctrl+shift+p", "palette.cancel"),
     (Context::Palette, "esc", "palette.cancel"),
@@ -1559,8 +1579,6 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::FolderCompare, "enter", "tree.compare_open"),
     (Context::FolderCompare, "h", "tree.compare_toggle_same"),
     (Context::FolderCompare, "r", "tree.compare_refresh"),
-    (Context::FolderCompare, "f5", "tree.compare_refresh"),
-    (Context::FolderCompare, "esc", "tree.compare_stop"),
     (Context::Tree, "f5", "tree.refresh"),
     (Context::Tree, "ctrl+k r", "tree.refresh"),
     (Context::Tree, "ctrl+k left", "tree.collapse_all"),
@@ -1574,6 +1592,40 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Tree, "ctrl+z", "tree.undo"),
     (Context::Menu, "ctrl+k m", "menu.close"),
     (Context::Menu, "ctrl+k h", "help.show"),
+    // 操作の統一 (v0.6.10。05 §3.6、ADR-0089)。どの一覧でも同じキー
+    (Context::List, "esc", "list.close"),
+    (Context::List, "f5", "list.refresh"),
+    (Context::List, "/", "search.find"),
+    (Context::List, "?", "view.actions"),
+    (Context::List, "ctrl+k .", "view.actions"),
+    (Context::Editor, "shift+f10", "view.actions"),
+    (Context::Tree, "?", "tree.context_menu"),
+    (Context::Tree, "/", "file.find"),
+    // Delete は消す・捨てる、N は作る・足す
+    (Context::Changes, "delete", "git.discard"),
+    (Context::Stashes, "n", "git.stash"),
+    (Context::Lfs, "n", "git.lfs_track"),
+    // 枠の中の移動
+    (Context::Palette, "pageup", "palette.page_up"),
+    (Context::Palette, "pagedown", "palette.page_down"),
+    (Context::Completion, "pageup", "lsp.completion_page_up"),
+    (Context::Completion, "pagedown", "lsp.completion_page_down"),
+    (Context::Menu, "home", "menu.first"),
+    (Context::Menu, "end", "menu.last"),
+    (Context::Confirm, "home", "confirm.first"),
+    (Context::Confirm, "end", "confirm.last"),
+    // メニュー、ヘルプ、終了は、入力欄と枠の中からも
+    (Context::Input, "f10", "menu.open"),
+    (Context::Input, "ctrl+k m", "menu.open"),
+    (Context::Input, "ctrl+k h", "help.show"),
+    (Context::Palette, "f10", "menu.open"),
+    (Context::Palette, "ctrl+k m", "menu.open"),
+    (Context::Palette, "ctrl+k h", "help.show"),
+    (Context::Palette, "ctrl+q", "app.quit"),
+    (Context::Menu, "ctrl+k p", "palette.open"),
+    (Context::Menu, "ctrl+q", "app.quit"),
+    // 配色を選ぶ
+    (Context::Editor, "ctrl+k y", "view.set_theme"),
     // メニューを開いた後は、見出しの頭文字で見出しへ移る (ADR-0078)
     (Context::Menu, "f", "menu.open_file"),
     (Context::Menu, "e", "menu.open_edit"),

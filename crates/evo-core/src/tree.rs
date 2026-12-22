@@ -1825,7 +1825,7 @@ impl Core {
     }
 
     /// `tree.context_menu`: 選んでいる行で使える操作を、決まった並びで枠に出す (05 §2.7.1)。
-    fn tree_context_menu(&mut self) {
+    pub(crate) fn tree_context_menu(&mut self) {
         let ids: &[&str] = if self.in_drives() {
             &[
                 "tree.open",
@@ -1897,7 +1897,7 @@ impl Core {
     }
 
     /// 決まったコマンドだけを並べた枠を開く。
-    fn open_fixed_palette(&mut self, ids: &[&str]) {
+    pub(crate) fn open_fixed_palette(&mut self, ids: &[&str]) {
         self.close_palette();
         self.menu = None;
         self.help = None;

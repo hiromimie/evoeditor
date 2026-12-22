@@ -342,6 +342,19 @@ impl Document {
         matches!(self.role, DocRole::Results(_))
     }
 
+    /// 行を選んで操作する一覧のタブか (05 §3.6)。
+    pub(crate) fn is_list(&self) -> bool {
+        matches!(
+            self.role,
+            DocRole::Results(_)
+                | DocRole::GitChanges(_)
+                | DocRole::GitList(_)
+                | DocRole::RebaseTodo(_)
+                | DocRole::Sparse(_)
+                | DocRole::FolderCompare(_)
+        )
+    }
+
     /// 名前がなく、何も書いていない文書か (開くときにタブを使い回す)。
     pub fn is_pristine(&self) -> bool {
         self.path.is_none()

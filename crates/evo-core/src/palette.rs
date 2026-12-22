@@ -27,7 +27,10 @@ pub(crate) struct PaletteState {
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
-const HIDDEN: &[&str] = &["input", "confirm", "menu", "palette"];
+const HIDDEN: &[&str] = &["input", "confirm", "menu", "palette", "list"];
+
+/// PageUp と PageDown で送る候補の数 (枠に出る数より少し少なく)。
+const PAGE: i32 = 10;
 
 impl Core {
     /// 名前の文言を受け取る (フロントエンドが今の表示の言語で訳したもの)。
@@ -109,6 +112,7 @@ impl Core {
         ids.push("confirm-trust-detail".into());
         ids.push("language-auto".into());
         ids.push("language-none".into());
+        ids.extend(crate::themes::label_ids());
         for s in ["starting", "running", "stopped"] {
             ids.push(format!("lsp-state-{s}"));
         }
@@ -215,7 +219,9 @@ impl Core {
                     command: id.clone(),
                     label: Message::new(command_label_id(id)),
                     category: Message::new(format!("category-{ns}")),
-                    key: self.display_keys(id).into_iter().next(),
+                    key: self
+                        .place_key(id)
+                        .or_else(|| self.display_keys(id).into_iter().next()),
                     matched,
                     enabled: self.command_enabled(id),
                 })
@@ -280,6 +286,9 @@ impl Core {
                     };
                 }
             }
+            // 1画面分送る (端で止まる。05 §3.6)
+            "palette.page_down" => self.palette_scroll(PAGE),
+            "palette.page_up" => self.palette_scroll(-PAGE),
             "palette.accept" => {
                 if self.palette.as_ref().is_some_and(|p| p.git_pick.is_some()) {
                     if let Some(p) = self.palette.take() {

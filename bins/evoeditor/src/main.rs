@@ -491,6 +491,21 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     // 設定を読み直したら、テーマと文字の幅を替える (06 §6.5)
     let slot = tui.appearance();
     let (fs2, config) = (fs.clone(), dirs.config.clone());
+    // 画面からテーマを選んだとき (選んでいる途中の試し見も。05 §5.6)
+    let (slot3, fs3, config3) = (slot.clone(), fs.clone(), dirs.config.clone());
+    let now = Arc::new(std::sync::Mutex::new(measure));
+    let now2 = now.clone();
+    app.set_theme_hook(Box::new(move |name| {
+        let (chain, mut w) = evo_app::config::theme_chain(fs3.as_ref(), &config3, name);
+        let (theme, w2) = build_theme(&chain, colors);
+        w.extend(w2);
+        *slot3.lock().unwrap_or_else(|e| e.into_inner()) = Some(evo_tui::Appearance {
+            theme: Arc::new(theme),
+            colors,
+            measure: *now2.lock().unwrap_or_else(|e| e.into_inner()),
+        });
+        w
+    }));
     app.set_settings_hook(Box::new(move |s| {
         s.ui_language = match ui_lang(&s.ui_language) {
             Lang::Ja => UiLanguage::Ja,
@@ -499,6 +514,7 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         let measure = CellMeasure {
             ambiguous_wide: s.ambiguous_width == evo_app::AmbiguousWidth::Wide,
         };
+        *now.lock().unwrap_or_else(|e| e.into_inner()) = measure;
         let (chain, mut w) = evo_app::config::theme_chain(fs2.as_ref(), &config, &s.theme);
         let (theme, w2) = build_theme(&chain, colors);
         w.extend(w2);
@@ -524,6 +540,17 @@ mod tests {
 
     fn parse(v: &[&str]) -> Result<Args, String> {
         parse_args(v.iter().map(OsString::from))
+    }
+
+    /// 選ぶ枠に並ぶ組み込みのテーマは、色のある組み込みのテーマと同じ (05 §5.3)。
+    #[test]
+    fn theme_names_match() {
+        assert!(evo_tui::theme::Theme::builtin_names().eq(evo_app::BUILTIN_THEMES.iter().copied()));
+        let tr = evo_tui::Translator::new(Lang::Ja);
+        for n in evo_app::BUILTIN_THEMES {
+            let id = format!("theme-about-{n}");
+            assert_ne!(tr.id(&id), id);
+        }
     }
 
     #[test]

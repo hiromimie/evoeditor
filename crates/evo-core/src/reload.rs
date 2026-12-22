@@ -19,6 +19,8 @@ pub struct Reloaded {
     pub settings: Settings,
     /// キー割り当て
     pub keymap: Keymap,
+    /// 利用者のテーマの名前
+    pub themes: Vec<String>,
     /// 読んだときの警告
     pub warnings: Vec<Message>,
 }
@@ -46,8 +48,12 @@ impl Core {
         let Reloaded {
             settings: mut new,
             keymap,
+            themes,
             warnings,
         } = r;
+        // テーマは、読み直した側がもう画面に当てている
+        self.user_themes = themes;
+        self.shown_theme.clone_from(&new.theme);
         let old = std::mem::replace(&mut self.loaded, new.clone());
         // 起動のときにしか使わないものは、今の値のままにして知らせる
         let mut restart = Vec::new();

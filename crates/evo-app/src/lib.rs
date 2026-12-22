@@ -43,6 +43,7 @@ pub use evo_core::jobs::{LoadRequest, SaveRequest};
 pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 pub use evo_core::split_goto;
+pub use evo_core::themes::BUILTIN_THEMES;
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
 
@@ -90,6 +91,10 @@ impl WakerSlot {
 /// 返すのは警告。
 pub type SettingsHook = Box<dyn FnMut(&mut Settings) -> Vec<Message> + Send>;
 
+/// 選んだテーマ (選んでいる途中の試し見も) を、フロントエンドの側に当てる関数 (05 §5.6)。
+/// 返すのは警告。
+pub type ThemeHook = Box<dyn FnMut(&str) -> Vec<Message> + Send>;
+
 /// `Host` の実装。
 pub struct App {
     core: Core,
@@ -129,6 +134,7 @@ pub struct App {
     opened_urls: Vec<String>,
     /// 設定を読み直したときに呼ぶ (v0.6.9。06 §6.5)
     on_settings: Option<SettingsHook>,
+    on_theme: Option<ThemeHook>,
 }
 
 impl std::fmt::Debug for App {
@@ -168,6 +174,7 @@ impl App {
                 .map(std::path::PathBuf::from),
         );
         core.set_config_dir(opts.dirs.config.clone());
+        core.set_user_themes(config::user_themes(opts.fs.as_ref(), &opts.dirs.config));
         // 信頼の一覧 (06 §6.6)
         let (trust, w) = config::read_trust(opts.fs.as_ref(), &opts.dirs.config);
         core.set_trust_list(trust);
@@ -221,12 +228,36 @@ impl App {
             lsp_resolve: lsp::path_resolver(),
             opened_urls: Vec::new(),
             on_settings: None,
+            on_theme: None,
         }
     }
 
     /// 設定を読み直したときに呼ぶ関数を渡す (v0.6.9。06 §6.5)。
     pub fn set_settings_hook(&mut self, hook: SettingsHook) {
         self.on_settings = Some(hook);
+    }
+
+    /// テーマを選んだときに呼ぶ関数を渡す (v0.6.10。05 §5.6)。
+    pub fn set_theme_hook(&mut self, hook: ThemeHook) {
+        self.on_theme = Some(hook);
+    }
+
+    /// 選んだテーマを `config.toml` に書く。書けなくても、この起動の間は選んだテーマで動く。
+    fn save_theme(&mut self, name: &str) {
+        let (fs, dir) = (self.fs.as_ref(), &self.dirs.config);
+        let n = match config::write_theme(fs, dir, name) {
+            Err(m) => Notice::warning(m),
+            // 開いているフォルダの設定が勝つので、次に開いたときは元に戻る
+            Ok(())
+                if self.core.workspace_root().is_some_and(|r| {
+                    config::workspace_theme(fs, &r).is_some_and(|t| t != name)
+                }) =>
+            {
+                Notice::warning(Message::new("notice-theme-workspace").arg("theme", name))
+            }
+            Ok(()) => Notice::info(Message::new("notice-theme-set").arg("theme", name)),
+        };
+        self.notify(n);
     }
 
     /// 設定、キー割り当て、テーマを読み直して Core に渡す。
@@ -265,6 +296,7 @@ impl App {
             .send(ServiceEvent::Settings(Box::new(evo_core::Reloaded {
                 settings,
                 keymap,
+                themes: config::user_themes(self.fs.as_ref(), &self.dirs.config),
                 warnings,
             })));
         self.waker.wake();
@@ -616,6 +648,13 @@ impl App {
                 }
             }
             ServiceEffect::ReloadConfig => self.reload_settings(),
+            ServiceEffect::ShowTheme(name) => {
+                let warnings = self.on_theme.as_mut().map(|h| h(&name));
+                for w in warnings.unwrap_or_default() {
+                    self.notify(Notice::warning(w));
+                }
+            }
+            ServiceEffect::SaveTheme(name) => self.save_theme(&name),
             ServiceEffect::SaveRecentFiles {
                 opened,
                 gone,

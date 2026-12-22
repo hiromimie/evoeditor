@@ -399,11 +399,33 @@ impl Core {
         if n == 0 {
             return;
         }
-        c.selected = if down {
+        let to = if down {
             (c.selected + 1) % n
         } else {
             (c.selected + n - 1) % n
         };
+        self.lsp_completion_select(to);
+    }
+
+    /// 1画面分送る (端で止まる。05 §3.6)。
+    fn lsp_completion_page(&mut self, down: bool) {
+        let Some(c) = &self.q.completion else {
+            return;
+        };
+        let last = c.shown.len().saturating_sub(1);
+        let to = if down {
+            (c.selected + COMPLETION_ROWS).min(last)
+        } else {
+            c.selected.saturating_sub(COMPLETION_ROWS)
+        };
+        self.lsp_completion_select(to);
+    }
+
+    fn lsp_completion_select(&mut self, to: usize) {
+        let Some(c) = self.q.completion.as_mut() else {
+            return;
+        };
+        c.selected = to;
         if c.selected < c.first {
             c.first = c.selected;
         } else if c.selected >= c.first + COMPLETION_ROWS {
@@ -924,6 +946,8 @@ impl Core {
             "lsp.rename" => self.lsp_rename_ask(),
             "lsp.completion_next" => self.lsp_completion_move(true),
             "lsp.completion_previous" => self.lsp_completion_move(false),
+            "lsp.completion_page_down" => self.lsp_completion_page(true),
+            "lsp.completion_page_up" => self.lsp_completion_page(false),
             "lsp.completion_accept" => self.lsp_completion_accept(env),
             "lsp.popup_close" => self.lsp_popup_close(),
             "lsp.hover_page_down" => self.hover_scroll(true),
