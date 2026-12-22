@@ -366,6 +366,21 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 - **Update**: `app.check_update` shows progress in the status display while checking. If there is a new version, the confirmation frame shows the current version, the new version, the first 10 lines of the release notes (as plain text; control characters are shown by the rules of §4), and "Update", "Open the release page" and "Cancel". While downloading it shows progress, and Esc stops it. When done it reports "vX.Y.Z will be used from the next start". If there is no new version, it reports "Up to date (vX.Y.Z)".
 - **Sign-in**: `github.sign_in` shows the code (8 characters) and `https://github.com/login/device` in the confirmation frame. The code is also copied to the clipboard. It waits until authorized; Esc cancels. When done it reports "Signed in as <login>". `github.status` shows the current login.
 
+### 2.11 Version information (v0.6.6)
+
+**Confirmed** (ADR-0085). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>". Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
+
+| Line | Contents |
+|---|---|
+| Commit | Short hash and date. "+ uncommitted changes" if there are any. "unknown" if it cannot be found |
+| Build | `release` or `debug`, the target (such as `x86_64-pc-windows-msvc`), and the rustc version |
+| OS | In the form `Windows 11 (10.0.26100)` or `Ubuntu 24.04 LTS (Linux 6.8.0)` (06 §2) |
+| Terminal | The name of the terminal app and the number of colors. The name is looked up in the order `TERM_PROGRAM` (with `TERM_PROGRAM_VERSION`), `WT_SESSION` (Windows Terminal), `TERM` |
+| License, repository | The name of the license, and the repository URL |
+| Executable, settings folder, swap and log folder | Paths. They may contain the user's name, so they are put together after a blank line and the heading "Locations on this PC" |
+
+Selecting and copying work as in other read-only documents.
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -634,6 +649,7 @@ Commands and keys added in v0.5 (**Confirmed**, ADR-0068–ADR-0071. Before impl
 | Commit skipping hooks | None | `git.commit_no_verify` | |
 | Sign in to GitHub, sign out, status | None | `github.sign_in`, `github.sign_out`, `github.status` | |
 | Check for updates | None | `app.check_update` | Also shown in the "Help" menu |
+| Version information (v0.6.6) | None | `help.about` | Also shown in the "Help" menu. §2.11 (ADR-0085. Confirmed) |
 
 Commands and keys added in v0.6 (**Confirmed**, ADR-0074–ADR-0076. Keys were added by ADR-0077. The rest are used from the "Git" menu and the palette and can be bound in `keymap.toml`):
 

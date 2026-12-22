@@ -2,11 +2,13 @@
 
 use std::sync::OnceLock;
 
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
 use windows_sys::Win32::System::Console::{
     CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
     SetConsoleCtrlHandler,
 };
+use windows_sys::Win32::System::SystemInformation::{OSVERSIONINFOEXW, OSVERSIONINFOW};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -44,6 +46,34 @@ pub(crate) fn is_alive(pid: u32, created: u64) -> bool {
         CloseHandle(h);
         running && same
     }
+}
+
+/// `wProductType` が、サーバーではない Windows (ワークステーション) を示す値。
+const VER_NT_WORKSTATION: u8 = 1;
+
+/// `Windows 11 (10.0.26100)` の形。`GetVersionExW` は互換の設定で古い版を答えることがあるので使わない。
+pub(crate) fn os_version() -> Option<String> {
+    let mut v = OSVERSIONINFOEXW {
+        dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOEXW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: 大きさを入れた OSVERSIONINFOEXW を渡す。この API はどちらの構造体も受ける。
+    // 呼び出しの間だけ書かれる。
+    if unsafe { RtlGetVersion((&raw mut v).cast::<OSVERSIONINFOW>()) } != 0 {
+        return None;
+    }
+    let (major, minor, build) = (v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+    // Windows 11 も番号は 10.0 のままで、ビルドの番号で見分ける
+    let name = if v.wProductType != VER_NT_WORKSTATION {
+        "Windows Server"
+    } else if major == 10 && build >= 22000 {
+        "Windows 11"
+    } else if major == 10 {
+        "Windows 10"
+    } else {
+        "Windows"
+    };
+    Some(format!("{name} ({major}.{minor}.{build})"))
 }
 
 static HANDLER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();

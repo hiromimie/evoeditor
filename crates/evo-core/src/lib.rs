@@ -3,6 +3,7 @@
 //! フロントエンドからの入力とサービスからのイベントを受け、効果を返す。
 //! 文字コード (evo-encoding) と行単位の差分 (evo-diff) は、切り出すまでここに置く (02 §1.2)。
 
+mod about;
 mod blame;
 pub mod chars;
 pub mod commands;

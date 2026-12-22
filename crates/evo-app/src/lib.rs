@@ -242,6 +242,11 @@ impl App {
         self.core.set_help_footer(footer);
     }
 
+    /// バージョン情報の本文 (`help.about`。05 §2.11)。
+    pub fn set_about(&mut self, text: String) {
+        self.core.set_about(text);
+    }
+
     /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。
     pub fn label_ids(&self) -> Vec<String> {
         self.core.label_ids()

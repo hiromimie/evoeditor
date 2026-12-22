@@ -117,6 +117,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("github.status", |c, _, _| {
         c.github_command(crate::github::GithubJob::Status)
     }),
+    ("help.about", |c, _, _| c.show_about()),
     ("help.keys", |c, _, e| c.cmd_help_keys(e)),
     ("help.show", |c, _, _| c.toggle_help()),
     ("menu.open", |c, _, _| c.open_menu()),

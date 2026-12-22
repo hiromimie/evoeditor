@@ -23,6 +23,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.5 | LSP, sign-in to GitHub, push and fetch, multiple cursors (ADR-0056) | §6 | Confirmed |
 | v0.6 | The rest of the Git features (branches and integration, history, managing repositories, rewriting history. ADR-0074) | §6.10 | Confirmed |
 | v0.6.5 | The tree as a file manager (ADR-0084) | §6.10.1 | Confirmed |
+| v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation

@@ -64,6 +64,26 @@ pub(crate) fn memory() -> Option<(u64, u64)> {
     }
 }
 
+/// `Ubuntu 24.04 LTS (Linux 6.8.0)` の形。
+pub(crate) fn os_version() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
+        let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+        let name = release
+            .lines()
+            .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+            .map(|v| v.trim_matches(['"', '\'']))
+            .filter(|v| !v.is_empty())
+            .unwrap_or("Linux");
+        Some(format!("{name} (Linux {})", kernel.trim()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Some(std::env::consts::OS.to_owned())
+    }
+}
+
 /// プロセスグループ `pgid` の全体に SIGKILL を送る (06 §9.2。子プロセスを止める)。
 pub(crate) fn kill_group(pgid: u32) {
     let Ok(pgid) = libc::pid_t::try_from(pgid) else {

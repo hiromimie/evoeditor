@@ -1179,3 +1179,23 @@ notice-git-todo-nothing-to-undo = Nothing to undo
 notice-git-todo-cancelled = Rebase cancelled (nothing changed)
 notice-git-list-key = "{ $key }" is not used in this list. See the key guide on the first line
 notice-git-list-ime = Japanese input seems to be on. Turn it off to use the letter keys in this list
+
+# Version information (05 §2.11, ADR-0085)
+cmd-help-about = Version Information
+title-about = Version Information
+status-readonly-about = read-only
+about-commit = Commit: { $value }
+about-build = Build: { $value }
+about-os = OS: { $value }
+about-terminal = Terminal: { $value }
+about-license = License: { $value }
+about-repository = Repository: { $value }
+about-places = Locations on this PC (may contain your user name)
+about-exe = Executable: { $value }
+about-config = Settings folder: { $value }
+about-local = Swap and log folder: { $value }
+about-unknown = unknown
+about-modified = + uncommitted changes
+about-colors-24bit = 24-bit color
+about-colors-256 = 256 colors
+about-colors-16 = 16 colors

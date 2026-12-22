@@ -627,6 +627,46 @@ fn edit_apply_rejects_stale_version() {
     assert_eq!(h.text(), "aXc");
 }
 
+/// バージョン情報のタブ (v0.6.6。ADR-0085)。
+#[test]
+fn about_opens_one_read_only_tab() {
+    let mut h = H::new();
+    h.core
+        .set_about("evoeditor 9.8.7\n\nOS: Windows 11\n".into());
+    h.typ("abc");
+    let tabs = |h: &H| h.core.shell().panes[0].tabs.len();
+    assert_eq!(tabs(&h), 1);
+    // メニューの「ヘルプ」の最後にある
+    h.key(KeyCode::F(10), Modifiers::NONE);
+    let menu = h.core.shell().menu.expect("メニュー");
+    let last = menu.groups.last().unwrap().items.last().unwrap();
+    assert_eq!(last.command, "help.about");
+    h.key(KeyCode::Char('h'), Modifiers::NONE);
+    h.key(KeyCode::Up, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(h.core.shell().menu.is_none());
+    assert_eq!(tabs(&h), 2);
+    assert_eq!(h.text(), "evoeditor 9.8.7\n\nOS: Windows 11\n");
+    // 書き換えられない
+    h.typ("x");
+    assert_eq!(h.text(), "evoeditor 9.8.7\n\nOS: Windows 11\n");
+    // 選んでコピーできる
+    h.key(KeyCode::Char('a'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('c'), Modifiers::CTRL);
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Ui(Effect::Clipboard(evo_ui::ClipboardRequest::Write(t))) if t.contains("OS:")
+    )));
+    // もう一度選んでも、タブは増えない
+    h.cmd("help.about");
+    assert_eq!(tabs(&h), 2);
+    // 閉じるときに保存を尋ねない
+    h.key(KeyCode::Char('w'), Modifiers::CTRL);
+    assert!(h.core.shell().confirm.is_none());
+    assert_eq!(tabs(&h), 1);
+    assert_eq!(h.text(), "abc");
+}
+
 #[test]
 fn menu_and_help_are_generated_from_registry() {
     let mut h = H::new();
