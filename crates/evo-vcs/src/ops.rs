@@ -22,6 +22,10 @@ pub enum Operation {
     CherryPick,
     /// revert
     Revert,
+    /// パッチの適用 (`git am`。今の番号、全体の数。v0.6.7)
+    Am(u32, u32),
+    /// 二分探索 (v0.6.7)
+    Bisect,
 }
 
 /// ブランチ (04 §10.7.2)。
@@ -211,7 +215,12 @@ impl Git {
                 } else {
                     (dir.join("next"), dir.join("last"))
                 };
-                return Some(Operation::Rebase(read_num(n), read_num(t)));
+                let (n, t) = (read_num(n), read_num(t));
+                // `git am` も同じフォルダを使う。`applying` があれば am
+                if dir.join("applying").exists() {
+                    return Some(Operation::Am(n, t));
+                }
+                return Some(Operation::Rebase(n, t));
             }
         }
         if git_dir.join("MERGE_HEAD").exists() {
@@ -222,6 +231,10 @@ impl Git {
         }
         if git_dir.join("REVERT_HEAD").exists() {
             return Some(Operation::Revert);
+        }
+        // 二分探索の途中でマージなどをしていれば、そちらを先に出す
+        if git_dir.join("BISECT_LOG").exists() {
+            return Some(Operation::Bisect);
         }
         None
     }
@@ -387,28 +400,7 @@ impl Git {
         progress: &mut dyn FnMut(String),
         cancel: &AtomicBool,
     ) -> Result<String> {
-        let mut all: Vec<OsString> = Vec::new();
-        for c in &self.remote_auth.config {
-            all.push("-c".into());
-            all.push(c.into());
-        }
-        all.extend(args.iter().map(OsString::from));
-        let mut env = self.remote_env(workdir);
-        env.extend_from_slice(NO_EDITOR);
-        env.extend(
-            self.remote_auth
-                .env
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str())),
-        );
-        let out = self.run_progress(
-            Some(workdir),
-            &all,
-            None,
-            &env,
-            Some(cancel),
-            Some(progress),
-        )?;
+        let out = self.run_remote_with(workdir, args, NO_EDITOR, progress, cancel)?;
         if !out.ok() {
             return Err(classify(&out));
         }
@@ -449,6 +441,8 @@ impl Git {
             Operation::Rebase(..) => self.run_op(workdir, &["rebase", "--continue"]),
             Operation::CherryPick => self.run_op(workdir, &["cherry-pick", "--continue"]),
             Operation::Revert => self.run_op(workdir, &["revert", "--continue"]),
+            Operation::Am(..) => self.run_op(workdir, &["am", "--continue"]),
+            Operation::Bisect => Err(Error::Other("bisect has no continue".into())),
         }
     }
 
@@ -459,15 +453,18 @@ impl Git {
             Operation::Rebase(..) => "rebase",
             Operation::CherryPick => "cherry-pick",
             Operation::Revert => "revert",
+            Operation::Am(..) => "am",
+            Operation::Bisect => return self.bisect_reset(workdir),
         };
         self.run_op(workdir, &[cmd, "--abort"])
     }
 
-    /// 今のコミットを飛ばす (rebase と cherry-pick だけ)。
+    /// 今のコミットを飛ばす (rebase、cherry-pick、am だけ。二分探索は `bisect_mark`)。
     pub fn op_skip(&self, workdir: &Path, op: Operation) -> Result<String> {
         match op {
             Operation::Rebase(..) => self.run_op(workdir, &["rebase", "--skip"]),
             Operation::CherryPick => self.run_op(workdir, &["cherry-pick", "--skip"]),
+            Operation::Am(..) => self.run_op(workdir, &["am", "--skip"]),
             _ => Err(Error::Other("skip is not available".into())),
         }
     }

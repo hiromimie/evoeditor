@@ -136,6 +136,8 @@ pub(crate) enum DocRole {
     GitList(Box<crate::gitops::GitList>),
     /// 対話の rebase の予定の一覧 (v0.6.3)
     RebaseTodo(Box<crate::gitrewrite::RebaseTodo>),
+    /// sparse checkout で取り出すフォルダの一覧 (v0.6.7)
+    Sparse(Box<crate::gitsparse::SparseList>),
     /// フォルダ同士を比べた一覧 (v0.6.5)
     FolderCompare(Box<crate::tree::FolderCompareList>),
     /// バージョン情報 (v0.6.6)
@@ -350,6 +352,7 @@ impl Document {
                 | DocRole::CommitMessage
                 | DocRole::GitIndex
                 | DocRole::RebaseTodo(_)
+                | DocRole::Sparse(_)
         ) && self.saved_state != Some(self.history.state_id())
     }
 

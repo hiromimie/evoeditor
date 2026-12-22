@@ -1611,6 +1611,7 @@ fn git_marks_branch_and_watch() {
     let repo = GitRepo {
         workdir: root.clone(),
         git_dir: root.join(".git"),
+        common_dir: root.join(".git"),
     };
     let out = h.done(&disc, JobOutcome::GitRepo(Ok(Some(repo.clone()))));
     let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態を求める");
@@ -3034,6 +3035,7 @@ fn tree_filer_git_bulk() {
         JobOutcome::GitRepo(Ok(Some(GitRepo {
             workdir: root.clone(),
             git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
         }))),
     );
     let st = job_of(&out, |k| matches!(k, JobKind::GitStatus(_))).expect("状態");

@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use evo_ui::{InputKind, Message, Notice};
 
 use crate::commands::Context;
-use crate::core::{Core, JobPurpose};
+use crate::core::{Core, Env, JobPurpose};
 use crate::git::{GitJob, RemoteOp};
 use crate::gitlog::valid_rev;
 use crate::gitops::{GitAfter, GitConfirm, GitListKind, GitRow};
-use crate::jobs::{GitCmd, GitRemote, GitTag, JobKind};
+use crate::jobs::{GitCloneMode, GitCmd, GitRemote, GitTag, JobKind};
 use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, Field, InputPurpose, InputState};
@@ -83,7 +83,7 @@ pub(crate) fn submodule_name(workdir: &Path, git_dir: &Path) -> Option<String> {
 
 impl Core {
     /// v0.6.2 のコマンド。扱ったら真。
-    pub(crate) fn git_repo_command(&mut self, id: &str) -> bool {
+    pub(crate) fn git_repo_command(&mut self, id: &str, env: &Env<'_>) -> bool {
         match id {
             "git.tags" => self.git_list_open(GitListKind::Tags),
             "git.tag_create" => self.git_tag_create(),
@@ -128,19 +128,19 @@ impl Core {
                 ],
             )),
             "git.set_identity" => self.git_run(GitCmd::Identity, GitAfter::None),
-            _ => return self.git_rewrite_command(id),
+            _ => return self.git_rewrite_command(id, env),
         }
         true
     }
 
-    /// リポジトリがなくても使える Git のコマンド (`git.clone`、`git.init`)。扱ったら真。
+    /// リポジトリがなくても使える Git のコマンド (`git.clone`、`git.clone_partial`、`git.init`)。扱ったら真。
     pub(crate) fn git_norepo_command(&mut self, id: &str) -> bool {
         match id {
-            "git.clone" => {
+            "git.clone" | "git.clone_partial" => {
                 let parent = self.git_clone_parent();
                 self.open_input(InputState::new(
                     InputKind::Name,
-                    InputPurpose::GitClone,
+                    InputPurpose::GitClone(id == "git.clone_partial"),
                     vec![
                         Field::new("input-clone-url", String::new()),
                         Field::new(
@@ -160,7 +160,7 @@ impl Core {
     }
 
     /// 作業フォルダを渡して git の操作を動かす (リポジトリがまだないとき。clone、init)。
-    fn git_run_in(&mut self, workdir: PathBuf, cmd: GitCmd) {
+    pub(crate) fn git_run_in(&mut self, workdir: PathBuf, cmd: GitCmd) {
         let remote = matches!(cmd, GitCmd::Clone { .. }).then_some(RemoteOp::Fetch);
         if remote.is_some() && self.git.remote.is_some() {
             self.info("notice-git-remote-busy");
@@ -253,7 +253,7 @@ impl Core {
                     GitAfter::None,
                 );
             }
-            InputPurpose::GitClone => {
+            InputPurpose::GitClone(partial) => {
                 let url = clone_url(&field(0));
                 if !self.git_url_ok(&url) {
                     return;
@@ -273,7 +273,18 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.git_run_in(parent, GitCmd::Clone { url, name });
+                if *partial {
+                    self.git_clone_mode_ask(parent, url, name);
+                    return;
+                }
+                self.git_run_in(
+                    parent,
+                    GitCmd::Clone {
+                        url,
+                        name,
+                        mode: GitCloneMode::Full,
+                    },
+                );
             }
             InputPurpose::GitSubmoduleAdd => {
                 let url = clone_url(&field(0));
@@ -324,7 +335,7 @@ impl Core {
     }
 
     /// 入力欄に誤りの印を付ける (どの欄かと、その中身)。
-    fn git_input_error(&mut self, field: usize, text: &str) {
+    pub(crate) fn git_input_error(&mut self, field: usize, text: &str) {
         if let Some(i) = self.input.as_mut() {
             i.active = field.min(i.fields.len().saturating_sub(1));
             i.error = Some(sanitize(text));
@@ -375,9 +386,8 @@ impl Core {
     /// `git.tag_create`。履歴の行ならそのコミット、ブランチの行ならそのブランチに付ける。
     fn git_tag_create(&mut self) {
         let target = match self.git_list_row() {
-            Some((GitListKind::Log { .. }, GitRow::Commit(h))) => Some(h),
             Some((_, GitRow::Branch { name, .. })) => Some(name),
-            _ => None,
+            _ => self.git_log_row(),
         };
         self.open_input(InputState::new(
             InputKind::Name,

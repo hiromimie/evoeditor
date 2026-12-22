@@ -2721,6 +2721,401 @@ fn git_cherry_pick_revert_reset_and_rebase() {
 }
 
 /// 入力欄の今の欄を空にする。
+/// v0.6.7 の試験の準備: `base` と、設定を済ませた空のリポジトリ `base/repo`。
+fn more_repo(name: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("repo")).unwrap();
+    let base = std::path::absolute(&base).unwrap();
+    let repo = base.join("repo");
+    git(&repo, &["init", "-q", "-b", "main"])?;
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "tester@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    Some((base, repo))
+}
+
+fn more_commit(repo: &std::path::Path, name: &str, text: &str, msg: &str) {
+    let p = repo.join(name);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, text).unwrap();
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-q", "-m", msg]);
+}
+
+fn open_folder(h: &mut Harness, dir: &std::path::Path) {
+    use evo_app::ui::Value;
+    h.command(
+        "file.open_folder",
+        Value::object([("path", Value::from(dir.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+}
+
+/// 確認の枠で、既定の「やめる」から左へ `n` 個動いて選ぶ。
+fn choose_left(h: &mut Harness, n: usize) {
+    for _ in 0..n {
+        h.key(Key::Left, KeyMods::default());
+    }
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+}
+
+/// reflog、作業ツリー、二分探索 (v0.6.7。ADR-0086)。
+#[test]
+fn git_reflog_worktrees_and_bisect() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("gitmore") else {
+        return;
+    };
+    for i in 0..=8 {
+        more_commit(&repo, "n.txt", &format!("{i}\n"), &format!("c{i}"));
+    }
+    more_commit(&repo, "lost.txt", "x\n", "lost");
+    git(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
+    let mut h = Harness::os(&base, 160, 30);
+    open_folder(&mut h, &repo);
+
+    // reflog: 消えたコミットの行で N を押して、ブランチとして戻す
+    h.command("git.reflog", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("HEAD の動いた記録 (11)"), "{all}");
+    assert!(all.contains("HEAD@{1}"), "{all}");
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char('n'), KeyMods::default());
+    h.typ("rescued");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(repo.join("lost.txt").exists(), "{}", h.all());
+    git(&repo, &["switch", "-q", "main"]);
+
+    // 作業ツリー: 空のフォルダの欄なら、リポジトリの隣に作る
+    h.command("git.worktrees", Value::Null);
+    h.pump();
+    assert!(h.all().contains("(* は今の場所) (1)"), "{}", h.all());
+    h.key(Key::Char('n'), KeyMods::default());
+    h.typ("feat/x");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let wt = base.join("repo-feat-x");
+    assert!(wt.join("n.txt").exists(), "{}", h.all());
+    assert!(h.all().contains("ツリーで開きますか"), "{}", h.all());
+    choose_left(&mut h, 0);
+    assert!(h.all().contains("feat/x"), "{}", h.all());
+    // 今の作業ツリーは消せない
+    h.key(Key::Delete, KeyMods::default());
+    assert!(h.all().contains("元の作業ツリーには"), "{}", h.all());
+    // 開くと、そのブランチになる。ブランチの名前は元の `.git` から分かる
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("git:feat/x"), "{}", h.all());
+    open_folder(&mut h, &repo);
+    // 変更が残っていれば、件数を見せて尋ねる
+    std::fs::write(wt.join("new.txt"), "x\n").unwrap();
+    h.command("git.worktrees", Value::Null);
+    h.pump();
+    h.command("cursor.doc_start", Value::Null);
+    for _ in 0..3 {
+        h.key(Key::Down, KeyMods::default());
+    }
+    h.key(Key::Char('l'), KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("[ロック中]"), "{}", h.all());
+    h.key(Key::Delete, KeyMods::default());
+    assert!(h.all().contains("ロックしているので"), "{}", h.all());
+    h.key(Key::Char('l'), KeyMods::default());
+    h.pump();
+    h.key(Key::Delete, KeyMods::default());
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("変更が 1 件あります"), "{all}");
+    assert!(all.contains("new.txt"), "{all}");
+    choose_left(&mut h, 1);
+    if h.all().contains("ごみ箱へ送れない場所") {
+        // ごみ箱のない環境では、変更があるうちは git にも消させない
+        choose_left(&mut h, 1);
+        assert!(h.all().contains("消していません"), "{}", h.all());
+        std::fs::remove_dir_all(&wt).unwrap();
+        h.command("git.worktree_prune", Value::Null);
+        h.pump();
+    }
+    assert!(!wt.exists(), "{}", h.all());
+    let list = git(&repo, &["worktree", "list"]).unwrap();
+    assert_eq!(list.lines().count(), 1, "{list}");
+
+    // 二分探索: c6 から悪いことにする
+    h.command("git.bisect", Value::Null);
+    h.pump();
+    assert!(h.all().contains("二分探索はしていません"), "{}", h.all());
+    h.key(Key::Char('n'), KeyMods::default());
+    h.typ("HEAD~8");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("|BISECTING"), "{}", h.all());
+    assert!(h.all().contains("原因の候補"), "{}", h.all());
+    // 続けるは、印を付けるように案内する
+    h.command("git.continue", Value::Null);
+    h.pump();
+    assert!(h.all().contains("良いか悪いか"), "{}", h.all());
+    for _ in 0..5 {
+        if h.all().contains("原因のコミットは") {
+            break;
+        }
+        let n = std::fs::read_to_string(repo.join("n.txt")).unwrap();
+        let bad = n.trim().parse::<u32>().unwrap() >= 6;
+        h.key(Key::Char(if bad { 'b' } else { 'g' }), KeyMods::default());
+        h.pump();
+    }
+    let c6 = git(&repo, &["rev-parse", "--short=7", "main~2"]).unwrap();
+    assert!(
+        h.all().contains(&format!("原因のコミットは {}", c6.trim())),
+        "{}",
+        h.all()
+    );
+    choose_left(&mut h, 1);
+    assert!(h.all().contains("二分探索を終えて"), "{}", h.all());
+    assert!(!h.all().contains("|BISECTING"), "{}", h.all());
+    assert_eq!(
+        git(&repo, &["branch", "--show-current"]).unwrap().trim(),
+        "main"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// パッチを作る、当てる (v0.6.7。ADR-0086)。
+#[test]
+fn git_patches() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("gitpatch") else {
+        return;
+    };
+    more_commit(&repo, "a.txt", "one\ntwo\nthree\n", "first");
+    more_commit(&repo, "a.txt", "one\nTWO\nthree\n", "second");
+    let mut h = Harness::os(&base, 160, 30);
+    open_folder(&mut h, &repo);
+
+    // 履歴の行で E: そのコミットをパッチにする
+    let out = base.join("out");
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.key(Key::Char('e'), KeyMods::default());
+    h.key(Key::Tab, KeyMods::default());
+    clear_field(&mut h);
+    clear_field(&mut h);
+    h.typ(&out.to_string_lossy());
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("パッチを 1 件作りました"), "{}", h.all());
+    let patch = out.join("0001-second.patch");
+    assert!(patch.exists());
+
+    // コミットとして当てる
+    git(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
+    let apply = |h: &mut Harness, p: &std::path::Path| {
+        h.command("git.patch_apply", Value::Null);
+        h.typ(&p.to_string_lossy());
+        h.key(Key::Enter, KeyMods::default());
+        h.pump();
+    };
+    h.command("git.changes", Value::Null);
+    h.pump();
+    apply(&mut h, &patch);
+    let all = h.all();
+    assert!(all.contains("コミット 1 件、ファイル 1 件"), "{all}");
+    choose_left(&mut h, 2);
+    assert!(h.all().contains("コミットとして当てました"), "{}", h.all());
+    let subjects = || git(&repo, &["log", "--format=%s"]).unwrap();
+    assert_eq!(subjects(), "second\nfirst\n");
+
+    // 競合したら状態表示に出し、「中止」で元に戻る
+    git(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
+    more_commit(&repo, "a.txt", "one\nother\nthree\n", "other");
+    apply(&mut h, &patch);
+    choose_left(&mut h, 2);
+    assert!(h.all().contains("|AM 1/1"), "{}", h.all());
+    h.command("git.abort", Value::Null);
+    choose_left(&mut h, 1);
+    assert!(!h.all().contains("|AM"), "{}", h.all());
+    assert_eq!(subjects(), "other\nfirst\n");
+
+    // 変更だけ: 当たらなければ何も変えず、3方向を尋ねる
+    apply(&mut h, &patch);
+    choose_left(&mut h, 1);
+    assert!(h.all().contains("3方向で当てますか"), "{}", h.all());
+    choose_left(&mut h, 0);
+    assert_eq!(git(&repo, &["status", "--porcelain"]).unwrap(), "");
+
+    // 手元の変更をパッチにして、捨てた後に当てる
+    std::fs::write(repo.join("a.txt"), "one\nother\nTHREE\n").unwrap();
+    h.command("git.stage_all", Value::Null);
+    h.pump();
+    h.command("git.patch_from_changes", Value::Null);
+    h.pump();
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    let file = base.join("repo-changes.patch");
+    assert!(file.exists(), "{}", h.all());
+    // もうあるファイルには書かない
+    h.command("git.patch_from_changes", Value::Null);
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("同じ名前のファイル"), "{}", h.all());
+    git(&repo, &["reset", "-q", "--hard"]);
+    apply(&mut h, &file);
+    choose_left(&mut h, 1);
+    assert!(h.all().contains("変更を当てました"), "{}", h.all());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "one\nother\nTHREE\n"
+    );
+    // パッチでないファイル
+    apply(&mut h, &repo.join("a.txt"));
+    assert!(h.all().contains("パッチとして読めません"), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 部分的な clone と sparse checkout (v0.6.7。ADR-0086)。
+#[test]
+fn git_partial_clone_and_sparse_checkout() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("gitsparse") else {
+        return;
+    };
+    git(&repo, &["config", "uploadpack.allowFilter", "true"]);
+    for f in ["root.txt", "a/x/1.txt", "a/y/2.txt", "b/3.txt"] {
+        more_commit(&repo, f, "x\n", f);
+    }
+    more_commit(&repo, ".gitignore", ".env\n", "ignore");
+    let mut h = Harness::os(&base, 160, 30);
+    open_folder(&mut h, &repo);
+
+    let path = repo.to_string_lossy().replace('\\', "/");
+    let url = format!(
+        "file://{}{path}",
+        if path.starts_with('/') { "" } else { "/" }
+    );
+    h.command("git.clone_partial", Value::Null);
+    h.typ(&url);
+    h.key(Key::Tab, KeyMods::default());
+    h.key(Key::Tab, KeyMods::default());
+    h.typ("part");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(h.all().contains("どこまで取ってきますか"), "{}", h.all());
+    choose_left(&mut h, 1);
+    h.pump();
+    let part = base.join("part");
+    assert!(part.join("root.txt").exists(), "{}", h.all());
+    assert!(!part.join("a").exists());
+    assert!(h.all().contains("一番上のファイルだけ"), "{}", h.all());
+
+    // 取り出すフォルダを選ぶ: a を開いて、a/y だけに印を付ける
+    h.command("git.sparse", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("一部だけを取り出しています"), "{all}");
+    assert!(all.contains("[ ] ▸ a/"), "{all}");
+    h.key(Key::Enter, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("[-] ▾ a/"), "{all}");
+    assert!(all.contains("[x]     y/"), "{all}");
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.all().contains("1 件と、その上"), "{}", h.all());
+    choose_left(&mut h, 1);
+    assert!(part.join("a/y/2.txt").exists(), "{}", h.all());
+    assert!(!part.join("a/x").exists() && !part.join("b").exists());
+
+    // 外すフォルダに無視されたファイルがあれば、確認の枠で知らせる
+    std::fs::write(part.join("a/y/.env"), "secret\n").unwrap();
+    h.command("git.sparse", Value::Null);
+    h.pump();
+    h.key(Key::Char(' '), KeyMods::default());
+    h.key(Key::Char(' '), KeyMods::default());
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("無視しているファイルが 1 件"), "{all}");
+    assert!(all.contains(".env"), "{all}");
+    choose_left(&mut h, 0);
+    assert!(part.join("a/y/2.txt").exists());
+
+    // 全部に戻す
+    h.key(Key::Char('x'), KeyMods::default());
+    choose_left(&mut h, 1);
+    assert!(part.join("b/3.txt").exists(), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Git LFS (v0.6.7。ADR-0086)。git-lfs がなければ、案内だけを確かめる。
+#[test]
+fn git_lfs_patterns_and_files() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("gitlfs") else {
+        return;
+    };
+    more_commit(&repo, "a.txt", "one\n", "first");
+    let has_lfs = std::process::Command::new("git")
+        .args(["lfs", "version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let mut h = Harness::os(&base, 160, 30);
+    open_folder(&mut h, &repo);
+    h.command("git.lfs", Value::Null);
+    h.pump();
+    if !has_lfs {
+        assert!(h.all().contains("git-lfs が見つかりません"), "{}", h.all());
+        return;
+    }
+    assert!(
+        h.all().contains("LFS で扱うファイルの形 (0)"),
+        "{}",
+        h.all()
+    );
+    h.key(Key::Char('i'), KeyMods::default());
+    h.pump();
+    h.key(Key::Char('t'), KeyMods::default());
+    h.typ("*.bin");
+    h.key(Key::Enter, KeyMods::default());
+    h.pump();
+    assert!(
+        h.all().contains("LFS で扱うファイルの形 (1)"),
+        "{}",
+        h.all()
+    );
+    more_commit(&repo, "日本.bin", &"x".repeat(2000), "bin");
+    h.command("git.lfs", Value::Null);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("日本.bin"), "{all}");
+    assert!(all.contains("2.0 KB"), "{all}");
+    // 形の行で Delete
+    h.command("cursor.doc_start", Value::Null);
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.key(Key::Delete, KeyMods::default());
+    choose_left(&mut h, 1);
+    assert!(
+        h.all().contains("LFS で扱うファイルの形 (0)"),
+        "{}",
+        h.all()
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 fn clear_field(h: &mut Harness) {
     for _ in 0..80 {
         h.key(Key::Backspace, KeyMods::default());

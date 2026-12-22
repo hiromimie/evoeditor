@@ -3,7 +3,7 @@
 //! rebase (対話の rebase も)、cherry-pick、revert、reset、直前のコミットを取り消す。
 
 use crate::commands::Context;
-use crate::core::Core;
+use crate::core::{Core, Env};
 use crate::document::DocRole;
 use crate::gitlog::{RevPurpose, valid_rev};
 use crate::gitops::{GitAfter, GitConfirm, GitPickPurpose};
@@ -121,7 +121,7 @@ pub(crate) fn todo_result_count(entries: &[TodoEntry]) -> usize {
 
 impl Core {
     /// v0.6.3 の Git のコマンド。扱ったら真。
-    pub(crate) fn git_rewrite_command(&mut self, id: &str) -> bool {
+    pub(crate) fn git_rewrite_command(&mut self, id: &str, env: &Env<'_>) -> bool {
         match id {
             "git.rebase" => self.git_pick_rebase(),
             "git.rebase_interactive" => match self.git_log_row() {
@@ -148,7 +148,7 @@ impl Core {
                 GitCmd::Pushed("HEAD~1".into()),
                 GitAfter::Rewrite(Rewrite::Undo),
             ),
-            _ => return false,
+            _ => return self.git_more_command(id, env),
         }
         true
     }
@@ -633,7 +633,7 @@ impl Core {
         }
     }
 
-    fn close_doc_views(&mut self, doc: DocId) {
+    pub(crate) fn close_doc_views(&mut self, doc: DocId) {
         let vids: Vec<_> = self
             .views
             .values()

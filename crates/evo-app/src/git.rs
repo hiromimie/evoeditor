@@ -5,10 +5,11 @@ use std::sync::atomic::AtomicBool;
 
 use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
 use evo_core::jobs::{
-    DiffResult, GitBlameLine, GitBranch, GitChange, GitChangeKind, GitCmd, GitCommitInfo, GitError,
-    GitHead, GitInfo, GitLogCommit, GitLogLine, GitMergeMode, GitMissing, GitOperation,
-    GitPullMode, GitRemote, GitReply, GitRepo, GitResetMode, GitStash, GitTag, GitTodo,
-    HistoryLimits, JobOutcome,
+    DiffResult, GitBisect, GitBisectCommit, GitBisectMark, GitBlameLine, GitBranch, GitChange,
+    GitChangeKind, GitCloneMode, GitCmd, GitCommitInfo, GitError, GitHead, GitInfo, GitLfs,
+    GitLfsFile, GitLfsLock, GitLogCommit, GitLogLine, GitMergeMode, GitMissing, GitOperation,
+    GitPatchInfo, GitPatchSource, GitPullMode, GitRemote, GitReply, GitRepo, GitResetMode,
+    GitSparse, GitStash, GitTag, GitTodo, GitWorktree, HistoryLimits, JobOutcome,
 };
 use evo_text::Text;
 use evo_ui::Message;
@@ -28,7 +29,18 @@ pub fn discover(git: &Git, dir: &Path) -> Option<GitRepo> {
     git.discover(dir).map(|r| GitRepo {
         workdir: r.workdir,
         git_dir: r.git_dir,
+        common_dir: r.common_dir,
     })
+}
+
+/// この作業ツリーで使う git。部分的な clone なら、普通の操作でも足りない中身を remote から
+/// 取ることがあるので、GitHub の資格情報を渡す (v0.6.7。04 §10.7.9)。
+pub fn for_repo(git: &Git, workdir: &Path, auth: impl FnOnce() -> evo_vcs::RemoteAuth) -> Git {
+    if Git::is_partial(&evo_vcs::common_dir(&git_dir_of(workdir))) {
+        git.clone().with_lazy_fetch(workdir, auth())
+    } else {
+        git.clone()
+    }
 }
 
 fn changes(v: Vec<evo_vcs::Change>) -> Vec<GitChange> {
@@ -100,6 +112,14 @@ fn error(e: evo_vcs::Error) -> GitError {
         evo_vcs::Error::Conflicts => GitError::Conflicts,
         evo_vcs::Error::Diverged => GitError::Diverged,
         evo_vcs::Error::NotMerged => GitError::NotMerged,
+        evo_vcs::Error::WorktreeDirty => GitError::WorktreeDirty,
+        evo_vcs::Error::NoRevision(r) => GitError::NoRevision(r),
+        evo_vcs::Error::BisectOrder => GitError::BisectOrder,
+        evo_vcs::Error::Exists(p) => GitError::Exists(p),
+        evo_vcs::Error::PatchFailed(s) => GitError::PatchFailed(s),
+        evo_vcs::Error::PatchStopped(s) => GitError::PatchStopped(s),
+        evo_vcs::Error::HasStaged => GitError::HasStaged,
+        evo_vcs::Error::NoLfs => GitError::NoLfs,
         other => GitError::Other(other.to_string()),
     }
 }
@@ -284,6 +304,8 @@ fn operation(op: evo_vcs::Operation) -> GitOperation {
         evo_vcs::Operation::Rebase(a, b) => GitOperation::Rebase(a, b),
         evo_vcs::Operation::CherryPick => GitOperation::CherryPick,
         evo_vcs::Operation::Revert => GitOperation::Revert,
+        evo_vcs::Operation::Am(a, b) => GitOperation::Am(a, b),
+        evo_vcs::Operation::Bisect => GitOperation::Bisect,
     }
 }
 
@@ -293,6 +315,8 @@ fn vcs_operation(op: GitOperation) -> evo_vcs::Operation {
         GitOperation::Rebase(a, b) => evo_vcs::Operation::Rebase(a, b),
         GitOperation::CherryPick => evo_vcs::Operation::CherryPick,
         GitOperation::Revert => evo_vcs::Operation::Revert,
+        GitOperation::Am(a, b) => evo_vcs::Operation::Am(a, b),
+        GitOperation::Bisect => evo_vcs::Operation::Bisect,
     }
 }
 
@@ -309,6 +333,10 @@ pub fn is_remote(cmd: &GitCmd) -> bool {
             | GitCmd::Clone { .. }
             | GitCmd::SubmoduleUpdate
             | GitCmd::SubmoduleAdd { .. }
+            | GitCmd::LfsLocks
+            | GitCmd::LfsLock { .. }
+            | GitCmd::LfsPull
+            | GitCmd::LfsPrune
     )
 }
 
@@ -583,22 +611,7 @@ pub fn run(
                 path: filter.path.clone(),
             };
             git.log(workdir, file.as_deref(), &f, *limit)
-                .map(|v| {
-                    GitReply::Log(
-                        v.into_iter()
-                            .map(|l| GitLogLine {
-                                graph: l.graph,
-                                commit: l.commit.map(|c| GitLogCommit {
-                                    hash: c.hash,
-                                    author: c.author,
-                                    date: c.date,
-                                    refs: c.refs,
-                                    subject: c.subject,
-                                }),
-                            })
-                            .collect(),
-                    )
-                })
+                .map(|v| GitReply::Log(log_lines(v)))
                 .map_err(error)
         }
         GitCmd::SwitchDetach(rev) => done(git.switch_detach(workdir, rev)),
@@ -695,10 +708,16 @@ pub fn run(
         GitCmd::RemoteRename { old, new } => done(git.remote_rename(workdir, old, new)),
         GitCmd::RemoteSetUrl { name, url } => done(git.remote_set_url(workdir, name, url)),
         GitCmd::FetchAll { prune } => done(git.fetch_all(workdir, *prune, progress, cancel)),
-        GitCmd::Clone { url, name } => git
-            .clone_repo(workdir, url, name, progress, cancel)
-            .map(|p| GitReply::Paths(vec![p]))
-            .map_err(error),
+        GitCmd::Clone { url, name, mode } => {
+            let m = match mode {
+                GitCloneMode::Full => evo_vcs::CloneMode::Full,
+                GitCloneMode::Blobless => evo_vcs::CloneMode::Blobless,
+                GitCloneMode::Sparse => evo_vcs::CloneMode::Sparse,
+            };
+            git.clone_with(workdir, url, name, m, progress, cancel)
+                .map(|p| GitReply::Paths(vec![p]))
+                .map_err(error)
+        }
         GitCmd::Init => done(git.init(workdir)),
         GitCmd::SubmoduleUpdate => done(git.submodule_update(workdir, progress, cancel)),
         GitCmd::SubmoduleAdd { url, path } => {
@@ -762,7 +781,205 @@ pub fn run(
             }
             done(git.reset(workdir, m, rev))
         }
+        GitCmd::Reflog(limit) => git
+            .reflog(workdir, *limit)
+            .map(|v| GitReply::Log(log_lines(v)))
+            .map_err(error),
+        GitCmd::Worktrees => git
+            .worktrees(workdir)
+            .map(|v| {
+                GitReply::Worktrees(
+                    v.into_iter()
+                        .map(|w| GitWorktree {
+                            path: w.path,
+                            branch: w.branch,
+                            hash: w.hash,
+                            main: w.main,
+                            current: w.current,
+                            locked: w.locked,
+                            missing: w.missing,
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(error),
+        GitCmd::WorktreeAdd {
+            path,
+            branch,
+            start,
+        } => done(git.worktree_add(workdir, path, branch, start.as_deref())),
+        GitCmd::WorktreeChanges(path) => {
+            let st = git.status(path).map_err(error)?;
+            let mut v: Vec<_> = st
+                .staged
+                .into_iter()
+                .chain(st.unstaged)
+                .map(|c| c.path)
+                .collect();
+            v.sort();
+            v.dedup();
+            Ok(GitReply::Paths(v))
+        }
+        GitCmd::WorktreeRemove { path, remove } => {
+            if *remove {
+                git.worktree_remove(workdir, path).map_err(error)?;
+                return Ok(GitReply::Bool(true));
+            }
+            if !env.fs.can_trash(path) {
+                return Ok(GitReply::Bool(false));
+            }
+            // フォルダをごみ箱へ送ってから、git の記録を片付ける (ADR-0075)
+            env.fs
+                .trash(path)
+                .map_err(|e| GitError::Other(e.to_string()))?;
+            git.worktree_prune(workdir).map_err(error)?;
+            Ok(GitReply::Bool(true))
+        }
+        GitCmd::WorktreePrune => done(git.worktree_prune(workdir)),
+        GitCmd::WorktreeLock { path, lock } => done(git.worktree_lock(workdir, path, *lock)),
+        GitCmd::Bisect => git.bisect(workdir, git_dir).map(bisect).map_err(error),
+        GitCmd::BisectStart { bad, good } => git
+            .bisect_start(workdir, git_dir, bad, good)
+            .map(bisect)
+            .map_err(error),
+        GitCmd::BisectMark(mark) => {
+            let m = match mark {
+                GitBisectMark::Good => evo_vcs::BisectMark::Good,
+                GitBisectMark::Bad => evo_vcs::BisectMark::Bad,
+                GitBisectMark::Skip => evo_vcs::BisectMark::Skip,
+            };
+            git.bisect_mark(workdir, git_dir, m)
+                .map(bisect)
+                .map_err(error)
+        }
+        GitCmd::FormatPatch { range, dir } => git
+            .format_patch(workdir, git_dir, range, dir)
+            .map(GitReply::Paths)
+            .map_err(error),
+        GitCmd::DiffPatch { source, file } => {
+            let s = match source {
+                GitPatchSource::Staged => evo_vcs::PatchSource::Staged,
+                GitPatchSource::Unstaged => evo_vcs::PatchSource::Unstaged,
+                GitPatchSource::Both => evo_vcs::PatchSource::Both,
+            };
+            git.diff_patch(workdir, s, file)
+                .map(GitReply::Bool)
+                .map_err(error)
+        }
+        GitCmd::PatchInfo(file) => git
+            .patch_info(workdir, file)
+            .map(|i| {
+                GitReply::Patch(GitPatchInfo {
+                    mail: i.mail,
+                    commits: i.commits,
+                    files: i.files,
+                })
+            })
+            .map_err(error),
+        GitCmd::PatchApply { file, three_way } => done(git.patch_apply(workdir, file, *three_way)),
+        GitCmd::PatchAm(file) => done(git.patch_am(workdir, git_dir, file)),
+        GitCmd::Sparse => git
+            .sparse(workdir)
+            .map(|s| {
+                GitReply::Sparse(GitSparse {
+                    dirs: s.dirs,
+                    chosen: s.chosen,
+                    patterns: s.patterns,
+                })
+            })
+            .map_err(error),
+        GitCmd::SparseIgnored(chosen) => git
+            .sparse_ignored(workdir, chosen)
+            .map(GitReply::Paths)
+            .map_err(error),
+        GitCmd::SparseSet(chosen) => done(git.sparse_set(workdir, chosen)),
+        GitCmd::SparseDisable => done(git.sparse_disable(workdir)),
+        GitCmd::Lfs => git
+            .lfs(workdir)
+            .map(|l| {
+                GitReply::Lfs(Box::new(GitLfs {
+                    patterns: l.patterns,
+                    files: l
+                        .files
+                        .into_iter()
+                        .map(|f| GitLfsFile {
+                            path: f.path,
+                            downloaded: f.downloaded,
+                            size: f.size,
+                        })
+                        .collect(),
+                    locks: lfs_locks(l.locks),
+                    installed: l.installed,
+                }))
+            })
+            .map_err(error),
+        GitCmd::LfsLocks => git
+            .lfs_locks(workdir, progress, cancel)
+            .map(|v| GitReply::LfsLocks(lfs_locks(v)))
+            .map_err(error),
+        GitCmd::LfsLock { path, lock, force } => {
+            done(git.lfs_lock(workdir, path, *lock, *force, progress, cancel))
+        }
+        GitCmd::LfsTrack { pattern, on } => done(git.lfs_track(workdir, pattern, *on)),
+        GitCmd::LfsPull => done(git.lfs_pull(workdir, progress, cancel)),
+        GitCmd::LfsPrune => done(git.lfs_prune(workdir, progress, cancel)),
+        GitCmd::LfsInstall => done(git.lfs_install(workdir)),
     }
+}
+
+fn log_commit(c: evo_vcs::LogCommit) -> GitLogCommit {
+    GitLogCommit {
+        hash: c.hash,
+        author: c.author,
+        date: c.date,
+        refs: c.refs,
+        subject: c.subject,
+    }
+}
+
+fn log_lines(v: Vec<evo_vcs::LogLine>) -> Vec<GitLogLine> {
+    v.into_iter()
+        .map(|l| GitLogLine {
+            graph: l.graph,
+            commit: l.commit.map(log_commit),
+        })
+        .collect()
+}
+
+fn bisect(b: Option<evo_vcs::Bisect>) -> GitReply {
+    let mark = |m| match m {
+        evo_vcs::BisectMark::Good => GitBisectMark::Good,
+        evo_vcs::BisectMark::Bad => GitBisectMark::Bad,
+        evo_vcs::BisectMark::Skip => GitBisectMark::Skip,
+    };
+    GitReply::Bisect(b.map(|b| {
+        Box::new(GitBisect {
+            ready: b.ready,
+            commits: b
+                .commits
+                .into_iter()
+                .map(|c| GitBisectCommit {
+                    commit: log_commit(c.commit),
+                    mark: c.mark.map(mark),
+                    current: c.current,
+                })
+                .collect(),
+            total: b.total,
+            steps: b.steps,
+            found: b.found.map(log_commit),
+            only_skipped: b.only_skipped,
+        })
+    }))
+}
+
+fn lfs_locks(v: Vec<evo_vcs::LfsLock>) -> Vec<GitLfsLock> {
+    v.into_iter()
+        .map(|l| GitLfsLock {
+            path: l.path,
+            owner: l.owner,
+            ours: l.ours,
+        })
+        .collect()
 }
 
 #[cfg(test)]

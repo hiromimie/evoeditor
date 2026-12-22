@@ -49,6 +49,12 @@ pub(crate) enum GitRow {
     Tag(String),
     /// remote (名前。v0.6.2)
     Remote(String),
+    /// 作業ツリー (v0.6.7)
+    Worktree(Box<crate::jobs::GitWorktree>),
+    /// LFS のファイル (v0.6.7)
+    LfsFile(PathBuf),
+    /// LFS で扱う形 (v0.6.7)
+    LfsPattern(String),
 }
 
 /// 一覧のタブの種類。
@@ -75,6 +81,14 @@ pub(crate) enum GitListKind {
     Tags,
     /// remote の一覧 (v0.6.2)
     Remotes,
+    /// HEAD の動いた記録 (v0.6.7)
+    Reflog,
+    /// 作業ツリーの一覧 (v0.6.7)
+    Worktrees,
+    /// 二分探索 (v0.6.7)
+    Bisect,
+    /// Git LFS (v0.6.7)
+    Lfs,
 }
 
 /// 一覧のタブ。
@@ -120,6 +134,12 @@ pub(crate) enum GitConfirm {
     Init(PathBuf),
     /// reset のやり方を選んだ (先。v0.6.3)
     Reset(crate::jobs::GitResetMode, String),
+    /// フォルダをツリーの根にして開く (足した作業ツリー。v0.6.7)
+    OpenFolder(PathBuf),
+    /// パッチにする変更を選んだ (v0.6.7)
+    PatchSource(crate::jobs::GitPatchSource),
+    /// 部分的な clone のやり方を選んだ (置く場所。v0.6.7)
+    Clone(PathBuf, Box<GitCmd>),
 }
 
 /// `git.pull_divergent` の値 (06 §6.4)。
@@ -159,6 +179,14 @@ pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
             | GitCmd::RebaseInteractive { .. }
             | GitCmd::CherryPick(_)
             | GitCmd::Revert(_)
+            | GitCmd::BisectStart { .. }
+            | GitCmd::BisectMark(_)
+            | GitCmd::PatchApply { .. }
+            | GitCmd::PatchAm(_)
+            | GitCmd::SparseSet(_)
+            | GitCmd::SparseDisable
+            | GitCmd::LfsTrack { .. }
+            | GitCmd::LfsPull
             | GitCmd::Reset {
                 mode: crate::jobs::GitResetMode::Hard,
                 ..
@@ -176,7 +204,11 @@ fn remote_op(cmd: &GitCmd) -> Option<RemoteOp> {
         GitCmd::FetchAll { .. }
         | GitCmd::Clone { .. }
         | GitCmd::SubmoduleUpdate
-        | GitCmd::SubmoduleAdd { .. } => Some(RemoteOp::Fetch),
+        | GitCmd::SubmoduleAdd { .. }
+        | GitCmd::LfsLocks
+        | GitCmd::LfsLock { .. }
+        | GitCmd::LfsPull
+        | GitCmd::LfsPrune => Some(RemoteOp::Fetch),
         _ => None,
     }
 }
@@ -312,6 +344,9 @@ impl Core {
             GitConfirm::Amend(msg) => self.git_commit_doc(Some(msg), true),
             GitConfirm::Init(dir) => self.git_init_run(dir),
             GitConfirm::Reset(mode, rev) => self.git_reset_chosen(mode, rev),
+            GitConfirm::OpenFolder(dir) => self.open_folder(dir),
+            GitConfirm::PatchSource(s) => self.git_patch_changes_file(s),
+            GitConfirm::Clone(parent, cmd) => self.git_run_in(parent, *cmd),
         }
     }
 
@@ -386,9 +421,8 @@ impl Core {
             "git.blame_open_commit" => self.blame_open_commit(),
             "git.stage_lines" => self.git_lines(true),
             "git.unstage_lines" => self.git_lines(false),
-            _ => return self.git_repo_command(id),
+            _ => return self.git_repo_command(id, env),
         }
-        let _ = env;
         true
     }
 
@@ -437,6 +471,10 @@ impl Core {
             },
             GitListKind::Tags => GitCmd::Tags,
             GitListKind::Remotes => GitCmd::Remotes,
+            GitListKind::Reflog => GitCmd::Reflog(limit),
+            GitListKind::Worktrees => GitCmd::Worktrees,
+            GitListKind::Bisect => GitCmd::Bisect,
+            GitListKind::Lfs => GitCmd::Lfs,
         };
         self.git_run(cmd, GitAfter::None);
     }
@@ -543,6 +581,7 @@ impl Core {
                 ("git.merge_selected", "Merge"),
                 ("git.branch_rename", "Rename"),
                 ("git.branch_delete", "Delete"),
+                ("git.worktree_add", "Worktree"),
                 ("git.fetch", "Fetch"),
                 ("git.pull", "Pull"),
             ],
@@ -558,6 +597,9 @@ impl Core {
                 ("git.revert", "Revert"),
                 ("git.reset", "Reset"),
                 ("git.rebase_interactive", "Rebase"),
+                ("git.patch_create", "Patch"),
+                ("git.bisect_start", "Bisect"),
+                ("git.worktree_add", "Worktree"),
             ],
             Context::Tags => &[
                 ("git.tag_show", "Show"),
@@ -584,6 +626,45 @@ impl Core {
                 ("git.todo_move_up", "Up"),
                 ("git.todo_move_down", "Down"),
                 ("git.todo_undo", "Undo"),
+            ],
+            Context::Reflog => &[
+                ("git.log_open", "Open"),
+                ("git.branch_create", "Branch"),
+                ("git.checkout_revision", "Checkout"),
+                ("git.reset", "Reset"),
+                ("git.tag_create", "Tag"),
+            ],
+            Context::Worktrees => &[
+                ("git.worktree_open", "Open"),
+                ("git.worktree_add", "Add"),
+                ("git.worktree_remove", "Delete"),
+                ("git.worktree_lock", "Lock/unlock"),
+                ("git.worktree_prune", "Clean up"),
+            ],
+            Context::Bisect => &[
+                ("git.bisect_good", "Good"),
+                ("git.bisect_bad", "Bad"),
+                ("git.bisect_skip", "Skip"),
+                ("git.bisect_reset", "Finish"),
+                ("git.bisect_start", "Start"),
+                ("git.log_open", "Open"),
+            ],
+            Context::Lfs => &[
+                ("git.lfs_open", "Open"),
+                ("git.lfs_lock", "Lock"),
+                ("git.lfs_unlock", "Unlock"),
+                ("git.lfs_locks", "Ask server for locks"),
+                ("git.lfs_track", "Add pattern"),
+                ("git.lfs_untrack", "Remove pattern"),
+                ("git.lfs_pull", "Download"),
+                ("git.lfs_install", "Set up"),
+            ],
+            Context::Sparse => &[
+                ("git.sparse_toggle", "Toggle"),
+                ("git.sparse_expand", "Expand"),
+                ("git.sparse_apply", "Apply"),
+                ("git.sparse_disable", "Everything"),
+                ("git.sparse_cancel", "Close"),
             ],
             Context::FolderCompare => &[
                 ("tree.compare_open", "Open"),
@@ -675,6 +756,30 @@ impl Core {
             "git.todo_undo",
             "git.rebase_todo_confirm",
             "git.todo_cancel",
+            "git.worktree_open",
+            "git.worktree_add",
+            "git.worktree_remove",
+            "git.worktree_lock",
+            "git.worktree_prune",
+            "git.bisect_good",
+            "git.bisect_bad",
+            "git.bisect_skip",
+            "git.bisect_reset",
+            "git.bisect_start",
+            "git.lfs_open",
+            "git.lfs_lock",
+            "git.lfs_unlock",
+            "git.lfs_locks",
+            "git.lfs_track",
+            "git.lfs_untrack",
+            "git.lfs_pull",
+            "git.lfs_install",
+            "git.sparse_toggle",
+            "git.sparse_expand",
+            "git.sparse_apply",
+            "git.sparse_disable",
+            "git.sparse_cancel",
+            "git.patch_create",
         ]
         .iter()
         .map(|c| format!("hint-{}", c.replace(['.', '_'], "-")))
@@ -871,6 +976,10 @@ impl Core {
                 GitListKind::Log { .. } => Context::Log,
                 GitListKind::Tags => Context::Tags,
                 GitListKind::Remotes => Context::Remotes,
+                GitListKind::Reflog => Context::Reflog,
+                GitListKind::Worktrees => Context::Worktrees,
+                GitListKind::Bisect => Context::Bisect,
+                GitListKind::Lfs => Context::Lfs,
             }),
             _ => None,
         }
@@ -1093,6 +1202,7 @@ impl Core {
 
     fn git_abort(&mut self) {
         match self.git_operation() {
+            Some(GitOperation::Bisect) => self.git_bisect_reset(),
             Some(op) => self.git_ask(
                 Message::new("confirm-git-abort"),
                 Vec::new(),
@@ -1110,9 +1220,12 @@ impl Core {
 
     fn git_skip(&mut self) {
         match self.git_operation() {
-            Some(op @ (GitOperation::Rebase(..) | GitOperation::CherryPick)) => {
-                self.git_ask_run("confirm-git-skip", "choice-git-skip", GitCmd::Skip(op))
+            Some(GitOperation::Bisect) => {
+                self.git_bisect_mark(crate::jobs::GitBisectMark::Skip);
             }
+            Some(
+                op @ (GitOperation::Rebase(..) | GitOperation::CherryPick | GitOperation::Am(..)),
+            ) => self.git_ask_run("confirm-git-skip", "choice-git-skip", GitCmd::Skip(op)),
             Some(_) => self.info("notice-git-skip-unavailable"),
             None => self.info("notice-git-no-operation"),
         }
@@ -1123,6 +1236,12 @@ impl Core {
             self.info("notice-git-no-operation");
             return;
         };
+        if op == GitOperation::Bisect {
+            // 二分探索は、印を付けると進む (v0.6.7)
+            self.info("notice-git-bisect-continue");
+            self.git_list_open(GitListKind::Bisect);
+            return;
+        }
         let conflicts = self.git.info.as_ref().is_some_and(|i| {
             i.unstaged
                 .iter()
@@ -1777,6 +1896,15 @@ impl Core {
                 | GitCmd::Pushed(_)
                 | GitCmd::RebaseTodo(_)
                 | GitCmd::RebaseStop
+                | GitCmd::Reflog(_)
+                | GitCmd::Worktrees
+                | GitCmd::WorktreeChanges(_)
+                | GitCmd::Bisect
+                | GitCmd::PatchInfo(_)
+                | GitCmd::Sparse
+                | GitCmd::SparseIgnored(_)
+                | GitCmd::Lfs
+                | GitCmd::LfsLocks
         );
         // 対話の rebase を始めたら (競合で止まっても)、予定の文書を閉じる
         if matches!(cmd, GitCmd::RebaseInteractive { .. })
@@ -1844,9 +1972,12 @@ impl Core {
             (GitCmd::Identity, GitReply::Identity(name, email)) => {
                 self.git_identity_ask(name, email);
             }
-            (GitCmd::Clone { .. }, GitReply::Paths(mut p)) => {
+            (GitCmd::Clone { mode, .. }, GitReply::Paths(mut p)) => {
                 if let Some(dir) = p.pop() {
                     self.git_repo_made(dir, true);
+                    if mode == crate::jobs::GitCloneMode::Sparse {
+                        self.info("notice-git-cloned-sparse");
+                    }
                 }
             }
             (GitCmd::Blame { path, version, .. }, GitReply::Blame(lines)) => {
@@ -1960,6 +2091,35 @@ impl Core {
                 self.info("notice-git-squashed");
                 self.git_run(GitCmd::GitFileMessage("SQUASH_MSG".into()), GitAfter::None);
             }
+            (
+                cmd @ (GitCmd::Reflog(_)
+                | GitCmd::Worktrees
+                | GitCmd::WorktreeAdd { .. }
+                | GitCmd::WorktreeChanges(_)
+                | GitCmd::WorktreeRemove { .. }
+                | GitCmd::WorktreePrune
+                | GitCmd::WorktreeLock { .. }
+                | GitCmd::Bisect
+                | GitCmd::BisectStart { .. }
+                | GitCmd::BisectMark(_)
+                | GitCmd::FormatPatch { .. }
+                | GitCmd::DiffPatch { .. }
+                | GitCmd::PatchInfo(_)
+                | GitCmd::PatchApply { .. }
+                | GitCmd::PatchAm(_)
+                | GitCmd::Sparse
+                | GitCmd::SparseIgnored(_)
+                | GitCmd::SparseSet(_)
+                | GitCmd::SparseDisable
+                | GitCmd::Lfs
+                | GitCmd::LfsLocks
+                | GitCmd::LfsLock { .. }
+                | GitCmd::LfsTrack { .. }
+                | GitCmd::LfsPull
+                | GitCmd::LfsPrune
+                | GitCmd::LfsInstall),
+                reply,
+            ) => self.git_more_reply(cmd, reply),
             (cmd, _) => {
                 let id = match cmd {
                     GitCmd::BranchCreate { .. } | GitCmd::Switch { stash: false, .. } => {
@@ -1979,6 +2139,7 @@ impl Core {
                         return;
                     }
                     GitCmd::Continue(_) => "notice-git-continued",
+                    GitCmd::Abort(GitOperation::Bisect) => "notice-git-bisect-done",
                     GitCmd::Abort(_) => "notice-git-aborted",
                     GitCmd::Skip(_) => "notice-git-skipped",
                     GitCmd::StashPush { .. } => "notice-git-stashed",
@@ -2040,6 +2201,9 @@ impl Core {
         }
         if let GitCmd::Blame { path, .. } = &cmd {
             self.blame_failed(path);
+        }
+        if self.git_more_failed(&cmd, &e) {
+            return;
         }
         match (cmd, e) {
             (_, GitError::Cancelled) => {}
