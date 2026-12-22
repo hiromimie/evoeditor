@@ -274,21 +274,27 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.copy", Conditions::HAS_SELECTION),
     ("edit.delete_backward", Conditions::EDITABLE),
     ("edit.delete_forward", Conditions::EDITABLE),
+    ("edit.delete_lines", Conditions::EDITABLE),
     ("edit.delete_word_backward", Conditions::EDITABLE),
     ("edit.delete_word_forward", Conditions::EDITABLE),
     ("edit.duplicate_lines_down", Conditions::EDITABLE),
     ("edit.duplicate_lines_up", Conditions::EDITABLE),
     ("edit.indent", Conditions::EDITABLE),
+    ("edit.join_lines", Conditions::EDITABLE),
     ("edit.move_lines_down", Conditions::EDITABLE),
     ("edit.move_lines_up", Conditions::EDITABLE),
     ("edit.newline", Conditions::EDITABLE),
     ("edit.outdent", Conditions::EDITABLE),
     ("edit.paste", Conditions::EDITABLE),
+    ("edit.sort_lines_ascending", Conditions::EDITABLE),
+    ("edit.sort_lines_descending", Conditions::EDITABLE),
     ("edit.to_fullwidth", Conditions::EDITABLE),
     ("edit.to_fullwidth_katakana", Conditions::EDITABLE),
     ("edit.to_halfwidth", Conditions::EDITABLE),
     ("edit.to_hiragana", Conditions::EDITABLE),
     ("edit.to_katakana", Conditions::EDITABLE),
+    ("edit.to_lowercase", Conditions::EDITABLE),
+    ("edit.to_uppercase", Conditions::EDITABLE),
     ("edit.toggle_comment", Conditions::EDITABLE),
     ("file.history", Conditions::HAS_PATH),
     ("file.reload", Conditions::HAS_PATH),
@@ -536,7 +542,7 @@ const ENCODING_ARGS: &str =
     r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
-const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"}}}"#;
+const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"},"line":{"type":"integer"},"column":{"type":"integer"}}}"#;
 const PROJECT_ARGS: &str =
     r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
 const GOTO_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}}}"#;
@@ -545,8 +551,7 @@ const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string
 const TEXT_ARGS: &str =
     r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#;
 const APPLY_ARGS: &str = r#"{"type":"object","properties":{"version":{"type":"integer"},"edits":{"type":"array","items":{"type":"object","properties":{"start":{"type":"integer"},"end":{"type":"integer"},"text":{"type":"string"}},"required":["start","end","text"]}}},"required":["version","edits"]}"#;
-const LANGUAGE_ARGS: &str =
-    r#"{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}"#;
+const LANGUAGE_ARGS: &str = r#"{"type":"object","properties":{"language":{"type":"string"}}}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
 use MenuGroupId::{
@@ -605,6 +610,12 @@ const BUILTINS: &[Builtin] = &[
     ("edit.duplicate_lines_up", Some(ME), None, true),
     ("edit.move_lines_up", Some(ME), None, true),
     ("edit.move_lines_down", Some(ME), None, true),
+    ("edit.delete_lines", Some(ME), None, true),
+    ("edit.join_lines", Some(ME), None, true),
+    ("edit.sort_lines_ascending", Some(ME), None, true),
+    ("edit.sort_lines_descending", Some(ME), None, true),
+    ("edit.to_uppercase", Some(ME), None, true),
+    ("edit.to_lowercase", Some(ME), None, true),
     ("edit.to_halfwidth", Some(ME), None, true),
     ("edit.to_fullwidth", Some(ME), None, true),
     ("edit.to_fullwidth_katakana", Some(ME), None, true),
@@ -652,6 +663,8 @@ const BUILTINS: &[Builtin] = &[
     ("diff.toggle_layout", Some(MV), None, true),
     ("diff.with_clipboard", Some(MV), None, true),
     ("view.char_info", Some(MV), None, true),
+    ("view.count_characters", Some(MV), None, true),
+    ("view.notices", Some(MV), None, true),
     ("view.close_diff", Some(MV), None, true),
     ("tab.next", Some(MV), None, true),
     ("tab.previous", Some(MV), None, true),
@@ -662,7 +675,7 @@ const BUILTINS: &[Builtin] = &[
     ("view.close_pane", Some(MV), None, true),
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
-    ("view.set_language", None, Some(LANGUAGE_ARGS), false),
+    ("view.set_language", Some(MV), Some(LANGUAGE_ARGS), true),
     // Git (v0.6 でメニュー「Git」に移す。ADR-0075)
     ("git.changes", Some(MG), None, true),
     ("git.commit", Some(MG), None, true),
@@ -810,6 +823,7 @@ const BUILTINS: &[Builtin] = &[
     ("lsp.references", Some(MV), None, true),
     ("lsp.rename", Some(ME), None, true),
     ("cursor.back", Some(MV), None, true),
+    ("cursor.forward", Some(MV), None, true),
     // 補完の一覧とホバーの中の操作 (一覧には出さない)
     ("lsp.completion_next", None, None, false),
     ("lsp.completion_previous", None, None, false),
@@ -1280,6 +1294,9 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "delete", "input.delete_forward"),
     (Context::Input, "up", "input.candidate_prev"),
     (Context::Input, "down", "input.candidate_next"),
+    (Context::Input, "ctrl+a", "edit.select_all"),
+    (Context::Input, "ctrl+c", "edit.copy"),
+    (Context::Input, "ctrl+x", "edit.cut"),
     (Context::Input, "ctrl+v", "edit.paste"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),
@@ -1339,6 +1356,13 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+k shift+up", "cursor.add_above"),
     (Context::Editor, "ctrl+k shift+down", "cursor.add_below"),
     (Context::Editor, "ctrl+k space", "lsp.complete"),
+    // v0.6.8 (ADR-0087)
+    (Context::Editor, "ctrl+k x", "edit.delete_lines"),
+    (Context::Editor, "ctrl+k j", "edit.join_lines"),
+    (Context::Editor, "ctrl+k u", "edit.to_uppercase"),
+    (Context::Editor, "ctrl+k shift+u", "edit.to_lowercase"),
+    (Context::Editor, "ctrl+k shift+b", "cursor.forward"),
+    (Context::Editor, "ctrl+k w", "view.notices"),
     (Context::Conflict, "ctrl+k 1", "conflict.take_ours"),
     (Context::Conflict, "ctrl+k 2", "conflict.take_theirs"),
     (Context::Conflict, "ctrl+k 3", "conflict.take_both"),

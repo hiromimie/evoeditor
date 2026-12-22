@@ -131,6 +131,8 @@ pub struct ShellModel {
     pub confirm: Option<ConfirmModel>,
     /// 利用者への表示
     pub notice: Option<Notice>,
+    /// 出している知らせに隠れた知らせがあるときの文 (0.7。05 §2.12)
+    pub notice_more: Option<Message>,
     /// メニュー
     pub menu: Option<MenuModel>,
     /// ヘルプ
@@ -480,6 +482,8 @@ pub struct InputField {
     pub text: String,
     /// カーソル (バイト)
     pub cursor: usize,
+    /// 選んでいる範囲 (バイト。選んでいなければ `None`。0.7)
+    pub selection: Option<std::ops::Range<usize>>,
 }
 
 /// 入力欄の切り替え。

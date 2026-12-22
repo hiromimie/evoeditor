@@ -46,8 +46,17 @@ impl Core {
             self.select_result_match(env);
         }
         if let Some((line, col)) = self.main_mut().pending_goto_char.take() {
-            // ファイル名で開くの `:行` (ADR-0062)
-            self.goto_line_char(line, col, env);
+            // ファイル名で開くと起動の引数の `:行` (ADR-0062、ADR-0087)
+            if self.cur_view().doc == doc {
+                self.goto_line_char(line, col, env);
+            } else {
+                // 後ろのタブで開いた
+                let (line, pos) = crate::lineops::char_pos(&self.main().text, line, col);
+                for v in self.views.values_mut().filter(|v| v.doc == doc) {
+                    v.selection = Selection::point(pos);
+                    v.scroll_line = line.saturating_sub(5);
+                }
+            }
         }
         if long {
             self.start_marks(doc, env);

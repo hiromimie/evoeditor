@@ -23,7 +23,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
 - Project-wide search (Ctrl+Shift+F, Ctrl+K F) (v0.4).
 - Edit directly inside the diff view, with automatic re-comparison. You can also compare two open documents (v0.4).
-- Git: changed-line markers, branch name, tree markers, a list of changes, staging by file and by hunk, and commits. Does not run an external git or hooks (v0.4; see v0.5 below).
+- Git: changed-line markers, branch name, tree markers, a list of changes, staging by file and by hunk, and commits (v0.4).
 - Per-folder settings (`.evoeditor\config.toml`) and folder trust (v0.4).
 - Lightweight syntax highlighting for files larger than 2 MB, up to 10 MB. The status bar shows "(simple)" (v0.4.2).
 - The default color scheme is a calm, purple-leaning dark scheme. To follow the terminal's 16 colors, choose `theme = "terminal"`. A vertical scroll bar is shown at the right edge of the editing pane (v0.4.3).
@@ -39,9 +39,12 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Folder trust prompt: the first time you open a folder, the editor asks whether you trust it. git and language servers run only in trusted folders (v0.5).
 - Git now uses the git installed on the PC (2.30 or later). Commit hooks run too (use `git.commit_no_verify` to skip them). If git is not installed, Git features show "not supported". Fetch and push are supported (git's own credentials are used as is) (v0.5).
 - Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows) (v0.5).
-- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
+- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K I), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
 - Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+K Shift+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
 - Updates: "Check for updates" in the "Help" menu, or `evoeditor --update`, downloads the new version and replaces the current one. The signature and hashes in `SHA256SUMS` are verified before replacing. The editor does not check on its own (set `check_on_start = true` under `[update]` in the settings to check once a day at startup) (v0.5).
+- Most Git operations can be done inside the editor: branches, pull, merge, resolving conflicts, stash (v0.6), history, blame, comparing revisions, staging by line (v0.6.1), tags, remotes, clone, submodules (v0.6.2), rebase, cherry-pick, revert, reset (v0.6.3), reflog, worktrees, bisect, patches, and Git LFS (v0.6.7).
+- In the file tree: selecting several items, duplicating, undo, sorting, file information, opening in the OS file manager, and comparing two files or folders (v0.6.5).
+- A new line keeps the indentation, and the Tab key follows the contents of the file and `.editorconfig`. You can also delete, join, and sort lines, change upper and lower case, count characters, select with double and triple clicks, and go back and forward (v0.6.8).
 
 ## Requirements
 
@@ -61,6 +64,7 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 |---|---|
 | (none) | Starts with a new empty document |
 | `<file>...` | Opens the files (several files open in tabs). If you pass a folder, it opens in the file tree |
+| `<file>:<line>`, `<file>:<line>:<column>` | Opens the file and goes to that line and column (v0.6.8) |
 | `--encoding <name>` | Opens with that encoding without detection (`shift_jis`, `euc-jp`, `utf-16le`, and so on) |
 | `--log` | Writes a log (the text of your files is not written) |
 | `--update` | Checks for a new version without opening the screen, and updates after asking (v0.5) |
@@ -70,14 +74,14 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 You can check the SHA-256 of the zip against `SHA256SUMS` in the same release.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.7-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.8-x86_64-pc-windows-msvc.zip
 ```
 
 On Linux, extract the tar.gz and put the executable in a directory on your PATH, such as `~/.local/bin`.
 
 ```sh
-tar -xzf evoeditor-v0.6.7-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.7-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.8-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.8-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -101,17 +105,21 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K / | Toggle comment |
 | Ctrl+K ↑ / Ctrl+K ↓ | Move line up / down |
 | Ctrl+K D / Ctrl+K Shift+D | Duplicate line down / up |
+| Ctrl+K X / Ctrl+K J | Delete line / Join the next line (v0.6.8) |
+| Ctrl+K U / Ctrl+K Shift+U | Change the selection to uppercase / lowercase (v0.6.8) |
+| Ctrl+K B / Ctrl+K Shift+B | Go back to the position before a jump / Go forward |
 | Ctrl+K ← / Ctrl+K → | Move by word (add Shift to select) |
 | Ctrl+N / Ctrl+W | New tab / Close tab |
 | Ctrl+K Tab / Ctrl+K Shift+Tab | Next tab / Previous tab |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K Z | Toggle soft wrap |
 | F1 | Command palette |
-| F10 / Ctrl+K M | Menu. Then F, E, S, V, G or H jumps to a heading |
+| F10 / Ctrl+K M | Menu. Then F, E, S, V, G, T or H jumps to a heading |
 | Ctrl+B / Ctrl+K T | Show and focus the file tree (open a folder with "Open folder" in the "File" menu, or pass a folder as a startup argument) |
 | (in the tree) Backspace, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
 | Ctrl+K G | Git change list |
 | F7 / Shift+F7 | Next hunk / Previous hunk in the diff view |
+| Ctrl+K W | Message list (v0.6.8) |
 | Ctrl+K H / Ctrl+K K | Key list / Export the key bindings in effect |
 | Ctrl+Q | Quit |
 

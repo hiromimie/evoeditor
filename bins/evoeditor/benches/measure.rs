@@ -212,7 +212,7 @@ fn key(c: char) -> Event {
 }
 
 fn open(path: &Path) -> Event {
-    App::open_event(path, None, false)
+    App::open_event(path, None, false, None)
 }
 
 /// コマンドを送る。
@@ -268,6 +268,7 @@ fn edit_middle(r: &mut Run, size: usize) -> (Duration, Duration) {
             mods: Modifiers::NONE,
             view,
             pos: size / 2,
+            overflow: 0,
         })
     };
     let t = Instant::now();

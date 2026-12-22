@@ -19,6 +19,8 @@ pub(crate) struct PaletteState {
     pub(crate) git_pick: Option<Box<crate::gitops::GitPick>>,
     /// ツリーの文脈メニューなど、決まったコマンドだけを並べる (v0.6.5。ADR-0084)
     pub(crate) fixed: Option<Vec<String>>,
+    /// 言語や知らせを選ぶ (v0.6.8) とき、その種類
+    pub(crate) pick: Option<crate::picks::Pick>,
 }
 
 /// パレットに出さない名前空間 (場面専用のコマンド)。
@@ -102,6 +104,8 @@ impl Core {
         }
         ids.extend(Core::git_hint_label_ids());
         ids.push("confirm-trust-detail".into());
+        ids.push("language-auto".into());
+        ids.push("language-none".into());
         for s in ["starting", "running", "stopped"] {
             ids.push(format!("lsp-state-{s}"));
         }
@@ -131,6 +135,9 @@ impl Core {
         }
         if let Some(ids) = &p.fixed {
             return self.fixed_items(ids, &p.query);
+        }
+        if let Some(pick) = p.pick {
+            return self.pick_items(pick, &p.query);
         }
         let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
         // Git のコマンドは、リポジトリがある (または信頼すれば使える) とき、使えなくても薄く出す
@@ -225,7 +232,11 @@ impl Core {
     /// `palette.open`。開いていれば閉じる。
     pub(crate) fn palette_open(&mut self) {
         let was_commands = self.palette.as_ref().is_some_and(|p| {
-            p.finder.is_none() && p.history.is_none() && p.git_pick.is_none() && p.fixed.is_none()
+            p.finder.is_none()
+                && p.history.is_none()
+                && p.git_pick.is_none()
+                && p.fixed.is_none()
+                && p.pick.is_none()
         });
         self.close_palette();
         if !was_commands {
@@ -280,6 +291,12 @@ impl Core {
                     }
                     return;
                 }
+                if self.palette.as_ref().is_some_and(|p| p.pick.is_some()) {
+                    if let Some(p) = self.palette.take() {
+                        self.pick_accept(p);
+                    }
+                    return;
+                }
                 let items = self.palette_items();
                 let Some(p) = self.palette.take() else {
                     return;
@@ -293,6 +310,16 @@ impl Core {
                 self.command(CommandRequest::user(cmd, Invoker::Palette), env);
             }
             _ => {}
+        }
+    }
+
+    /// 候補の選択を `n` だけ送る (ホイール。端で止まる。05 §2.12)。
+    pub(crate) fn palette_scroll(&mut self, n: i32) {
+        let last = self.palette_items().len().saturating_sub(1);
+        if let Some(p) = self.palette.as_mut() {
+            let cur = p.selected.min(last) as i64;
+            p.selected = (cur + i64::from(n)).clamp(0, last as i64) as usize;
+            self.redraw = true;
         }
     }
 

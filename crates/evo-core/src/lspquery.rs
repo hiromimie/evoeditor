@@ -26,9 +26,6 @@ pub const COMPLETION_ROWS: usize = 10;
 pub const HOVER_ROWS: usize = 20;
 /// 名前の途中の入力で、補完を求めるまで待つ時間 (04 §11.3)。
 pub const COMPLETION_DELAY: Duration = Duration::from_millis(150);
-/// 戻る位置を覚える数。
-const BACK_MAX: usize = 50;
-
 /// 答えを待っている問い合わせ。
 #[derive(Debug, Clone)]
 pub(crate) struct Pending {
@@ -87,8 +84,6 @@ pub(crate) struct QueryState {
     pending: HashMap<u64, Pending>,
     completion: Option<CompletionState>,
     hover: Option<HoverState>,
-    /// 定義へ移る前の位置 (パス、行、列)
-    back: Vec<(PathBuf, usize, usize)>,
     /// 補完を待っているビューと版 (150ms の後に求める)
     auto: Option<(ViewId, u64)>,
 }
@@ -664,8 +659,8 @@ impl Core {
         }
         if definition && list.len() == 1 {
             let loc = list.into_iter().next().expect("1つ");
-            self.lsp_push_back(p);
-            self.lsp_jump(loc.path, loc.line, loc.column, env);
+            self.nav_push_at(p.doc, p.pos);
+            self.jump_to(loc.path, loc.line, loc.column, env);
             return;
         }
         let count = list.len();
@@ -699,30 +694,13 @@ impl Core {
         .arg("count", count as u64)
         .arg("files", files.len() as u64);
         if definition {
-            self.lsp_push_back(p);
+            self.nav_push_at(p.doc, p.pos);
         }
         self.results_tab(crate::project::Results::for_list(root, title, files));
     }
 
-    /// 移る前の位置を覚える。
-    fn lsp_push_back(&mut self, p: &Pending) {
-        let Some(d) = self.docs.get(&p.doc) else {
-            return;
-        };
-        let Some(path) = d.path.clone() else {
-            return;
-        };
-        let pos = p.pos.min(d.text.len_bytes());
-        let line = d.text.line_of(pos);
-        let column = pos - d.text.line_start(line);
-        self.q.back.push((path, line, column));
-        if self.q.back.len() > BACK_MAX {
-            self.q.back.remove(0);
-        }
-    }
-
     /// ファイルを開いて行と列へ動かす (読み込み中なら読み終えてから)。
-    fn lsp_jump(&mut self, path: PathBuf, line: usize, column: usize, env: &Env<'_>) {
+    pub(crate) fn jump_to(&mut self, path: PathBuf, line: usize, column: usize, env: &Env<'_>) {
         self.request_open(path, None, false, env);
         let d = self.main_mut();
         if d.is_loading() {
@@ -730,15 +708,6 @@ impl Core {
         } else {
             self.goto_line_column(line, column, env);
         }
-    }
-
-    /// `cursor.back` (Alt+←)。定義へ移る前の位置へ戻る。
-    pub(crate) fn cursor_back(&mut self, env: &Env<'_>) {
-        let Some((path, line, column)) = self.q.back.pop() else {
-            self.info("notice-cursor-no-back");
-            return;
-        };
-        self.lsp_jump(path, line, column, env);
     }
 
     // ---- 名前の変更 ----

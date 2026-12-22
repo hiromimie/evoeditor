@@ -446,6 +446,7 @@ impl Core {
         let Some(Some((path, l, c))) = r.targets.get(line).cloned() else {
             return;
         };
+        self.nav_push();
         self.open_at(path, l, c, env);
     }
 

@@ -16,16 +16,68 @@ pub(crate) struct Field {
     pub label: &'static str,
     pub text: String,
     pub cursor: usize,
+    /// 選択の始まり (`cursor` と同じなら選んでいない。05 §2.12)
+    anchor: usize,
 }
 
 impl Field {
+    /// 中身は全体を選んでおき、打った文字で置き換える。区切りで終わるパスと、`HEAD~3` のように
+    /// 続きを書く `HEAD` は選ばない (05 §2.12)。
     pub fn new(label: &'static str, text: String) -> Self {
         let cursor = text.len();
+        let anchor = if text.ends_with(['/', '\\']) || text == "HEAD" {
+            cursor
+        } else {
+            0
+        };
         Self {
             label,
             text,
             cursor,
+            anchor,
         }
+    }
+
+    /// ファイルの名前を変える欄。最後の拡張子の前までを選ぶ (`.` で始まる名前は全体)。
+    pub fn file_name(label: &'static str, name: String) -> Self {
+        let end = name.rfind('.').filter(|i| *i > 0).unwrap_or(name.len());
+        Self {
+            label,
+            text: name,
+            cursor: end,
+            anchor: 0,
+        }
+    }
+
+    /// 選んでいる範囲。
+    pub fn selection(&self) -> Option<std::ops::Range<usize>> {
+        let (a, b) = (self.anchor.min(self.cursor), self.anchor.max(self.cursor));
+        (a < b).then_some(a..b)
+    }
+
+    /// カーソルを動かし、選択を解く。
+    fn move_to(&mut self, at: usize) {
+        self.cursor = at;
+        self.anchor = at;
+    }
+
+    /// 全体を選ぶ。
+    fn select_all(&mut self) {
+        self.anchor = 0;
+        self.cursor = self.text.len();
+    }
+
+    /// 選んでいる部分 (なければカーソルの位置) を置き換える。
+    fn replace(&mut self, s: &str) {
+        let r = self.selection().unwrap_or(self.cursor..self.cursor);
+        self.text.replace_range(r.clone(), s);
+        self.move_to(r.start + s.len());
+    }
+
+    /// 中身を入れ替える (候補を選んだとき)。
+    fn set(&mut self, text: String) {
+        self.text = text;
+        self.move_to(self.text.len());
     }
 }
 
@@ -102,6 +154,65 @@ pub(crate) enum InputPurpose {
     GitPatchApply,
     /// LFS で扱うファイルの形 (v0.6.7)
     GitLfsTrack,
+}
+
+impl InputPurpose {
+    /// 名前の入力欄 (`InputKind::Name`) の見出しの文言 ID。コマンドの名前と同じものは、その文言を使う
+    /// (05 §2.12)。目的を足したときに見出しを忘れないよう、すべてを並べる。
+    pub(crate) fn name_title(&self) -> &'static str {
+        use crate::gitlog::RevPurpose as R;
+        match self {
+            Self::TreeNew { folder: true, .. } => "input-title-new-folder",
+            Self::TreeNew { folder: false, .. } => "input-title-new-file",
+            Self::TreeRename(_) => "input-title-rename",
+            Self::GotoLine => "cmd-cursor-goto-line",
+            Self::ProjectReplace => "cmd-search-replace-in-project",
+            Self::LspRename => "cmd-lsp-rename",
+            Self::GitBranchCreate(_) => "cmd-git-branch-create",
+            Self::GitBranchRename(_) => "cmd-git-branch-rename",
+            Self::GitStash(false) => "cmd-git-stash",
+            Self::GitStash(true) => "cmd-git-stash-include-untracked",
+            Self::GitLogFilter => "cmd-git-log-filter",
+            Self::GitRevision(p) => match p {
+                R::Checkout => "cmd-git-checkout-revision",
+                R::DiffWith(_) => "cmd-git-diff-with-revision",
+                R::Compare => "cmd-git-compare-revisions",
+                R::CherryPick => "cmd-git-cherry-pick",
+                R::Revert => "cmd-git-revert",
+                R::Reset => "cmd-git-reset",
+                R::RebaseBase => "cmd-git-rebase-interactive",
+            },
+            Self::GitTodoReword(_) => "cmd-git-todo-reword",
+            Self::GitTagCreate(_) => "cmd-git-tag-create",
+            Self::GitRemoteAdd => "cmd-git-remote-add",
+            Self::GitRemoteRename(_) => "cmd-git-remote-rename",
+            Self::GitRemoteSetUrl(_) => "cmd-git-remote-set-url",
+            Self::GitClone(false) => "cmd-git-clone",
+            Self::GitClone(true) => "cmd-git-clone-partial",
+            Self::GitSubmoduleAdd => "cmd-git-submodule-add",
+            Self::GitIdentity => "cmd-git-set-identity",
+            Self::GitWorktreeAdd(_) => "cmd-git-worktree-add",
+            Self::GitBisectStart => "cmd-git-bisect-start",
+            Self::GitPatchCreate => "cmd-git-patch-create",
+            Self::GitPatchChanges(_) => "cmd-git-patch-from-changes",
+            Self::GitPatchApply => "cmd-git-patch-apply",
+            Self::GitLfsTrack => "cmd-git-lfs-track",
+            // 名前の入力欄を使わない目的 (見出しは入力欄の種類で決まる)
+            Self::Find
+            | Self::Replace
+            | Self::Open
+            | Self::SaveAs(_)
+            | Self::DiffFile
+            | Self::Reopen
+            | Self::SaveEncoding
+            | Self::OpenFolder
+            | Self::TreeMove(_)
+            | Self::TreeMoveMany(_)
+            | Self::ProjectFind
+            | Self::DiffDocument(_)
+            | Self::ConvertFolder(_) => "input-title-open",
+        }
+    }
 }
 
 /// 入力欄の状態。
@@ -325,17 +436,13 @@ impl Core {
             return;
         };
         input.candidate = None;
-        let f = input.field();
-        f.text.insert_str(f.cursor, s);
-        f.cursor += s.len();
+        input.field().replace(s);
         self.input_changed(env);
     }
 
     pub(crate) fn input_select_all(&mut self) {
-        // 欄の中の全選択は持たないので、カーソルを末尾へ置く
         if let Some(i) = self.input.as_mut() {
-            let f = i.field();
-            f.cursor = f.text.len();
+            i.field().select_all();
         }
     }
 
@@ -343,14 +450,18 @@ impl Core {
         let Some(input) = self.input.as_mut() else {
             return;
         };
-        let text = input.field().text.clone();
+        // 選んでいればその部分、いなければ欄の全体 (05 §2.12)
+        let f = input.field();
+        let r = f.selection().unwrap_or(0..f.text.len());
+        let text = f.text[r].to_owned();
         if text.is_empty() {
             return;
         }
         if cut {
-            let f = input.field();
-            f.text.clear();
-            f.cursor = 0;
+            if f.selection().is_none() {
+                f.select_all();
+            }
+            f.replace("");
         }
         self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
         if cut {
@@ -384,20 +495,34 @@ impl Core {
         let prev = |s: &str, at: usize| s[..at].char_indices().last().map_or(0, |(i, _)| i);
         let next = |s: &str, at: usize| s[at..].chars().next().map_or(at, |c| at + c.len_utf8());
         match id {
-            "input.cursor_left" => f.cursor = prev(&f.text, f.cursor),
-            "input.cursor_right" => f.cursor = next(&f.text, f.cursor),
-            "input.cursor_start" => f.cursor = 0,
-            "input.cursor_end" => f.cursor = f.text.len(),
+            // 選んでいるときの左右は、選択の端へ縮める
+            "input.cursor_left" => {
+                f.move_to(
+                    f.selection()
+                        .map_or_else(|| prev(&f.text, f.cursor), |r| r.start),
+                );
+            }
+            "input.cursor_right" => {
+                f.move_to(
+                    f.selection()
+                        .map_or_else(|| next(&f.text, f.cursor), |r| r.end),
+                );
+            }
+            "input.cursor_start" => f.move_to(0),
+            "input.cursor_end" => f.move_to(f.text.len()),
             "input.delete_backward" => {
-                let p = prev(&f.text, f.cursor);
-                f.text.replace_range(p..f.cursor, "");
-                f.cursor = p;
+                if f.selection().is_none() {
+                    f.anchor = prev(&f.text, f.cursor);
+                }
+                f.replace("");
                 input.candidate = None;
                 self.input_changed(env);
             }
             "input.delete_forward" => {
-                let n = next(&f.text, f.cursor);
-                f.text.replace_range(f.cursor..n, "");
+                if f.selection().is_none() {
+                    f.anchor = next(&f.text, f.cursor);
+                }
+                f.replace("");
                 input.candidate = None;
                 self.input_changed(env);
             }
@@ -409,6 +534,10 @@ impl Core {
                     (input.active + n - 1) % n
                 };
                 input.candidate = None;
+                let f = input.field();
+                if !f.text.ends_with(['/', '\\']) {
+                    f.select_all();
+                }
             }
             "input.candidate_prev" | "input.candidate_next" => {
                 let list = input.candidates();
@@ -421,9 +550,7 @@ impl Core {
                         (Some(i), _) => (i + len - 1) % len,
                     };
                     input.candidate = Some(i);
-                    let f = input.field();
-                    f.text = list[i].clone();
-                    f.cursor = f.text.len();
+                    input.field().set(list[i].clone());
                 }
             }
             "input.cancel" => {
@@ -774,15 +901,21 @@ impl Core {
             return;
         }
         let rows = self.pane().rows;
+        let last = self.help_last_row();
         if let Some(h) = self.help.as_mut() {
             match id {
                 "menu.up" => h.scroll = h.scroll.saturating_sub(1),
                 "menu.down" => h.scroll += 1,
                 "menu.page_up" => h.scroll = h.scroll.saturating_sub(rows),
                 "menu.page_down" => h.scroll += rows,
-                "menu.close" | "menu.accept" => self.help = None,
+                "menu.close" | "menu.accept" => {
+                    self.help = None;
+                    self.redraw = true;
+                    return;
+                }
                 _ => {}
             }
+            h.scroll = h.scroll.min(last);
             self.redraw = true;
             return;
         }
@@ -849,6 +982,7 @@ impl Core {
         let p = v.selection.primary();
         v.selection = evo_text::Selection::point(p.head);
         self.notice = None;
+        self.notice_hidden = 0;
         self.redraw = true;
     }
 

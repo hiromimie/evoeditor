@@ -64,6 +64,9 @@ version = 1
 # eol_default = "crlf"      # "crlf" | "lf" | "cr" (既定は Windows が crlf、ほかは lf / default: crlf on Windows, lf elsewhere)
 # tab_width = 4
 # insert_spaces = false
+# auto_indent = true        # 改行で字下げを引き継ぐ / keep the indentation on a new line
+# detect_indent = true      # ファイルの中身から字下げを決める / detect the indentation from the file
+# editorconfig = true       # .editorconfig の字下げを読む / read the indentation from .editorconfig
 
 [display]
 # ambiguous_width = "narrow"  # "narrow" | "wide"
@@ -123,7 +126,7 @@ version = 1
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
 
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
-# display.wrap、display.kinsoku、display.show_whitespace だけ。
+# editor.auto_indent、editor.detect_indent、display.wrap、display.kinsoku、display.show_whitespace だけ。
 # Per-language settings (only the keys above).
 # [language.rust]
 # editor.insert_spaces = true
@@ -275,6 +278,24 @@ const KEYS: &[KeyDef] = &[
         Place::Workspace,
         true,
         flag!(insert_spaces),
+    ),
+    def(
+        "editor.auto_indent",
+        Place::Workspace,
+        true,
+        flag!(auto_indent),
+    ),
+    def(
+        "editor.detect_indent",
+        Place::Workspace,
+        true,
+        flag!(detect_indent),
+    ),
+    def(
+        "editor.editorconfig",
+        Place::Workspace,
+        false,
+        flag!(editorconfig),
     ),
     def(
         "display.ambiguous_width",
@@ -569,6 +590,8 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                     cur.eol_default = l.eol_default.or(cur.eol_default);
                     cur.tab_width = l.tab_width.or(cur.tab_width);
                     cur.insert_spaces = l.insert_spaces.or(cur.insert_spaces);
+                    cur.auto_indent = l.auto_indent.or(cur.auto_indent);
+                    cur.detect_indent = l.detect_indent.or(cur.detect_indent);
                     cur.wrap = l.wrap.or(cur.wrap);
                     cur.kinsoku = l.kinsoku.or(cur.kinsoku);
                     cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
@@ -681,7 +704,7 @@ pub fn is_theme_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// `[language.<名前>]` の表を読む (06 §6.5)。書けるキーは6つだけ。
+/// `[language.<名前>]` の表を読む (06 §6.5)。書けるキーは8つだけ。
 fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSettings {
     let mut l = LanguageSettings::default();
     for (section, v) in t {
@@ -709,6 +732,8 @@ fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSett
                 "editor.eol_default" => l.eol_default = Some(tmp.eol_default),
                 "editor.tab_width" => l.tab_width = Some(tmp.tab_width),
                 "editor.insert_spaces" => l.insert_spaces = Some(tmp.insert_spaces),
+                "editor.auto_indent" => l.auto_indent = Some(tmp.auto_indent),
+                "editor.detect_indent" => l.detect_indent = Some(tmp.detect_indent),
                 "display.wrap" => l.wrap = Some(tmp.wrap),
                 "display.kinsoku" => l.kinsoku = Some(tmp.kinsoku),
                 _ => l.show_whitespace = Some(tmp.show_whitespace),
@@ -1198,8 +1223,8 @@ mod tests {
                 assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
             }
         }
-        // 言語ごとの表に書けるキーは6つ (06 §6.5)
-        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 6);
+        // 言語ごとの表に書けるキーは8つ (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 8);
         // 同じキーを2度書かない
         for (i, d) in KEYS.iter().enumerate() {
             assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);

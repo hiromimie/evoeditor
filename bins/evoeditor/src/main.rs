@@ -63,6 +63,35 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
     Ok(a)
 }
 
+/// 引数のファイル。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileArg {
+    path: PathBuf,
+    /// 開いた後に動かす行と桁 (どちらも1から)
+    goto: Option<(usize, Option<usize>)>,
+}
+
+/// 引数を `ファイル:行[:桁]` として読む (04 §8.1)。その名前のものがあれば、名前として扱う。
+fn file_arg(arg: &std::path::Path, exists: &dyn Fn(&std::path::Path) -> bool) -> FileArg {
+    let whole = FileArg {
+        path: arg.to_path_buf(),
+        goto: None,
+    };
+    let Some(s) = arg.to_str() else {
+        return whole;
+    };
+    let (name, goto) = evo_app::split_goto(s);
+    // Windows の `C:10` は、ドライブ C の今のフォルダの `10`
+    let drive = cfg!(windows) && name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic();
+    if goto.is_none() || name.is_empty() || drive || exists(arg) {
+        return whole;
+    }
+    FileArg {
+        path: PathBuf::from(name),
+        goto,
+    }
+}
+
 fn ui_lang(setting: &UiLanguage) -> Lang {
     match setting {
         UiLanguage::Ja => Lang::Ja,
@@ -74,7 +103,7 @@ fn ui_lang(setting: &UiLanguage) -> Lang {
 fn usage(tr_ja: bool, config: &str) -> String {
     if tr_ja {
         format!(
-            "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル]\n\n\
+            "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル[:行[:桁]]]...\n\n\
              オプション:\n  --encoding <名前>  判定をせず、この文字コードで開く (shift_jis、euc-jp、utf-16le など)\n  \
              --log              PC ごとの場所にログを書く\n  --update           新しい版を確かめて更新する\n  --keys             今効いているキーの割り当てを出す\n  --version          版と設定の場所を出す\n  \
              --help             この説明を出す\n\n設定の場所: {config}\n",
@@ -82,7 +111,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
         )
     } else {
         format!(
-            "evoeditor {ver}\n\nUsage: evoeditor [options] [file]\n\n\
+            "evoeditor {ver}\n\nUsage: evoeditor [options] [file[:line[:column]]]...\n\n\
              Options:\n  --encoding <name>  Open with this encoding without detection (shift_jis, euc-jp, utf-16le, ...)\n  \
              --log              Write a log to the per-PC folder\n  --update           Check for a new version and update\n  --keys             Print the key bindings in effect\n  --version          Print the version and the settings folder\n  \
              --help             Print this help\n\nSettings folder: {config}\n",
@@ -303,11 +332,20 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let (settings, binds, mut warnings) =
         evo_app::config::load_from(fs.as_ref(), &dirs.config, writable);
     // ワークスペースの設定 (06 §6.5)。引数の最初のフォルダを根にする。動作中には読み直さない
-    let root = args
+    // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
+    // 残ったファイルの検索が、起動した場所によらないように)
+    let files: Vec<FileArg> = args
         .files
         .iter()
-        .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
-        .find(|p| p.is_dir());
+        .map(|p| {
+            let mut a = file_arg(p, &std::path::Path::exists);
+            if let Ok(p) = std::path::absolute(&a.path) {
+                a.path = p;
+            }
+            a
+        })
+        .collect();
+    let root = files.iter().map(|a| a.path.clone()).find(|p| p.is_dir());
     let settings = match &root {
         Some(root) => {
             let (trust, _) = evo_app::config::read_trust(fs.as_ref(), &dirs.config);
@@ -422,11 +460,13 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     // 7. 引数のファイル
     // すべてをタブで開き、最初のファイルを前に出す (04 §8.1、05 §2.5.3)
     let mut first_events = Vec::new();
-    for (i, path) in args.files.iter().enumerate() {
-        // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
-        // 残ったファイルの検索が、起動した場所によらないように)
-        let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
-        first_events.push(App::open_event(&path, args.encoding.as_deref(), i > 0));
+    for (i, a) in files.iter().enumerate() {
+        first_events.push(App::open_event(
+            &a.path,
+            args.encoding.as_deref(),
+            i > 0,
+            a.goto,
+        ));
     }
     let _ = app.handle(first_events);
 
@@ -453,6 +493,28 @@ mod tests {
 
     fn parse(v: &[&str]) -> Result<Args, String> {
         parse_args(v.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn file_and_line() {
+        let none = |_: &std::path::Path| false;
+        let arg = |s: &str| {
+            let a = file_arg(std::path::Path::new(s), &none);
+            (a.path.to_string_lossy().into_owned(), a.goto)
+        };
+        assert_eq!(arg("a.txt"), ("a.txt".into(), None));
+        assert_eq!(arg("a.txt:12"), ("a.txt".into(), Some((12, None))));
+        assert_eq!(arg("d/a.txt:12:3"), ("d/a.txt".into(), Some((12, Some(3)))));
+        assert_eq!(arg("a.txt:0"), ("a.txt:0".into(), None));
+        assert_eq!(arg("a.txt:x"), ("a.txt:x".into(), None));
+        assert_eq!(arg(":12"), (":12".into(), None));
+        if cfg!(windows) {
+            assert_eq!(arg("C:10"), ("C:10".into(), None));
+            assert_eq!(arg("C:\\a.txt:10"), ("C:\\a.txt".into(), Some((10, None))));
+        }
+        // その名前のファイルがあれば、名前として扱う
+        let a = file_arg(std::path::Path::new("a.txt:12"), &|_| true);
+        assert_eq!((a.path, a.goto), (PathBuf::from("a.txt:12"), None));
     }
 
     #[test]

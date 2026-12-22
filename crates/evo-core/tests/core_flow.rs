@@ -84,7 +84,15 @@ impl H {
             .is_modified()
     }
 
+    /// 出たジョブ。パスが決まるたびに出る `.editorconfig` の読み込みは除く (別に試す)。
     fn jobs(out: &[CoreEffect]) -> Vec<JobRequest> {
+        Self::all_jobs(out)
+            .into_iter()
+            .filter(|j| !matches!(j.kind, JobKind::EditorConfig(_)))
+            .collect()
+    }
+
+    fn all_jobs(out: &[CoreEffect]) -> Vec<JobRequest> {
         out.iter()
             .filter_map(|e| match e {
                 CoreEffect::Service(ServiceEffect::Job(j)) => Some(j.clone()),

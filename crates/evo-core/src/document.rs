@@ -190,6 +190,11 @@ pub struct Document {
     pub state: DocState,
     /// 読み取り専用の理由
     pub read_only: Option<ReadOnly>,
+    /// 中身から判定した字下げ (v0.6.8。04 §2.1.1)
+    pub(crate) indent: Option<crate::indent::Indent>,
+    /// `.editorconfig` の字下げと、それを求めたパス (v0.6.8。06 §6.5)
+    pub(crate) editorconfig: Option<crate::editorconfig::IndentRules>,
+    pub(crate) editorconfig_for: Option<std::path::PathBuf>,
     /// 保存した時点の履歴の状態の番号 (04 §3)
     pub saved_state: Option<u64>,
     /// 走っている保存のジョブと、そのときの履歴の状態の番号
@@ -271,6 +276,9 @@ impl Document {
             low_confidence: false,
             state: DocState::Ready,
             read_only: None,
+            indent: None,
+            editorconfig: None,
+            editorconfig_for: None,
             saved_state: Some(0),
             saving: None,
             recent: VecDeque::new(),

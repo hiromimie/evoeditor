@@ -99,6 +99,8 @@ pub struct Frontend {
     last_shell: Option<ShellModel>,
     /// 左のボタンで引いている区画 (`layout.panes` の番号)
     dragging: Option<usize>,
+    /// 押した行 (一番上の行から引き始めたかを見る)
+    drag_row: u16,
     theme: Arc<theme::Theme>,
     depth: evo_ui::ColorDepth,
 }
@@ -118,6 +120,7 @@ impl Frontend {
             views: Vec::new(),
             last_shell: None,
             dragging: None,
+            drag_row: 0,
             // 16色の端末では terminal を使う (ADR-0059)
             theme: Arc::new(theme::Theme::terminal()),
             depth: evo_ui::ColorDepth::Ansi16,
@@ -176,7 +179,21 @@ impl Frontend {
                 let Some(shell) = &self.last_shell else {
                     return Vec::new();
                 };
-                if row >= self.layout.editor_rows || shell.menu.is_some() || shell.help.is_some() {
+                if shell.menu.is_some() {
+                    return Vec::new();
+                }
+                // キーの一覧とパレットは、ポインタの場所によらずそれを送る (05 §2.12)
+                if shell.help.is_some() || shell.palette.is_some() {
+                    return if lines != 0 {
+                        vec![Event::Scroll {
+                            view: shell.editor,
+                            amount: ScrollAmount::Lines(lines),
+                        }]
+                    } else {
+                        Vec::new()
+                    };
+                }
+                if row >= self.layout.editor_rows {
                     return Vec::new();
                 }
                 // ツリーの上のホイール (v0.6.5)
@@ -239,7 +256,8 @@ impl Frontend {
             return Vec::new();
         }
         // 状態表示のブランチの名前を押したら、ブランチの一覧を開く (v0.6。05 §2.8.1)
-        if row == self.layout.status_row {
+        // (選んでいる途中で通ったり離したりしたときは、下の区画の操作に渡す)
+        if row == self.layout.status_row && self.dragging.is_none() {
             if kind == MouseKind::Press && button == MouseButton::Left {
                 let branch = shell.status.iter().find_map(|it| match it {
                     evo_ui::StatusItem::Branch(b) => Some(
@@ -318,6 +336,9 @@ impl Frontend {
                 },
             },
         };
+        if kind == PointerKind::Press {
+            self.drag_row = row;
+        }
         self.dragging = match kind {
             PointerKind::Press if button == PointerButton::Left => Some(index),
             PointerKind::Press | PointerKind::Release => None,
@@ -336,6 +357,17 @@ impl Frontend {
             .map(|(r, l)| (r.clone(), *l))
             .expect("列がある");
         let rect = &rect;
+        // 引いている間に区画の上下へ出た行数 (05 §2.12)
+        let overflow = if kind != PointerKind::Drag {
+            0
+        } else if row < rect.y {
+            i32::from(row) - i32::from(rect.y)
+        } else if row == 0 && self.drag_row > 0 {
+            // 区画が画面の一番上にあると、その上へは出られない。下から来たら、出たとみなす
+            -1
+        } else {
+            (i32::from(row) - i32::from(rect.y + rect.rows.saturating_sub(1))).max(0)
+        };
         let row = row.saturating_sub(rect.y).min(rect.rows.saturating_sub(1)) as usize;
         let x = col
             .saturating_sub(rect.x + rect.gutter)
@@ -367,6 +399,7 @@ impl Frontend {
             mods: map_mods(mods),
             view: rect.view,
             pos,
+            overflow,
         })]
     }
 

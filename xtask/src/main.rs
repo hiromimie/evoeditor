@@ -349,11 +349,13 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `locales/<言語>/*.ftl` を探して、言語ごとの文言 ID を集める。
+/// `locales/<言語>/*.ftl` を探して、日本語と英語の文言 ID と引数がそろっていることと、コードが
+/// 引数を渡し忘れていないことを確かめる (09 §4)。
 fn i18n_keys(root: &Path) -> Result<(), Vec<String>> {
     let mut dirs = Vec::new();
     find_dirs_named(root, "locales", &mut dirs);
     let mut errors = Vec::new();
+    let mut messages = BTreeMap::new();
     for locales in dirs {
         let ja = ftl_ids(&locales.join("ja"));
         let en = ftl_ids(&locales.join("en"));
@@ -376,12 +378,132 @@ fn i18n_keys(root: &Path) -> Result<(), Vec<String>> {
                 locales.display()
             ));
         }
+        match (ftl_args(&locales.join("ja")), ftl_args(&locales.join("en"))) {
+            (Ok(ja), Ok(en)) => {
+                for (id, args) in &ja {
+                    if let Some(other) = en.get(id)
+                        && other != args
+                    {
+                        errors.push(format!(
+                            "{}: {id} の引数が違う (ja: {args:?}、en: {other:?})",
+                            locales.display()
+                        ));
+                    }
+                }
+                messages.extend(ja);
+            }
+            (Err(e), _) | (_, Err(e)) => errors.push(e),
+        }
+    }
+    let mut files = Vec::new();
+    for dir in ["crates", "bins"] {
+        rust_files(&root.join(dir), &mut files);
+    }
+    for path in files {
+        // 試験は、文言を途中まで作って比べることがある
+        if path.components().any(|c| c.as_os_str() == "tests") {
+            continue;
+        }
+        match fs::read_to_string(&path) {
+            Ok(src) => {
+                for (line, id, missing) in missing_args(&src, &messages) {
+                    errors.push(format!(
+                        "{}:{line}: {id} に引数 {missing:?} を渡していない",
+                        path.display()
+                    ));
+                }
+            }
+            Err(e) => errors.push(format!("{}: {e}", path.display())),
+        }
     }
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors)
     }
+}
+
+/// 文言 ID ごとの、文の中で使う引数 (`$名前`)。
+fn ftl_args(dir: &Path) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("{} を読めない: {e}", dir.display()))?;
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "ftl") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut current: Option<String> = None;
+        for line in text.lines() {
+            if line.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                let Some((id, _)) = line.split_once('=') else {
+                    continue;
+                };
+                let id = id.trim().to_owned();
+                out.entry(id.clone()).or_default();
+                current = Some(id);
+            } else if line.trim().is_empty() || line.starts_with('#') {
+                current = None;
+            }
+            let Some(args) = current.as_ref().and_then(|id| out.get_mut(id)) else {
+                continue;
+            };
+            for part in line.split('$').skip(1) {
+                let end = part
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+                    .unwrap_or(part.len());
+                args.insert(part[..end].to_owned());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 後から引数を足す書き方 (`let m = Message::new(..); .. m.arg(..)`) で、引数を探す行の数。
+const LATE_ARG_LINES: usize = 40;
+
+/// `Message::new("id")` に続く `.arg("名前", ..)` と、引数を取らない `info("id")` を見て、文言が
+/// 使う引数の渡し忘れを探す (行、文言 ID、足りない引数)。ID を文字列でじかに書いた所だけを見る。
+fn missing_args(
+    src: &str,
+    messages: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<(usize, String, Vec<String>)> {
+    let mut out = Vec::new();
+    for call in ["Message::new(", ".info("] {
+        for (at, _) in src.match_indices(call) {
+            let rest = src[at + call.len()..].trim_start();
+            let Some((id, rest)) = rest.strip_prefix('"').and_then(|r| r.split_once('"')) else {
+                continue;
+            };
+            let Some(want) = messages.get(id) else {
+                continue;
+            };
+            let given: BTreeSet<&str> = if call == ".info(" {
+                BTreeSet::new()
+            } else {
+                let near: usize = rest
+                    .split_inclusive('\n')
+                    .take(LATE_ARG_LINES)
+                    .map(str::len)
+                    .sum();
+                rest[..near]
+                    .split(".arg(")
+                    .skip(1)
+                    .filter_map(|a| a.trim_start().strip_prefix('"')?.split('"').next())
+                    .collect()
+            };
+            let missing: Vec<String> = want
+                .iter()
+                .filter(|a| !given.contains(a.as_str()))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                let line = src[..at].matches('\n').count() + 1;
+                out.push((line, id.to_owned(), missing));
+            }
+        }
+    }
+    out
 }
 
 fn find_dirs_named(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
@@ -538,4 +660,38 @@ fn pe_imports(b: &[u8]) -> Result<Vec<String>, String> {
         }
     }
     Ok(dlls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_missing_message_args() {
+        let messages: BTreeMap<String, BTreeSet<String>> =
+            [("plain", vec![]), ("failed", vec!["path", "reason"])]
+                .into_iter()
+                .map(|(id, a)| (id.to_owned(), a.into_iter().map(str::to_owned).collect()))
+                .collect();
+        let find = |src: &str| missing_args(src, &messages);
+        assert!(find(r#"m(Message::new("failed").arg("path", p).arg("reason", r))"#).is_empty());
+        assert!(
+            find("Message::new(\n  \"failed\",\n)\n.arg(\"path\", p)\n.arg(\"reason\", r)")
+                .is_empty()
+        );
+        // 後から足す
+        assert!(
+            find(
+                r#"let m = Message::new("failed").arg("path", p);
+            self.show(m.arg("reason", r));"#
+            )
+            .is_empty()
+        );
+        assert!(find(r#"self.info("plain"); Message::new(id)"#).is_empty());
+        assert_eq!(
+            find("\nMessage::new(\"failed\").arg(\"path\", p)"),
+            [(2, "failed".to_owned(), vec!["reason".to_owned()])]
+        );
+        assert_eq!(find(r#"self.info("failed")"#).len(), 1);
+    }
 }

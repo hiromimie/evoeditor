@@ -21,7 +21,36 @@ use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 /// 上限を超えた1行のバイト数 (ADR-0033。M1 で見直す)。
 pub const LONG_LINE_BYTES: usize = 100_000;
 
+/// 開けなかった、読み直せなかったわけの知らせ (04 §8.3)。
+fn open_error(e: &LoadError, path: String) -> Message {
+    match e {
+        LoadError::NotFound => Message::new("notice-file-missing").arg("path", path),
+        LoadError::IsDirectory => Message::new("notice-open-directory").arg("path", path),
+        LoadError::Denied(s) => Message::new("notice-open-denied")
+            .arg("path", path)
+            .arg("reason", sanitize(s)),
+        LoadError::Locked => Message::new("notice-open-locked").arg("path", path),
+        LoadError::ReservedName => Message::new("notice-open-reserved").arg("path", path),
+        LoadError::ChangedDuringLoad => Message::new("notice-load-changed").arg("path", path),
+        LoadError::Other(s) => Message::new("notice-open-failed")
+            .arg("path", path)
+            .arg("reason", sanitize(s)),
+        LoadError::Binary | LoadError::ConfirmEncoding(_) => Message::new("notice-open-failed")
+            .arg("path", path)
+            .arg("reason", ""),
+    }
+}
+
 impl Core {
+    /// 今の文書のパス (知らせに出す形)。
+    fn main_path_name(&self) -> String {
+        self.main()
+            .path
+            .as_ref()
+            .map(|p| sanitize(&p.to_string_lossy()))
+            .unwrap_or_default()
+    }
+
     // ---- 開く (04 §8.3) ----
 
     /// 設定ファイルをタブで開く (`settings.open`。06 §6.5)。
@@ -63,7 +92,24 @@ impl Core {
                 .get("background")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            self.request_open(self.input_path(p), enc, background, env);
+            // 行と桁は1から数える
+            let number = |key: &str| {
+                args.get(key)
+                    .and_then(Value::as_i64)
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| *n > 0)
+            };
+            let goto = number("line").map(|l| (l - 1, number("column").map(|c| c - 1)));
+            let path = self.input_path(p);
+            self.open_request(
+                OpenRequest {
+                    path,
+                    encoding: enc,
+                    background,
+                    goto,
+                },
+                env,
+            );
             return;
         }
         let start = self
@@ -95,11 +141,30 @@ impl Core {
         background: bool,
         env: &Env<'_>,
     ) {
+        self.open_request(
+            OpenRequest {
+                path,
+                encoding: enc,
+                background,
+                goto: None,
+            },
+            env,
+        );
+    }
+
+    /// 開く。`goto` があれば、読み終えてからその行と桁へ動かす (v0.6.8。04 §8.1)。
+    fn open_request(&mut self, open: OpenRequest, env: &Env<'_>) {
         if self.recovery_active || !self.recovery.is_empty() {
             // 復元するかを先に尋ねる (04 §8.2 の手順 7)
-            self.deferred_open.push((path, enc, background));
+            self.deferred_open.push(open);
             return;
         }
+        let OpenRequest {
+            path,
+            encoding: enc,
+            background,
+            goto,
+        } = open;
         self.target = None;
         let pane = self.pane().tabs.clone();
         if let Some(v) = pane.iter().copied().find(|v| {
@@ -113,6 +178,13 @@ impl Core {
         }) {
             if !background {
                 self.show_view(v);
+                if let Some((line, column)) = goto {
+                    if self.main().is_loading() {
+                        self.main_mut().pending_goto_char = goto;
+                    } else {
+                        self.goto_line_char(line, column, env);
+                    }
+                }
             }
             return;
         }
@@ -128,6 +200,7 @@ impl Core {
         if reuse {
             self.replace_main_document();
             self.load_with(req);
+            self.main_mut().pending_goto_char = goto;
         } else {
             let doc = self.new_document();
             let vid = evo_ui::ViewId(self.alloc());
@@ -137,7 +210,10 @@ impl Core {
             } else {
                 self.open_tab(vid);
             }
-            self.with_doc(doc, |c| c.load_with(req));
+            self.with_doc(doc, |c| {
+                c.load_with(req);
+                c.main_mut().pending_goto_char = goto;
+            });
         }
         self.ensure_visible(env);
         self.redraw = true;
@@ -165,6 +241,7 @@ impl Core {
             done: 0,
             total: 0,
         };
+        self.request_editorconfig(doc);
         self.redraw = true;
     }
 
@@ -179,7 +256,9 @@ impl Core {
         let roundtrip = l
             .roundtrip_error
             .map(|pos| crate::render::line_col(&l.text, pos));
+        let indent = crate::indent::detect(&l.text);
         let d = self.main_mut();
+        d.indent = indent;
         d.reset_text(l.text, max_entries, max_bytes);
         d.encoding = l.encoding;
         d.bom = l.bom;
@@ -235,6 +314,7 @@ impl Core {
                 d.state = DocState::Ready;
                 d.set_text(Text::new());
                 d.record = None;
+                d.pending_goto_char = None;
                 let id = d.id;
                 self.detect_language(id);
                 let eol = self.doc_settings(&self.docs[&id]).eol_default;
@@ -297,19 +377,7 @@ impl Core {
             }
             other => {
                 self.reset_failed_load();
-                let m = match other {
-                    LoadError::IsDirectory => Message::new("notice-open-directory"),
-                    LoadError::Denied(s) => {
-                        Message::new("notice-open-denied").arg("reason", sanitize(&s))
-                    }
-                    LoadError::Locked => Message::new("notice-open-locked"),
-                    LoadError::ReservedName => Message::new("notice-open-reserved"),
-                    LoadError::Other(s) => {
-                        Message::new("notice-open-failed").arg("reason", sanitize(&s))
-                    }
-                    _ => Message::new("notice-open-failed").arg("reason", ""),
-                };
-                self.notify(Notice::error(m.arg("path", name)));
+                self.notify(Notice::error(open_error(&other, name)));
             }
         }
     }
@@ -321,6 +389,7 @@ impl Core {
         d.path = None;
         d.set_text(Text::new());
         d.record = None;
+        d.pending_goto_char = None;
         let id = d.id;
         self.detect_language(id);
     }
@@ -1301,30 +1370,15 @@ impl Core {
             (JobPurpose::Open, JobOutcome::LoadFailed(e)) => self.load_failed(e),
             (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {
                 self.main_mut().state = DocState::Ready;
-                let m = match e {
-                    LoadError::Denied(s) | LoadError::Other(s) => {
-                        Message::new("notice-open-failed").arg("reason", sanitize(&s))
-                    }
-                    _ => Message::new("notice-open-failed").arg("reason", ""),
-                };
-                self.notify(Notice::error(m.arg("path", "")));
+                let name = self.main_path_name();
+                self.notify(Notice::error(open_error(&e, name)));
             }
             (JobPurpose::Reload { auto }, JobOutcome::Loaded(l)) => {
                 self.reloaded(version, *l, auto, env)
             }
             (JobPurpose::Reload { .. }, JobOutcome::LoadFailed(e)) => {
-                let m = match e {
-                    LoadError::NotFound => Message::new("notice-file-missing").arg("path", ""),
-                    LoadError::Denied(s) | LoadError::Other(s) => {
-                        Message::new("notice-open-failed")
-                            .arg("reason", sanitize(&s))
-                            .arg("path", "")
-                    }
-                    _ => Message::new("notice-open-failed")
-                        .arg("reason", "")
-                        .arg("path", ""),
-                };
-                self.notify(Notice::error(m));
+                let name = self.main_path_name();
+                self.notify(Notice::error(open_error(&e, name)));
             }
             (JobPurpose::Save { then }, JobOutcome::Saved(s)) => {
                 self.saved(id, version, s, then, env)
@@ -1348,6 +1402,10 @@ impl Core {
             }
             (JobPurpose::Unencodable(view, ver), JobOutcome::Unencodable(at)) => {
                 self.unencodable_found(view, ver, at, env);
+            }
+            (JobPurpose::CountChars, JobOutcome::CharCounts(c)) => self.counted_chars(*c),
+            (JobPurpose::EditorConfig(path), JobOutcome::EditorConfig(rules)) => {
+                self.editorconfig_done(doc, &path, rules);
             }
             (JobPurpose::ReplaceAll, JobOutcome::ReplaceAll(r)) => {
                 self.replace_all_done(version, r, env);
@@ -1403,10 +1461,10 @@ impl Core {
                 return;
             }
         }
-        for (path, enc, background) in std::mem::take(&mut self.deferred_open) {
+        for open in std::mem::take(&mut self.deferred_open) {
             // 復元した文書と同じファイルなら開き直さない
-            if self.main().path.as_ref() != Some(&path) {
-                self.request_open(path, enc, background, env);
+            if self.main().path.as_ref() != Some(&open.path) {
+                self.open_request(open, env);
             }
         }
     }
@@ -1562,7 +1620,9 @@ impl Core {
         self.close_diff(env);
         self.replace_main_document();
         let counts = text.count_eols();
+        let indent = crate::indent::detect(&text);
         let d = self.main_mut();
+        d.indent = indent;
         d.set_text(text);
         d.version += 1;
         d.path = original;
@@ -1585,6 +1645,17 @@ impl Core {
         self.notice_info(Message::new("notice-swap-restored"));
         self.redraw = true;
     }
+}
+
+/// 開く要求。
+#[derive(Debug, Clone)]
+pub(crate) struct OpenRequest {
+    pub path: PathBuf,
+    pub encoding: Option<TextEncoding>,
+    /// 区画の最後に足して、前に出さない
+    pub background: bool,
+    /// 開いた後に動かす行と桁 (書記素。どちらも0から)
+    pub goto: Option<(usize, Option<usize>)>,
 }
 
 /// 監視の通知をまとめる待ち時間 (04 §5.6。案)。

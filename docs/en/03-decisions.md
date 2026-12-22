@@ -98,6 +98,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0084](#adr-0084-strengthen-the-file-tree-as-a-file-manager-v065v068) | Strengthen the file tree as a file manager (v0.6.5–v0.6.8) | Confirmed | 2026-12-21 |
 | [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Confirmed | 2026-12-22 |
 | [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
+| [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1307,6 +1308,24 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: The boundary types (evo-ui) do not change. Five context names are added (`reflog`, `worktrees`, `bisect`, `lfs`, `sparse`).
 - **Dependencies**: To read the output of git-lfs (JSON), serde and serde_json are added to evo-vcs. Both are the same versions other crates already use, so no new crate enters the distribution (07 §3).
 - Rejected options: Splitting the output by hand to avoid serde_json (file names with quotes or Japanese would be misread). Removing worktrees with `git worktree remove` (nothing stays in the recycle bin, and ignored files are deleted too). A screen for writing sparse checkout patterns (git does not recommend that form, and choosing folders is enough). Splitting the seven into several versions (all follow the existing rules and are independent of each other, so they can be checked together).
+
+## ADR-0087 Fix defects and make small editing improvements (v0.6.8)
+
+**Confirmed** (2026-12-22. The scope, and releasing it all as one version v0.6.8, were decided by the user. The details below were drafted during implementation, and the user tried them on a real machine and confirmed them on the same day). Details are in 04 §2.1.1, §8.1, §9.1, 05 §2.12, §3.3, and 06 §6.4, §6.5.
+
+- **Reason**: Reviewing all the screens added up to v0.6.7 turned up small defects in the input fields, notices, and lists, and gaps in basic editing behavior that other editors have.
+- **Decision (scope, defects)**: Select the text of an input field when it opens, make the titles of input fields match the situation, fix missing values in notices, do not lose notices that overlap, scroll the key list and the palette with the wheel, shorten the status text of the change list, and bring the README in line with the current behavior.
+- **Decision (scope, improvements)**: Keep the indentation on a new line; match the indentation to the file and `.editorconfig`; delete, join, and sort lines and convert upper and lower case; select with double and triple click and scroll when dragging past the edge; go back and forward; give a line in the startup arguments; count characters; choose the language by hand. All go into the free edition.
+- **Decision (input fields)**: A field has a selection. A field that opens with text in it has all of it selected, and typing replaces it. Arrows, Home, and End clear the selection. Fields meant to be continued (a place ending with a separator, such as the folder in "Open", and the revision `HEAD`) are not selected and have the cursor at the end. Renaming in the tree selects up to the extension.
+- **Decision (notices)**: Not only the last one but the latest 100 since startup are kept, and `view.notices` (Ctrl+K W) lists them. When notices overlap with no user action in between, the most serious one (errors, then warnings, then information) stays on screen, followed by the number of hidden ones and the key.
+- **Decision (checking messages)**: `xtask i18n-keys` also checks that no message argument is left out and that Japanese and English use the same arguments.
+- **Decision (how indentation is decided)**: The order of strength is `.editorconfig`, what is detected from the contents of the file, then the settings (06 §6.5). Only what the Tab key inserts (tab or spaces) and the width of one level are detected; the display width of tab characters does not change. From `.editorconfig`, only `indent_style`, `indent_size`, and `tab_width` are read. Items that change the contents on save (trimming trailing whitespace, adding a final newline, line endings, and encoding) are not read, because they conflict with the rule of keeping the original bytes (NFR-104). Both can be turned off in the settings.
+- **Decision (relation to trust)**: `.editorconfig` is read even in folders that are not trusted, in the same way as the display and editing keys (06 §6.5). It runs no commands.
+- **Decision (keys)**: Delete lines Ctrl+K X, join lines Ctrl+K J, upper case Ctrl+K U, lower case Ctrl+K Shift+U, forward Ctrl+K Shift+B, list of notices Ctrl+K W. No Alt or Ctrl+Shift+letter is added (ADR-0080). Sorting, counting characters, and choosing the language have no key (use the menu and the palette).
+- **Decision (back and forward)**: Besides going to a definition, the position before going to a line, searching, opening by file name, and opening a project search result is remembered. When F3 is pressed repeatedly, only the starting position is remembered. Unnamed documents and result tabs can also be returned to while they are open.
+- **Decision (startup arguments)**: `file:line` and `file:line:column` are accepted. If a file with exactly that name exists, it is treated as a name.
+- **Boundary**: Three things are added to the boundary types (evo-ui): the selection of an input field (`InputField::selection`), the text about hidden notices (`ShellModel::notice_more`), and the number of rows the pointer is above or below the pane (`PointerEvent::overflow`). The contract version is 0.7. Code that builds these types has to write the added fields.
+- Rejected options: The remaining items of `.editorconfig` (for the reason above). Going one level deeper when a line ends with `{` or `:` (it needs rules for each language; to be considered in a later version). Showing several notices on several rows (the editing area would get smaller). Keeping input fields with a cursor at the end of the text as before (this was the source of the defect where typing after the existing line number or search text gave a different value).
 
 ## Open questions
 

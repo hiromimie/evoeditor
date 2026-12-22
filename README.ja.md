@@ -23,7 +23,7 @@
 - ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
 - プロジェクト全体の検索 (Ctrl+Shift+F、Ctrl+K F) (v0.4)。
 - 差分のビューの中で直接編集でき、自動で比べ直します。開いている文書同士も比べられます (v0.4)。
-- Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット。外部の git もフックも動かしません (v0.4)。
+- Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット (v0.4)。
 - フォルダごとの設定 (`.evoeditor\config.toml`) と、フォルダの信頼 (v0.4)。
 - 2MB を超え 10MB までのファイルにも、軽い方式で構文の色を付けます。状態表示に「(簡易)」と出ます (v0.4.2)。
 - 既定の配色は落ち着いた紫寄りの暗い配色です。端末の16色に従う見た目は `theme = "terminal"` で選べます。編集の区画の右端に縦のスクロールバーを出します (v0.4.3)。
@@ -39,9 +39,12 @@
 - フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
 - Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
 - GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー) に置きます (v0.5)。
-- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer など) を使います。設定の `[lsp.<言語>]` で変えられます (v0.5)。
+- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K I)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer など) を使います。設定の `[lsp.<言語>]` で変えられます (v0.5)。
 - 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+K Shift+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
 - 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
+- Git のほとんどの操作を画面の中で行えます: ブランチ、pull、マージ、競合を解く、stash (v0.6)、履歴、blame、版の比較、行単位のステージ (v0.6.1)、タグ、remote、clone、サブモジュール (v0.6.2)、rebase、cherry-pick、revert、reset (v0.6.3)、reflog、作業ツリー、bisect、パッチ、Git LFS (v0.6.7)。
+- ファイルツリーでの複数の選択、複製、元に戻す、並べ替え、ファイルの情報、OS のファイラーで開く、2つのファイルやフォルダの比較 (v0.6.5)。
+- 改行で字下げを引き継ぎ、Tab キーをファイルの中身と `.editorconfig` に合わせます。行の削除、結合、並べ替え、大文字と小文字、文字数、ダブルクリックとトリプルクリックでの選択、戻る・進むも使えます (v0.6.8)。
 
 ## 動く環境
 
@@ -61,6 +64,7 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 |---|---|
 | (なし) | 新しい空の文書で起動します |
 | `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます)。フォルダを渡すと、ファイルツリーで開きます |
+| `<ファイル>:<行>`、`<ファイル>:<行>:<桁>` | そのファイルを開き、その行と桁へ移ります (v0.6.8) |
 | `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
 | `--log` | ログを書きます (本文は書きません) |
 | `--update` | 画面を開かずに新しい版を確かめ、尋ねてから更新します (v0.5) |
@@ -70,14 +74,14 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.7-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.8-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.6.7-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.7-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.8-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.8-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -101,17 +105,21 @@ sha256sum -c --ignore-missing SHA256SUMS
 | Ctrl+K / | コメントの切り替え |
 | Ctrl+K ↑ / Ctrl+K ↓ | 行を上へ / 下へ移す |
 | Ctrl+K D / Ctrl+K Shift+D | 行を下へ / 上へ複製する |
+| Ctrl+K X / Ctrl+K J | 行を削除 / 次の行をつなぐ (v0.6.8) |
+| Ctrl+K U / Ctrl+K Shift+U | 選んだ範囲を大文字に / 小文字に (v0.6.8) |
+| Ctrl+K B / Ctrl+K Shift+B | 移動の前の位置へ戻る / 進む |
 | Ctrl+K ← / Ctrl+K → | 単語ごとに移る (Shift を足すと選ぶ) |
 | Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
 | Ctrl+K Tab / Ctrl+K Shift+Tab | 次のタブ / 前のタブ |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
 | Ctrl+K Z | 折り返しの切り替え |
 | F1 | コマンドパレット |
-| F10 / Ctrl+K M | メニュー。続けて F、E、S、V、G、H で見出しへ移ります |
+| F10 / Ctrl+K M | メニュー。続けて F、E、S、V、G、T、H で見出しへ移ります |
 | Ctrl+B / Ctrl+K T | ファイルツリーの表示と移動 (フォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数にフォルダを渡して開きます) |
 | (ツリーの中で) Backspace、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
 | Ctrl+K G | Git の変更の一覧 |
 | F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
+| Ctrl+K W | 知らせの一覧 (v0.6.8) |
 | Ctrl+K H / Ctrl+K K | キーの一覧 / 今のキーの割り当てを書き出す |
 | Ctrl+Q | 終了 |
 

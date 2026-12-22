@@ -131,6 +131,53 @@ pub fn spawn(env: JobEnv, req: JobRequest, cancel: Arc<AtomicBool>) {
     }
 }
 
+/// 文書のフォルダから上へ `.editorconfig` を集めて、字下げを決める (06 §6.5)。
+fn editorconfig_for(fs: &dyn FileSystem, path: &Path) -> evo_core::editorconfig::IndentRules {
+    use evo_core::editorconfig::{EditorConfig, MAX_DEPTH, resolve};
+    let mut files = Vec::new();
+    for dir in path.ancestors().skip(1).take(MAX_DEPTH) {
+        let Some(src) = read_editorconfig(fs, &dir.join(".editorconfig")) else {
+            continue;
+        };
+        let config = EditorConfig::parse(&src);
+        let Ok(rel) = path.strip_prefix(dir) else {
+            break;
+        };
+        let rel: Vec<_> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect();
+        let root = config.root;
+        files.push((config, rel.join("/")));
+        if root {
+            break;
+        }
+    }
+    resolve(&files)
+}
+
+/// `.editorconfig` を読む。なければ、大きすぎれば、読めなければ `None`。
+fn read_editorconfig(fs: &dyn FileSystem, path: &Path) -> Option<String> {
+    use evo_core::editorconfig::MAX_BYTES;
+    let meta = fs.metadata(path).ok()?;
+    if meta.is_dir || meta.size > MAX_BYTES as u64 {
+        return None;
+    }
+    let mut h = fs.open_read(path).ok()?;
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match h.read(&mut buf).ok()? {
+            0 => break,
+            n => out.extend_from_slice(&buf[..n]),
+        }
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
 /// ジョブを実行する (試験では直接呼ぶ)。
 pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
     let fs = env.fs.as_ref();
@@ -412,6 +459,10 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             *from,
             &|| cancel.load(Ordering::Relaxed),
         )),
+        JobKind::CountChars { text, ranges } => JobOutcome::CharCounts(Box::new(
+            evo_core::chars::count_chars(text, ranges, &|| cancel.load(Ordering::Relaxed)),
+        )),
+        JobKind::EditorConfig(path) => JobOutcome::EditorConfig(editorconfig_for(fs, path)),
         JobKind::Diff {
             text,
             other:

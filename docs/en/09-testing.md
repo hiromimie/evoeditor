@@ -181,7 +181,7 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | platform-only | Linux | Every push and PR | Check that windows-sys and crossterm are not used outside evo-platform (ADR-0035) |
 | crt-static | Windows | Every push and PR | Inspect the executable's DLL dependencies, and fail if it depends on VCRUNTIME (06 §7) |
 | deny | Linux | Every push and PR | cargo-deny (07 §3.2). cargo-about can produce THIRD-PARTY-NOTICES. BSL-1.0 is in the allow list (07 §3.4) |
-| i18n-keys | Linux | Every push and PR | The string IDs in `locales/ja/*.ftl` and `locales/en/*.ftl` match exactly (02 §1.2, ADR-0046) |
+| i18n-keys | Linux | Every push and PR | The string IDs in `locales/ja/*.ftl` and `locales/en/*.ftl` match exactly (02 §1.2, ADR-0046). The arguments of each string match between Japanese and English, and the code does not leave any out (v0.6.8. ADR-0087) |
 | semver | Linux | Every PR (from after v0.1 is published) | cargo-semver-checks. Targets evo-api (ADR-0040). Disabled before v0.1 is published |
 | fuzz-short | Linux | Every PR | The short fuzz in §3 |
 | fuzz-long | Linux | Once a week | The long fuzz in §3 |

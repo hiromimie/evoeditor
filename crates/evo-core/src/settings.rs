@@ -39,6 +39,12 @@ pub struct Settings {
     pub tab_width: u32,
     /// `editor.insert_spaces`
     pub insert_spaces: bool,
+    /// `editor.auto_indent` (改行で字下げを引き継ぐ。v0.6.8、ADR-0087)
+    pub auto_indent: bool,
+    /// `editor.detect_indent` (文書の中身から字下げを決める。v0.6.8)
+    pub detect_indent: bool,
+    /// `editor.editorconfig` (`.editorconfig` の字下げを読む。v0.6.8。06 §6.5)
+    pub editorconfig: bool,
     /// `display.ambiguous_width`
     pub ambiguous_width: AmbiguousWidth,
     /// `display.show_bidi_controls`
@@ -135,6 +141,10 @@ pub struct LanguageSettings {
     pub tab_width: Option<u32>,
     /// `editor.insert_spaces`
     pub insert_spaces: Option<bool>,
+    /// `editor.auto_indent` (v0.6.8)
+    pub auto_indent: Option<bool>,
+    /// `editor.detect_indent` (v0.6.8)
+    pub detect_indent: Option<bool>,
     /// `display.wrap`
     pub wrap: Option<bool>,
     /// `display.kinsoku`
@@ -148,10 +158,16 @@ pub struct LanguageSettings {
 pub struct DocSettings {
     /// 新しい文書の改行
     pub eol_default: Eol,
-    /// タブの幅
+    /// タブ文字の表示の幅
     pub tab_width: u32,
     /// Tab キーで空白を入れる
     pub insert_spaces: bool,
+    /// Tab と Shift+Tab の段の幅 (設定では `tab_width` と同じ。v0.6.8、04 §2.1.1)
+    pub indent_width: u32,
+    /// 改行で字下げを引き継ぐ
+    pub auto_indent: bool,
+    /// 文書の中身から字下げを決める
+    pub detect_indent: bool,
     /// 新しいビューで折り返すか
     pub wrap: bool,
     /// 禁則
@@ -168,6 +184,9 @@ impl Default for Settings {
             eol_default: if cfg!(windows) { Eol::CrLf } else { Eol::Lf },
             tab_width: 4,
             insert_spaces: false,
+            auto_indent: true,
+            detect_indent: true,
+            editorconfig: true,
             ambiguous_width: AmbiguousWidth::Narrow,
             show_bidi_controls: true,
             show_zero_width: true,
@@ -234,6 +253,9 @@ impl Settings {
             eol_default: self.eol_default,
             tab_width: self.tab_width,
             insert_spaces: self.insert_spaces,
+            indent_width: self.tab_width,
+            auto_indent: self.auto_indent,
+            detect_indent: self.detect_indent,
             wrap: self.wrap,
             kinsoku: self.kinsoku,
             show_whitespace: self.show_whitespace,
@@ -245,6 +267,9 @@ impl Settings {
             eol_default: l.eol_default.unwrap_or(base.eol_default),
             tab_width: l.tab_width.unwrap_or(base.tab_width),
             insert_spaces: l.insert_spaces.unwrap_or(base.insert_spaces),
+            indent_width: l.tab_width.unwrap_or(base.indent_width),
+            auto_indent: l.auto_indent.unwrap_or(base.auto_indent),
+            detect_indent: l.detect_indent.unwrap_or(base.detect_indent),
             wrap: l.wrap.unwrap_or(base.wrap),
             kinsoku: l.kinsoku.unwrap_or(base.kinsoku),
             show_whitespace: l.show_whitespace.unwrap_or(base.show_whitespace),

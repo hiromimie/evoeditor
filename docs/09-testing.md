@@ -179,7 +179,7 @@
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |
 | deny | Linux | push と PR ごと | cargo-deny (07 §3.2)。cargo-about で THIRD-PARTY-NOTICES が作れること。BSL-1.0 を許可リストに入れておく (07 §3.4) |
-| i18n-keys | Linux | push と PR ごと | `locales/ja/*.ftl` と `locales/en/*.ftl` の文言 ID が過不足なくそろっていること (02 §1.2、ADR-0046) |
+| i18n-keys | Linux | push と PR ごと | `locales/ja/*.ftl` と `locales/en/*.ftl` の文言 ID が過不足なくそろっていること (02 §1.2、ADR-0046)。同じ文言の引数が日本語と英語でそろい、コードが引数を渡し忘れていないこと (v0.6.8。ADR-0087) |
 | semver | Linux | PR ごと (v0.1 の公開後から) | cargo-semver-checks。対象は evo-api (ADR-0040)。v0.1 の公開前は無効 |
 | fuzz-short | Linux | PR ごと | §3 の短い fuzz |
 | fuzz-long | Linux | 週に1回 | §3 の長い fuzz |

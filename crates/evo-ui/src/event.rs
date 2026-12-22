@@ -221,6 +221,8 @@ pub struct PointerEvent {
     pub view: ViewId,
     /// 当たった文書のバイト位置 (書記素の境界)
     pub pos: usize,
+    /// ポインタが区画の上 (負) か下 (正) に出た行の数。区画の中なら 0 (0.7。05 §2.12)
+    pub overflow: i32,
 }
 
 /// マウスの入力の種類。

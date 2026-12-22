@@ -41,6 +41,7 @@ pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
 pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
+pub use evo_core::split_goto;
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
 
@@ -302,13 +303,25 @@ impl App {
 
     /// 引数のファイルを開く要求を作る (04 §8.1)。
     /// `background` なら、前に出さずに区画の最後のタブとして開く (2つ目以降のファイル)。
-    pub fn open_event(path: &Path, encoding: Option<&str>, background: bool) -> Event {
+    /// `goto` は、開いた後に動かす行と桁 (どちらも1から。04 §8.1)。
+    pub fn open_event(
+        path: &Path,
+        encoding: Option<&str>,
+        background: bool,
+        goto: Option<(usize, Option<usize>)>,
+    ) -> Event {
         let mut args = vec![("path", Value::String(path.to_string_lossy().into_owned()))];
         if let Some(e) = encoding {
             args.push(("encoding", Value::String(e.to_owned())));
         }
         if background {
             args.push(("background", Value::Bool(true)));
+        }
+        if let Some((line, column)) = goto {
+            args.push(("line", Value::Int(i64::try_from(line).unwrap_or(i64::MAX))));
+            if let Some(c) = column {
+                args.push(("column", Value::Int(i64::try_from(c).unwrap_or(i64::MAX))));
+            }
         }
         Event::Command(
             CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),

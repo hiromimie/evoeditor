@@ -663,11 +663,9 @@ fn file_tree_creates_and_renames() {
     h.pump();
     h.key(Key::Char('b'), KeyMods::CTRL);
     h.pump();
+    // 拡張子の前までを選んで開くので、打った文字は名前だけを置き換える (05 §2.12)
     h.key(Key::F(2), KeyMods::default());
-    for _ in 0..5 {
-        h.key(Key::Backspace, KeyMods::default());
-    }
-    h.typ("c.txt");
+    h.typ("c");
     h.key(Key::Enter, KeyMods::default());
     h.pump();
     assert!(h.fs.get_string(wp("C:\\work\\p\\c.txt")).is_some());
@@ -3178,4 +3176,140 @@ fn file_tree_hint_and_context_menu() {
     if std::env::var_os("EVO_SHOW").is_some() {
         eprintln!("{all}");
     }
+}
+
+// ---- v0.6.8 (ADR-0087) ----
+
+fn mouse(kind: MouseKind, col: u16, row: u16) -> TermEvent {
+    TermEvent::Mouse {
+        kind,
+        button: MouseButton::Left,
+        mods: KeyMods::default(),
+        col,
+        row,
+    }
+}
+
+#[test]
+fn tab_key_follows_editorconfig_on_disk() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::Ja, 60, 8);
+    h.fs.put(
+        wp("C:\\work\\.editorconfig"),
+        b"root = true\n[*.txt]\nindent_style = space\nindent_size = 2\n",
+    );
+    h.fs.put(
+        wp("C:\\work\\p\\.editorconfig"),
+        b"[docs/**.txt]\nindent_size = 3\n",
+    );
+    for (name, want) in [("p\\docs\\a.txt", "   x\n"), ("p\\a.txt", "  x\n")] {
+        let path = wp(&format!("C:\\work\\{name}"));
+        h.fs.put(&path, b"x\n");
+        h.command(
+            "file.open",
+            Value::object([("path", Value::from(path.as_str()))]),
+        );
+        h.key(Key::Tab, KeyMods::default());
+        h.command("file.save", Value::Null);
+        assert_eq!(h.fs.get_string(&path).as_deref(), Some(want), "{name}");
+    }
+}
+
+#[test]
+fn wheel_scrolls_help_and_palette() {
+    let mut h = Harness::new(Lang::Ja, 60, 12);
+    let wheel = |down| TermEvent::Scroll {
+        lines: if down { 3 } else { -3 },
+        col: 10,
+        row: 5,
+        cols: 0,
+    };
+    h.command("help.show", evo_app::ui::Value::Null);
+    assert!(h.app.core().shell().help.is_some());
+    let first = h.all();
+    h.send(vec![wheel(true)]);
+    let second = h.all();
+    assert_ne!(first, second);
+    h.send(vec![wheel(false)]);
+    assert_eq!(h.all(), first);
+    // 終わりで止まる (行き過ぎた分だけ戻りが遅れることはない)
+    for _ in 0..300 {
+        h.send(vec![wheel(true)]);
+    }
+    let last = h.all();
+    h.send(vec![wheel(true)]);
+    assert_eq!(h.all(), last);
+    h.send(vec![wheel(false)]);
+    assert_ne!(h.all(), last);
+    h.key(Key::Esc, KeyMods::default());
+    assert!(h.app.core().shell().help.is_none());
+    // パレット: 候補の選択を送る
+    h.key(Key::F(1), KeyMods::default());
+    let sel = |h: &Harness| h.app.core().shell().palette.unwrap().selected;
+    let from = sel(&h);
+    h.send(vec![wheel(true)]);
+    assert!(sel(&h) > from);
+}
+
+#[test]
+fn drag_past_the_pane_and_release_on_the_status_row() {
+    use evo_app::ui::{Event, PointerKind};
+    let mut h = Harness::new(Lang::En, 30, 6);
+    let text: String = (1..=30).map(|i| format!("l{i}\n")).collect();
+    h.send(vec![TermEvent::Paste(text)]);
+    h.key(Key::Home, KeyMods::CTRL);
+    // 状態表示の行 (5行目) は、編集の区画 (0〜4) の1行下
+    let overflow = |h: &mut Harness, e: TermEvent| {
+        h.fe.map_input(e).into_iter().find_map(|e| match e {
+            Event::Pointer(p) => Some((p.kind, p.overflow)),
+            _ => None,
+        })
+    };
+    h.send(vec![mouse(MouseKind::Press, 4, 2)]);
+    let e = mouse(MouseKind::Drag, 4, 3);
+    assert_eq!(overflow(&mut h, e), Some((PointerKind::Drag, 0)));
+    let e = mouse(MouseKind::Drag, 4, 5);
+    assert_eq!(overflow(&mut h, e), Some((PointerKind::Drag, 1)));
+    // 画面の一番上まで引いたら、上へ出たとみなす
+    let e = mouse(MouseKind::Drag, 4, 0);
+    assert_eq!(overflow(&mut h, e), Some((PointerKind::Drag, -1)));
+    // 状態表示の上で離しても、選択を終える
+    let e = mouse(MouseKind::Release, 4, 5);
+    assert_eq!(overflow(&mut h, e), Some((PointerKind::Release, 0)));
+}
+
+#[test]
+fn hidden_notices_and_input_selection_are_drawn() {
+    use evo_app::ui::{Message, Notice};
+    let mut h = Harness::new(Lang::Ja, 70, 10);
+    for id in ["tui-legacy-console", "notice-other-process"] {
+        h.app.notify(Notice::warning(Message::new(id)));
+    }
+    h.pump();
+    assert!(h.all().contains("(ほか 1 件: Ctrl+K W)"), "{}", h.all());
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('w'), KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("警告"), "{all}");
+    h.key(Key::Esc, KeyMods::default());
+    // 入力欄は場面ごとの見出しで、選んだ文字の地の色が変わる
+    h.key(Key::Char('g'), KeyMods::CTRL);
+    let all = h.all();
+    assert!(all.contains("行番号で移動"), "{all}");
+    let selected = |h: &Harness| {
+        h.app.core().shell().input.unwrap().fields[0]
+            .selection
+            .clone()
+    };
+    assert_eq!(selected(&h), Some(0..1));
+    let drawn = |h: &mut Harness| {
+        h.fe.invalidate();
+        h.render()
+    };
+    let before = drawn(&mut h);
+    h.key(Key::End, KeyMods::default());
+    assert_eq!(selected(&h), None);
+    // 文字は同じで、色だけが変わる
+    assert_eq!(h.all(), all);
+    assert_ne!(drawn(&mut h), before);
 }

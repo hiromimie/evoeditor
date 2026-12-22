@@ -542,6 +542,15 @@ pub enum JobKind {
         /// 探し始める位置
         from: usize,
     },
+    /// 文字数を数える (v0.6.8。04 §2.1.1)
+    CountChars {
+        /// 本文の写し
+        text: Text,
+        /// 選んでいる範囲 (なければ空)
+        ranges: Vec<std::ops::Range<usize>>,
+    },
+    /// 文書に効く `.editorconfig` の字下げを読む (v0.6.8。06 §6.5)
+    EditorConfig(PathBuf),
     /// フォルダから上へたどって `.git` があるかだけを見る (git を動かさない。v0.5)
     GitProbe(PathBuf),
     /// フォルダから上へたどって Git のリポジトリを探す (04 §10.1)
@@ -2251,6 +2260,10 @@ pub enum JobOutcome {
     FolderScanned(Vec<ConvertItem>, ScanSummary),
     /// 保存できない最初の文字の位置 (ADR-0064)
     Unencodable(Option<usize>),
+    /// 数えた文字数 (v0.6.8)
+    CharCounts(Box<crate::chars::CharReport>),
+    /// `.editorconfig` の字下げ (v0.6.8)
+    EditorConfig(crate::editorconfig::IndentRules),
     /// 上のフォルダに `.git` があるか (v0.5)
     GitProbe(bool),
     /// リポジトリを探した結果 (`Ok(None)` はリポジトリでない。`Err` は git が使えない)
