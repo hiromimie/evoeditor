@@ -1119,7 +1119,7 @@ impl Core {
     fn git_more(&mut self) {
         self.close_palette();
         self.palette = Some(crate::palette::PaletteState {
-            query: "git".into(),
+            query: crate::field::Field::new("", "git".into()),
             ..Default::default()
         });
         self.menu = None;
@@ -2459,7 +2459,7 @@ impl Core {
         let Some(g) = &p.git_pick else {
             return Vec::new();
         };
-        let q = p.query.trim().to_lowercase();
+        let q = p.query.text.trim().to_lowercase();
         g.branches
             .iter()
             .filter(|(n, _)| q.is_empty() || n.to_lowercase().contains(&q))

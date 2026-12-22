@@ -104,7 +104,7 @@ pub(crate) struct Filer {
     /// 前に押した行と時刻 (ダブルクリックの判定)
     click: Option<(PathBuf, std::time::Instant)>,
     /// 並べ方 (v0.6.5。`None` は設定 `tree.sort` のまま)
-    sort: Option<places::TreeSort>,
+    pub(crate) sort: Option<places::TreeSort>,
     /// 根の戻る・進む (新しいものが後ろ。50 件まで)
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
@@ -386,6 +386,8 @@ impl Core {
         }
         self.tree = Some(t);
         self.tree_list(path.clone());
+        self.git.root = None;
+        self.git.waiting = None;
         self.git_discover(path);
         self.redraw = true;
     }
@@ -705,10 +707,11 @@ impl Core {
     pub(crate) fn tree_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         if id == "tree.toggle" {
             match self.tree.as_mut() {
-                None => {
-                    // 根がなければ、前のタブのファイルのフォルダを尋ねる
-                    self.cmd_open_folder(&Value::Null);
-                }
+                // 根がなければ、カレントディレクトリを開く。分からなければ尋ねる
+                None => match self.working_dir.clone() {
+                    Some(d) => self.open_folder(d),
+                    None => self.cmd_open_folder(&Value::Null),
+                },
                 Some(t) if t.shown && t.focused => {
                     t.shown = false;
                     t.focused = false;
@@ -825,6 +828,12 @@ impl Core {
                 });
             }
             "tree.collapse_all" => self.tree_collapse_all(),
+            "tree.set_width" => {
+                // 境目の線のドラッグ (05 §2.13)
+                if let Some(w) = args.get("width").and_then(Value::as_i64) {
+                    self.tree_width = Some(w.clamp(16, 200) as u32);
+                }
+            }
             "tree.wider" => self.tree_set_width(4),
             "tree.narrower" => self.tree_set_width(-4),
             "tree.open" => self.tree_open(env),
@@ -1808,7 +1817,7 @@ impl Core {
     }
 
     /// 展開しているフォルダをすべて読み直す (表示の切り替えの後)。読み直しの途中の印も消す。
-    fn tree_reload_all(&mut self) {
+    pub(crate) fn tree_reload_all(&mut self) {
         let dirs = self.tree.as_ref().map(TreeState::watched_dirs);
         for d in dirs.unwrap_or_default() {
             self.tree_list(d);
@@ -1905,7 +1914,7 @@ impl Core {
         self.menu = None;
         self.help = None;
         self.palette = Some(crate::palette::PaletteState {
-            query: "tree".into(),
+            query: crate::field::Field::new("", "tree".into()),
             ..Default::default()
         });
         self.redraw = true;

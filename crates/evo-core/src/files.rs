@@ -153,7 +153,7 @@ impl Core {
     }
 
     /// 開く。`goto` があれば、読み終えてからその行と桁へ動かす (v0.6.8。04 §8.1)。
-    fn open_request(&mut self, open: OpenRequest, env: &Env<'_>) {
+    pub(crate) fn open_request(&mut self, open: OpenRequest, env: &Env<'_>) {
         if self.recovery_active || !self.recovery.is_empty() {
             // 復元するかを先に尋ねる (04 §8.2 の手順 7)
             self.deferred_open.push(open);
@@ -308,6 +308,7 @@ impl Core {
             .unwrap_or_default();
         let req = self.main().last_load.clone();
         match e {
+            LoadError::NotFound if self.recent_missing() => {}
             LoadError::NotFound => {
                 // 存在しないパスは新規ファイルとして開く (04 §8.3)
                 let d = self.main_mut();
@@ -409,6 +410,7 @@ impl Core {
             self.cmd_save_as(&Value::Null, then, env);
             return;
         };
+        self.tidy_before_save(env);
         let doc = self.main();
         let req = SaveRequest {
             path,
@@ -448,7 +450,7 @@ impl Core {
             return;
         }
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            self.save_to(self.input_path(p), then, false);
+            self.save_to(self.input_path(p), then, false, env);
             return;
         }
         let start = self
@@ -470,6 +472,7 @@ impl Core {
         path: PathBuf,
         then: Option<AfterSave>,
         replace_existing: bool,
+        env: &Env<'_>,
     ) {
         if !self.can_save() {
             return;
@@ -478,6 +481,7 @@ impl Core {
             self.notice_info(Message::new("notice-save-busy"));
             return;
         }
+        self.tidy_before_save(env);
         let doc = self.main();
         let same = doc.path.as_deref().is_some_and(|p| same_path(p, &path));
         let req = SaveRequest {
@@ -560,19 +564,16 @@ impl Core {
         for n in s.notes {
             self.notify(n);
         }
-        let in_config = match (&self.config_dir, &self.docs[&id].path) {
-            (Some(dir), Some(p)) => p.parent().is_some_and(|parent| {
-                same_path(parent, dir)
-                    || (parent.file_name().is_some_and(|n| n == "themes")
-                        && parent.parent().is_some_and(|pp| same_path(pp, dir)))
-            }),
-            _ => false,
-        };
-        if in_config {
-            // 設定は動作中に読み直さない (06 §6.5)
-            self.notice_info(Message::new("notice-settings-restart"));
-        } else {
+        if then != Some(AfterSave::All) || !self.save_all_step(true) {
             self.notice_info(Message::new("notice-saved"));
+        }
+        if self.docs[&id]
+            .path
+            .as_deref()
+            .is_some_and(|p| self.is_config_path(p))
+        {
+            // 設定を保存したら、読み直して反映する (06 §6.5)
+            self.emit(crate::jobs::ServiceEffect::ReloadConfig);
         }
         match then {
             Some(AfterSave::Quit) => {
@@ -589,6 +590,12 @@ impl Core {
                 self.close_pane(Some(p), env);
                 return;
             }
+            Some(AfterSave::CloseOthers(v)) => {
+                self.target = None;
+                self.close_other_tabs(Some(v), env);
+                return;
+            }
+            Some(AfterSave::All) => {}
             Some(AfterSave::GitPending) => {
                 self.git_pending_check();
             }
@@ -606,6 +613,9 @@ impl Core {
         }
         d.saving = None;
         d.save_queued = None;
+        if matches!(&d.last_save, Some((_, Some(AfterSave::All)))) {
+            self.save_all_step(false);
+        }
         self.git_pending_cancel();
         let name = self
             .main()
@@ -1284,6 +1294,7 @@ impl Core {
     /// ビューを閉じる。どのビューからも参照されなくなった文書は捨てる。
     /// 確認はしない (呼ぶ側が先に尋ねる)。
     pub(crate) fn close_view(&mut self, vid: evo_ui::ViewId) {
+        self.remember_closed(vid);
         let Some(view) = self.views.remove(&vid) else {
             return;
         };

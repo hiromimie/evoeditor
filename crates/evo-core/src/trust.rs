@@ -74,6 +74,11 @@ impl Core {
         &self.trust
     }
 
+    /// 開いているフォルダ。
+    pub fn workspace_root(&self) -> Option<PathBuf> {
+        self.tree_root().map(Path::to_path_buf)
+    }
+
     /// 開いているフォルダを信頼しているか。フォルダを開いていなければ `None`。
     pub fn workspace_trusted(&self) -> Option<bool> {
         let root = self.tree_root()?;
@@ -165,6 +170,7 @@ impl Core {
             TrustAnswer::Once(dir) => self.trust_run.once.push(dir),
             TrustAnswer::Decline(dir) => {
                 self.trust_run.declined.push(dir);
+                self.git.waiting = None;
             }
         }
         self.redraw = true;
@@ -202,7 +208,7 @@ impl Core {
 
     /// `workspace.trust`。
     pub(crate) fn cmd_trust(&mut self) {
-        let Some(root) = self.tree_root().map(Path::to_path_buf) else {
+        let Some(root) = self.work_root() else {
             return;
         };
         if is_trusted(&self.trust, &root) {
@@ -218,13 +224,16 @@ impl Core {
             Message::new("notice-trust-added").arg("path", sanitize(&root.to_string_lossy())),
         ));
         // 信頼が要る機能を始める (v0.5)
+        if self.tree_root().is_none() {
+            self.git.root = Some(root.clone());
+        }
         self.git_discover(root);
         self.lsp_open_all();
     }
 
     /// `workspace.untrust`。開いているフォルダと、その下の記録を外す。親を信頼していれば外せない。
     pub(crate) fn cmd_untrust(&mut self) {
-        let Some(root) = self.tree_root().map(Path::to_path_buf) else {
+        let Some(root) = self.work_root() else {
             return;
         };
         let before = self.trust.len();

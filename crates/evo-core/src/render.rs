@@ -139,6 +139,12 @@ struct LineCtx<'a> {
     diags: Vec<&'a crate::jobs::Diag>,
     /// blame の欄 (v0.6.1)
     blame: Option<(&'a Core, &'a crate::blame::DocBlame)>,
+    /// 示す括弧の組 (v0.6.9)
+    brackets: Option<[std::ops::Range<usize>; 2]>,
+    /// 置換の対象の範囲 (v0.6.9)
+    scope: Option<std::ops::Range<usize>>,
+    /// カーソルのある論理行 (示すときだけ。v0.6.9)
+    current_line: Option<usize>,
 }
 
 /// 書記素の装飾を決めるもの。前の書記素と同じなら、装飾の列を作り直さない (ADR-0072)。
@@ -151,6 +157,10 @@ struct DecoKey {
     /// 検索の一致 (真は今の一致)
     search: Option<bool>,
     inline: Option<DiffKind>,
+    /// 対応する括弧 (v0.6.9。04 §2.1.2)
+    bracket: bool,
+    /// 置換の対象の範囲の中 (v0.6.9。04 §7)
+    scope: bool,
 }
 
 /// 1つの表示行の範囲と、並べ始める位置。
@@ -305,14 +315,25 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     .iter()
                     .any(|x| x.start <= rel.start && rel.end <= x.end)
             }),
+            bracket: c.brackets.as_ref().is_some_and(|b| b.contains(&range)),
+            scope: c
+                .scope
+                .as_ref()
+                .is_some_and(|x| x.start <= range.start && range.end <= x.end),
         };
         if base_key != Some(key) {
             base.clear();
+            if key.scope {
+                base.push(Decoration::Named("search.scope".to_owned()));
+            }
             if let Some(i) = key.span {
                 base.push(Decoration::Syntax(spans[i].name.to_string()));
             }
             if let Some(sev) = key.diag {
                 base.push(Decoration::Diagnostic(sev.name().to_owned()));
+            }
+            if key.bracket {
+                base.push(Decoration::Named("bracket.match".to_owned()));
             }
             if key.selected {
                 base.push(Decoration::Selection);
@@ -411,7 +432,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     }
     b.flush();
     let line = r.line;
-    let (line_decorations, mut gutter) = match c.doc.diff().map(|d| &d.lines) {
+    let (mut line_decorations, mut gutter) = match c.doc.diff().map(|d| &d.lines) {
         Some(kinds) => {
             let (kind, nums) = kinds
                 .get(line)
@@ -477,8 +498,16 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             gutter.blame = Some(String::new());
         }
     }
-    if let Some(k) = line_decorations.first() {
-        k.hash(&mut hasher);
+    if c.current_line == Some(line) {
+        // 差分や競合の色を上に重ねるので、先頭に置く
+        line_decorations.insert(0, Decoration::Named("current_line".to_owned()));
+    }
+    line_decorations.hash(&mut hasher);
+    // 括弧と範囲の、この行に重なる部分 (行の始まりからの位置)
+    for x in c.brackets.iter().flatten().chain(&c.scope) {
+        if x.start <= end && x.end >= from {
+            (x.start.max(from) - from, x.end.min(end).max(from) - from).hash(&mut hasher);
+        }
     }
     // 行の版は、描いた範囲の本文と始まりの桁から作る (長い行でも行全体をなぞらない)
     (from, r.from_col, left, end - start, r.first, r.last).hash(&mut hasher);
@@ -565,6 +594,14 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             .as_deref()
             .filter(|_| !doc.is_diff())
             .map(|b| (core, b)),
+        brackets: core.shown_brackets(view, doc),
+        scope: core.search_scope_in(view),
+        current_line: (core.settings.current_line
+            && view.id == core.active_view()
+            && !core.tree_focused()
+            && !doc.is_diff()
+            && sel.primary().is_empty())
+        .then(|| text.line_of(sel.primary().head.min(text.len_bytes()))),
     };
 
     let mut lines = Vec::new();
@@ -877,6 +914,14 @@ fn input_model(core: &Core) -> Option<InputModel> {
                 on: q.width_insensitive,
             },
         ];
+        if i.kind == InputKind::Replace {
+            t.push(InputToggle {
+                label: Message::new("toggle-in-selection"),
+                command: "search.toggle_in_selection".into(),
+                key: key("search.toggle_in_selection"),
+                on: core.search_scope_on(),
+            });
+        }
         if i.kind == InputKind::ProjectFind {
             t.push(InputToggle {
                 label: Message::new("toggle-include-ignored"),
@@ -907,7 +952,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
         active: i.active,
         toggles,
         hint,
-        candidates: i.candidates(),
+        candidates: i.shown_candidates(),
     })
 }
 

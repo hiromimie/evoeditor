@@ -1,15 +1,18 @@
 //! コマンドパレット (FR-404。05 §3.2.2)。
 
-use evo_ui::{CommandRequest, Invoker, Message, PaletteItem, PaletteModel};
+use evo_ui::{
+    ClipboardRequest, CommandRequest, Effect, Invoker, Message, PaletteItem, PaletteModel, Value,
+};
 
 use crate::commands::command_label_id;
 use crate::core::{Core, Env};
+use crate::field::{Field, FieldEdit};
 use crate::fold::{fold, fuzzy_match};
 
 /// パレットの状態。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PaletteState {
-    pub(crate) query: String,
+    pub(crate) query: Field,
     pub(crate) selected: usize,
     /// ファイル名で開く (05 §3.2.3) のとき、その状態
     pub(crate) finder: Option<Box<crate::finder::FinderState>>,
@@ -134,12 +137,15 @@ impl Core {
             return self.git_pick_items(p);
         }
         if let Some(ids) = &p.fixed {
-            return self.fixed_items(ids, &p.query);
+            return self.fixed_items(ids, &p.query.text);
         }
         if let Some(pick) = p.pick {
-            return self.pick_items(pick, &p.query);
+            return self.pick_items(pick, &p.query.text);
         }
-        let q: Vec<char> = fold(p.query.trim()).chars().filter(|c| *c != ' ').collect();
+        let q: Vec<char> = fold(p.query.text.trim())
+            .chars()
+            .filter(|c| *c != ' ')
+            .collect();
         // Git のコマンドは、リポジトリがある (または信頼すれば使える) とき、使えなくても薄く出す
         // (選ぶとわけを知らせる。ADR-0077)
         let git_dim =
@@ -222,8 +228,9 @@ impl Core {
         let p = self.palette.as_ref()?;
         let items = self.palette_items();
         Some(PaletteModel {
-            query: p.query.clone(),
-            cursor: p.query.len(),
+            query: p.query.text.clone(),
+            cursor: p.query.cursor,
+            selection: p.query.selection(),
             selected: p.selected.min(items.len().saturating_sub(1)),
             items,
         })
@@ -248,8 +255,15 @@ impl Core {
     }
 
     /// パレットのコマンド (`palette.*`)。
-    pub(crate) fn palette_command(&mut self, id: &str, env: &Env<'_>) {
+    pub(crate) fn palette_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         self.redraw = true;
+        // マウスで押した候補 (05 §2.13)
+        if let (Some(p), Some(i)) = (
+            self.palette.as_mut(),
+            args.get("index").and_then(Value::as_i64),
+        ) {
+            p.selected = i.max(0) as usize;
+        }
         match id {
             "palette.open" => self.palette_open(),
             "palette.cancel" => self.close_palette(),
@@ -264,12 +278,6 @@ impl Core {
                     } else {
                         (cur + n - 1) % n
                     };
-                }
-            }
-            "palette.delete_backward" => {
-                if let Some(p) = self.palette.as_mut() {
-                    p.query.pop();
-                    p.selected = 0;
                 }
             }
             "palette.accept" => {
@@ -293,7 +301,7 @@ impl Core {
                 }
                 if self.palette.as_ref().is_some_and(|p| p.pick.is_some()) {
                     if let Some(p) = self.palette.take() {
-                        self.pick_accept(p);
+                        self.pick_accept(p, env);
                     }
                     return;
                 }
@@ -309,7 +317,14 @@ impl Core {
                 self.palette_recent.insert(0, cmd.clone());
                 self.command(CommandRequest::user(cmd, Invoker::Palette), env);
             }
-            _ => {}
+            _ => {
+                if let Some(p) = self.palette.as_mut()
+                    && let Some(op) = id.strip_prefix("palette.")
+                    && p.query.edit(op) == Some(FieldEdit::Changed)
+                {
+                    p.selected = 0;
+                }
+            }
         }
     }
 
@@ -323,11 +338,30 @@ impl Core {
         }
     }
 
+    /// パレットの入力の全体を選ぶ。
+    pub(crate) fn palette_select_all(&mut self) {
+        if let Some(p) = self.palette.as_mut() {
+            p.query.select_all();
+        }
+    }
+
+    /// パレットの入力をクリップボードへ (選んでいればその部分、いなければ全体)。
+    pub(crate) fn palette_copy(&mut self, cut: bool) {
+        let Some(text) = self.palette.as_mut().and_then(|p| p.query.copy(cut)) else {
+            return;
+        };
+        if cut && let Some(p) = self.palette.as_mut() {
+            p.selected = 0;
+        }
+        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
+        self.redraw = true;
+    }
+
     /// パレットの入力欄に文字を入れる。
     pub(crate) fn palette_insert(&mut self, text: &str) {
         if let Some(p) = self.palette.as_mut() {
             p.query
-                .push_str(&crate::sanitize::sanitize(text).replace(['\r', '\n'], ""));
+                .replace(&crate::sanitize::sanitize(text).replace(['\r', '\n'], ""));
             p.selected = 0;
             self.redraw = true;
         }

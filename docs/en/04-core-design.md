@@ -107,6 +107,22 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Count characters** (`view.count_characters`): for the whole document and, if there is a selection, the selected ranges, reports the number of characters (graphemes), the number without spaces, and the number of lines. Line endings are not counted. Spaces are Unicode white space such as half-width and full-width spaces and tabs. Counting is done in a background job.
 - **Tests**: line operations are tested with a last line without a line ending, with CRLF, and with multiple selections. Detection and `.editorconfig` are tested with a table of typical forms.
 
+### 2.1.2 Home and End in wrapped lines, matching brackets, and cleanup on save (v0.6.9)
+
+**Confirmed** (ADR-0088).
+
+- **Home and End when wrapping** (`cursor.line_start`, `cursor.line_end`): the first press goes to the start or end of the row seen on the screen (the display row). When the cursor is already there, it goes to the start or end of the logical line. At the start of the logical line, it switches between after the indentation and the start of the line, as before.
+  - The end of a display row is before the last character of that row. The boundary position is the same place as the start of the next display row and is drawn there.
+  - Views that do not wrap behave as before.
+- **Matching bracket** (`cursor.matching_bracket`): if the character to the right of the cursor, or else the one to the left, is a bracket, go to before its partner. Pressing it again goes back to the original bracket. If there is no partner, this is reported.
+  - The brackets are `()`, `[]`, `{}`, and the full-width `（）`, `［］`, `｛｝`, `「」`, `『』`, `【】`, `〈〉`, `《》`. `<>` is not included because it cannot be told apart from comparison signs.
+  - Only brackets of the same kind are counted. Strings and comments are not told apart.
+  - When the cursor touches a bracket, both brackets are shown with the decoration `bracket.match`. For drawing, up to 64 KB on one side is searched. If the partner is not found, nothing is shown. The setting `display.match_brackets` turns it off.
+- **Cleanup on save**: `editor.trim_trailing_whitespace` removes spaces and tabs at the ends of lines. `editor.insert_final_newline` adds one line ending of the document if a document that is not empty does not end with one. Both are off by default. They can also be written per language.
+  - Full-width spaces are not removed. A line ending of only CR also counts as the end of a line.
+  - The cleanup is one edit applied to the text before saving, and one undo reverts it. If there is nothing to change, nothing is done.
+  - It is not done in read-only documents, special documents such as commit messages, and documents larger than `LARGE_FILE_BYTES`. When it is skipped because of the size, this is reported.
+
 ### 2.2 Multiple cursors and multiple selections (v0.5)
 
 **Confirmed** (ADR-0068, FR-103). Selections are already held as a list of ranges and a primary selection (§2). v0.5 lets the user add to them.
@@ -417,6 +433,12 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
   - What is treated as equivalent: full-width and half-width letters, digits and symbols, full-width and normal spaces, hiragana, katakana and half-width katakana (including half-width voiced and semi-voiced mark pairs), and full-width and half-width forms of the long vowel mark, punctuation and corner brackets. Upper and lower case follow the "case sensitive" toggle.
   - In regex search, only non-ASCII characters outside character classes (`[...]`), repetition counts (`{...}`) and right after `(?` are expanded. ASCII characters cannot be told apart from syntax, so they are not expanded (to also match full-width letters, use plain-text search).
   - Toggled with Ctrl+K K (`search.toggle_width_insensitive`) in the input field.
+- **Fewer steps to enter a search** (v0.6.9. **Confirmed**, ADR-0088):
+  - When search or project-wide search opens, the selection is put in the field if it is within one line; otherwise the word at the cursor (to the right of the cursor, or else to the left). All of it is selected. When there is no word, or when the selection covers two or more lines, the term searched for last is put in.
+  - Up to 50 search terms and 50 replacement terms are remembered while running. ↑ in the field goes to the previous term, and ↓ to the newer one. ↓ from the newest one goes back to the text being typed. The same term is kept as one. Terms are remembered when accepted, when going to the next or previous match, when replacing, and when a changed field is closed.
+- **Replacing only inside the selected range** (v0.6.9. **Confirmed**, ADR-0088): when replace opens with a selection covering two or more lines, only that range is the target. Ctrl+K S in the field (`search.toggle_in_selection`) switches it. Without a selection it cannot be switched, and this is reported. When used while the field is not open, it opens the replace field with the selection as the target.
+  - Only matches that lie entirely in the range are counted, highlighted, moved to, and replaced. `^` and `$` are decided by the lines of the document, not by the ends of the range.
+  - The range is mapped through edits. It is forgotten when the field closes. The range is shown faintly with the decoration `search.scope`.
 
 ### 7.1 Diff in v0.1
 
@@ -434,6 +456,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 - Replace is not included in v0.4 (a safety specification for rewriting many files at once is needed).
 - Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18): a line is shown as one result line however many matches it has (the destination is the first match in the line). Results are added in batches every 150 ms. The key context of the results tab is `results` (Enter opens, Esc stops).
 - When opened from results (added in v0.4.8, addendum to ADR-0065. **Confirmed**, decided by the user on 2026-12-19): the match at that position is selected (cursor at its end), and the other matches in the file are highlighted and counted, the same as in-file search (the start of §7). Esc clears the highlights. F3 and Shift+F3 move to the next and previous match.
+- When no folder is open (v0.6.9. **Confirmed**, ADR-0088): search under the folder of the current file. If the current document has no location (new), report that a folder should be opened.
 
 ## 8. Startup, opening, exit
 
@@ -535,7 +558,20 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | Workspace trust | Restoring the root does not change how trust is handled (06 §6.6) |
 
 - Step 7 of the startup procedure (§8.2) is read as "if there are no arguments and there is a session to restore, restore it".
+- Sizes of splits (v0.6.9. ADR-0088): `sizes` (a list of per-mille values) is written for each split. When it is missing, the count does not match, or a value is out of range, the split is equal. The format version stays 1.
 - Tests: check that a saved state reads back the same, missing files and positions out of range, an unreadable `session.toml`, that nothing is restored when arguments are passed, and that tabs are not loaded until brought to the front.
+
+### 8.8 Closed tabs and recent files (v0.6.9)
+
+**Confirmed** (ADR-0088).
+
+- **Reopen a closed tab** (`tab.reopen_closed`): up to 20 closed tabs that show files are remembered, newest first. What is remembered is the location, the encoding the user specified, the line and column of the cursor, and the top line shown. It opens in the current pane. Using it repeatedly opens the ones closed before that. They are not kept across starts.
+- **Recent files** (`file.recent`): the locations of opened files are remembered, newest first, and listed in the palette box. Typing narrows them and Enter opens one. The file that is in front now is put last.
+  - They are kept in `recent-files.toml` in the per-PC location (06 §6.1). It is written on normal exit. It is reread before writing and merged with what other processes added. Only the user can read it (the same as swap files).
+  - The number is `session.recent_files` (default 50; 0 keeps nothing). When set to 0, what was kept is also removed on the next exit. It works separately from `session.restore`.
+  - A file that no longer exists when it is opened is reported and removed from the list.
+- **Save all** (`file.save_all`): saves every document that has unsaved changes and a location. Unnamed documents and read-only documents are left, and their number is reported. If something has to be asked while saving (such as when the file changed outside), it is asked for each such document.
+- **Close other tabs** (`tab.close_others`): closes the tabs of the current pane except the one in front. Unsaved changes are asked about one by one (§8.6). Cancelling stops there, and the document that was asked about stays in front.
 
 ## 9. Syntax highlighting (v0.3)
 
@@ -614,7 +650,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 ### 10.1 How it is held
 
 - Git operations are confined to evo-vcs, using only gix (ADR-0014). v0.4 does not call an external git.
-- The repository is found by walking up from the opened folder (05 §2.7). If none is found, Git features are not shown. In v0.4, the inside of a submodule is treated as a folder of the outer repository.
+- The repository is found by walking up from the opened folder (05 §2.7). If none is found, Git features are not shown. When no folder is open, it is looked for from the folder of the current file when a Git operation is used. When it is found, that operation is carried out (v0.6.9. Confirmed, ADR-0088). The trust confirmation (06 §6.6) is the same. In v0.4, the inside of a submodule is treated as a folder of the outer repository.
 - The status (list of changed files, branch name) is computed by a background job. It is triggered on opening, on saving, and on changes in Git status (below).
 - **Remaining shell notifications** (08 §6.1): `index`, `HEAD` and `refs/heads/` inside `.git` are watched (the same `Watcher` as 04 §5.6), and when they change, "Git status changed" is passed to the Core. Commits and staging done with outside tools are also reread this way. In places that cannot be watched, the status is reread when focus returns. Job progress (search, Git status) is also passed by the same shell notifications.
 

@@ -240,7 +240,7 @@ impl Core {
         let Some(f) = &p.finder else {
             return Vec::new();
         };
-        let toks = tokens(split_goto(&p.query).0);
+        let toks = tokens(split_goto(&p.query.text).0);
         // 開いている文書と、この起動の間に開いたファイル
         let recent = |e: &FileEntry| -> usize {
             let path = f.root.join(&e.rel);
@@ -344,7 +344,7 @@ impl Core {
         self.tree_unfocus();
         self.nav_push();
         self.request_open(path, None, false, env);
-        if let Some((line, col)) = split_goto(&p.query).1 {
+        if let Some((line, col)) = split_goto(&p.query.text).1 {
             let at = (line - 1, col.map(|c| c - 1));
             if self.main().is_loading() {
                 self.main_mut().pending_goto_char = Some(at);

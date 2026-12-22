@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::i18n::Translator;
 use evo_text::layout::CellMeasure;
 
-use crate::screen::{Color, CursorState, Screen, Style};
+use crate::screen::{Color, CursorState, Hit, Screen, Style};
 use crate::theme::Theme;
 
 /// 画面の矩形 (左の列、上の行、幅、行数)。
@@ -49,6 +49,41 @@ impl PaneRect {
     }
 }
 
+/// ドラッグで動かせる分割の境目 (05 §2.13)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Boundary {
+    /// 分割の節 (根からの子の番号の列)
+    pub path: Vec<usize>,
+    /// 境目の前の子の番号
+    pub index: usize,
+    /// 向き
+    pub dir: SplitDir,
+    /// つかめる所 (左の列、上の行、幅、行数)。上下の分割では、下の区画のタブの行
+    pub rect: (u16, u16, u16, u16),
+    /// 境目が 0 のときの位置 (前の子の間の仕切りを足したもの)
+    pub start: u16,
+    /// 子に使える大きさ
+    pub len: u16,
+}
+
+impl Boundary {
+    /// 画面の位置がつかめる所にあるか。
+    pub fn contains(&self, col: u16, row: u16) -> bool {
+        let (x, y, w, h) = self.rect;
+        col >= x && col < x + w && row >= y && row < y + h
+    }
+
+    /// ポインタの位置に境目を置くときの割合 (千分率)。
+    pub fn permille(&self, col: u16, row: u16) -> u32 {
+        let at = match self.dir {
+            SplitDir::Horizontal => col,
+            _ => row,
+        };
+        let at = u32::from(at.saturating_sub(self.start).min(self.len));
+        (at * 1000 + u32::from(self.len) / 2) / u32::from(self.len.max(1))
+    }
+}
+
 /// 画面の区画。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Layout {
@@ -60,6 +95,8 @@ pub struct Layout {
     pub panes: Vec<PaneRect>,
     /// 左右の分割の境目 (列、上の行、行数)
     pub separators: Vec<(u16, u16, u16)>,
+    /// ドラッグで動かせる境目 (05 §2.13)
+    pub boundaries: Vec<Boundary>,
     /// 前に出ている区画の番号 (`panes` の中)
     pub focus: usize,
     /// 下の区画 (入力欄、確認、知らせ) の上の行
@@ -155,6 +192,7 @@ pub fn layout(
         editor_rows,
         panes: Vec::new(),
         separators: Vec::new(),
+        boundaries: Vec::new(),
         focus: 0,
         panel_top: editor_rows,
         status_row,
@@ -221,6 +259,7 @@ pub fn layout(
         split_rects(
             &shell.layout,
             (left, 0, width.saturating_sub(left).max(1), editor_rows),
+            &mut Vec::new(),
             &mut lay,
             &mut place,
         );
@@ -252,6 +291,24 @@ pub(crate) fn scroll_thumb(rows: u16, s: &ScrollInfo) -> (u16, u16) {
     (top as u16, len as u16)
 }
 
+/// つまみの上の端を溝の `top` 行目に置くときの、表示の一番上の行。全体が入るなら `None`。
+pub(crate) fn scroll_line_at(rows: u16, total: u64, top: u16) -> Option<u64> {
+    let rows64 = u64::from(rows.max(1));
+    let (_, len) = scroll_thumb(
+        rows,
+        &ScrollInfo {
+            total_lines: total,
+            first_line: 0,
+        },
+    );
+    let room = rows64 - u64::from(len);
+    let range = total.checked_sub(rows64).filter(|r| *r > 0)?;
+    if room == 0 {
+        return None;
+    }
+    Some((u64::from(top).min(room) * range + room / 2) / room)
+}
+
 /// 縦のスクロールバーを区画の右の外の1桁に描く (05 §4.7)。
 fn draw_scrollbar(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel) {
     if !lay.scrollbar {
@@ -271,43 +328,83 @@ fn draw_scrollbar(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel) {
     }
 }
 
-/// 分割の木を等分して区画を置く。
+/// 割合 (千分率) に従って、大きさ `len` を分ける。どの子も、入るなら1以上。
+fn sizes(weights: &[u32], n: usize, len: u16) -> Vec<u16> {
+    // 割合を持たないホストでは等分にする
+    let w: Vec<u64> = if weights.len() == n && weights.iter().any(|w| *w > 0) {
+        weights.iter().map(|w| u64::from(*w)).collect()
+    } else {
+        vec![1; n]
+    };
+    let total: u64 = w.iter().sum();
+    let mut out = Vec::with_capacity(n);
+    let (mut sum, mut used) = (0u64, 0u16);
+    for (i, x) in w.iter().enumerate() {
+        sum += x;
+        let left = (n - 1 - i) as u16;
+        let end = ((sum * u64::from(len) + total / 2) / total) as u16;
+        let end = end
+            .min(len.saturating_sub(left))
+            .max((used + 1).min(len))
+            .max(used);
+        out.push(end - used);
+        used = end;
+    }
+    out
+}
+
+/// 分割の木に従って区画を置く。`path` は根からの子の番号の列。
 fn split_rects(
     node: &SplitModel,
     (x, y, w, h): Rect,
+    path: &mut Vec<usize>,
     lay: &mut Layout,
     place: &mut dyn FnMut(PaneId, Rect, &mut Layout),
 ) {
     match node {
         SplitModel::Leaf(id) => place(*id, (x, y, w, h), lay),
-        SplitModel::Node { dir, children } => {
-            let n = children.len().max(1) as u16;
-            match dir {
-                SplitDir::Horizontal => {
-                    // 境目に1列ずつ使う
-                    let avail = w.saturating_sub(n - 1);
-                    let each = avail / n;
-                    let mut cx = x;
-                    for (i, c) in children.iter().enumerate() {
-                        let last = i as u16 == n - 1;
-                        let cw = if last { x + w - cx } else { each };
-                        split_rects(c, (cx, y, cw.max(1), h), lay, place);
-                        cx += cw;
-                        if !last {
-                            lay.separators.push((cx, y, h));
-                            cx += 1;
-                        }
-                    }
+        SplitModel::Node {
+            dir,
+            children,
+            weights,
+        } => {
+            let n = children.len().max(1);
+            // 左右の分割では、境目に1列ずつ使う
+            let across = *dir == SplitDir::Horizontal;
+            let avail = if across {
+                w.saturating_sub(n as u16 - 1)
+            } else {
+                h
+            };
+            let mut at = if across { x } else { y };
+            for (i, (c, size)) in children.iter().zip(sizes(weights, n, avail)).enumerate() {
+                let rect = if across {
+                    (at, y, size.max(1), h)
+                } else {
+                    (x, at, w, size.max(1))
+                };
+                path.push(i);
+                split_rects(c, rect, path, lay, place);
+                path.pop();
+                at += size;
+                if i + 1 == n {
+                    break;
                 }
-                _ => {
-                    let each = h / n;
-                    let mut cy = y;
-                    for (i, c) in children.iter().enumerate() {
-                        let ch = if i as u16 == n - 1 { y + h - cy } else { each };
-                        split_rects(c, (x, cy, w, ch.max(1)), lay, place);
-                        cy += ch;
-                    }
-                }
+                let grab = if across {
+                    lay.separators.push((at, y, h));
+                    (at, y, 1, h)
+                } else {
+                    (x, at, w, 1)
+                };
+                lay.boundaries.push(Boundary {
+                    path: path.clone(),
+                    index: i,
+                    dir: *dir,
+                    rect: grab,
+                    start: if across { x + i as u16 } else { y },
+                    len: avail,
+                });
+                at += u16::from(across);
             }
         }
     }
@@ -468,6 +565,16 @@ fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
 fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &ViewModel) {
     let (digits, diag_column) = (vm.gutter_digits, vm.diag_column);
     let gstyle = ui(scr, "ui.gutter", fg(Color::Gray));
+    // カーソルのある行は、番号の色も変える (v0.6.9。05 §2.13)
+    let current = line
+        .line_decorations
+        .iter()
+        .any(|d| matches!(d, Decoration::Named(n) if n == "current_line"));
+    let nstyle = if current {
+        ui(scr, "ui.gutter.current", gstyle)
+    } else {
+        gstyle
+    };
     let num = line
         .gutter
         .number
@@ -493,7 +600,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
         None => (" ", gstyle),
     };
     let gend = lay.x + lay.gutter;
-    let x = scr.put_str(lay.x, y, &num, gstyle, gend);
+    let x = scr.put_str(lay.x, y, &num, nstyle, gend);
     // blame の欄 (v0.6.1。05 §2.8.1)。行番号の欄の一番左。最後の1桁は区切り
     let bw = u16::try_from(vm.blame_width).unwrap_or(0).min(lay.gutter);
     if bw > 0 {
@@ -747,7 +854,33 @@ fn tab_label(tr: &Translator, t: &TabModel) -> String {
     format!(" {s} ")
 }
 
-/// 区画のタブの行を描く。前に出ているタブが入るように、左のタブを省く。
+/// 入りきらないときに出すタブの範囲 (先頭と、終わりの次)。前に出ているタブが必ず入る。
+/// 隠れたタブがある側には、数の印の分を空ける。
+fn tab_window(widths: &[u16], active: usize, avail: u16) -> (usize, usize) {
+    let n = widths.len();
+    let mark = |hidden: usize| {
+        if hidden == 0 {
+            0
+        } else {
+            hidden.to_string().len() as u16 + 2
+        }
+    };
+    let mut first = 0;
+    loop {
+        let mut used = mark(first);
+        let mut end = first;
+        while end < n && used + widths[end] + mark(n - end - 1) <= avail {
+            used += widths[end];
+            end += 1;
+        }
+        if active < end || first >= active {
+            return (first, end.max(first + 1).min(n));
+        }
+        first += 1;
+    }
+}
+
+/// 区画のタブの行を描く。入りきらなければ左右を省き、隠れた数を出す (05 §2.13)。
 fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel, focused: bool) {
     let Some(y) = lay.tab_row else {
         return;
@@ -765,17 +898,30 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
     scr.fill(y, lay.x, end, bar);
     let labels: Vec<String> = pane.tabs.iter().map(|t| tab_label(tr, t)).collect();
     let widths: Vec<u16> = labels.iter().map(|l| scr.text_width(l) + 1).collect();
-    let mut first = 0;
-    while first < pane.active
-        && widths[first..=pane.active.min(widths.len().saturating_sub(1))]
-            .iter()
-            .sum::<u16>()
-            > lay.width
-    {
-        first += 1;
-    }
+    let (first, last) = tab_window(&widths, pane.active, end - lay.x);
+    // 曖昧幅を全角で数える設定では、1列の記号に替える
+    let mark = |scr: &Screen, s: &'static str, ascii: &'static str| {
+        if scr.text_width(s) == 1 { s } else { ascii }
+    };
     let mut x = lay.x;
-    for (i, label) in labels.iter().enumerate().skip(first) {
+    if first > 0 {
+        let text = format!("{}{first} ", mark(scr, "‹", "<"));
+        let to = scr.put_str(x, y, &text, bar, end);
+        scr.add_hit(y, x, to, Hit::Tab(pane.tabs[first - 1].view));
+        x = to;
+    }
+    // 右に隠れたタブがあれば、印の分を残す
+    let right = (last < labels.len()).then(|| {
+        let text = format!("{}{} ", labels.len() - last, mark(scr, "›", ">"));
+        end.saturating_sub(scr.text_width(&text)).max(lay.x)
+    });
+    let end = right.unwrap_or(end);
+    if let Some(rx) = right {
+        let text = format!("{}{} ", labels.len() - last, mark(scr, "›", ">"));
+        let to = scr.put_str(rx, y, &text, bar, lay.x + lay.width + 1);
+        scr.add_hit(y, rx, to, Hit::Tab(pane.tabs[last].view));
+    }
+    for (i, label) in labels.iter().enumerate().take(last).skip(first) {
         if x >= end {
             break;
         }
@@ -788,8 +934,9 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
         } else {
             bar
         };
-        x = scr.put_str(x, y, label, st, end);
-        x = (x + 1).min(end);
+        let to = scr.put_str(x, y, label, st, end);
+        scr.add_hit(y, x, to, Hit::Tab(pane.tabs[i].view));
+        x = (to + 1).min(end);
     }
 }
 
@@ -987,9 +1134,27 @@ fn draw_tree(scr: &mut Screen, tr: &Translator, t: &TreeModel, width: u16, rows:
 
 /// 状態表示の文字列 (左と右)。
 pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
+    let (left, right) = status_parts(tr, items);
+    let right: Vec<String> = right.into_iter().map(|(s, _)| s).collect();
+    (left.join(" "), right.join("  "))
+}
+
+/// 状態表示の部分 (左の列と、右の列)。右の列は、押したときに使うコマンドを添える (05 §2.13)。
+type StatusParts = (Vec<String>, Vec<(String, Option<&'static str>)>);
+
+fn status_parts(tr: &Translator, items: &[StatusItem]) -> StatusParts {
     let mut left: Vec<String> = Vec::new();
     let mut right: Vec<String> = Vec::new();
+    let mut commands: Vec<Option<&'static str>> = Vec::new();
     for it in items {
+        commands.resize(right.len(), None);
+        let command = match it {
+            StatusItem::Branch(_) => Some("git.branches"),
+            StatusItem::Language { .. } => Some("view.set_language"),
+            StatusItem::Encoding { .. } => Some("file.choose_encoding"),
+            StatusItem::Eol { .. } => Some("file.set_eol"),
+            _ => None,
+        };
         match it {
             StatusItem::FileName(n) => left.push(n.clone()),
             StatusItem::Untitled => left.push(tr.id("tui-status-untitled")),
@@ -1097,15 +1262,25 @@ pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
             }
             _ => {}
         }
+        if command.is_some() && right.len() > commands.len() {
+            commands.resize(right.len(), command);
+        }
     }
-    (left.join(" "), right.join("  "))
+    commands.resize(right.len(), None);
+    (left, right.into_iter().zip(commands).collect())
 }
 
 fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel) {
     let y = lay.status_row;
     let st = ui(scr, "ui.statusbar", Style::reversed());
     scr.fill(y, 0, scr.width, st);
-    let (left, mut right) = status_text(tr, &shell.status);
+    let (left, parts) = status_parts(tr, &shell.status);
+    let left = left.join(" ");
+    let mut right = parts
+        .iter()
+        .map(|(s, _)| s.as_str())
+        .collect::<Vec<_>>()
+        .join("  ");
     // 右側が入りきらなければ、位置を残して前から削る
     while scr.text_width(&right) + 2 > scr.width && !right.is_empty() {
         let n = right.graphemes(true).next().map_or(1, str::len);
@@ -1115,7 +1290,15 @@ fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellMod
     let w = scr.width;
     let lx = scr.put_str(1, y, &left, st, w.saturating_sub(rw + 2));
     let rx = w.saturating_sub(rw + 1).max(lx + 1);
-    scr.put_str(rx, y, &right, st, w);
+    let mut end = scr.put_str(rx, y, &right, st, w);
+    // 前から削ることがあるので、押せる所は後ろから数える
+    for (text, command) in parts.iter().rev() {
+        let start = end.saturating_sub(scr.text_width(text)).max(rx);
+        if let Some(c) = command.filter(|_| start < end) {
+            scr.add_hit(y, start, end, Hit::Command(c));
+        }
+        end = start.saturating_sub(2);
+    }
 }
 
 /// 知らせの行。隠れた知らせがあれば、後ろにその数を添える (05 §2.12)。長くて入りきらないときは、
@@ -1184,6 +1367,34 @@ fn draw_notice(
     used
 }
 
+/// 入力の欄の中身 (文字、カーソル、選択) を `x`〜`right` に描き、カーソルの桁を返す。長い文字列は、
+/// カーソルが見える位置まで左を切る。
+fn put_field(
+    scr: &mut Screen,
+    y: u16,
+    x: u16,
+    right: u16,
+    (text, cursor, selection): (&str, usize, &Option<std::ops::Range<usize>>),
+    st: Style,
+) -> u16 {
+    scr.fill(y, x, right, st);
+    let avail = right.saturating_sub(x);
+    let cursor = cursor.min(text.len());
+    let mut start = 0;
+    while start < cursor && scr.text_width(&text[start..cursor]) >= avail {
+        start += text[start..].graphemes(true).next().map_or(1, str::len);
+    }
+    let start = start.min(cursor);
+    // 選んでいる部分は地の色を変える (左を切ったときは、見えている分だけ)
+    let r = selection.clone().unwrap_or(start..start);
+    let (a, b) = (r.start.max(start), r.end.max(start));
+    let chosen = ui(scr, "ui.selection", Style::reversed());
+    let px = scr.put_str(x, y, &text[start..a], st, right);
+    let px = scr.put_str(px, y, &text[a..b], chosen, right);
+    scr.put_str(px, y, &text[b..], st, right);
+    x + scr.text_width(&text[start..cursor])
+}
+
 fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
     let w = scr.width;
     let head = Style {
@@ -1221,13 +1432,6 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
         let x0 = scr.put_str(1, y, &tr.tr(&f.label), Style::default(), w);
         let fx = (1 + label_w + 2).max(x0 + 1);
         scr.put_str(x0, y, ":", Style::default(), w);
-        // 長い文字列はカーソルが見える位置まで左を切る
-        let avail = w.saturating_sub(fx + 1);
-        let before = &f.text[..f.cursor.min(f.text.len())];
-        let mut start = 0;
-        while scr.text_width(&f.text[start..before.len()]) >= avail && start < before.len() {
-            start += f.text[start..].graphemes(true).next().map_or(1, str::len);
-        }
         let field_style = ui(
             scr,
             "ui.field",
@@ -1236,24 +1440,17 @@ fn draw_input(scr: &mut Screen, top: u16, tr: &Translator, input: &InputModel) {
                 ..Style::default()
             },
         );
-        scr.fill(y, fx, w.saturating_sub(1), field_style);
         let right = w.saturating_sub(1);
-        match &f.selection {
-            Some(r) => {
-                // 選んでいる部分は地の色を変える (左を切ったときは、見えている分だけ)
-                let (a, b) = (r.start.max(start), r.end.max(start));
-                let chosen = ui(scr, "ui.selection", Style::reversed());
-                let x = scr.put_str(fx, y, &f.text[start..a], field_style, right);
-                let x = scr.put_str(x, y, &f.text[a..b], chosen, right);
-                scr.put_str(x, y, &f.text[b..], field_style, right);
-            }
-            None => {
-                scr.put_str(fx, y, &f.text[start..], field_style, right);
-            }
-        }
+        let cx = put_field(
+            scr,
+            y,
+            fx,
+            right,
+            (&f.text, f.cursor, &f.selection),
+            field_style,
+        );
         if i == input.active {
-            let cx = fx + scr.text_width(&f.text[start..before.len()]);
-            scr.cursor = CursorState::Bar(cx.min(w.saturating_sub(1)), y);
+            scr.cursor = CursorState::Bar(cx.min(right), y);
         }
     }
     if !input.candidates.is_empty() {
@@ -1342,8 +1539,9 @@ fn draw_confirm(scr: &mut Screen, top: u16, rows: u16, tr: &Translator, c: &Conf
             } else {
                 Style::default()
             };
-            x = scr.put_str(x, y, text, st, w);
-            x += 1;
+            let to = scr.put_str(x, y, text, st, w);
+            scr.add_hit(y, x, to, Hit::Choice(*i));
+            x = to + 1;
         }
     }
     scr.cursor = CursorState::Hidden;
@@ -1381,7 +1579,9 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
         } else {
             bar
         };
-        x = scr.put_str(x, 0, &text, st, w);
+        let to = scr.put_str(x, 0, &text, st, w);
+        scr.add_hit(0, x, to, Hit::Menu(i));
+        x = to;
     }
     let Some(g) = m.groups.get(m.open) else {
         return;
@@ -1425,6 +1625,8 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     let first = sel_line.saturating_sub(max_rows.saturating_sub(1));
     for (row, line) in lines.iter().skip(first).take(max_rows).enumerate() {
         let y = 1 + row as u16;
+        let hit = line.map_or(Hit::Nothing, Hit::MenuItem);
+        scr.add_hit(y, x0, x0 + box_w, hit);
         let Some(i) = *line else {
             scr.fill(y, x0, x0 + box_w, item);
             let rule = "─".repeat(box_w.saturating_sub(2) as usize);
@@ -1480,19 +1682,15 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         },
     );
     scr.fill(0, x0, x1, head);
+    scr.add_hit(0, x0, x1, Hit::Nothing);
     let px = scr.put_str(x0 + 1, 0, "> ", head, x1);
-    scr.fill(0, px, x1.saturating_sub(1), field);
-    // 長い入力は、カーソルが見えるように左を切る
-    let avail = x1.saturating_sub(px + 1);
-    let mut start = 0;
-    while scr.text_width(&p.query[start..]) >= avail && start < p.query.len() {
-        start += p.query[start..].graphemes(true).next().map_or(1, str::len);
-    }
-    let end = scr.put_str(px, 0, &p.query[start..], field, x1.saturating_sub(1));
-    scr.cursor = CursorState::Bar(end.min(x1.saturating_sub(1)), 0);
+    let right = x1.saturating_sub(1);
+    let cx = put_field(scr, 0, px, right, (&p.query, p.cursor, &p.selection), field);
+    scr.cursor = CursorState::Bar(cx.min(right), 0);
     let max_rows = editor_rows.saturating_sub(1).clamp(1, 12) as usize;
     if p.items.is_empty() {
         scr.fill(1, x0, x1, base);
+        scr.add_hit(1, x0, x1, Hit::Nothing);
         let st = ui(
             scr,
             "ui.hint",
@@ -1529,6 +1727,7 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             ..st
         };
         scr.fill(y, x0, x1, st);
+        scr.add_hit(y, x0, x1, Hit::PaletteItem(i));
         let key = item.key.clone().unwrap_or_default();
         let kw = scr.text_width(&key);
         let label_end = x1.saturating_sub(kw + 2);
@@ -1865,6 +2064,68 @@ mod tests {
         assert_eq!(scroll_thumb(10, &si(100, 99)), (9, 1));
         // 20 行を 10 行で見る: 長さ 5、半分で真ん中
         assert_eq!(scroll_thumb(10, &si(20, 5)), (3, 5));
+    }
+
+    /// つまみを置いた行へ送ると、つまみはそこに描かれる (05 §4.7)。
+    #[test]
+    fn scrollbar_inverse() {
+        for total in [12u64, 20, 57, 100, 12_345] {
+            let (_, len) = scroll_thumb(
+                10,
+                &ScrollInfo {
+                    total_lines: total,
+                    first_line: 0,
+                },
+            );
+            for top in 0..=(10 - len) {
+                let first = scroll_line_at(10, total, top).unwrap();
+                assert!(first <= total - 10);
+                let s = ScrollInfo {
+                    total_lines: total,
+                    first_line: first,
+                };
+                // 短い文書では、つまみの刻みより行が少ない
+                let got = scroll_thumb(10, &s).0;
+                assert!(got.abs_diff(top) <= u16::from(total < 20), "{total} {top}");
+            }
+            assert_eq!(scroll_line_at(10, total, 99), Some(total - 10));
+        }
+        assert_eq!(scroll_line_at(10, 10, 3), None);
+    }
+
+    #[test]
+    fn split_sizes() {
+        assert_eq!(sizes(&[500, 500], 2, 79), [40, 39]);
+        assert_eq!(sizes(&[], 3, 9), [3, 3, 3]);
+        assert_eq!(sizes(&[100, 900], 2, 5), [1, 4]);
+        assert_eq!(sizes(&[900, 100], 2, 5), [4, 1]);
+        assert_eq!(sizes(&[900, 100], 2, 1), [1, 0]);
+        // 境目を置いた所に、そのまま出る
+        for len in [20u16, 79, 80, 213] {
+            for at in 2..len - 2 {
+                let b = Boundary {
+                    path: vec![],
+                    index: 0,
+                    dir: SplitDir::Horizontal,
+                    rect: (0, 0, 1, 1),
+                    start: 5,
+                    len,
+                };
+                let p = b.permille(5 + at, 0);
+                assert_eq!(sizes(&[p, 1000 - p], 2, len)[0], at, "{len}");
+            }
+        }
+    }
+
+    #[test]
+    fn tab_windows() {
+        assert_eq!(tab_window(&[5, 5, 5], 2, 15), (0, 3));
+        // 入りきらない: 右の印 (3桁) を残す
+        assert_eq!(tab_window(&[5, 5, 5, 5], 0, 15), (0, 2));
+        assert_eq!(tab_window(&[5, 5, 5, 5], 3, 15), (2, 4));
+        assert_eq!(tab_window(&[5, 5, 5, 5], 2, 11), (2, 3));
+        // 1つも入らない幅でも、前に出ているタブは出す
+        assert_eq!(tab_window(&[50, 50], 1, 10), (1, 2));
     }
 
     #[test]

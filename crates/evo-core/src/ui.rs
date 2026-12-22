@@ -8,78 +8,9 @@ use evo_ui::{ClipboardRequest, Effect, InputKind, Message, Value};
 use crate::commands::{Context, MenuGroupId};
 use crate::core::{AfterSave, Core, Env};
 use crate::encoding::TextEncoding;
+pub(crate) use crate::field::Field;
+use crate::field::FieldEdit;
 use crate::jobs::{FileStamp, LoadRequest, RecoveryAction, RecoveryItem};
-
-/// 入力欄の1つの欄。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Field {
-    pub label: &'static str,
-    pub text: String,
-    pub cursor: usize,
-    /// 選択の始まり (`cursor` と同じなら選んでいない。05 §2.12)
-    anchor: usize,
-}
-
-impl Field {
-    /// 中身は全体を選んでおき、打った文字で置き換える。区切りで終わるパスと、`HEAD~3` のように
-    /// 続きを書く `HEAD` は選ばない (05 §2.12)。
-    pub fn new(label: &'static str, text: String) -> Self {
-        let cursor = text.len();
-        let anchor = if text.ends_with(['/', '\\']) || text == "HEAD" {
-            cursor
-        } else {
-            0
-        };
-        Self {
-            label,
-            text,
-            cursor,
-            anchor,
-        }
-    }
-
-    /// ファイルの名前を変える欄。最後の拡張子の前までを選ぶ (`.` で始まる名前は全体)。
-    pub fn file_name(label: &'static str, name: String) -> Self {
-        let end = name.rfind('.').filter(|i| *i > 0).unwrap_or(name.len());
-        Self {
-            label,
-            text: name,
-            cursor: end,
-            anchor: 0,
-        }
-    }
-
-    /// 選んでいる範囲。
-    pub fn selection(&self) -> Option<std::ops::Range<usize>> {
-        let (a, b) = (self.anchor.min(self.cursor), self.anchor.max(self.cursor));
-        (a < b).then_some(a..b)
-    }
-
-    /// カーソルを動かし、選択を解く。
-    fn move_to(&mut self, at: usize) {
-        self.cursor = at;
-        self.anchor = at;
-    }
-
-    /// 全体を選ぶ。
-    fn select_all(&mut self) {
-        self.anchor = 0;
-        self.cursor = self.text.len();
-    }
-
-    /// 選んでいる部分 (なければカーソルの位置) を置き換える。
-    fn replace(&mut self, s: &str) {
-        let r = self.selection().unwrap_or(self.cursor..self.cursor);
-        self.text.replace_range(r.clone(), s);
-        self.move_to(r.start + s.len());
-    }
-
-    /// 中身を入れ替える (候補を選んだとき)。
-    fn set(&mut self, text: String) {
-        self.text = text;
-        self.move_to(self.text.len());
-    }
-}
 
 /// 入力欄の目的。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,6 +158,12 @@ pub(crate) struct InputState {
     pub error: Option<String>,
     /// 対象の文書 (開いたときの処理の対象。05 §2.5.2)
     pub doc: Option<crate::jobs::DocId>,
+    /// 前に使った語を見ている位置と、打ちかけの文字 (v0.6.9。04 §7)
+    pub recall: Option<(usize, String)>,
+    /// 開いてから中身を変えた
+    pub edited: bool,
+    /// パスの補完 (v0.6.9。05 §2.13)
+    pub completion: Option<crate::complete::Completion>,
 }
 
 impl InputState {
@@ -239,6 +176,9 @@ impl InputState {
             candidate: None,
             error: None,
             doc: None,
+            recall: None,
+            edited: false,
+            completion: None,
         }
     }
 
@@ -279,9 +219,28 @@ impl InputState {
                     .cloned()
                     .collect()
             }
-            _ => Vec::new(),
+            _ => self
+                .completion
+                .as_ref()
+                .map(|c| c.list.clone())
+                .unwrap_or_default(),
         }
     }
+
+    /// 画面に並べる候補。パスの候補はどれも同じフォルダの中なので、最後の名前だけにする。
+    pub(crate) fn shown_candidates(&self) -> Vec<String> {
+        match &self.completion {
+            Some(c) => c.list.iter().map(|p| last_name(p).to_owned()).collect(),
+            None => self.candidates(),
+        }
+    }
+}
+
+/// パスの最後の名前 (フォルダの区切りは残す)。
+fn last_name(path: &str) -> &str {
+    let body = path.trim_end_matches(std::path::is_separator);
+    let start = body.rfind(std::path::is_separator).map_or(0, |i| i + 1);
+    &path[start..]
 }
 
 /// 確認の後に続ける操作。
@@ -292,6 +251,8 @@ pub(crate) enum Pending {
     CloseView(evo_ui::ViewId),
     /// 区画を閉じる (05 §2.5.4)
     ClosePane(evo_ui::PaneId),
+    /// このタブのほかを閉じる (v0.6.9。04 §8.8)
+    CloseOthers(evo_ui::ViewId),
 }
 
 /// 確認の選択肢を選んだときの操作。
@@ -451,29 +412,23 @@ impl Core {
             return;
         };
         // 選んでいればその部分、いなければ欄の全体 (05 §2.12)
-        let f = input.field();
-        let r = f.selection().unwrap_or(0..f.text.len());
-        let text = f.text[r].to_owned();
-        if text.is_empty() {
+        let Some(text) = input.field().copy(cut) else {
             return;
-        }
-        if cut {
-            if f.selection().is_none() {
-                f.select_all();
-            }
-            f.replace("");
-        }
+        };
         self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
         if cut {
             self.input_changed(env);
         }
     }
 
-    fn input_changed(&mut self, env: &Env<'_>) {
+    pub(crate) fn input_changed(&mut self, env: &Env<'_>) {
         self.redraw = true;
-        let Some(input) = self.input.as_ref() else {
+        let Some(input) = self.input.as_mut() else {
             return;
         };
+        input.recall = None;
+        input.completion = None;
+        input.edited = true;
         if matches!(input.purpose, InputPurpose::Find | InputPurpose::Replace) {
             let pattern = input.fields[0].text.clone();
             let replacement = input.fields.get(1).map(|f| f.text.clone());
@@ -488,44 +443,32 @@ impl Core {
     }
 
     pub(crate) fn input_command(&mut self, id: &str, env: &Env<'_>) {
+        // パスの欄の Tab は補完 (05 §2.13)、検索の欄の ↑↓ は前に使った語 (04 §7)
+        let done = match id {
+            "input.next_field" => self.complete_path(),
+            "input.candidate_prev" => self.recall_search(true, env),
+            "input.candidate_next" => self.recall_search(false, env),
+            _ => false,
+        };
+        if done {
+            self.redraw = true;
+            return;
+        }
         let Some(input) = self.input.as_mut() else {
             return;
         };
-        let f = &mut input.fields[input.active];
-        let prev = |s: &str, at: usize| s[..at].char_indices().last().map_or(0, |(i, _)| i);
-        let next = |s: &str, at: usize| s[at..].chars().next().map_or(at, |c| at + c.len_utf8());
+        if let Some(done) = id
+            .strip_prefix("input.")
+            .and_then(|op| input.field().edit(op))
+        {
+            if done == FieldEdit::Changed {
+                input.candidate = None;
+                self.input_changed(env);
+            }
+            self.redraw = true;
+            return;
+        }
         match id {
-            // 選んでいるときの左右は、選択の端へ縮める
-            "input.cursor_left" => {
-                f.move_to(
-                    f.selection()
-                        .map_or_else(|| prev(&f.text, f.cursor), |r| r.start),
-                );
-            }
-            "input.cursor_right" => {
-                f.move_to(
-                    f.selection()
-                        .map_or_else(|| next(&f.text, f.cursor), |r| r.end),
-                );
-            }
-            "input.cursor_start" => f.move_to(0),
-            "input.cursor_end" => f.move_to(f.text.len()),
-            "input.delete_backward" => {
-                if f.selection().is_none() {
-                    f.anchor = prev(&f.text, f.cursor);
-                }
-                f.replace("");
-                input.candidate = None;
-                self.input_changed(env);
-            }
-            "input.delete_forward" => {
-                if f.selection().is_none() {
-                    f.anchor = next(&f.text, f.cursor);
-                }
-                f.replace("");
-                input.candidate = None;
-                self.input_changed(env);
-            }
             "input.next_field" | "input.prev_field" => {
                 let n = input.fields.len();
                 input.active = if id == "input.next_field" {
@@ -534,6 +477,7 @@ impl Core {
                     (input.active + n - 1) % n
                 };
                 input.candidate = None;
+                input.recall = None;
                 let f = input.field();
                 if !f.text.ends_with(['/', '\\']) {
                     f.select_all();
@@ -554,10 +498,18 @@ impl Core {
                 }
             }
             "input.cancel" => {
-                let purpose = input.purpose.clone();
+                let (purpose, edited) = (input.purpose.clone(), input.edited);
+                let scoped = self.search_scope_on();
                 self.input = None;
                 if matches!(purpose, InputPurpose::Find | InputPurpose::Replace) {
                     self.cur_view_mut().search_origin = None;
+                    self.search.scope = None;
+                    if edited {
+                        self.remember_search();
+                    }
+                    if scoped {
+                        self.recount(); // 範囲の外の一致も示す
+                    }
                 }
             }
             "input.accept" => self.input_accept(false, env),
@@ -603,7 +555,7 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.save_to(self.input_path(&text), then, false);
+                self.save_to(self.input_path(&text), then, false, env);
             }
             InputPurpose::DiffFile => {
                 if text.trim().is_empty() {
@@ -796,6 +748,7 @@ impl Core {
                     Pending::Quit => AfterSave::Quit,
                     Pending::CloseView(v) => AfterSave::CloseView(v),
                     Pending::ClosePane(p) => AfterSave::ClosePane(p),
+                    Pending::CloseOthers(v) => AfterSave::CloseOthers(v),
                 };
                 self.cmd_save(Some(then), env);
             }
@@ -809,6 +762,7 @@ impl Core {
                     Pending::Quit => self.quit(env),
                     Pending::CloseView(v) => self.close_tab(Some(v), env),
                     Pending::ClosePane(p) => self.close_pane(Some(p), env),
+                    Pending::CloseOthers(v) => self.close_other_tabs(Some(v), env),
                 }
             }
             ConfirmAction::Reopen(enc) => self.reopen_now(enc),
@@ -827,7 +781,7 @@ impl Core {
             ConfirmAction::SaveRecreate => self.save_with(|r| r.recreate_missing = true),
             ConfirmAction::SaveClearReadonly => self.save_with(|r| r.clear_readonly = true),
             ConfirmAction::SaveAs => self.cmd_save_as(&Value::Null, None, env),
-            ConfirmAction::SaveReplaceExisting(path, then) => self.save_to(path, then, true),
+            ConfirmAction::SaveReplaceExisting(path, then) => self.save_to(path, then, true, env),
             ConfirmAction::Reload => self.cmd_reload(),
             ConfirmAction::IgnoreExternal(stamp) => self.main_mut().ignored_external = Some(stamp),
             ConfirmAction::ChooseEol(eol) => self.ask_eol_align(eol),
@@ -845,8 +799,21 @@ impl Core {
 
     // ---- メニューとヘルプ (05 §7.1.1) ----
 
-    pub(crate) fn open_menu(&mut self) {
-        if self.menu.is_some() {
+    /// `menu.open`。`index` があれば、その見出しを開く (マウスで押したとき。もう一度押すと閉じる)。
+    pub(crate) fn open_menu(&mut self, args: &Value) {
+        let index = args
+            .get("index")
+            .and_then(Value::as_i64)
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < MenuGroupId::ALL.len());
+        if let Some(open) = index {
+            self.help = None;
+            self.close_palette();
+            self.menu = match self.menu {
+                Some(m) if m.open == open => None,
+                _ => Some(MenuState { open, selected: 0 }),
+            };
+        } else if self.menu.is_some() {
             self.menu = None;
         } else {
             self.help = None;
@@ -885,7 +852,7 @@ impl Core {
             .collect()
     }
 
-    pub(crate) fn menu_command(&mut self, id: &str, env: &Env<'_>) {
+    pub(crate) fn menu_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         // Alt+文字: その見出しを直接開く (開いていれば、その見出しへ移る。ADR-0077)
         if let Some(name) = id.strip_prefix("menu.open_") {
             let Some(open) = MenuGroupId::ALL
@@ -944,6 +911,9 @@ impl Core {
             }
             "menu.accept" => {
                 let items = self.menu_items(MenuGroupId::ALL[m.open]);
+                if let Some(i) = args.get("index").and_then(Value::as_i64) {
+                    m.selected = i.max(0) as usize;
+                }
                 self.menu = None;
                 if let Some(cmd) = items.get(m.selected) {
                     let req = evo_ui::CommandRequest::user(cmd.clone(), evo_ui::Invoker::Palette);

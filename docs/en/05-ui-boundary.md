@@ -110,7 +110,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Document table | `DocumentId` to `Document` | A document no longer referenced by any view is removed from the table at once and its memory returned (NFR-206) |
 | View table | `ViewId` to `View` | One tab is one view. Views have a kind: a document view (§2.3) or a diff view (§2.6) |
 | Pane (`PaneId`) | The order of tabs (a list of view IDs) and the front tab | A pane is a leaf of the split tree. The same document is never put in two tabs of the same pane (trying to open it brings that tab to the front) |
-| Split tree | Nodes have an orientation (left-right / top-bottom) and a list of children; leaves are panes | No screen coordinates are held (B1). v0.2 only splits equally (§2.5.4), so no ratios are held. Ratios are added as integer per-mille values in the version that adds operations to change them |
+| Split tree | Nodes have an orientation (left-right / top-bottom) and a list of children; leaves are panes | No screen coordinates are held (B1). v0.2 only splits equally (§2.5.4), so no ratios are held. Ratios are added as integer per-mille values in the version that adds operations to change them (added in v0.6.9. §2.13) |
 | Focus | The front pane and the view in it. If an input field, confirmation, menu or palette is open, that (§2.3) | |
 
 - Opening the same document in two panes creates two views. Cursor and scroll are per view; text and undo are shared by the document (ADR-0035).
@@ -145,7 +145,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 - On exit (`app.quit`), unsaved documents are brought to the front one by one and asked about (04 §8.6).
 - The order of tabs and the list of files are not carried over to the next start (session restore is outside the v0.2 scope).
-- The TUI shows a row of tabs above a pane only when the pane has two or more tabs, or when the screen is split. Tabs on the left are omitted so that the front tab fits. A one-column divider is placed between left and right panes. Mouse operations on tabs (click to switch, close) are not included in v0.2.
+- The TUI shows a row of tabs above a pane only when the pane has two or more tabs, or when the screen is split. Tabs on the left and right are omitted so that the front tab fits. A one-column divider is placed between left and right panes. Mouse operations on tabs (click to switch) were added in v0.6.9 (§2.13).
 
 #### 2.5.4 Splits
 
@@ -153,7 +153,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 |---|---|
 | Splitting | Open the front view's document in a new view in a new pane. The orientation is left-right (`view.split_right`) or top-bottom (`view.split_down`). The new pane takes half of the current pane |
 | Moving between panes | To the next or previous pane (`view.focus_next`, `view.focus_previous`). Moving by direction (up, down, left, right) needs position calculations, so it is not included in v0.2 |
-| Pane sizes | v0.2 splits equally only. Operations to change ratios (keys and mouse) come in a later version |
+| Pane sizes | Equal at first. Operations to change ratios (keys and mouse) were added in v0.6.9 (§2.13) |
 | Closing a pane | `view.close_pane`. Closes its tabs one by one (with the same prompts as closing a tab) |
 
 ### 2.6 Diff view (composite view)
@@ -209,7 +209,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 - Tree rows are passed not as a view model but as elements of the shell model (§7.1). Only the visible rows are passed, and the frontend sends how many rows can be shown with `TreeResize` (§3.1). The control character rules of §4.4 also apply to row names.
 - The key context of the tree is `tree` (§3.5). Ctrl, Alt and function key combinations without a binding in `tree` are resolved with the `editor` bindings (so Ctrl+S, F6, Ctrl+Q and the like work from the tree too). Typing, pasting and IME do nothing in the tree.
 - Details decided in implementation (v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
-  - Ctrl+B: if the tree is not shown, show it and move focus to it; if shown without focus, move focus to it; if it has focus, hide it. If no folder has been opened yet, ask in an input field as `file.open_folder` does.
+  - Ctrl+B: if the tree is not shown, show it and move focus to it; if shown without focus, move focus to it; if it has focus, hide it. If no folder has been opened yet, open the current directory at the time evoeditor was started as the root, without asking (v0.6.9. ADR-0088). Other folders are opened with `file.open_folder`. Only when the current directory is not known, ask in an input field as `file.open_folder` does.
   - When a file is opened with Enter in the tree, focus moves to the editing pane. It also moves when the editing pane is clicked with the mouse. Mouse operations in the tree are not included in v0.3.
   - Esc is `tree.leave` (return from the tree to the editing pane). Movement is `tree.up`, `tree.down`, `tree.page_up`, `tree.page_down`, `tree.home`, `tree.end`.
   - Watching happens only while the tree is shown.
@@ -403,6 +403,28 @@ Selecting and copying work as in other read-only documents.
 - **Past the edge of the screen**: dragging above or below the pane scrolls while selecting, at a speed depending on how many rows past the edge. It keeps scrolling even if the pointer is still, until the button is released or the pointer comes back into the pane. When the pane is at the very top of the screen, the pointer cannot go above it, so a drag that started on a lower row and reaches the top row counts as one row past the edge. It does not scroll sideways.
 - **Back and forward**: `cursor.back` and `cursor.forward`. The positions remembered are those before going to a line, searching (in the input field and with F3; for repeated ones, only the starting position), opening by file name, opening a project search result, and going to a definition. Up to 50. Moving somewhere new after going back discards the forward positions.
 - **Status text of the change list**: only "read-only", because the first row of the list has the key hints.
+
+### 2.13 The rest of the screen operations (v0.6.9)
+
+**Confirmed** (ADR-0088). Every mouse operation is another way into an operation that can be done with keys.
+
+- **Editing in input fields and the palette**: the palette input can be edited in the same way as an input field (moving the cursor to the middle, selection, Ctrl+A, paste). Both get moving by word (Ctrl+←→), deleting by word (Ctrl+Backspace, Ctrl+Delete; the form that arrives everywhere is Backspace and Delete after Ctrl+K), and selecting with Shift+←→, Shift+Home, and Shift+End. In path fields, separators (`/`, `\`) are also word boundaries.
+- **Completing paths**: pressing Tab in an input box with a single path field looks in the folder and completes the rest.
+  - With one candidate, it is completed to the end, and a separator is added for a folder. With two or more, the common part is completed and the names of the candidates are listed (without the location of the folder). Choosing with ↑↓ puts it in the field. Pressing Tab again completes from the text in the field.
+  - Upper and lower case are not distinguished on Windows and macOS. Names starting with `.` become candidates only when `.` was typed. In fields that choose a folder, only folders are candidates. Up to 200 candidates, in name order.
+  - A background job looks in the folder. If the text in the field changes before the result arrives, the result is not used.
+  - In input boxes with two or more fields, Tab moves to the next field as before.
+- **Sizes of splits**: each split has the ratios of its children's sizes. The pane in front is made wider with Ctrl+K . and narrower with Ctrl+K , and taller with Ctrl+K PageUp and shorter with Ctrl+K PageDown. One press moves it by 5%. Ctrl+K = makes everything equal again. A pane is not made smaller than 10% of its split.
+  - With the mouse, drag the line between left and right panes, or the empty part of the tab row of the lower pane of a top-bottom split. Dragging the line beside the tree changes the width of the tree (the same as Ctrl+K Shift+←→).
+- **Tabs**: clicking a tab brings it to the front. When some tabs do not fit, the numbers of hidden ones are shown as `‹3` at the left end and `5›` at the right end of the row. Clicking there goes to the previous or next tab. Closing with the middle button is not included (some terminals use it to paste).
+- **Menus, the palette, and confirmations**: clicking a heading opens it, and clicking an item uses it. Clicking outside closes a menu and the palette. A confirmation does not close when clicking outside (it would be a problem if it disappeared without a choice).
+- **Status bar**: clicking the encoding shows a box to choose between reopening and changing the encoding to save with. Clicking the line ending shows the box for the kind of line ending, and clicking the language shows the box for the language. The same boxes are shown by `file.choose_encoding`, `file.set_eol`, and `view.set_language`.
+- **The line with the cursor**: in the view in front, when there is no selection, the logical line with the cursor is shown faintly with the decoration `current_line`. The setting `display.current_line` turns it off. The `terminal` color scheme gives it no color (16 colors have no faint color).
+- **Applying settings**: 06 §6.5.
+- **Boundary**: `SplitModel::Node::weights` is a list of per-mille values that add up to 1000. `PaletteModel::selection` is the selected range of the input. The commands that only the mouse uses with arguments are as follows. `menu.open`, `menu.accept`, `palette.accept`, and `confirm.accept` with an argument (`index`) choose that item and then use it.
+  - `tab.activate` {`view`}: brings that view to the front. With keys, `tab.next` and `tab.previous`.
+  - `view.set_split` {`path`, `index`, `permille`}: moves boundary number `index` of the split reached from the root through `path` to `permille` (the per-mille position within that split). With keys, `view.pane_wider` and so on.
+  - `tree.set_width` {`width`}: the width of the tree. With keys, `tree.wider` and `tree.narrower`.
 
 ## 3. Input (Event)
 
@@ -613,7 +635,7 @@ Commands and keys added in v0.3 (**Confirmed**, ADR-0054):
 | Expand, collapse | →, ← | `tree.expand`, `tree.collapse` | On a collapsed folder, ← moves to the parent |
 | Open | Enter in the tree | `tree.open` | |
 | Choose language | None | `view.set_language` | 04 §9.1 |
-| Open settings | None | `settings.open` | Opens `config.toml` in a tab. Saving does not apply it while running; a Notice recommends restarting |
+| Open settings | None | `settings.open` | Opens `config.toml` in a tab. Saving applies it (v0.6.9. 06 §6.5) |
 
 - Windows Terminal by default uses Ctrl+Shift+P for its own command palette. Alt+P is added to `palette.open` (the existing key is kept. It also works on Linux terminals that cannot distinguish Ctrl+Shift+P).
 - Many Linux terminals cannot send Ctrl+Shift+letter distinctly from Ctrl+letter (Ctrl+Shift+S, Ctrl+Shift+Z, Ctrl+Shift+P). If the terminal supports it, the extension that sends keys distinctly (the kitty protocol, supported by crossterm) is enabled (06 §9). On terminals that do not support it, use the menu for save as, Ctrl+Y for redo and Alt+P for the palette.
@@ -725,6 +747,24 @@ Commands and keys added in v0.6.8 (**Confirmed**. ADR-0087):
 | Count characters | None | `view.count_characters` | 04 §2.1.1 |
 | Choose the language | None | `view.set_language` | Without an argument, shows a box to choose from. In the "View" menu and the palette. 04 §9.1 |
 
+Commands and keys added in v0.6.9 (**Confirmed**. ADR-0088):
+
+| Operation | Key | Command ID | Notes |
+|---|---|---|---|
+| Go to the matching bracket | Ctrl+K ] | `cursor.matching_bracket` | 04 §2.1.2 |
+| Reopen a closed tab | Ctrl+K Shift+T | `tab.reopen_closed` | 04 §8.8 |
+| Recent files | Ctrl+K R | `file.recent` | 04 §8.8 |
+| Save all | Ctrl+K A | `file.save_all` | 04 §8.8 |
+| Close other tabs | Ctrl+K O | `tab.close_others` | 04 §8.8 |
+| Make the pane wider, narrower | Ctrl+K ., Ctrl+K , | `view.pane_wider`, `view.pane_narrower` | §2.13 |
+| Make the pane taller, shorter | Ctrl+K PageUp, Ctrl+K PageDown | `view.pane_taller`, `view.pane_shorter` | §2.13 |
+| Make the panes equal | Ctrl+K = | `view.equalize_panes` | §2.13 |
+| Choose the encoding | None | `file.choose_encoding` | §2.13 |
+| Reread the settings | None | `settings.reload` | 06 §6.5 |
+| In the selection only | Ctrl+K S (context `input`) | `search.toggle_in_selection` | 04 §7 |
+| Complete a path | Tab (context `input`) | `input.next_field` | Only in input boxes with a single path field |
+| Move and delete by word in input fields and the palette | Ctrl+←→, Ctrl+Backspace, Ctrl+Delete, and ←→, Backspace, Delete after Ctrl+K | `input.word_left` and so on, `palette.word_left` and so on | §2.13 |
+
 Keys reworked in v0.6.0 (**Confirmed**. ADR-0078):
 
 - Every operation that has a default key gets at least one key that arrives on every OS and terminal (Ctrl+letter, F keys, arrows and the like with or without Shift, Enter, Tab, Esc, Backspace, Delete, Space, letters, keys after Ctrl+K). The other keys in the tables above stay as aliases.
@@ -820,7 +860,7 @@ key = "ctrl+y"
 command = ""
 ```
 
-When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. v0.1 does not re-read while running; changes apply on restart (06 §6.4).
+When the same pair of `key` and `when` overlaps, the user's binding wins over the default. Unknown command IDs and unreadable keys are warned about and ignored. From v0.6.9, saving in evoeditor rereads them (06 §6.5. Confirmed).
 
 Widened in v0.6.0 (**Confirmed**. ADR-0078):
 
@@ -939,7 +979,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 - It is shown even when the document fits on the screen (so that the text width does not change as it appears and disappears).
 - Colors are decided by the theme's `ui.scrollbar` (track) and `ui.scrollbar.thumb` (thumb) (§5.4). In `terminal`, the track is not drawn and the thumb is drawn in reverse video.
 - The mouse wheel works over the bar as before, as long as it is over the pane.
-- Proposal (later version): move by clicking or dragging the bar. For wrapped documents, logical lines and display lines differ, so this is built after adding a "move to this position" event to the boundary (`CONTRACT_VERSION` changes).
+- Pressing the bar scrolls to the line that brings the middle of the thumb there. Moving while pressed makes it follow. Pressing on the thumb itself does not move it. The cursor does not move (the same as the wheel). The side-by-side diff view works the same (v0.6.9. Confirmed, ADR-0088).
 
 ## 5. Decorations and styles
 
@@ -981,7 +1021,7 @@ Theme format:
 | Item | Content |
 |---|---|
 | Location | `themes\<name>.toml` in the settings location (06 §6.1). Chosen with the setting `display.theme` (default `"default"`) |
-| Built-in | `default` (calm dark color scheme, §5.4) and `terminal` (only the terminal's 16 colors, §5.1). If a file with the same name exists, the file wins. Following `inherits` stops at a built-in name, which is placed at the bottom (ADR-0059) |
+| Built-in | `default` (calm dark color scheme, §5.4), `light` (a light color scheme, v0.6.9, §5.4.1), and `terminal` (only the terminal's 16 colors, §5.1). If a file with the same name exists, the file wins. Following `inherits` stops at a built-in name, which is placed at the bottom (ADR-0059) |
 | Format | `version` (1), `inherits` (optional; the name of the theme it is based on), and a `[styles]` table. The table's keys are style names, and values are tables with `fg`, `bg`, `bold`, `italic`, `underline` |
 | Colors | Names of the terminal's 16 colors (`black`, `red`, …, `bright_white`), `#rrggbb`, `default` (the terminal's color) |
 | Name lookup | If a name is missing, look for the name with the part after the last `.` removed (`syntax.keyword.control` → `syntax.keyword` → `syntax`). If none is found, the default look |
@@ -999,8 +1039,8 @@ inherits = "default"
 ```
 
 - Decoration style names: `selection`, `search.match`, `search.current`, `preedit`, `whitespace`, `control`, `control.bidi`, `diff.added`, `diff.removed`, `diff.changed`, `diff.inline.added` and so on, `diagnostic.<severity>`, `diagnostic.unencodable` (characters that cannot be represented in the save encoding. v0.4.7. Red underline in terminal colors), `suggestion`, `syntax.<name>`, and `Named` names. The built-in `terminal` has only `syntax.*`; the others keep the look of §5.1. `default` also has the names of §5.4. If the theme has a name, only that item is overridden. Items with a background (`bg`) are drawn in that color instead of reverse video (ADR-0059). Selections and search matches are layered over syntax colors.
-- Theme color contrast (NFR-403) is checked with the built-in `default`. User themes are not checked.
-- Themes are read at startup. They are not re-read while running (06 §6.5).
+- Theme color contrast (NFR-403) is checked with the built-in `default` and `light`. User themes are not checked.
+- Themes are read at startup. From v0.6.9, they are also read when the settings are reread (06 §6.5. Confirmed).
 
 ### 5.4 Default color scheme (ADR-0059)
 
@@ -1055,8 +1095,15 @@ Decoration and syntax colors in `default` are as follows. Names not listed fall 
 | `syntax.markup.heading` | `#a99bd0`, bold |
 | `syntax.markup.link` | `#8fbcc0`, underline |
 | `suggestion` | `#756f84` |
+| `current_line`, `ui.gutter.current` (v0.6.9. Confirmed) | background `#282433`, `#b7a6d6` |
+| `bracket.match` (v0.6.9. Confirmed) | `#f2eefa`, background `#574a72`, bold. In `terminal`, bold and underlined |
+| `search.scope` (v0.6.9. Confirmed) | background `#1c2737`. In `terminal`, no color |
 
 - Color contrast (NFR-403): against the `ui.text` base, text and syntax colors are 4.5 or more, and line numbers and auxiliary text are 3 or more. Whitespace symbols and `~` are excluded. Checked by tests.
+
+#### 5.4.1 The light color scheme `light` (v0.6.9)
+
+**Confirmed** (ADR-0088). Chosen with `display.theme = "light"`. The list of names is the same as `default`, and only the colors differ. The ground is a purplish white, `#faf8fc`, and the text is `#2f2a3a`. Color contrast is checked with the same conditions as §5.4. It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer). In 16-color terminals, `terminal` is used, as with `default`. The implementation (theme.rs) is the source of truth for the color values.
 
 ## 6. Effects (Effect)
 

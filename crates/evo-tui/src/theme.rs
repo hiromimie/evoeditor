@@ -13,6 +13,9 @@ use crate::screen::{Color, Style};
 /// 組み込みのテーマの名前 (落ち着いた暗い配色。05 §5.4、ADR-0059)。
 pub const DEFAULT_THEME: &str = "default";
 
+/// 組み込みの明るい配色のテーマの名前 (05 §5.4.1、ADR-0088)。
+pub const LIGHT_THEME: &str = "light";
+
 /// 組み込みの、端末の16色だけで作るテーマの名前 (05 §5.1、ADR-0059)。
 pub const TERMINAL_THEME: &str = "terminal";
 
@@ -65,8 +68,17 @@ pub struct Theme {
 impl Theme {
     /// 組み込みの `default` (24ビット色の落ち着いた暗い配色。05 §5.4、ADR-0059)。
     pub fn builtin() -> Self {
+        Self::from_table(DEFAULT_STYLES)
+    }
+
+    /// 組み込みの `light` (明るい配色。05 §5.4.1、ADR-0088)。
+    pub fn light() -> Self {
+        Self::from_table(LIGHT_STYLES)
+    }
+
+    fn from_table(table: &[(&str, Option<u32>, Option<u32>, u8)]) -> Self {
         let mut t = Self::default();
-        for (name, fg, bg, flags) in DEFAULT_STYLES {
+        for (name, fg, bg, flags) in table {
             let st = ThemeStyle {
                 fg: fg.map(hex),
                 bg: bg.map(hex),
@@ -83,6 +95,7 @@ impl Theme {
     pub fn builtin_named(name: &str) -> Option<Self> {
         match name {
             DEFAULT_THEME => Some(Self::builtin()),
+            LIGHT_THEME => Some(Self::light()),
             TERMINAL_THEME => Some(Self::terminal()),
             _ => None,
         }
@@ -123,6 +136,15 @@ impl Theme {
                 ThemeStyle {
                     fg: Some(Magenta),
                     bold: Some(true),
+                    ..Default::default()
+                },
+            ),
+            // 対応する括弧 (v0.6.9)。カーソルのある行と置換の範囲は、16色では示さない
+            (
+                "bracket.match",
+                ThemeStyle {
+                    bold: Some(true),
+                    underline: Some(true),
                     ..Default::default()
                 },
             ),
@@ -243,6 +265,7 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("ui.text", Some(0xcdc8d6), Some(0x221f2b), 0),
     ("ui.gutter", Some(0x756f84), None, 0),
     ("ui.gutter.blame", Some(0x958fa3), None, 0),
+    ("ui.gutter.current", Some(0xb7a6d6), None, 0),
     ("ui.nontext", Some(0x403a4d), None, 0),
     ("ui.separator", Some(0x3d3749), None, 0),
     ("ui.tabbar", Some(0x958fa3), Some(0x2a2633), 0),
@@ -286,6 +309,10 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     // 装飾
     ("selection", None, Some(0x3a3350), 0),
     ("ui.cursor.secondary", Some(0x221f2b), Some(0xa99bd0), 0),
+    // v0.6.9 (05 §2.13)
+    ("current_line", None, Some(0x282433), 0),
+    ("bracket.match", Some(0xf2eefa), Some(0x574a72), BOLD),
+    ("search.scope", None, Some(0x1c2737), 0),
     ("search.match", Some(0xe6dcc0), Some(0x574a33), 0),
     ("search.current", Some(0x221f2b), Some(0xc9a46a), BOLD),
     ("whitespace", Some(0x4d4759), None, 0),
@@ -341,6 +368,111 @@ const DEFAULT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
     ("syntax.tag", Some(0xd6919a), None, 0),
     ("syntax.markup.heading", Some(0xa99bd0), None, BOLD),
     ("syntax.markup.link", Some(0x8fbcc0), None, UNDERLINE),
+];
+
+/// 組み込みの `light` の色 (05 §5.4.1、ADR-0088)。名前と書体は `DEFAULT_STYLES` と同じ。
+const LIGHT_STYLES: &[(&str, Option<u32>, Option<u32>, u8)] = &[
+    ("ui.text", Some(0x2f2a3a), Some(0xfaf8fc), 0),
+    ("ui.gutter", Some(0x8a8398), None, 0),
+    ("ui.gutter.blame", Some(0x6b647a), None, 0),
+    ("ui.gutter.current", Some(0x5b4491), None, 0),
+    ("ui.nontext", Some(0xcfc8dc), None, 0),
+    ("ui.separator", Some(0xd5cee2), None, 0),
+    ("ui.tabbar", Some(0x5f586d), Some(0xebe6f3), 0),
+    ("ui.tab.active", Some(0x2f2a3a), Some(0xfaf8fc), 0),
+    ("ui.statusbar", Some(0x2f2a3a), Some(0xd9cff0), 0),
+    ("ui.menubar", Some(0x2f2a3a), Some(0xebe6f3), 0),
+    ("ui.menubar.open", Some(0x241d33), Some(0xcdbff0), BOLD),
+    ("ui.menu", Some(0x2f2a3a), Some(0xf1edf7), 0),
+    ("ui.menu.selected", Some(0x241d33), Some(0xcdbff0), 0),
+    ("ui.palette", Some(0x2f2a3a), Some(0xf1edf7), 0),
+    ("ui.palette.selected", Some(0x241d33), Some(0xcdbff0), 0),
+    ("ui.popup", Some(0x2f2a3a), Some(0xf1edf7), 0),
+    ("ui.popup.selected", Some(0x241d33), Some(0xcdbff0), 0),
+    ("ui.popup.detail", Some(0x5f586d), Some(0xf1edf7), 0),
+    ("ui.popup.code", Some(0x5b4491), Some(0xf1edf7), 0),
+    ("ui.tree", Some(0x3b3547), Some(0xf3eff8), 0),
+    ("ui.tree.title", Some(0x5b4491), None, BOLD),
+    (
+        "ui.tree.title.focused",
+        Some(0xffffff),
+        Some(0x6a579e),
+        BOLD,
+    ),
+    ("ui.tree.focused", None, Some(0xe9e2f5), 0),
+    ("ui.tree.selected", Some(0x241d33), Some(0xcdbff0), 0),
+    (
+        "ui.tree.selected.inactive",
+        Some(0x2f2a3a),
+        Some(0xe2dbee),
+        0,
+    ),
+    ("ui.tree.dim", Some(0x7b748a), None, 0),
+    ("ui.hint", Some(0x5f586d), None, 0),
+    ("ui.key", Some(0x5b4491), None, 0),
+    ("ui.field", None, Some(0xebe6f3), 0),
+    ("ui.choice.selected", Some(0x241d33), Some(0xcdbff0), 0),
+    ("ui.scrollbar", None, Some(0xebe6f3), 0),
+    ("ui.scrollbar.thumb", None, Some(0xbfb2dc), 0),
+    ("ui.notice.error", Some(0xa3262e), None, BOLD),
+    ("ui.notice.warning", Some(0x7a5200), None, BOLD),
+    ("selection", None, Some(0xd8ccf2), 0),
+    ("ui.cursor.secondary", Some(0xfaf8fc), Some(0x6a579e), 0),
+    ("current_line", None, Some(0xf1edf7), 0),
+    ("bracket.match", Some(0x241d33), Some(0xcdbff0), BOLD),
+    ("search.scope", None, Some(0xe6eef8), 0),
+    ("search.match", Some(0x3a2f10), Some(0xf3dfa0), 0),
+    ("search.current", Some(0x241a05), Some(0xeba94a), BOLD),
+    ("whitespace", Some(0xc3bbd3), None, 0),
+    ("control", Some(0x1f6a70), None, 0),
+    ("control.bidi", Some(0xffffff), Some(0xa04848), BOLD),
+    (
+        "diagnostic.unencodable",
+        Some(0x6a1420),
+        Some(0xf6d0d4),
+        UNDERLINE,
+    ),
+    ("diff.added", Some(0x3d6b1f), None, 0),
+    ("diff.removed", Some(0xa3262e), None, 0),
+    ("diff.changed", Some(0x7a5200), None, 0),
+    ("diff.inline.added", Some(0x1f3a0c), Some(0xc9e6b4), BOLD),
+    ("diff.inline.removed", Some(0x5a1018), Some(0xf4c6ca), BOLD),
+    ("diff.inline.changed", Some(0x4a3500), Some(0xf3e0a6), BOLD),
+    ("diagnostic.error", Some(0xa3262e), None, UNDERLINE),
+    ("diagnostic.warning", Some(0x7a5200), None, UNDERLINE),
+    ("diagnostic.info", None, None, UNDERLINE),
+    ("diagnostic.gutter.error", Some(0xa3262e), None, BOLD),
+    ("diagnostic.gutter.warning", Some(0x7a5200), None, BOLD),
+    ("diagnostic.gutter.info", Some(0x5f586d), None, 0),
+    ("diff.gutter.added", Some(0x3d6b1f), None, 0),
+    ("diff.gutter.removed", Some(0xa3262e), None, 0),
+    ("diff.gutter.modified", Some(0x7a5200), None, 0),
+    ("tree.git.modified", Some(0x7a5200), None, 0),
+    ("tree.git.added", Some(0x3d6b1f), None, 0),
+    ("tree.git.untracked", Some(0x3d6b1f), None, 0),
+    ("tree.git.conflicted", Some(0xa3262e), None, 0),
+    ("tree.git.contains", Some(0x85500c), None, 0),
+    ("tree.git.submodule", Some(0x245f80), None, 0),
+    ("suggestion", Some(0x8a8398), None, 0),
+    ("conflict.marker", Some(0x241d33), Some(0xcdbff0), BOLD),
+    ("conflict.ours", None, Some(0xe2f1da), 0),
+    ("conflict.base", None, Some(0xf5eed8), 0),
+    ("conflict.theirs", None, Some(0xdde7f8), 0),
+    ("syntax.keyword", Some(0x7d2f9e), None, 0),
+    ("syntax.string", Some(0x3d6b1f), None, 0),
+    ("syntax.string.escape", Some(0x85500c), None, 0),
+    ("syntax.character", Some(0x3d6b1f), None, 0),
+    ("syntax.number", Some(0x994a12), None, 0),
+    ("syntax.constant", Some(0x994a12), None, 0),
+    ("syntax.comment", Some(0x6b647a), None, ITALIC),
+    ("syntax.function", Some(0x2f51a8), None, 0),
+    ("syntax.type", Some(0x755700), None, 0),
+    ("syntax.property", Some(0x54489c), None, 0),
+    ("syntax.attribute", Some(0x97307a), None, 0),
+    ("syntax.label", Some(0x97307a), None, 0),
+    ("syntax.tag", Some(0xa0304a), None, 0),
+    ("syntax.markup.heading", Some(0x5b4491), None, BOLD),
+    ("syntax.markup.link", Some(0x1f6a70), None, UNDERLINE),
 ];
 
 fn hex(n: u32) -> Color {
@@ -520,10 +652,22 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// 既定のテーマの色の対比 (NFR-403、05 §5.4)。本文と構文は 4.5 以上、補助は 3 以上。
+    /// 組み込みのテーマの色の対比 (NFR-403、05 §5.4、§5.4.1)。本文と構文は 4.5 以上、補助は 3 以上。
     #[test]
-    fn default_has_enough_contrast() {
-        let t = Theme::builtin();
+    fn builtins_have_enough_contrast() {
+        // 名前の一覧は同じ
+        assert!(
+            Theme::builtin()
+                .styles
+                .keys()
+                .eq(Theme::light().styles.keys())
+        );
+        for t in [Theme::builtin(), Theme::light()] {
+            enough_contrast(&t);
+        }
+    }
+
+    fn enough_contrast(t: &Theme) {
         let (text, ground) = t.base();
         for (name, st) in &t.styles {
             let Some(fg) = st.fg else { continue };
@@ -559,6 +703,18 @@ mod tests {
         // 選択の上の本文
         let sel = t.styles["selection"].bg.unwrap();
         assert!(contrast(text, sel) >= 4.5);
+        // 地の色だけを変える装飾の上の、本文と構文 (v0.6.9)
+        for ground in ["current_line", "search.scope"] {
+            let bg = t.styles[ground].bg.unwrap();
+            for (name, st) in &t.styles {
+                let Some(fg) = st.fg.filter(|_| name.starts_with("syntax.")) else {
+                    continue;
+                };
+                let c = contrast(fg, bg);
+                assert!(c >= 4.5, "{ground} の上の {name}: 対比 {c:.2}");
+            }
+            assert!(contrast(text, bg) >= 4.5);
+        }
     }
 
     #[test]

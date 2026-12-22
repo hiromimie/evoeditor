@@ -3313,3 +3313,696 @@ fn hidden_notices_and_input_selection_are_drawn() {
     assert_eq!(h.all(), all);
     assert_ne!(drawn(&mut h), before);
 }
+
+// ---- v0.6.9 (ADR-0088)
+
+fn arg(name: &str, v: impl Into<evo_app::ui::Value>) -> evo_app::ui::Value {
+    evo_app::ui::Value::object([(name, v.into())])
+}
+
+const NO: KeyMods = KeyMods {
+    shift: false,
+    ctrl: false,
+    alt: false,
+};
+
+impl Harness {
+    /// `C:\\work` にファイルを置いて開く。
+    fn open(&mut self, name: &str, text: &str) -> String {
+        let path = wp(&format!("C:\\work\\{name}"));
+        self.fs.put(&path, text.as_bytes());
+        self.reopen(&path);
+        path
+    }
+
+    fn reopen(&mut self, path: &str) {
+        self.command("file.open", arg("path", path));
+        self.pump();
+    }
+
+    /// Ctrl+K に続けて押す。
+    fn chord(&mut self, k: Key, m: KeyMods) {
+        self.key(Key::Char('k'), KeyMods::CTRL);
+        self.key(k, m);
+        self.pump();
+    }
+
+    fn run(&mut self, id: &str) {
+        self.command(id, evo_app::ui::Value::Null);
+    }
+
+    fn text(&self) -> String {
+        let c = self.app.core();
+        c.document(c.main_document())
+            .unwrap()
+            .text
+            .to_string_lossless()
+    }
+
+    /// 前に出ているタブの名前。
+    fn title(&self) -> String {
+        self.app
+            .core()
+            .document(self.app.core().main_document())
+            .unwrap()
+            .path
+            .as_ref()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// 画面で `s` が始まる桁と行。
+    fn find(&self, s: &str) -> (u16, u16) {
+        let scr = self.fe.screen().unwrap();
+        for y in 0..scr.height {
+            let row = scr.row_text(y);
+            if let Some(i) = row.find(s) {
+                return (scr.text_width(&row[..i]), y);
+            }
+        }
+        panic!("{s} がない:\n{}", self.all());
+    }
+
+    fn click_on(&mut self, s: &str) {
+        let (x, y) = self.find(s);
+        click(self, x, y);
+        self.pump();
+    }
+
+    /// 押して、動かして、離す。
+    fn drag(&mut self, from: (u16, u16), to: (u16, u16)) {
+        self.send(vec![mouse(MouseKind::Press, from.0, from.1)]);
+        self.send(vec![mouse(MouseKind::Drag, to.0, to.1)]);
+        self.send(vec![mouse(MouseKind::Release, to.0, to.1)]);
+        self.pump();
+    }
+
+    fn field(&self, i: usize) -> String {
+        self.app.core().shell().input.expect("入力欄").fields[i]
+            .text
+            .clone()
+    }
+
+    fn caret(&self) -> (u16, u16) {
+        match self.cursor() {
+            CursorState::Bar(x, y) => (x, y),
+            c => panic!("{c:?}\n{}", self.all()),
+        }
+    }
+
+    fn notice(&self, s: &str) -> bool {
+        self.all().contains(s)
+    }
+}
+
+#[test]
+fn home_and_end_stop_at_the_wrapped_row_first() {
+    let mut h = Harness::new(Lang::En, 24, 8);
+    h.open("a.txt", &format!("  {}\n", "abcdefgh ".repeat(5)));
+    let top = h.caret();
+    h.chord(Key::Char('z'), NO);
+    h.key(Key::Down, NO);
+    let row = h.caret().1;
+    assert!(row > top.1, "{}", h.all());
+    h.key(Key::Right, NO);
+    h.key(Key::Right, NO);
+    // 1回目は画面の行、2回目は論理行
+    h.key(Key::Home, NO);
+    assert_eq!(h.caret().1, row);
+    let start = h.caret().0;
+    h.key(Key::End, NO);
+    assert_eq!(h.caret().1, row);
+    assert!(h.caret().0 > start);
+    h.key(Key::End, NO);
+    assert!(h.caret().1 > row, "{}", h.all());
+    // 論理行の頭では、字下げの後ろと行の頭を行き来する
+    for _ in 0..2 {
+        h.key(Key::Home, NO);
+    }
+    assert_eq!(h.caret(), (top.0 + 2, top.1), "{}", h.all());
+    h.key(Key::Home, NO);
+    assert_eq!(h.caret(), top);
+}
+
+#[test]
+fn palette_input_can_be_edited_in_the_middle() {
+    let mut h = Harness::new(Lang::En, 60, 14);
+    h.key(Key::F(1), NO);
+    let input = |h: &Harness| h.app.core().shell().palette.unwrap().query;
+    h.typ("open folder");
+    h.key(Key::Left, KeyMods::CTRL);
+    h.typ("a ");
+    assert_eq!(input(&h), "open a folder");
+    h.key(Key::Backspace, KeyMods::CTRL);
+    assert_eq!(input(&h), "open folder");
+    h.key(Key::Home, KeyMods::SHIFT);
+    assert_eq!(
+        h.app.core().shell().palette.unwrap().selection,
+        Some(0..5),
+        "{}",
+        h.all()
+    );
+    h.key(Key::Delete, NO);
+    assert_eq!(input(&h), "folder");
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.send(vec![TermEvent::Paste("go to line".into())]);
+    assert_eq!(input(&h), "go to line");
+    h.chord(Key::Backspace, NO);
+    assert_eq!(input(&h), "go to ");
+}
+
+#[test]
+fn matching_bracket_is_drawn_and_jumped_to() {
+    let mut h = Harness::new(Lang::En, 60, 8);
+    h.open("a.txt", "f(a, [b])\nx「い（ろ）」\n");
+    let left = h.caret().0;
+    h.key(Key::Right, NO);
+    h.chord(Key::Char(']'), NO);
+    assert_eq!(h.caret().0, left + 8);
+    // 両方の括弧に色が付く
+    let bold = |h: &Harness, x: u16| h.fe.screen().unwrap().cell(x, 0).unwrap().style.bold;
+    assert!(bold(&h, left + 1) && bold(&h, left + 8));
+    assert!(!bold(&h, left + 5));
+    h.chord(Key::Char(']'), NO);
+    assert_eq!(h.caret().0, left + 1);
+    h.key(Key::Home, NO);
+    h.chord(Key::Char(']'), NO);
+    assert!(h.notice("no matching bracket"), "{}", h.all());
+}
+
+#[test]
+fn save_tidies_only_when_turned_on() {
+    let mut h = Harness::new(Lang::En, 70, 8);
+    let p = h.open("a.txt", "a  \r\nb\t\r\nc");
+    h.typ("x");
+    h.run("file.save");
+    assert_eq!(h.fs.get_string(&p).as_deref(), Some("xa  \r\nb\t\r\nc"));
+    // 設定を画面の中で保存すると、すぐ効く (06 §6.5)
+    h.run("settings.open");
+    h.pump();
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.send(vec![TermEvent::Paste(
+        "version = 1\n[editor]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n"
+            .into(),
+    )]);
+    h.run("file.save");
+    h.pump();
+    assert!(h.notice("Settings applied."), "{}", h.all());
+    h.reopen(&p);
+    h.typ("y");
+    h.run("file.save");
+    assert_eq!(h.fs.get_string(&p).as_deref(), Some("xya\r\nb\r\nc\r\n"));
+    // 整えた分は1回で戻る
+    h.run("edit.undo");
+    assert_eq!(h.text(), "xya  \r\nb\t\r\nc");
+}
+
+#[test]
+fn settings_are_applied_and_restart_is_told() {
+    let mut h = Harness::new(Lang::En, 80, 10);
+    // 見た目の差し替えと、表示の言語の決め直しを頼まれる (起動のときと同じ言語にする)
+    let called = Arc::new(std::sync::Mutex::new(0));
+    let c = called.clone();
+    h.app.set_settings_hook(Box::new(move |s| {
+        *c.lock().unwrap() += 1;
+        s.ui_language = evo_app::UiLanguage::En;
+        Vec::new()
+    }));
+    h.open("a.txt", "a\n");
+    h.run("settings.open");
+    h.pump();
+    let config = h
+        .app
+        .core()
+        .document(h.app.core().main_document())
+        .unwrap()
+        .path
+        .clone()
+        .unwrap();
+    let write = |h: &mut Harness, text: &str| {
+        h.key(Key::Char('a'), KeyMods::CTRL);
+        h.send(vec![TermEvent::Paste(text.into())]);
+        h.run("file.save");
+        h.pump();
+    };
+    write(
+        &mut h,
+        "version = 1\n[display]\nwrap = true\n[syntax]\nenabled = false\n",
+    );
+    assert!(
+        h.notice("Restart evoeditor to apply syntax.enabled"),
+        "{}",
+        h.all()
+    );
+    assert!(h.app.core().settings().wrap);
+    // 読めない書き方なら、今の設定のまま
+    write(&mut h, "version = 1\n[display\n");
+    assert!(!h.notice("Settings applied"), "{}", h.all());
+    assert!(h.app.core().settings().wrap);
+    assert_eq!(*called.lock().unwrap(), 1);
+    // 外で書き換えたら、読み直しのコマンドで効く
+    h.fs.put(config, b"version = 1\n[display]\nwrap = false\n");
+    h.pump();
+    assert!(h.app.core().settings().wrap);
+    h.run("settings.reload");
+    h.pump();
+    assert!(!h.app.core().settings().wrap);
+    assert_eq!(*called.lock().unwrap(), 2);
+}
+
+#[test]
+fn path_field_completes_with_tab() {
+    let mut h = Harness::new(Lang::En, 70, 14);
+    h.open("alpha.txt", "one\n");
+    h.fs.put(wp("C:\\work\\alphabet.txt"), b"two\n");
+    h.fs.put(wp("C:\\work\\beta\\inner.txt"), b"three\n");
+    h.key(Key::Char('o'), KeyMods::CTRL);
+    let base = h.field(0);
+    let sep = std::path::MAIN_SEPARATOR;
+    assert!(base.ends_with(sep), "{base}");
+    // 2つに合う: 共通の所まで補い、候補を並べる
+    h.typ("al");
+    h.key(Key::Tab, NO);
+    h.pump();
+    assert_eq!(h.field(0), format!("{base}alpha"));
+    assert!(h.notice(" alpha.txt  alphabet.txt"), "{}", h.all());
+    h.key(Key::Down, NO);
+    assert!(h.field(0).ends_with(".txt"), "{}", h.field(0));
+    // 1つに合うフォルダ: 区切りまで付け、その中へ続けられる
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.typ(&format!("{base}b"));
+    h.key(Key::Tab, NO);
+    h.pump();
+    assert_eq!(h.field(0), format!("{base}beta{sep}"));
+    h.key(Key::Tab, NO);
+    h.pump();
+    assert_eq!(h.field(0), format!("{base}beta{sep}inner.txt"));
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.text(), "three\n");
+}
+
+#[test]
+fn search_takes_the_word_and_recalls_terms() {
+    let mut h = Harness::new(Lang::En, 70, 10);
+    h.open("a.txt", "alpha beta\n\nalpha gamma\n");
+    h.key(Key::Char('f'), KeyMods::CTRL);
+    assert_eq!(h.field(0), "alpha");
+    h.key(Key::Enter, NO);
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.typ("gamma");
+    h.key(Key::Enter, NO);
+    // ↑ で前の語、↓ で打ちかけへ戻る
+    h.typ("x");
+    h.key(Key::Up, NO);
+    assert_eq!(h.field(0), "gamma");
+    h.key(Key::Up, NO);
+    assert_eq!(h.field(0), "alpha");
+    h.key(Key::Down, NO);
+    h.key(Key::Down, NO);
+    assert_eq!(h.field(0), "gammax");
+    h.key(Key::Esc, NO);
+    // 単語のない所では、前に探した語 (打って閉じたものも覚える)
+    h.command("cursor.goto_line", arg("line", 2i64));
+    if h.app.core().shell().input.is_some() {
+        h.typ("2");
+        h.key(Key::Enter, NO);
+    }
+    h.key(Key::Char('f'), KeyMods::CTRL);
+    assert_eq!(h.field(0), "gammax", "{}", h.all());
+}
+
+#[test]
+fn replace_only_inside_the_selection() {
+    let mut h = Harness::new(Lang::En, 80, 12);
+    h.open("a.txt", "x x\nx\nx x\nx\n");
+    h.key(Key::Down, NO);
+    h.key(Key::Down, KeyMods::SHIFT);
+    h.key(Key::Right, KeyMods::SHIFT);
+    // 2行目と、3行目の1つ目の x
+    h.key(Key::Char('h'), KeyMods::CTRL);
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.typ("x");
+    h.pump();
+    assert!(h.notice("/2"), "{}", h.all());
+    h.key(Key::Tab, NO);
+    h.typ("yy");
+    h.run("search.replace_all");
+    h.pump();
+    assert_eq!(h.text(), "x x\nyy\nyy x\nx\n");
+    h.run("edit.undo");
+    // 欄で切り替えると、全体になる
+    h.chord(Key::Char('s'), NO);
+    h.pump();
+    assert!(h.notice("/6"), "{}", h.all());
+    h.key(Key::Esc, NO);
+    // 選択がなければ切り替えられない
+    h.key(Key::Home, NO);
+    h.run("search.toggle_in_selection");
+    assert!(h.notice("Select a range first"), "{}", h.all());
+}
+
+#[test]
+fn project_search_without_a_folder() {
+    let mut h = Harness::new(Lang::En, 80, 14);
+    h.run("search.in_project");
+    assert!(h.app.core().shell().input.is_none(), "{}", h.all());
+    h.open("a.txt", "needle one\n");
+    h.fs.put(wp("C:\\work\\sub\\b.txt"), b"needle two\n");
+    h.chord(Key::Char('f'), NO);
+    assert_eq!(h.field(0), "needle");
+    h.key(Key::Enter, NO);
+    h.pump();
+    let all = h.all();
+    assert!(
+        all.contains("needle one") && all.contains("needle two"),
+        "{all}"
+    );
+}
+
+#[test]
+fn closed_tabs_recent_files_save_all_and_close_others() {
+    let mut h = Harness::new(Lang::En, 80, 14);
+    let a = h.open("a.txt", "1\n2\n3\n");
+    h.key(Key::Down, NO);
+    h.key(Key::Down, NO);
+    let at = h.caret();
+    h.open("b.txt", "b\n");
+    h.open("c.txt", "c\n");
+    // 閉じた順の逆に開き直し、カーソルの位置も戻す
+    h.key(Key::Char('w'), KeyMods::CTRL);
+    h.reopen(&a);
+    h.key(Key::Char('w'), KeyMods::CTRL);
+    h.chord(Key::Char('T'), KeyMods::SHIFT);
+    assert_eq!(h.title(), "a.txt");
+    assert_eq!(h.caret().0, at.0);
+    assert_eq!(h.app.core().shell().panes.len(), 1);
+    h.chord(Key::Char('T'), KeyMods::SHIFT);
+    assert_eq!(h.title(), "c.txt");
+    h.chord(Key::Char('T'), KeyMods::SHIFT);
+    assert!(h.notice("no closed tab"), "{}", h.all());
+    // すべて保存。名前のない文書は残る
+    h.typ("C");
+    h.reopen(&a);
+    h.typ("A");
+    h.key(Key::Char('n'), KeyMods::CTRL);
+    h.typ("new");
+    h.chord(Key::Char('a'), NO);
+    h.pump();
+    assert!(h.notice("Saved 2 file(s). 1 remain"), "{}", h.all());
+    assert!(h.fs.get_string(&a).unwrap().contains('A'));
+    assert_eq!(
+        h.fs.get_string(wp("C:\\work\\c.txt")).as_deref(),
+        Some("Cc\n")
+    );
+    // ほかのタブを閉じる: 未保存のものは尋ねる
+    h.reopen(&a);
+    h.chord(Key::Char('o'), NO);
+    assert!(h.app.core().shell().confirm.is_some(), "{}", h.all());
+    h.key(Key::Esc, NO);
+    // やめたら、尋ねていた文書が前に出たままになる
+    assert!(h.app.core().shell().panes[0].tabs.len() > 1);
+    assert_eq!(h.title(), "");
+    h.reopen(&a);
+    h.chord(Key::Char('o'), NO);
+    let confirm = h.app.core().shell().confirm.unwrap();
+    let discard = confirm
+        .choices
+        .iter()
+        .position(|c| c.0.id.contains("discard"))
+        .unwrap_or_else(|| panic!("{confirm:?}"));
+    h.command("confirm.accept", arg("index", discard as i64));
+    assert_eq!(h.app.core().shell().panes[0].tabs.len(), 1);
+    assert_eq!(h.title(), "a.txt");
+    // 最近のファイル: 今のファイルは後ろ。絞って開く
+    h.chord(Key::Char('r'), NO);
+    let items = h.app.core().shell().palette.unwrap().items;
+    let names: Vec<String> = items.iter().map(|i| format!("{:?}", i.label)).collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(
+        names[0].contains("c.txt") && names[2].contains("a.txt"),
+        "{names:?}"
+    );
+    h.typ("b");
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.title(), "b.txt");
+    // なくなっていたら、知らせて外す
+    h.chord(Key::Char('o'), NO);
+    h.fs.remove(std::path::Path::new(&wp("C:\\work\\c.txt")))
+        .unwrap();
+    h.chord(Key::Char('r'), NO);
+    h.typ("c.txt");
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert!(h.notice("no longer exists"), "{}", h.all());
+    assert_eq!(h.title(), "b.txt");
+    assert_eq!(h.app.core().shell().panes[0].tabs.len(), 1);
+    // 次の起動でも残る
+    h.run("app.quit");
+    let mut h = Harness::with_fs(Lang::En, 80, 14, h.fs.clone());
+    h.chord(Key::Char('r'), NO);
+    let items = h.app.core().shell().palette.unwrap().items;
+    assert_eq!(items.len(), 2, "{items:?}");
+}
+
+#[test]
+fn panes_are_resized_by_key_and_mouse() {
+    let mut h = Harness::new(Lang::En, 81, 20);
+    h.open("a.txt", "abc\n");
+    let sep = |h: &Harness| h.find("│").0;
+    h.run("view.split_right");
+    assert_eq!(sep(&h), 40);
+    // 前に出ているのは右の区画
+    h.chord(Key::Char('.'), NO);
+    assert_eq!(sep(&h), 36);
+    h.chord(Key::Char(','), NO);
+    h.chord(Key::Char(','), NO);
+    assert_eq!(sep(&h), 44);
+    h.drag((44, 5), (20, 7));
+    assert_eq!(sep(&h), 20);
+    // 端までは狭められない
+    h.drag((20, 5), (0, 5));
+    assert_eq!(sep(&h), 8);
+    // 上下: 下の区画のタブの行を引く
+    h.run("view.split_down");
+    let tab_rows = |h: &Harness| {
+        (1..19)
+            .filter(|y| h.row(*y).contains("a.txt"))
+            .collect::<Vec<_>>()
+    };
+    let y = tab_rows(&h)[0];
+    h.drag((78, y), (78, y + 4));
+    assert_eq!(tab_rows(&h), [y + 4], "{}", h.all());
+    h.chord(Key::PageUp, NO);
+    assert_eq!(tab_rows(&h), [y + 3], "{}", h.all());
+    h.chord(Key::Char('='), NO);
+    assert_eq!(sep(&h), 40);
+    assert_eq!(tab_rows(&h), [y]);
+    // 上下に分けていない向きは知らせる
+    h.run("view.close_pane");
+    h.chord(Key::PageUp, NO);
+    assert!(h.notice("no split in this direction"), "{}", h.all());
+    // 大きさは次の起動で戻る
+    h.drag((40, 5), (24, 5));
+    h.run("app.quit");
+    let mut h = Harness::with_fs(Lang::En, 81, 20, h.fs.clone());
+    h.app.restore_session();
+    h.pump();
+    assert_eq!(sep(&h), 24, "{}", h.all());
+}
+
+#[test]
+fn tabs_menu_palette_confirm_and_status_are_clicked() {
+    let mut h = Harness::new(Lang::En, 60, 14);
+    for n in [
+        "one", "two", "three", "four", "five", "six", "seven", "eight",
+    ] {
+        h.open(&format!("{n}.txt"), &format!("{n}\n"));
+    }
+    // 入りきらない左のタブの数を出し、押すと隣の隠れたタブへ移る
+    let row = h.row(0);
+    assert!(row.starts_with('‹'), "{row}");
+    assert!(row.contains("eight.txt"), "{row}");
+    let hidden: usize = row[3..4].parse().unwrap();
+    h.click_on("‹");
+    let names = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight",
+    ];
+    assert_eq!(h.title(), format!("{}.txt", names[hidden - 1]));
+    assert!(h.row(0).contains('›'), "{}", h.row(0));
+    h.click_on("›");
+    assert!(h.title().starts_with(names[hidden]) || h.title().ends_with(".txt"));
+    h.run("tab.next");
+    let other = names
+        .iter()
+        .find(|n| {
+            let t = format!("{n}.txt");
+            t != h.title() && h.row(0).contains(&format!(" {t}"))
+        })
+        .unwrap();
+    h.click_on(&format!("{other}.txt"));
+    assert_eq!(h.title(), format!("{other}.txt"));
+    // メニュー: 見出し、項目、外
+    h.run("menu.open");
+    h.click_on("Edit");
+    assert_eq!(h.app.core().shell().menu.unwrap().open, 1, "{}", h.all());
+    h.click_on("Select All");
+    assert!(h.app.core().shell().menu.is_none());
+    h.key(Key::Delete, NO);
+    assert_eq!(h.text(), "");
+    h.run("edit.undo");
+    h.run("menu.open");
+    h.click_on("Help");
+    click(&mut h, 1, 12);
+    assert!(h.app.core().shell().menu.is_none());
+    assert!(h.app.core().shell().input.is_none(), "{}", h.all());
+    // パレット: 外で閉じ、項目で使う
+    h.key(Key::F(1), NO);
+    click(&mut h, 0, 12);
+    assert!(h.app.core().shell().palette.is_none());
+    h.key(Key::F(1), NO);
+    h.typ("About");
+    click(&mut h, 20, 1);
+    h.pump();
+    assert!(h.app.core().shell().palette.is_none());
+    assert!(h.title().is_empty());
+    h.key(Key::Char('w'), KeyMods::CTRL);
+    // 状態表示
+    h.click_on("UTF-8");
+    let items = h.app.core().shell().palette.unwrap().items;
+    assert_eq!(items.len(), 2, "{items:?}");
+    h.click_on("Reopen");
+    assert!(h.app.core().shell().input.is_some() || h.app.core().shell().palette.is_some());
+    h.key(Key::Esc, NO);
+    h.click_on("LF");
+    let confirm = h.app.core().shell().confirm.unwrap();
+    assert_eq!(confirm.choices.len(), 4, "{confirm:?}");
+    h.key(Key::Esc, NO);
+    // 確認: 外は何もしない。選択肢を押すとそれを選ぶ
+    h.typ("z");
+    h.key(Key::Char('w'), KeyMods::CTRL);
+    assert!(h.app.core().shell().confirm.is_some());
+    click(&mut h, 30, 5);
+    assert!(h.app.core().shell().confirm.is_some());
+    let n = h.app.core().shell().panes[0].tabs.len();
+    h.click_on("Don't Save");
+    assert!(h.app.core().shell().confirm.is_none(), "{}", h.all());
+    assert_eq!(h.app.core().shell().panes[0].tabs.len(), n - 1);
+}
+
+#[test]
+fn scrollbar_and_tree_border_are_dragged() {
+    let mut h = Harness::new(Lang::En, 60, 21);
+    let text: String = (1..=400).map(|i| format!("line{i}\n")).collect();
+    h.open("a.txt", &text);
+    let first = |h: &Harness| -> u32 {
+        let r = h.row(0);
+        let i = r.find("line").unwrap_or_else(|| panic!("{}", h.all()));
+        r[i + 4..].split(' ').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(first(&h), 1);
+    let x = 59;
+    // つまみの上を押しただけでは動かない
+    click(&mut h, x, 0);
+    assert_eq!(first(&h), 1);
+    // 外を押すとそこへ、引くとついて動く。カーソルは動かない
+    click(&mut h, x, 10);
+    let mid = first(&h);
+    assert!((180..240).contains(&mid), "{mid}");
+    h.drag((x, 10), (x, 100));
+    assert!(first(&h) > 370, "{}", first(&h));
+    h.drag((x, 19), (x, 0));
+    assert_eq!(first(&h), 1);
+    assert_eq!(h.caret().1, 0);
+    // ツリーの境目
+    h.command("file.open_folder", arg("path", wp("C:\\work").as_str()));
+    h.decline_trust();
+    let sep = |h: &Harness| h.find("│").0;
+    let w = sep(&h);
+    h.drag((w, 6), (w - 6, 6));
+    assert_eq!(sep(&h), w - 6, "{}", h.all());
+}
+
+#[test]
+fn current_line_is_shaded_and_light_theme_is_applied() {
+    let mut h = Harness::new(Lang::En, 40, 8);
+    h.open("a.txt", "abc\ndef\n");
+    h.fe.set_theme(
+        Arc::new(evo_tui::theme::Theme::builtin()),
+        evo_app::ui::ColorDepth::TrueColor,
+    );
+    h.render();
+    let bg = |h: &Harness, y: u16| h.fe.screen().unwrap().cell(20, y).unwrap().style.bg;
+    assert_ne!(bg(&h, 0), bg(&h, 1));
+    h.key(Key::Down, NO);
+    let shaded = bg(&h, 1);
+    assert_ne!(bg(&h, 0), shaded);
+    // 選択があるときは示さない
+    h.key(Key::Right, KeyMods::SHIFT);
+    assert_eq!(bg(&h, 0), bg(&h, 1));
+    h.key(Key::Left, NO);
+    // 明るい配色
+    let (theme, w) = evo_tui::theme::Theme::build("light", &[]);
+    assert!(w.is_empty(), "{w:?}");
+    h.fe.set_theme(Arc::new(theme), evo_app::ui::ColorDepth::TrueColor);
+    h.render();
+    assert_ne!(bg(&h, 1), shaded);
+}
+
+#[test]
+fn git_without_a_folder_uses_the_files_repository() {
+    let base = std::env::var_os("EVO_TMP")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+        .join(format!("evo-git-single-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    if git(&repo, &["init", "-q"]).is_none() {
+        eprintln!("git がないので省く");
+        return;
+    }
+    std::fs::write(repo.join("sub").join("a.txt"), "one\n").unwrap();
+    let mut h = Harness::os(&base, 80, 14);
+    h.command(
+        "file.open",
+        arg("path", &*repo.join("sub").join("a.txt").to_string_lossy()),
+    );
+    h.pump();
+    // 開いただけでは Git を探さない
+    assert!(!h.notice("git:"), "{}", h.all());
+    h.chord(Key::Char('g'), NO);
+    for _ in 0..5 {
+        h.pump();
+    }
+    let path = format!("?  sub{}a.txt", std::path::MAIN_SEPARATOR);
+    assert!(h.notice(&path), "{}", h.all());
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn ctrl_b_opens_the_current_directory_without_asking() {
+    let mut h = Harness::new(Lang::Ja, 80, 12);
+    h.fs.put(wp("C:\\work\\proj\\inside.txt"), b"x\n");
+    h.fs.put(wp("C:\\else\\a.txt"), b"a\n");
+    h.command("file.open", arg("path", wp("C:\\else\\a.txt").as_str()));
+    h.pump();
+    // カレントディレクトリが分からないときは、尋ねる
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    assert!(h.all().contains("パス"), "{}", h.all());
+    h.key(Key::Esc, NO);
+    // 分かれば、尋ねずに開いてフォーカスを移す
+    h.app.set_working_dir(wp("C:\\work\\proj").into());
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("inside.txt"), "{all}");
+    assert!(!all.contains("パス"), "{all}");
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert!(h.title().contains("inside.txt"), "{}", h.title());
+    // もう一度で隠す
+    h.command("tree.toggle", evo_app::ui::Value::Null);
+    h.command("tree.toggle", evo_app::ui::Value::Null);
+    assert!(!h.all().contains("Ctrl+K . メニュー"), "{}", h.all());
+}

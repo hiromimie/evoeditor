@@ -313,6 +313,42 @@ impl Searcher {
             .map(|r| (r, true))
     }
 
+    /// 範囲の中での次の一致 (v0.6.9)。範囲の終わりまで見つからなければ、範囲の頭から続ける。
+    pub fn find_next_in(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        from: usize,
+    ) -> Option<(Range<usize>, bool)> {
+        let from = from.min(text.len_bytes());
+        if range == (0..text.len_bytes()) {
+            return self.find_next(text, from);
+        }
+        let from = from.clamp(range.start, range.end);
+        let first = |at| self.find_all_in(text, at..range.end, 1).ranges.pop();
+        first(from)
+            .map(|r| (r, false))
+            .or_else(|| first(range.start).map(|r| (r, true)))
+    }
+
+    /// 範囲の中での前の一致 (v0.6.9)。範囲の頭まで見つからなければ、範囲の終わりから続ける。
+    pub fn find_prev_in(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        before: usize,
+    ) -> Option<(Range<usize>, bool)> {
+        if range == (0..text.len_bytes()) {
+            return self.find_prev(text, before);
+        }
+        let mut all = self.find_all_in(text, range, MATCH_CAP).ranges;
+        let n = all.partition_point(|r| r.start < before);
+        if n > 0 {
+            return Some((all.swap_remove(n - 1), false));
+        }
+        all.pop().map(|r| (r, true))
+    }
+
     fn last_before(&self, text: &Text, before: usize) -> Option<Range<usize>> {
         // 後ろから窓を広げながら探す (行の境目から始める)
         let mut cache = self.re.create_cache();
@@ -377,7 +413,19 @@ impl Searcher {
         eol: Eol,
         cap: usize,
     ) -> Result<(ChangeSet, usize), usize> {
-        let matches = self.find_all(text, cap);
+        self.replace_all_in(text, 0..text.len_bytes(), template, eol, cap)
+    }
+
+    /// 範囲の中だけのすべて置換 (v0.6.9。04 §7)。
+    pub fn replace_all_in(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        template: &str,
+        eol: Eol,
+        cap: usize,
+    ) -> Result<(ChangeSet, usize), usize> {
+        let matches = self.find_all_in(text, range, cap);
         if matches.capped {
             return Err(cap);
         }

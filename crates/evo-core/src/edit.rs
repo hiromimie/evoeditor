@@ -49,9 +49,16 @@ impl Core {
     }
 
     pub(crate) fn copy(&mut self, cut: bool, env: &Env<'_>) {
-        if self.context() == crate::commands::Context::Input {
-            self.input_copy(cut, env);
-            return;
+        match self.context() {
+            crate::commands::Context::Input => {
+                self.input_copy(cut, env);
+                return;
+            }
+            crate::commands::Context::Palette => {
+                self.palette_copy(cut);
+                return;
+            }
+            _ => {}
         }
         let sel = self.cur_view().selection.clone();
         let text = &self.cur_doc().text;
@@ -331,6 +338,13 @@ impl Core {
                         _ => {}
                     }
                 }
+                let moved = |to: usize| {
+                    if extend {
+                        Range::new(r.anchor, to)
+                    } else {
+                        Range::point(to)
+                    }
+                };
                 let mut vertical =
                     |delta: isize, sticky: Option<u32>, new_sticky: &mut Option<u32>| {
                         if let Some(wo) = &wrap {
@@ -363,6 +377,13 @@ impl Core {
                         // 行頭の空白の後ろと、行の先頭を行き来する
                         let line = text.line_of(h);
                         let start = text.line_start(line);
+                        // 折り返した続きの表示行では、先に表示行の頭へ (04 §2.1.2)
+                        if let Some(wo) = &wrap {
+                            let row = evo_text::wrap::row_of(&text, h, &opts, m, wo).start;
+                            if row > start && h > row {
+                                return moved(row);
+                            }
+                        }
                         let end = text.line_end(line);
                         let mut first = start;
                         while first < end && matches!(text.byte(first), b' ' | b'\t') {
@@ -370,19 +391,25 @@ impl Core {
                         }
                         if h == first { start } else { first }
                     }
-                    "line_end" => text.line_end(text.line_of(h)),
+                    "line_end" => {
+                        // 続きのある表示行では、先に表示行の最後の文字の前へ (境目の位置は次の
+                        // 表示行に描くため。04 §2.1.2)
+                        if let Some(wo) = &wrap {
+                            let row = evo_text::wrap::row_of(&text, h, &opts, m, wo);
+                            let last = evo_text::prev_grapheme_boundary(&text, row.end);
+                            if !row.last && h < last {
+                                return moved(last);
+                            }
+                        }
+                        text.line_end(text.line_of(h))
+                    }
                     "word_left" => evo_text::prev_word_boundary(&text, h),
                     "word_right" => evo_text::next_word_boundary(&text, h),
                     "doc_start" => 0,
                     "doc_end" => len,
                     _ => h,
                 };
-                let head = snap(&text, head);
-                if extend {
-                    Range::new(r.anchor, head)
-                } else {
-                    Range::point(head)
-                }
+                moved(snap(&text, head))
             })
             .collect();
         drop(cols);

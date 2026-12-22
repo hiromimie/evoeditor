@@ -33,7 +33,11 @@ fn layout_toml(l: &SessionLayout) -> Toml {
         SessionLayout::Pane(i) => {
             t.insert("pane".into(), Toml::Integer(*i as i64));
         }
-        SessionLayout::Split { dir, children } => {
+        SessionLayout::Split {
+            dir,
+            children,
+            sizes,
+        } => {
             let d = match dir {
                 SplitDir::Horizontal => "horizontal",
                 _ => "vertical",
@@ -43,6 +47,12 @@ fn layout_toml(l: &SessionLayout) -> Toml {
                 "children".into(),
                 Toml::Array(children.iter().map(layout_toml).collect()),
             );
+            if !sizes.is_empty() {
+                t.insert(
+                    "sizes".into(),
+                    Toml::Array(sizes.iter().map(|w| Toml::Integer(i64::from(*w))).collect()),
+                );
+            }
         }
     }
     Toml::Table(t)
@@ -67,7 +77,26 @@ fn layout_from(v: &Toml, depth: usize) -> Option<SessionLayout> {
         .iter()
         .map(|c| layout_from(c, depth + 1))
         .collect::<Option<Vec<_>>>()?;
-    Some(SessionLayout::Split { dir, children })
+    // 数が合わない、範囲の外の大きさは等分にする (04 §8.7)
+    let sizes = t
+        .get("sizes")
+        .and_then(Toml::as_array)
+        .and_then(|a| {
+            a.iter()
+                .map(|v| {
+                    v.as_integer()
+                        .and_then(|i| u32::try_from(i).ok())
+                        .filter(|i| (1..=1000).contains(i))
+                })
+                .collect::<Option<Vec<u32>>>()
+        })
+        .filter(|s| s.len() == children.len())
+        .unwrap_or_default();
+    Some(SessionLayout::Split {
+        dir,
+        children,
+        sizes,
+    })
 }
 
 /// 中身を作る。
@@ -270,6 +299,7 @@ mod tests {
             layout: Some(SessionLayout::Split {
                 dir: SplitDir::Horizontal,
                 children: vec![SessionLayout::Pane(0), SessionLayout::Pane(1)],
+                sizes: vec![300, 700],
             }),
             panes: vec![
                 SessionPane {

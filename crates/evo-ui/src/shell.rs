@@ -19,7 +19,7 @@ pub enum SplitDir {
     Vertical,
 }
 
-/// 分割の木。v0.2 は等分だけで、比率を持たない (05 §2.5.4)。
+/// 分割の木 (05 §2.5.4)。大きさの割合は v0.6.9 で足した (05 §2.13)。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SplitModel {
@@ -31,6 +31,9 @@ pub enum SplitModel {
         dir: SplitDir,
         /// 子 (左から、上から)
         children: Vec<SplitModel>,
+        /// 子の大きさの割合 (千分率。子と同じ順で同じ数、合計 1000。契約 0.8)
+        #[cfg_attr(feature = "serde", serde(default))]
+        weights: Vec<u32>,
     },
 }
 
@@ -85,6 +88,8 @@ pub struct PaletteModel {
     pub query: String,
     /// 入力欄のカーソル (バイト)
     pub cursor: usize,
+    /// 選んでいる範囲 (バイト。選んでいなければ `None`。0.8)
+    pub selection: Option<std::ops::Range<usize>>,
     /// 候補 (よい順)
     pub items: Vec<PaletteItem>,
     /// 選んでいる候補

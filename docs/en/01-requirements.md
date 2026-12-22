@@ -35,6 +35,8 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-108 | Go to a given line number, toggle comments, duplicate and move lines (v0.4.5. ADR-0062, 04 §2.1) | Free | Confirmed |
 | FR-109 | Session restore. Restores the tabs, splits and cursor positions from the last exit. Unsaved changes are not restored (v0.4.6. ADR-0063, 04 §8.7) | Free | Confirmed |
 | FR-110 | Keep the indentation on a new line, indentation that follows the file and `.editorconfig`, delete, join and sort lines, upper and lower case conversion, count characters (v0.6.8. ADR-0087, 04 §2.1.1) | Free | Confirmed |
+| FR-111 | Show and go to the matching bracket; clean up trailing whitespace and the final newline on save (off by default) (v0.6.9. ADR-0088, 04 §2.1.2) | Free | Confirmed |
+| FR-112 | Reopen a closed tab, recent files, save all, close other tabs, resize panes (v0.6.9. ADR-0088, 05 §2.13) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -166,7 +168,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 
 | ID | Requirement | Status |
 |---|---|---|
-| NFR-501 | Settings are TOML. They have a version number (`version`), and old settings are migrated automatically. Keys and default values are in 06 §6.4. The editor writes them only for the first template and for migration; in v0.1, changes take effect after a restart (ADR-0046) | Proposed |
+| NFR-501 | Settings are TOML. They have a version number (`version`), and old settings are migrated automatically. Keys and default values are in 06 §6.4. The editor writes them only for the first template and for migration (ADR-0046). When they are saved in evoeditor, they take effect at once (v0.6.9. ADR-0088, 06 §6.5) | Confirmed |
 | NFR-502 | Unknown keys produce a warning and are ignored, and never prevent startup (the paid version's `pro.*` keys produce no warning in the free version. ADR-0040) | Proposed |
 | NFR-503 | Settings location: `evoeditor-config\` next to the executable (portable version only for now. ADR-0041). Created at startup if missing. Swap files, save-in-progress markers, logs and caches are kept in the per-PC location (`%LOCALAPPDATA%\evoeditor\`) in either case, and do not travel. Settings files are written atomically. In places that cannot be created or written to, show a warning and run without saving settings (06 §6.1) | Confirmed (ADR-0038, ADR-0041) |
 | NFR-504 | Show the settings location in `--version` and the help | Confirmed (ADR-0041) |

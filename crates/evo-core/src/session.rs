@@ -45,6 +45,8 @@ pub enum SessionLayout {
         dir: SplitDir,
         /// 子
         children: Vec<SessionLayout>,
+        /// 子の大きさの割合 (千分率。空か数が合わなければ等分。v0.6.9)
+        sizes: Vec<u32>,
     },
 }
 
@@ -118,17 +120,23 @@ impl Core {
                 out.push(p);
                 Some(SessionLayout::Pane(out.len() - 1))
             }
-            Split::Node { dir, children } => {
-                let mut kids: Vec<SessionLayout> = children
+            Split::Node {
+                dir,
+                children,
+                weights,
+            } => {
+                let (mut kids, sizes): (Vec<SessionLayout>, Vec<u32>) = children
                     .iter()
-                    .filter_map(|c| self.snapshot_layout(c, out, focus))
-                    .collect();
+                    .zip(weights)
+                    .filter_map(|(c, w)| Some((self.snapshot_layout(c, out, focus)?, *w)))
+                    .unzip();
                 match kids.len() {
                     0 => None,
                     1 => kids.pop(),
                     _ => Some(SessionLayout::Split {
                         dir: *dir,
                         children: kids,
+                        sizes: crate::workspace::normalize(&sizes),
                     }),
                 }
             }
@@ -157,7 +165,7 @@ impl Core {
         })
     }
 
-    fn snapshot_tab(&self, vid: ViewId) -> Option<SessionTab> {
+    pub(crate) fn snapshot_tab(&self, vid: ViewId) -> Option<SessionTab> {
         let v = self.views.get(&vid)?;
         if v.source.is_some() {
             return None;
@@ -268,17 +276,30 @@ impl Core {
                 self.fill_pane(id, sp);
                 Some(Split::Leaf(id))
             }
-            SessionLayout::Split { dir, children } => {
-                let kids: Vec<Split> = children
+            SessionLayout::Split {
+                dir,
+                children,
+                sizes,
+            } => {
+                let sizes = if sizes.len() == children.len() {
+                    sizes.clone()
+                } else {
+                    crate::workspace::equal(children.len())
+                };
+                let (kids, weights): (Vec<Split>, Vec<u32>) = children
                     .iter()
-                    .filter_map(|c| self.build_layout(c, panes, ids, first, used_first))
-                    .collect();
+                    .zip(sizes)
+                    .filter_map(|(c, w)| {
+                        Some((self.build_layout(c, panes, ids, first, used_first)?, w))
+                    })
+                    .unzip();
                 match kids.len() {
                     0 => None,
                     1 => kids.into_iter().next(),
                     _ => Some(Split::Node {
                         dir: *dir,
                         children: kids,
+                        weights: crate::workspace::normalize(&weights),
                     }),
                 }
             }

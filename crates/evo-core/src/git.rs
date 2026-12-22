@@ -98,6 +98,10 @@ pub(crate) struct ChangesList {
 pub(crate) struct GitState {
     /// 開いたフォルダのリポジトリ
     pub repo: Option<GitRepo>,
+    /// フォルダを開いていないとき、リポジトリを探したフォルダ (v0.6.9。04 §10.1)
+    pub(crate) root: Option<PathBuf>,
+    /// リポジトリが見つかって状態を求めたら動かすコマンド (使った文書。v0.6.9)
+    pub(crate) waiting: Option<(String, DocId)>,
     /// 最後に求めた状態
     pub info: Option<GitInfo>,
     /// 状態を求めているジョブ
@@ -408,7 +412,7 @@ impl Core {
                 self.git_ran(id, *cmd, after, r, env);
             }
             (GitJob::Probe(dir), JobOutcome::GitProbe(found)) => {
-                if self.tree_root() != Some(dir.as_path()) {
+                if self.git_root() != Some(dir.as_path()) {
                     return;
                 }
                 if found {
@@ -420,12 +424,13 @@ impl Core {
                     for d in self.docs.values_mut() {
                         d.git = None;
                     }
+                    self.git_seek_failed();
                     self.redraw = true;
                 }
             }
             (GitJob::Discover(dir), JobOutcome::GitRepo(repo)) => {
                 // 探している間に別のフォルダを開いた
-                if self.tree_root() != Some(dir.as_path()) {
+                if self.git_root() != Some(dir.as_path()) {
                     return;
                 }
                 let repo = match repo {
@@ -438,7 +443,13 @@ impl Core {
                         None
                     }
                 };
+                if repo.is_none() {
+                    self.git_seek_failed();
+                }
                 if self.git.repo == repo {
+                    if self.git.waiting.is_some() {
+                        self.git_refresh_status();
+                    }
                     return;
                 }
                 self.git.repo = repo;
@@ -466,6 +477,10 @@ impl Core {
                 }
                 if std::mem::take(&mut self.git.status_again) {
                     self.git_refresh_status();
+                } else if let Some((cmd, doc)) = self.git.waiting.take()
+                    && self.main_id() == doc
+                {
+                    self.git_in_repo(&cmd, env);
                 }
             }
             (GitJob::Base(doc), JobOutcome::GitBase(r)) => {
@@ -737,6 +752,14 @@ pub(crate) fn kind_letter(k: GitChangeKind) -> char {
     }
 }
 
+/// git が使えないときの知らせ。
+fn missing_notice(m: &GitMissing) -> Notice {
+    Notice::warning(match m {
+        GitMissing::TooOld(v) => Message::new("notice-git-too-old").arg("version", sanitize(v)),
+        _ => Message::new("notice-git-missing"),
+    })
+}
+
 /// ツリーの行の Git の印を引く表 (05 §2.8)。
 pub(crate) struct TreeMarks {
     files: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
@@ -774,17 +797,69 @@ impl Core {
                 return;
             }
         }
+        if id != "git.cancel" && self.git_seek(id) {
+            return;
+        }
+        self.git_in_repo(id, env);
+    }
+
+    /// リポジトリを探すフォルダ: 開いたフォルダか、フォルダを開いていないときに探したフォルダ。
+    fn git_root(&self) -> Option<&Path> {
+        self.tree_root().or(self.git.root.as_deref())
+    }
+
+    /// フォルダを開いていないとき、今のファイルのために探し直すフォルダ (v0.6.9。04 §10.1)。
+    /// 今のリポジトリの中なら探さない。
+    pub(crate) fn git_seek_dir(&self) -> Option<PathBuf> {
+        if self.tree_root().is_some() || matches!(self.git.avail, GitAvail::Missing(_)) {
+            return None;
+        }
+        let d = self.main();
+        let dir = d.path.as_ref().filter(|_| d.is_normal())?.parent()?;
+        let known = self.git.repo.as_ref().is_some_and(|r| {
+            within(dir, &r.workdir) || self.git.root.as_deref().is_some_and(|x| same(x, dir))
+        });
+        (!known).then(|| dir.to_path_buf())
+    }
+
+    /// フォルダを開いていないとき、今のファイルのフォルダからリポジトリを探し始める。
+    /// 見つかったらコマンドを動かす。探さなくてよければ偽。
+    fn git_seek(&mut self, id: &str) -> bool {
+        let Some(dir) = self.git_seek_dir() else {
+            return false;
+        };
+        self.git.root = Some(dir.clone());
+        self.git.waiting = Some((id.to_owned(), self.main_id()));
+        // 断った後でも、コマンドを選んだら尋ね直す
+        self.trust_run_forget_decline(&dir);
+        self.git_discover(dir);
+        true
+    }
+
+    /// 探したがリポジトリがなかった。コマンドが待っていれば知らせる。
+    fn git_seek_failed(&mut self) {
+        if self.git.waiting.take().is_none() {
+            return;
+        }
+        if let GitAvail::Missing(m) = &self.git.avail {
+            let m = missing_notice(m);
+            self.notify(m);
+        } else {
+            self.info("notice-git-no-repo");
+        }
+    }
+
+    /// リポジトリの中で働くコマンド。
+    fn git_in_repo(&mut self, id: &str, env: &Env<'_>) {
         if self.git.repo.is_none() {
             match &self.git.avail {
-                GitAvail::Missing(GitMissing::TooOld(v)) => self.notify(Notice::warning(
-                    Message::new("notice-git-too-old").arg("version", sanitize(v)),
-                )),
-                GitAvail::Missing(_) => {
-                    self.notify(Notice::warning(Message::new("notice-git-missing")))
+                GitAvail::Missing(m) => {
+                    let m = missing_notice(m);
+                    self.notify(m);
                 }
                 GitAvail::Restricted => {
                     // もう一度尋ねる (断った後でも、コマンドを選んだら尋ね直す)
-                    if let Some(root) = self.tree_root().map(Path::to_path_buf) {
+                    if let Some(root) = self.git_root().map(Path::to_path_buf) {
                         self.trust_run_forget_decline(&root);
                         self.git_discover_trusted(root);
                     } else {

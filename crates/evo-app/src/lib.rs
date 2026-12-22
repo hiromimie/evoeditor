@@ -13,6 +13,7 @@ pub mod load;
 pub mod logger;
 pub mod lsp;
 pub mod project;
+pub mod recent;
 pub mod recovery;
 pub mod save;
 pub mod session;
@@ -85,6 +86,10 @@ impl WakerSlot {
     }
 }
 
+/// 読み直した設定を、フロントエンドの側 (テーマ、文字の幅、表示の言語) に当てる関数。
+/// 返すのは警告。
+pub type SettingsHook = Box<dyn FnMut(&mut Settings) -> Vec<Message> + Send>;
+
 /// `Host` の実装。
 pub struct App {
     core: Core,
@@ -122,6 +127,8 @@ pub struct App {
     lsp_resolve: lsp::Resolver,
     /// 試験でブラウザーで開こうとした URL
     opened_urls: Vec<String>,
+    /// 設定を読み直したときに呼ぶ (v0.6.9。06 §6.5)
+    on_settings: Option<SettingsHook>,
 }
 
 impl std::fmt::Debug for App {
@@ -166,9 +173,12 @@ impl App {
         core.set_trust_list(trust);
         warnings.extend(w);
         // よく使うフォルダと最近のフォルダ、OS のファイラーを出せるか (v0.6.5)
-        let (marks, recent, w) = config::read_bookmarks(opts.fs.as_ref(), &opts.dirs.config);
-        core.set_places(marks, recent);
+        let (marks, folders, w) = config::read_bookmarks(opts.fs.as_ref(), &opts.dirs.config);
+        core.set_places(marks, folders);
         core.set_desktop(evo_platform::filer::has_desktop());
+        if core.settings().session_recent_files > 0 {
+            core.set_recent_files(recent::read_recent(opts.fs.as_ref(), &opts.dirs.local));
+        }
         warnings.extend(w);
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = Arc::new(WakerSlot::default());
@@ -210,7 +220,54 @@ impl App {
             lsp_spawner: Arc::new(evo_platform::OsProcessSpawner::new()),
             lsp_resolve: lsp::path_resolver(),
             opened_urls: Vec::new(),
+            on_settings: None,
         }
+    }
+
+    /// 設定を読み直したときに呼ぶ関数を渡す (v0.6.9。06 §6.5)。
+    pub fn set_settings_hook(&mut self, hook: SettingsHook) {
+        self.on_settings = Some(hook);
+    }
+
+    /// 設定、キー割り当て、テーマを読み直して Core に渡す。
+    fn reload_settings(&mut self) {
+        let root = self.core.workspace_root().map(|r| {
+            let trusted = config::is_trusted(self.core.trust_list(), &r);
+            (r, trusted)
+        });
+        let r = config::reload(
+            self.fs.as_ref(),
+            &self.dirs.config,
+            root.as_ref().map(|(p, t)| (p.as_path(), *t)),
+        );
+        let (mut settings, binds, mut warnings) = match r {
+            Ok(x) => x,
+            Err(bad) => {
+                // 今の設定のまま動く
+                for m in bad {
+                    self.notify(Notice::error(m));
+                }
+                return;
+            }
+        };
+        if let Some(h) = self.on_settings.as_mut() {
+            warnings.extend(h(&mut settings));
+        }
+        let mut keymap = Keymap::defaults();
+        for w in keymap.apply_user(self.core.registry(), &binds) {
+            warnings.push(Message::new("config-bad-binding").arg("what", w));
+        }
+        self.layout = CellLayout(evo_text::layout::CellMeasure {
+            ambiguous_wide: settings.ambiguous_width == AmbiguousWidth::Wide,
+        });
+        let _ = self
+            .tx
+            .send(ServiceEvent::Settings(Box::new(evo_core::Reloaded {
+                settings,
+                keymap,
+                warnings,
+            })));
+        self.waker.wake();
     }
 
     /// ループを起こす手段を渡す。
@@ -256,6 +313,11 @@ impl App {
     /// 訳した名前を渡す (文言 ID、訳)。パレットの絞り込みに使う (05 §3.2.2)。
     pub fn set_labels(&mut self, labels: Vec<(String, String)>) {
         self.core.set_labels(labels);
+    }
+
+    /// 起動したときのカレントディレクトリを渡す (05 §2.7)。
+    pub fn set_working_dir(&mut self, dir: PathBuf) {
+        self.core.set_working_dir(dir);
     }
 
     /// 置き場所。
@@ -551,6 +613,19 @@ impl App {
                             )
                             .arg("reason", e.to_string()),
                     ));
+                }
+            }
+            ServiceEffect::ReloadConfig => self.reload_settings(),
+            ServiceEffect::SaveRecentFiles {
+                opened,
+                gone,
+                limit,
+            } => {
+                // 終了の直前なので、その場で書く (04 §8.8)。書けなくても終了は止めない
+                if let Err(e) =
+                    recent::update_recent(self.fs.as_ref(), &self.dirs.local, &opened, &gone, limit)
+                {
+                    log::warn!("最近のファイルを書けない: {e}");
                 }
             }
             ServiceEffect::SaveSession(s) => {

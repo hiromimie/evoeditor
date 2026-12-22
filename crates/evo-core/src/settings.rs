@@ -45,6 +45,16 @@ pub struct Settings {
     pub detect_indent: bool,
     /// `editor.editorconfig` (`.editorconfig` の字下げを読む。v0.6.8。06 §6.5)
     pub editorconfig: bool,
+    /// `editor.trim_trailing_whitespace` (保存で行末の空白を消す。v0.6.9、ADR-0088)
+    pub trim_trailing_whitespace: bool,
+    /// `editor.insert_final_newline` (保存で最後に改行を足す。v0.6.9)
+    pub insert_final_newline: bool,
+    /// `display.current_line` (カーソルのある行を示す。v0.6.9)
+    pub current_line: bool,
+    /// `display.match_brackets` (対応する括弧を示す。v0.6.9)
+    pub match_brackets: bool,
+    /// `session.recent_files` (残す最近のファイルの数。v0.6.9。04 §8.8)
+    pub session_recent_files: usize,
     /// `display.ambiguous_width`
     pub ambiguous_width: AmbiguousWidth,
     /// `display.show_bidi_controls`
@@ -145,6 +155,10 @@ pub struct LanguageSettings {
     pub auto_indent: Option<bool>,
     /// `editor.detect_indent` (v0.6.8)
     pub detect_indent: Option<bool>,
+    /// `editor.trim_trailing_whitespace` (v0.6.9)
+    pub trim_trailing_whitespace: Option<bool>,
+    /// `editor.insert_final_newline` (v0.6.9)
+    pub insert_final_newline: Option<bool>,
     /// `display.wrap`
     pub wrap: Option<bool>,
     /// `display.kinsoku`
@@ -168,6 +182,10 @@ pub struct DocSettings {
     pub auto_indent: bool,
     /// 文書の中身から字下げを決める
     pub detect_indent: bool,
+    /// 保存で行末の空白を消す
+    pub trim_trailing_whitespace: bool,
+    /// 保存で最後に改行を足す
+    pub insert_final_newline: bool,
     /// 新しいビューで折り返すか
     pub wrap: bool,
     /// 禁則
@@ -187,6 +205,11 @@ impl Default for Settings {
             auto_indent: true,
             detect_indent: true,
             editorconfig: true,
+            trim_trailing_whitespace: false,
+            insert_final_newline: false,
+            current_line: true,
+            match_brackets: true,
+            session_recent_files: 50,
             ambiguous_width: AmbiguousWidth::Narrow,
             show_bidi_controls: true,
             show_zero_width: true,
@@ -256,6 +279,8 @@ impl Settings {
             indent_width: self.tab_width,
             auto_indent: self.auto_indent,
             detect_indent: self.detect_indent,
+            trim_trailing_whitespace: self.trim_trailing_whitespace,
+            insert_final_newline: self.insert_final_newline,
             wrap: self.wrap,
             kinsoku: self.kinsoku,
             show_whitespace: self.show_whitespace,
@@ -270,6 +295,10 @@ impl Settings {
             indent_width: l.tab_width.unwrap_or(base.indent_width),
             auto_indent: l.auto_indent.unwrap_or(base.auto_indent),
             detect_indent: l.detect_indent.unwrap_or(base.detect_indent),
+            trim_trailing_whitespace: l
+                .trim_trailing_whitespace
+                .unwrap_or(base.trim_trailing_whitespace),
+            insert_final_newline: l.insert_final_newline.unwrap_or(base.insert_final_newline),
             wrap: l.wrap.unwrap_or(base.wrap),
             kinsoku: l.kinsoku.unwrap_or(base.kinsoku),
             show_whitespace: l.show_whitespace.unwrap_or(base.show_whitespace),

@@ -228,8 +228,25 @@ impl Results {
 
 impl Core {
     /// `search.in_project`。条件の入力欄を出す。
+    /// 全体検索と Git の根 (04 §7.2、§10.1)。開いたフォルダ、なければ今のファイルのフォルダ、
+    /// 検索の結果を見ているときはその検索の根。
+    pub(crate) fn work_root(&self) -> Option<PathBuf> {
+        if let Some(r) = self.tree_root() {
+            return Some(r.to_path_buf());
+        }
+        let d = self.main();
+        if let DocRole::Results(r) = &d.role {
+            return Some(r.root.clone()).filter(|p| !p.as_os_str().is_empty());
+        }
+        d.path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(PathBuf::from)
+            .or_else(|| self.git.root.clone())
+    }
+
     pub(crate) fn cmd_search_in_project(&mut self, args: &Value) {
-        if self.tree_root().is_none() {
+        if self.work_root().is_none() {
             self.info("notice-project-no-folder");
             return;
         }
@@ -243,15 +260,8 @@ impl Core {
             self.start_project_search();
             return;
         }
-        // 1行の中の選択があれば、それを検索の文字列にする
-        let sel = self.cur_view().selection.primary();
-        if !sel.is_empty() {
-            let text = &self.cur_doc().text;
-            if text.line_of(sel.start()) == text.line_of(sel.end())
-                && sel.end() - sel.start() < 1000
-            {
-                self.search.query.pattern = text.slice_to_string(sel.as_std());
-            }
+        if let Some(r) = self.search_seed() {
+            self.search.query.pattern = self.cur_doc().text.slice_to_string(r.as_std());
         }
         self.open_input(InputState::new(
             InputKind::ProjectFind,
@@ -271,6 +281,7 @@ impl Core {
         self.input = None;
         self.search.query.pattern = pattern;
         self.search.searcher = None;
+        self.remember_search();
         self.project.files = files;
         self.start_project_search();
     }
@@ -282,7 +293,7 @@ impl Core {
     }
 
     fn start_project_search(&mut self) {
-        let Some(root) = self.tree_root().map(PathBuf::from) else {
+        let Some(root) = self.work_root() else {
             return;
         };
         if let Some(j) = self.project.job.take() {
@@ -531,6 +542,7 @@ impl Core {
             return;
         };
         self.search.replacement = replacement.clone();
+        self.remember_replacement();
         let Some(d) = self.docs.get_mut(&doc).filter(|d| d.is_results()) else {
             return;
         };

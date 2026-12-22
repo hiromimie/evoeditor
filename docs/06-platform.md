@@ -130,7 +130,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 項目 | 場所 |
 |---|---|
 | 設定・キー割り当て・テーマ・ワークスペースの信頼の一覧 (設定の場所) | 実行ファイルの隣の `evoeditor-config\`。実行ファイルのパスは `GetModuleFileNameW` で求める |
-| スワップ・保存中の印・ログ・キャッシュ・セッション (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない)。セッションは `session.toml` (v0.4.6。04 §8.7)。ローカルの履歴は `history\` (v0.4.8。ADR-0065。フォルダは本人だけが読める) |
+| スワップ・保存中の印・ログ・キャッシュ・セッション (PC ごとの場所) | `%LOCALAPPDATA%\evoeditor\` (持ち運ばない)。セッションは `session.toml` (v0.4.6。04 §8.7)。最近のファイルは `recent-files.toml` (v0.6.9。04 §8.8)。ローカルの履歴は `history\` (v0.4.8。ADR-0065。フォルダは本人だけが読める) |
 | GitHub のトークン | OS の資格情報ストア |
 | 実行ファイルの置き場所 | zip を好きな場所に展開 |
 
@@ -185,6 +185,10 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.auto_indent` | true | 改行で字下げを引き継ぐ (v0.6.8。04 §2.1.1。ADR-0087。確定) |
 | `editor.detect_indent` | true | 文書の中身から、タブか空白かと段の幅を決める (v0.6.8。04 §2.1.1。確定) |
 | `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。確定) |
+| `editor.trim_trailing_whitespace` | false | 保存のときに行末の空白とタブを消す (v0.6.9。04 §2.1.2。ADR-0088。確定) |
+| `editor.insert_final_newline` | false | 保存のときに、最後が改行で終わっていなければ足す (v0.6.9。04 §2.1.2。確定) |
+| `display.current_line` | true | カーソルのある行を薄く示す (v0.6.9。05 §2.13。確定) |
+| `display.match_brackets` | true | カーソルの所の括弧と、対応する括弧を示す (v0.6.9。04 §2.1.2。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
 | `display.show_bidi_controls` | true | 双方向テキストの制御文字を `<U+202E>` の形で見せる (05 §4.4) |
 | `display.show_zero_width` | true | 単独のゼロ幅の文字を `<U+200B>` の形で見せる (05 §4.4) |
@@ -201,7 +205,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
 | `cache.regex_bytes` | `"8MB"` | 正規表現エンジンのキャッシュの上限 (ADR-0039) |
 | `ui.language` | `"auto"` | 表示言語 (`"auto"` は OS の言語、`"ja"`、`"en"`。ADR-0046) |
-| `display.theme` | `"default"` | テーマの名前 (v0.3。05 §5.3。ADR-0054 で確定)。組み込みは `default` (落ち着いた暗い配色) と `terminal` (端末の16色。ADR-0059) |
+| `display.theme` | `"default"` | テーマの名前 (v0.3。05 §5.3。ADR-0054 で確定)。組み込みは `default` (落ち着いた暗い配色)、`light` (明るい配色。v0.6.9)、`terminal` (端末の16色。ADR-0059) |
 | `syntax.enabled` | true | 構文の色付けをするか (v0.3。04 §9) |
 | `tree.width` | 30 | ファイルツリーの幅 (桁。v0.3。05 §2.7) |
 | `tree.exclude` | `[".git"]` | ファイルツリーに出さない名前 (v0.3。05 §2.7) |
@@ -209,6 +213,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `tree.show_hidden` | true | 隠しファイル (名前が `.` で始まるものと OS の隠し属性のもの) もツリーに出すか (v0.6.5。05 §2.7.1) |
 | `tree.sort` | "name" | ツリーの並べ方の既定。`name`、`kind` (拡張子)、`modified`、`size`。逆の順は `-desc` を付ける。キーで変えた並べ方はセッションに残す (v0.6.5。05 §2.7.1) |
 | `session.restore` | true | ファイルを渡さずに起動したとき、前回の終了のときのタブと分割を戻す。false なら保存も復元もしない (v0.4.6。04 §8.7。ADR-0063) |
+| `session.recent_files` | 50 | 次の起動まで覚えておく最近のファイルの数 (0〜500)。0 なら残さない (v0.6.9。04 §8.8。ADR-0088。確定) |
 | `display.show_unencodable` | true | 保存の文字コード (Shift_JIS など) で表せない文字に印を付ける。見えている行だけを調べる (v0.4.7。ADR-0064) |
 | `history.enabled` | true | 保存でファイルを置き換える前に、前のファイルを PC ごとの場所の `history\` に残す。10MB を超えるファイルと `swap.exclude` に当たるファイルは残さない (v0.4.8。ADR-0065) |
 | `history.max_versions` | 20 | 1ファイルに残す版の数 |
@@ -224,7 +229,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5。1日に1回まで。§6.9。ADR-0070) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
-- v0.1 は動作中に読み直さず、再起動で反映する。
+- 動作中の読み直しは §6.5 (v0.6.9 から。それより前は、再起動で反映する)。
 - 知らないキーは警告して無視する (NFR-502)。ただし `pro.*` は有償版のキーなので警告しない。
 - 値の形が不正なキーは警告を出して既定の値を使い、設定ファイルは書き換えない。
 - **確定** (v0.5.1、ADR-0072)。キーの読み方 (名前、型、値の範囲、ワークスペースの設定や言語ごとの表に書けるか、信頼が要るか、ユーザーの設定だけか) は、evo-app の1つの表にまとめる。読み込み、警告、ワークスペースでの扱いは、その表から決める。この表の中身は上の表と §6.5 のとおりで、変えない。
@@ -240,10 +245,13 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 3 | ワークスペース | 開いたフォルダ (05 §2.7) の `.evoeditor\config.toml` | v0.4 (信頼と一緒に) |
 | 4 | 言語ごと | ユーザーとワークスペースの設定の `[language.<名前>]` の表 | v0.3 |
 
-- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
+- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
 - 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
 - ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る (§6.6)。
-- 動作中の読み直しはしない。`settings.open` (05 §3.3) で `config.toml` をタブで開き、保存したら Notice で再起動を勧める。
+- **動作中の読み直し** (v0.6.9。**確定**、ADR-0088): 設定の場所の `config.toml`、`keymap.toml`、`themes\` の下のファイルと、開いているフォルダの `.evoeditor\config.toml` を evoeditor の中で保存したら、読み直して反映する。外で書き換えたときは `settings.reload` (パレットの「設定を読み直す」) で読み直す。ファイルの監視では読み直さない。
+  - 読めない (書き方の誤りの) ときは、知らせて今の設定のまま動く。値の一部だけが不正なときは、起動のときと同じく、警告してそのキーだけ既定を使う。
+  - 折り返しと空白の表示は、開いているビューのうち、前の設定の値のままのものだけを新しい値に変える。ビューで切り替えたものは変えない。ツリーの幅、隠しファイル、並べ方も、値が変わったキーだけを当てる。
+  - 次のキーは、再起動するまで変わらない: `ui.language`、`git.path`、`[lsp.<言語>]`、`syntax.enabled`。これらのキーを変えて保存したときは、再起動が要ると知らせる。`undo.*` の上限は、次に開く文書から効く。
 
 ```toml
 [editor]
