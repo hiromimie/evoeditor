@@ -324,7 +324,9 @@ fn partial_clone() {
     assert!(Git::is_partial(&sp.join(".git")));
     assert!(sp.join("root.txt").exists() && !sp.join("a").exists());
     r.g.sparse_set(&sp, &["a".into()]).unwrap();
-    assert_eq!(std::fs::read_to_string(sp.join("a/1.txt")).unwrap(), "1\n");
+    // 改行は PC の `core.autocrlf` で変わるので、中身だけを比べる
+    let text = std::fs::read_to_string(sp.join("a/1.txt")).unwrap();
+    assert_eq!(text.replace("\r\n", "\n"), "1\n");
 }
 
 #[test]
