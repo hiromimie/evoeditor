@@ -225,10 +225,13 @@ impl Core {
         if r.stopping && self.filer.ops.quit_after {
             return true; // 止まるのを待っている
         }
-        let left: usize = self.filer.ops.waiting.len();
+        let message = match self.filer.ops.waiting.len() {
+            0 => Message::new("confirm-tree-quit"),
+            left => Message::new("confirm-tree-quit-waiting").arg("waiting", left as u64),
+        };
         let choice = |c| ConfirmAction::Tree(Box::new(c));
         self.push_confirm(ConfirmState::new(
-            Message::new("confirm-tree-quit").arg("waiting", left as u64),
+            message,
             vec![
                 ("choice-tree-quit-wait", choice(TreeConfirm::QuitWait)),
                 ("choice-tree-quit-stop", choice(TreeConfirm::QuitStop)),

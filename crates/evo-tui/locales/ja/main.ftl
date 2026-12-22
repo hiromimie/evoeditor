@@ -338,10 +338,8 @@ confirm-tree-trash-many = { $count } 件をごみ箱へ送りますか: { $names
 confirm-tree-exists = 「{ $path }」はすでにあります (同じ名前が { $count } 件)。どうしますか。
 confirm-tree-remove = 「{ $path }」はごみ箱へ送れない場所にあります。完全に消しますか。元に戻せません。
 confirm-tree-remove-many = { $count } 件はごみ箱へ送れない場所にあります。完全に消しますか。元に戻せません: { $names }
-confirm-tree-quit = ファイルの操作の途中です{ $waiting ->
-    [0] { "" }
-   *[other] {" "}(後ろにあと { $waiting } 件)
-}。終了する前にどうしますか。
+confirm-tree-quit = ファイルの操作の途中です。終了する前にどうしますか。
+confirm-tree-quit-waiting = ファイルの操作の途中です (後ろにあと { $waiting } 件)。終了する前にどうしますか。
 
 ## 選択肢
 choice-save = 保存する

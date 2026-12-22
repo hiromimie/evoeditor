@@ -338,10 +338,8 @@ confirm-tree-trash-many = Move { $count } items to the trash? { $names }
 confirm-tree-exists = "{ $path }" already exists ({ $count } items with the same name). What should happen?
 confirm-tree-remove = "{ $path }" is in a place without a trash. Delete it permanently? This cannot be undone.
 confirm-tree-remove-many = { $count } items are in a place without a trash. Delete them permanently? This cannot be undone. { $names }
-confirm-tree-quit = A file operation is still running{ $waiting ->
-    [0] { "" }
-   *[other] {" "}({ $waiting } more waiting)
-}. What should happen before quitting?
+confirm-tree-quit = A file operation is still running. What should happen before quitting?
+confirm-tree-quit-waiting = A file operation is still running ({ $waiting } more waiting). What should happen before quitting?
 
 ## Choices
 choice-save = Save
