@@ -45,6 +45,7 @@
 - Git のほとんどの操作を画面の中で行えます: ブランチ、pull、マージ、競合を解く、stash (v0.6)、履歴、blame、版の比較、行単位のステージ (v0.6.1)、タグ、remote、clone、サブモジュール (v0.6.2)、rebase、cherry-pick、revert、reset (v0.6.3)、reflog、作業ツリー、bisect、パッチ、Git LFS (v0.6.7)。
 - ファイルツリーでの複数の選択、複製、元に戻す、並べ替え、ファイルの情報、OS のファイラーで開く、2つのファイルやフォルダの比較 (v0.6.5)。
 - 改行で字下げを引き継ぎ、Tab キーをファイルの中身と `.editorconfig` に合わせます。行の削除、結合、並べ替え、大文字と小文字、文字数、ダブルクリックとトリプルクリックでの選択、戻る・進むも使えます (v0.6.8)。
+- 閉じたタブの開き直し、最近のファイル、すべて保存、分割の大きさの変更、対応する括弧への移動、選んだ範囲の中だけの置換、パスの入力欄の Tab での補完を足しました。タブ、メニュー、スクロールバー、状態表示、分割の境目はマウスでも使えます (どれもキーだけでも操作できます)。明るい配色は `theme = "light"` で選べます。設定は保存するとすぐ反映します。保存のときに行末の空白を消す設定と、最後の改行を足す設定もあります (既定は切) (v0.6.9)。
 
 ## 動く環境
 
@@ -74,14 +75,14 @@ GitHub Releases から zip を落として、好きな場所に展開します�
 zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.8-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.9-x86_64-pc-windows-msvc.zip
 ```
 
 Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
 
 ```sh
-tar -xzf evoeditor-v0.6.8-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.8-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.9-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.9-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -111,7 +112,12 @@ sha256sum -c --ignore-missing SHA256SUMS
 | Ctrl+K ← / Ctrl+K → | 単語ごとに移る (Shift を足すと選ぶ) |
 | Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
 | Ctrl+K Tab / Ctrl+K Shift+Tab | 次のタブ / 前のタブ |
+| Ctrl+K Shift+T / Ctrl+K O | 閉じたタブを開き直す / ほかのタブを閉じる (v0.6.9) |
+| Ctrl+K R / Ctrl+K A | 最近のファイル / すべて保存 (v0.6.9) |
+| Ctrl+K ] | 対応する括弧へ (v0.6.9) |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
+| Ctrl+K . / Ctrl+K , | 区画を広く / 狭く (v0.6.9) |
+| Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | 区画を高く / 低く / 等分に (v0.6.9) |
 | Ctrl+K Z | 折り返しの切り替え |
 | F1 | コマンドパレット |
 | F10 / Ctrl+K M | メニュー。続けて F、E、S、V、G、T、H で見出しへ移ります |

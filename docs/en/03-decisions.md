@@ -99,6 +99,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0085](#adr-0085-show-detailed-version-information-in-the-help-menu-v066) | Show detailed version information in the Help menu (v0.6.6) | Confirmed | 2026-12-22 |
 | [ADR-0086](#adr-0086-add-the-remaining-git-features-v067) | Add the remaining Git features (reflog, worktree, bisect, patches, partial clone, sparse checkout, Git LFS) (v0.6.7) | Confirmed | 2026-12-22 |
 | [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
+| [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed (details proposed) | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -793,6 +794,7 @@ On 2026-12-18, after publishing v0.2.1, the scope of the three items that ADR-00
 - **Decision (version)**: Released as v0.4.3, a patch (decided by the user on 2026-12-19; addendum to ADR-0047).
 - **Impact**: Boundary types (`CONTRACT_VERSION`), settings and keys do not change. The text width becomes one column narrower, so wrap positions shift by one column.
 - **Reason**: You can see at a glance which part of the document you are viewing. The needed information is already in the boundary, and only the TUI drawing needs to be added.
+- **Addendum** (v0.6.9, ADR-0088): Clicking and dragging the bar were added. A scroll to an absolute line was added to the boundary.
 - Options not chosen: Also add clicking and dragging the bar now (in wrapped documents, the current "move by a number of lines" event cannot move to the right position, so an event would need to be added to the boundary). Hide it when the document fits on the screen (the text width would change and wrapping would move).
 
 ## ADR-0061 Open by file name (v0.4.4)
@@ -1173,6 +1175,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
   - The new command `help.keys` shows the keys in effect (defaults plus `keymap.toml`) in a new tab, in a form that can be pasted into `keymap.toml` as is. `evoeditor --keys` prints the same from a terminal.
   - The new command `settings.open_keymap` opens `keymap.toml` in a tab ("File" menu). On the first start, a template with only explanations is written (no bindings; until bindings are written, the defaults apply).
   - Saving does not apply the file while running; it applies on restart (as before).
+    - Addendum (v0.6.9, ADR-0088): This was changed so that saving rereads the file at once.
 - **Decision (Mac)**: Keys are built so that they also arrive in Mac terminals (Cmd is not used, because the terminal app takes it). No setting that sends Option as Alt is needed (every Alt key is an alias). When to start distributing a Mac build stays OQ-07.
 - **Reason**: One rule (Ctrl+letter, F keys, keys after Ctrl+K) gives the same steps on every OS and terminal. The current keys stay as aliases, so current habits keep working. With few free Ctrl+letter keys, a prefix key lets operations grow without changing how they are remembered.
 - Rejected options: Different default keys per OS (the steps would differ). Building around Alt+letter (does not arrive on a Mac or with Chrome). Esc as the prefix (Esc is used to cancel, and some terminals make it hard to tell from Alt). Removing the current keys (current habits would change). Using Cmd (taken by the terminal app).
@@ -1326,6 +1329,23 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (startup arguments)**: `file:line` and `file:line:column` are accepted. If a file with exactly that name exists, it is treated as a name.
 - **Boundary**: Three things are added to the boundary types (evo-ui): the selection of an input field (`InputField::selection`), the text about hidden notices (`ShellModel::notice_more`), and the number of rows the pointer is above or below the pane (`PointerEvent::overflow`). The contract version is 0.7. Code that builds these types has to write the added fields.
 - Rejected options: The remaining items of `.editorconfig` (for the reason above). Going one level deeper when a line ends with `{` or `:` (it needs rules for each language; to be considered in a later version). Showing several notices on several rows (the editing area would get smaller). Keeping input fields with a cursor at the end of the text as before (this was the source of the defect where typing after the existing line number or search text gave a different value).
+
+## ADR-0088 The remaining small improvements to editing and the screen (v0.6.9)
+
+**Confirmed** (the scope and the version. On 2026-12-22 the user decided to put everything among the candidates collected for ADR-0087, except the ones that are not urgent, into v0.6.9). The details below are **proposed**. Details are in 04 §2.1.2, §7, §7.2, §8.8, §10.1, 05 §2.13, §3.3, §4.7, §5.4, and 06 §6.4, §6.5.
+
+- **Reason**: ADR-0087 fixed defects and the basics of editing. What remained was operating the screen (mouse, splits, colors) and reducing the steps needed in search and input fields.
+- **Decision (scope, editing)**: Home and End in wrapped lines, editing in the middle of the palette and input fields, matching brackets, and trailing whitespace and the final newline on save.
+- **Decision (scope, moving and searching)**: Completion in path fields, searching for the word at the cursor and for earlier terms, replacing only inside the selected range, and project-wide search and Git without an open folder.
+- **Decision (scope, tabs and the screen)**: Reopen a closed tab, recent files, save all, close other tabs, pane sizes, mouse operation of tabs, the scrollbar, menus and the status bar, the line with the cursor, a light color scheme, and applying settings at once. All go into the free edition.
+- **Decision (mouse and keys)**: Every mouse operation that is added is another way into an operation that can be done with keys alone. No mouse-only features are made.
+- **Decision (keys)**: Only keys after Ctrl+K are added (ADR-0078, ADR-0080). No Alt or Ctrl+Shift+letter is added.
+- **Decision (settings that change the contents on save)**: `editor.trim_trailing_whitespace` and `editor.insert_final_newline` are both off by default. The rule of keeping the original bytes (NFR-104) is relaxed only when the user turns them on. The cleanup is an edit that one undo reverts. The items of the same names in `.editorconfig` are not read, as in ADR-0087, so that just opening a folder does not change what is saved.
+- **Decision (recent files)**: Only the names are kept, in the per-PC location. The contents are not kept. With `session.recent_files = 0`, nothing is kept.
+- **Decision (without an open folder)**: Project-wide search and Git use the folder of the current file as the root. Git is looked for only when the user uses a Git operation. Just opening a file does not ask about trust either.
+- **Decision (applying settings)**: When settings, key bindings, or themes are saved in evoeditor, they are reread and applied. When they are changed outside, `settings.reload` rereads them. They are not reread on their own. A restart is needed for `ui.language`, `git.path`, `[lsp.*]`, and `syntax.enabled`.
+- **Boundary**: Size ratios in the split tree (`SplitModel::Node::weights`), scrolling to an absolute line (`ScrollAmount::ToLine`), and the selection of the palette input (`PaletteModel::selection`) are added. The contract version is 0.8. No decoration kind is added; the names of `Named` (`bracket.match`, `current_line`, `search.scope`) express them.
+- Rejected options: Turning on the cleanup of trailing whitespace by default (it goes against NFR-104). Cleaning up on save according to `.editorconfig` (for the reason above). Reordering tabs and the tree by dragging (there is no matching key after Ctrl+K yet). Watching the settings files and rereading them automatically (behavior would change with half-written settings). Telling strings and comments apart when matching brackets (it needs a syntax tree, so it would behave differently in documents without highlighting and in large documents).
 
 ## Open questions
 

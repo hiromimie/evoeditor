@@ -26,6 +26,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.6 | Version information in the Help menu (ADR-0085) | 05 §2.11 | Confirmed |
 | v0.6.7 | The remaining Git features (ADR-0086) | §6.10.2 | Confirmed |
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
+| v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed (details proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -339,6 +340,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: fixing defects in input fields, notices, and lists, and indentation, line operations, mouse selection, back and forward, giving a line at startup, counting characters, and choosing the language (FR-110).
 
 **Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. Every operation is reachable from the menu and the palette, and no default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check that typing right after an input field opens replaces its text, double click and scrolling past the edge, and starting with `evoeditor file:line`.
+
+### 6.10.4 Contents of v0.6.9 (the rest of the editing and screen improvements)
+
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-22. ADR-0088). The details are **proposed** and are written in 04 §2.1.2, §7, §8.8, 05 §2.13, and 06 §6.5.
+
+- Contents: Home and End in wrapped lines, editing in input fields and the palette, matching brackets, cleanup on save, completing paths, carrying over and recalling search terms, replacing inside a range, project-wide search and Git without a folder, closed tabs and recent files, save all, pane sizes, the mouse on tabs, the scrollbar, menus and the status bar, the line with the cursor, the light color scheme, and applying settings (FR-111, FR-112).
+
+**Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. Everything added for the mouse can also be done with keys alone. No default key uses Alt or Ctrl+Shift+letter. The settings that change the contents on save change nothing by default. On real hardware (Windows), check the mouse operations, the `light` color scheme, and applying settings.
 
 ### 6.11 Assignment after v0.6
 

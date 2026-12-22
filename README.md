@@ -45,6 +45,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Most Git operations can be done inside the editor: branches, pull, merge, resolving conflicts, stash (v0.6), history, blame, comparing revisions, staging by line (v0.6.1), tags, remotes, clone, submodules (v0.6.2), rebase, cherry-pick, revert, reset (v0.6.3), reflog, worktrees, bisect, patches, and Git LFS (v0.6.7).
 - In the file tree: selecting several items, duplicating, undo, sorting, file information, opening in the OS file manager, and comparing two files or folders (v0.6.5).
 - A new line keeps the indentation, and the Tab key follows the contents of the file and `.editorconfig`. You can also delete, join, and sort lines, change upper and lower case, count characters, select with double and triple clicks, and go back and forward (v0.6.8).
+- You can reopen closed tabs, open recent files, save all files, resize panes, go to the matching bracket, replace only inside the selection, and complete paths with Tab in path fields. Tabs, menus, the scrollbar, the status bar, and the borders between panes also work with the mouse (everything can also be done with the keyboard alone). Choose the light colors with `theme = "light"`. Settings take effect as soon as you save them. There are also settings to remove trailing spaces and to add a final newline when saving (both off by default) (v0.6.9).
 
 ## Requirements
 
@@ -74,14 +75,14 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 You can check the SHA-256 of the zip against `SHA256SUMS` in the same release.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.8-x86_64-pc-windows-msvc.zip
+Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.9-x86_64-pc-windows-msvc.zip
 ```
 
 On Linux, extract the tar.gz and put the executable in a directory on your PATH, such as `~/.local/bin`.
 
 ```sh
-tar -xzf evoeditor-v0.6.8-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.8-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
+tar -xzf evoeditor-v0.6.9-x86_64-unknown-linux-musl.tar.gz
+cp evoeditor-v0.6.9-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -111,7 +112,12 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K ← / Ctrl+K → | Move by word (add Shift to select) |
 | Ctrl+N / Ctrl+W | New tab / Close tab |
 | Ctrl+K Tab / Ctrl+K Shift+Tab | Next tab / Previous tab |
+| Ctrl+K Shift+T / Ctrl+K O | Reopen the closed tab / Close other tabs (v0.6.9) |
+| Ctrl+K R / Ctrl+K A | Recent files / Save all (v0.6.9) |
+| Ctrl+K ] | Go to the matching bracket (v0.6.9) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
+| Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
+| Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |
 | Ctrl+K Z | Toggle soft wrap |
 | F1 | Command palette |
 | F10 / Ctrl+K M | Menu. Then F, E, S, V, G, T or H jumps to a heading |
