@@ -3224,7 +3224,8 @@ fn wheel_scrolls_help_and_palette() {
         row: 5,
         cols: 0,
     };
-    h.command("help.keys", evo_app::ui::Value::Null);
+    h.command("help.show", evo_app::ui::Value::Null);
+    assert!(h.app.core().shell().help.is_some());
     let first = h.all();
     h.send(vec![wheel(true)]);
     let second = h.all();
@@ -3241,6 +3242,7 @@ fn wheel_scrolls_help_and_palette() {
     h.send(vec![wheel(false)]);
     assert_ne!(h.all(), last);
     h.key(Key::Esc, KeyMods::default());
+    assert!(h.app.core().shell().help.is_none());
     // パレット: 候補の選択を送る
     h.key(Key::F(1), KeyMods::default());
     let sel = |h: &Harness| h.app.core().shell().palette.unwrap().selected;
