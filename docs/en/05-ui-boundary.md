@@ -209,7 +209,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 - Tree rows are passed not as a view model but as elements of the shell model (§7.1). Only the visible rows are passed, and the frontend sends how many rows can be shown with `TreeResize` (§3.1). The control character rules of §4.4 also apply to row names.
 - The key context of the tree is `tree` (§3.5). Ctrl, Alt and function key combinations without a binding in `tree` are resolved with the `editor` bindings (so Ctrl+S, F6, Ctrl+Q and the like work from the tree too). Typing, pasting and IME do nothing in the tree.
 - Details decided in implementation (v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
-  - Ctrl+B: if the tree is not shown, show it and move focus to it; if shown without focus, move focus to it; if it has focus, hide it. If no folder has been opened yet, ask in an input field as `file.open_folder` does.
+  - Ctrl+B: if the tree is not shown, show it and move focus to it; if shown without focus, move focus to it; if it has focus, hide it. If no folder has been opened yet, open the current directory at the time evoeditor was started as the root, without asking (v0.6.9. ADR-0088). Other folders are opened with `file.open_folder`. Only when the current directory is not known, ask in an input field as `file.open_folder` does.
   - When a file is opened with Enter in the tree, focus moves to the editing pane. It also moves when the editing pane is clicked with the mouse. Mouse operations in the tree are not included in v0.3.
   - Esc is `tree.leave` (return from the tree to the editing pane). Movement is `tree.up`, `tree.down`, `tree.page_up`, `tree.page_down`, `tree.home`, `tree.end`.
   - Watching happens only while the tree is shown.

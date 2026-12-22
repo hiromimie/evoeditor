@@ -315,6 +315,11 @@ impl App {
         self.core.set_labels(labels);
     }
 
+    /// 起動したときのカレントディレクトリを渡す (05 §2.7)。
+    pub fn set_working_dir(&mut self, dir: PathBuf) {
+        self.core.set_working_dir(dir);
+    }
+
     /// 置き場所。
     pub fn dirs(&self) -> &Dirs {
         &self.dirs

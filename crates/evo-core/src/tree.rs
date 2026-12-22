@@ -707,10 +707,11 @@ impl Core {
     pub(crate) fn tree_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         if id == "tree.toggle" {
             match self.tree.as_mut() {
-                None => {
-                    // 根がなければ、前のタブのファイルのフォルダを尋ねる
-                    self.cmd_open_folder(&Value::Null);
-                }
+                // 根がなければ、カレントディレクトリを開く。分からなければ尋ねる
+                None => match self.working_dir.clone() {
+                    Some(d) => self.open_folder(d),
+                    None => self.cmd_open_folder(&Value::Null),
+                },
                 Some(t) if t.shown && t.focused => {
                     t.shown = false;
                     t.focused = false;

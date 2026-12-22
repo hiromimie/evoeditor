@@ -242,6 +242,8 @@ pub struct Core {
     pub(crate) clipboard_diff: bool,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
     pub(crate) config_dir: Option<PathBuf>,
+    /// 起動したときのカレントディレクトリ (`tree.toggle`、05 §2.7)。
+    pub(crate) working_dir: Option<PathBuf>,
     /// フロントエンドが訳したコマンドと分類の名前 (文言 ID から)
     pub(crate) labels: std::collections::HashMap<String, String>,
     pub(crate) notice: Option<Notice>,
@@ -322,6 +324,7 @@ impl Core {
             save_all: None,
             clipboard_diff: false,
             config_dir: None,
+            working_dir: None,
             labels: Default::default(),
             notice: None,
             notices: VecDeque::new(),
@@ -447,6 +450,12 @@ impl Core {
     /// 設定の場所を知らせる (`settings.open` で使う。06 §6.5)。
     pub fn set_config_dir(&mut self, dir: PathBuf) {
         self.config_dir = Some(dir);
+    }
+
+    /// 起動したときのカレントディレクトリを知らせる (フォルダを開いていないときの
+    /// `tree.toggle` で使う。05 §2.7)。
+    pub fn set_working_dir(&mut self, dir: PathBuf) {
+        self.working_dir = Some(dir);
     }
 
     /// 未保存の文書があるか (コンソールを閉じるときなど)。

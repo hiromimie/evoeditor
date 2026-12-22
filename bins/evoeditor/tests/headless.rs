@@ -3979,3 +3979,30 @@ fn git_without_a_folder_uses_the_files_repository() {
     assert!(h.notice(&path), "{}", h.all());
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn ctrl_b_opens_the_current_directory_without_asking() {
+    let mut h = Harness::new(Lang::Ja, 80, 12);
+    h.fs.put(wp("C:\\work\\proj\\inside.txt"), b"x\n");
+    h.fs.put(wp("C:\\else\\a.txt"), b"a\n");
+    h.command("file.open", arg("path", wp("C:\\else\\a.txt").as_str()));
+    h.pump();
+    // カレントディレクトリが分からないときは、尋ねる
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    assert!(h.all().contains("パス"), "{}", h.all());
+    h.key(Key::Esc, NO);
+    // 分かれば、尋ねずに開いてフォーカスを移す
+    h.app.set_working_dir(wp("C:\\work\\proj").into());
+    h.key(Key::Char('b'), KeyMods::CTRL);
+    h.pump();
+    let all = h.all();
+    assert!(all.contains("inside.txt"), "{all}");
+    assert!(!all.contains("パス"), "{all}");
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert!(h.title().contains("inside.txt"), "{}", h.title());
+    // もう一度で隠す
+    h.command("tree.toggle", evo_app::ui::Value::Null);
+    h.command("tree.toggle", evo_app::ui::Value::Null);
+    assert!(!h.all().contains("Ctrl+K . メニュー"), "{}", h.all());
+}

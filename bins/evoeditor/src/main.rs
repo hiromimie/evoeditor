@@ -432,6 +432,10 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         })
         .collect();
     app.set_labels(labels);
+    // フォルダを開いていないときに Ctrl+B で開くフォルダ (05 §2.7)
+    if let Ok(d) = std::env::current_dir() {
+        app.set_working_dir(d);
+    }
 
     // 2. panic のフックと、コンソールを閉じる処理 (渡し済みのスワップを書き終えるのを待つ)
     let swap = app.swap_handle();

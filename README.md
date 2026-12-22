@@ -121,7 +121,7 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K Z | Toggle soft wrap |
 | F1 | Command palette |
 | F10 / Ctrl+K M | Menu. Then F, E, S, V, G, T or H jumps to a heading |
-| Ctrl+B / Ctrl+K T | Show and focus the file tree (open a folder with "Open folder" in the "File" menu, or pass a folder as a startup argument) |
+| Ctrl+B / Ctrl+K T | Show and focus the file tree (if no folder is open, the current directory at startup is opened; open another folder with "Open folder" in the "File" menu, or pass it as a startup argument) |
 | (in the tree) Backspace, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
 | Ctrl+K G | Git change list |
 | F7 / Shift+F7 | Next hunk / Previous hunk in the diff view |
