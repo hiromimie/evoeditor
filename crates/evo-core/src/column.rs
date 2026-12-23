@@ -251,13 +251,11 @@ impl Core {
         };
         let sel = self.cur_view().selection.clone();
         let p = sel.primary();
-        let same: Vec<&str> = pasted.split(self.main().eol.as_str()).collect();
-        // 終わりの空の行は、クリップボードを通ると消えることがある
-        let filled = clip.rows.len() - clip.rows.iter().rev().take_while(|r| r.is_empty()).count();
+        // 終わりの空白と空の行は、端末が貼り付けるときに削ることがある (Windows Terminal の既定)
+        let copied = clip.rows.join(self.main().eol.as_str());
         if sel.ranges().len() != 1
             || self.cur_doc().text.line_of(p.start()) != self.cur_doc().text.line_of(p.end())
-            || !(filled..=clip.rows.len()).contains(&same.len())
-            || same.iter().zip(&clip.rows).any(|(a, b)| a != b)
+            || pasted.trim_end() != copied.trim_end()
         {
             return false;
         }

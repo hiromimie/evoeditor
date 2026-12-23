@@ -199,6 +199,31 @@ fn column_cut_and_crlf() {
     assert_eq!(h.text(), "いxあ\r\nきyか\r\n");
 }
 
+/// 端末を通る貼り付けは、改行が CR になり、終わりの空白が削られる (Windows Terminal の既定)。
+#[test]
+fn column_paste_through_the_terminal() {
+    let src = "りんご  120円  青森\r\nみかん   80円  愛媛\r\nぶどう  450円  山梨\r\n\r\nかご|\r\n";
+    let mut h = open("a.md", &src.replace('|', ""));
+    h.select(&[(0, 0)]);
+    h.cmd("selection.toggle_column");
+    press(&mut h, &[Down, Down, Right, Right, Right, Right, Right]);
+    let clip = copied(&h.cmd("edit.copy")).expect("コピー");
+    assert_eq!(clip, "りんご  \r\nみかん  \r\nぶどう  ");
+    press(&mut h, &[Esc]);
+    let at = src.find('|').unwrap();
+    h.select(&[(at, at)]);
+    h.ui(Event::Paste {
+        text: "りんご  \rみかん  \rぶどう".into(),
+        source: PasteSource::Bracketed,
+    });
+    assert!(
+        h.text()
+            .ends_with("かごりんご  \r\n    みかん  \r\n    ぶどう  "),
+        "{}",
+        h.text()
+    );
+}
+
 fn pointer(h: &mut H, kind: PointerKind, pos: usize, col: u32, overflow: i32) -> Vec<CoreEffect> {
     let view = h.core.active_view();
     h.ui(Event::Pointer(PointerEvent {

@@ -102,6 +102,8 @@ A small gap remains between the check and the replacement. Changes another proce
 
 If a paste arrives as key input one character at a time, a 1 MB paste becomes about a million operations, and undo is split finely too. Receiving it as one `Paste` through bracketed paste is the assumption (ADR-0034).
 
+Even when the contents of a paste arrive as they are, the line endings alone can arrive as win32-input-mode key sequences for Enter (press and release) (found on a real machine in v0.6.14). Between the start and end marks of a paste, key sequences are turned into the character of the press, and releases are discarded.
+
 ### 4.4 Output
 
 | Item | Policy |
