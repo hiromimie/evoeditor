@@ -357,6 +357,38 @@ fn queries_are_answered_in_byte_positions() {
     r.h.send(LspRequest::Cancel(9));
 }
 
+/// 言語サーバーがあるかは、起動せずに調べる (06 §6.6)。
+#[test]
+fn finding_a_server_does_not_start_it() {
+    for found in [true, false] {
+        let r = rig(FakeLanguageServer::standard(|_| Some(Vec::new())), found);
+        for (doc, language, command) in [
+            (1, "powershell", None),
+            (2, "php", None),
+            (3, "powershell", Some("pwsh-ls".to_string())),
+        ] {
+            r.h.send(LspRequest::Find {
+                doc: DocId(doc),
+                language,
+                command,
+            });
+        }
+        r.h.send(LspRequest::Status);
+        let mut got = Vec::new();
+        loop {
+            match next(&r.rx, |_| true) {
+                LspEvent::Found(d) => got.push(d.0),
+                LspEvent::Status(list) => {
+                    assert!(list.is_empty(), "起動した");
+                    break;
+                }
+                e => panic!("{e:?}"),
+            }
+        }
+        assert_eq!(got, if found { vec![2, 3] } else { vec![] });
+    }
+}
+
 /// 候補が多すぎるときは、打った文字に合うものを残す。言語サーバーがやめた答えは `Dropped` にする
 /// (ADR-0093)。
 #[test]

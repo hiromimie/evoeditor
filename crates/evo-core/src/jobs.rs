@@ -112,6 +112,16 @@ pub enum ServiceEffect {
 pub enum LspRequest {
     /// 文書を渡す (言語サーバーがなければ起こす)
     Open(Box<LspOpen>),
+    /// 使える言語サーバーが PC にあるかを調べる (起動はしない)。あれば `LspEvent::Found` で返す。
+    /// 信頼していないフォルダの文書で、信頼するかを尋ねる前に使う
+    Find {
+        /// 文書
+        doc: DocId,
+        /// 言語の ID
+        language: &'static str,
+        /// 設定で決めた実行ファイル (なければ組み込みの表)
+        command: Option<String>,
+    },
     /// 本文が変わった (`changes` は前に渡した版からの変更)
     Change {
         /// 文書
@@ -356,6 +366,8 @@ pub enum LspEvent {
     },
     /// `LspRequest::Status` の答え
     Status(Vec<LspServerInfo>),
+    /// 使える言語サーバーが PC にある (`LspRequest::Find` の答え)
+    Found(DocId),
     /// この文書の言語の言語サーバーがない (組み込みの表にも設定にもない)。渡すのをやめる
     Detached(DocId),
     /// 問い合わせの答え

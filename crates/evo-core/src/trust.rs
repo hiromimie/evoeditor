@@ -106,6 +106,11 @@ impl Core {
         is_trusted(&self.trust, dir) || is_trusted(&self.trust_run.once, dir)
     }
 
+    /// `dir` を信頼するかを、まだ尋ねていない (尋ねている途中でも、断られた後でもない)。
+    pub(crate) fn trust_can_ask(&self, dir: &Path) -> bool {
+        self.trust_run.asking.is_none() && !is_trusted(&self.trust_run.declined, dir)
+    }
+
     /// 信頼が要る操作の前に呼ぶ (06 §6.6。子プロセスを起こす前の確認はここに1か所)。
     /// 信頼していれば真。していなければ、まだ尋ねていないときだけ確認画面を出し、
     /// 信頼したら `wait` を行う。

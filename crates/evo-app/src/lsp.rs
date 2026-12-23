@@ -234,6 +234,21 @@ impl Manager {
     fn request(&mut self, r: LspRequest) {
         match r {
             LspRequest::Open(o) => self.open(*o),
+            LspRequest::Find {
+                doc,
+                language,
+                command,
+            } => {
+                let found = match command {
+                    Some(c) => (self.resolve)(&c).is_some(),
+                    None => servers::builtin(language)
+                        .iter()
+                        .any(|c| (self.resolve)(&c.program).is_some()),
+                };
+                if found {
+                    self.emit(LspEvent::Found(doc));
+                }
+            }
             LspRequest::Change {
                 doc,
                 version,

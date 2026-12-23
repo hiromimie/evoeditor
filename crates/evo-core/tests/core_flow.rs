@@ -2780,6 +2780,65 @@ fn rename_reviews_then_applies_to_open_and_closed_files() {
     assert_eq!(n.id, "notice-lsp-renamed");
 }
 
+/// 信頼していないフォルダで、言語サーバーのある文書を開いたら、信頼するかを1回だけ尋ねる
+/// (06 §6.6)。言語サーバーが PC になければ尋ねない。
+#[test]
+fn opening_a_document_with_a_server_asks_for_trust() {
+    use evo_core::jobs::{LspEvent, LspRequest};
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let a = open(&mut h, &wpath("w/a.php"), false);
+    let out = h.done(&a, loaded("<?php\n"));
+    let reqs = lsp_reqs(&out);
+    let [
+        LspRequest::Find {
+            doc,
+            language: "php",
+            command: None,
+        },
+    ] = &reqs[..]
+    else {
+        panic!("{reqs:?}")
+    };
+    let doc = *doc;
+    assert_eq!(h.confirm_message(), None, "あると分かるまで尋ねない");
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Found(doc))));
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-trust"));
+    // 尋ねている間は、重ねて調べない
+    let b = open(&mut h, &wpath("w/b.php"), false);
+    let out = h.done(&b, loaded("<?php\n"));
+    assert!(lsp_reqs(&out).is_empty());
+    // 信頼したら、開いている文書をすべて渡す
+    let out = h.choose(0);
+    let opened = lsp_reqs(&out)
+        .iter()
+        .filter(|r| matches!(r, LspRequest::Open(_)))
+        .count();
+    assert_eq!(opened, 2);
+
+    // 「信頼しない」を選んだら、その起動の間は尋ねない
+    let mut h = H::new();
+    h.cmd_args(
+        "file.open_folder",
+        Value::object([("path", Value::from(&*wpath("w")))]),
+    );
+    let a = open(&mut h, &wpath("w/a.php"), false);
+    let out = h.done(&a, loaded("<?php\n"));
+    let Some(LspRequest::Find { doc, .. }) = lsp_reqs(&out).first().cloned() else {
+        panic!("調べる")
+    };
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Found(doc))));
+    let out = h.choose(3);
+    assert!(lsp_reqs(&out).is_empty());
+    let b = open(&mut h, &wpath("w/b.php"), false);
+    let out = h.done(&b, loaded("<?php\n"));
+    assert!(lsp_reqs(&out).is_empty());
+    assert_eq!(h.confirm_message(), None);
+}
+
 #[test]
 fn language_server_commands_say_why_not_attached() {
     use evo_core::jobs::{LspEvent, LspRequest};
