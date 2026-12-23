@@ -269,6 +269,18 @@ fn update_cli(lang: Lang, dirs: Option<&Dirs>) -> ExitCode {
     for line in found.notes.lines().take(10) {
         println!("  {}", evo_app::sanitize(line.trim_end()));
     }
+    // deb か rpm で入れたときは、入れ直し方を示すだけにする (ADR-0091)
+    if let Some(command) = &found.package_command {
+        println!(
+            "{}",
+            tr.tr(&Message::new("confirm-update-package")
+                .arg("current", format!("v{}", env!("CARGO_PKG_VERSION")))
+                .arg("version", tag))
+        );
+        println!("  {command}");
+        println!("{}", evo_app::sanitize(&found.page));
+        return ExitCode::SUCCESS;
+    }
     print!(
         "{} [y/N] ",
         tr.tr(&Message::new("confirm-update")

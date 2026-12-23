@@ -47,6 +47,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  # deb と rpm を作り、各ディストリビューションのコンテナに入れて確かめる (06 §9.4、ADR-0091)
+  package-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
+      - run: cargo build --release -p evoeditor --locked --target x86_64-unknown-linux-musl
+      - run: |
+          ver=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "evoeditor") | .version')
+          .github/package/build.sh target/x86_64-unknown-linux-musl/release/evoeditor THIRD-PARTY-NOTICES "$ver" dist
+          .github/package/check.sh dist "$ver"
+
   layers:
     runs-on: ubuntu-latest
     steps:

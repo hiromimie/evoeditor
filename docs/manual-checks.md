@@ -81,6 +81,7 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 
 - [x] 自動: 設定が `$XDG_CONFIG_HOME/evoeditor/`、スワップと印が `$XDG_STATE_HOME/evoeditor/` にでき、フォルダは 0700、スワップのファイルは 0600 (evo-platform と evo-app の試験)。
 - [x] 自動: プロセスの識別が `/proc/<pid>/stat` の起動時刻を使い、番号が同じでも起動時刻が違えば動いていないと判断する (`identity_uses_start_time`)。
+- [x] 自動: deb と rpm を Debian、Ubuntu、Fedora、AlmaLinux、openSUSE のコンテナに入れ、起動し、消すと何も残らない (CI の package-linux。v0.6.12)。
 - [ ] 手: 実行ファイルの隣に `evoeditor-config/` を作ると、そこを設定に使う (ポータブル)。理由: 実行ファイルの場所は配布物を展開してしか確かめにくい。
 - [ ] 手: 端末のウィンドウを閉じる (SIGHUP) と `kill` (SIGTERM) で、渡し済みのスワップが書き終わり、次の起動で復元できる。端末の表示も元に戻る。理由: 端末ごとに閉じ方が違う。
 - [ ] 手: 画面のある環境 (X11、Wayland) で、ほかのアプリとコピーと貼り付けをやり取りできる。理由: デスクトップが要る。

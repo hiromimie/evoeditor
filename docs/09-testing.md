@@ -175,6 +175,7 @@
 | test-windows | Windows (x86_64、MSVC) | push と PR ごと | ビルド、全試験、実ファイルの試験 |
 | ~~check-linux~~ (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
 | test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054)。v0.5 から rust-analyzer を入れ、本物の言語サーバーで診断、定義へ移動、名前の変更を1回ずつ試す (04 §11.4。入っていない環境の試験では飛ばす) |
+| package-linux | Linux | push と PR ごと (v0.6.12 から) | musl の静的なビルドから deb と rpm を作り、5つのディストリビューションのコンテナで、入れる、起動する、消す、を試す (06 §9.4、ADR-0091) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |
@@ -185,7 +186,7 @@
 | fuzz-long | Linux | 週に1回 | §3 の長い fuzz |
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
 | release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
-| release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
+| release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)、deb と rpm (v0.6.12 から。package-linux と同じ確認をする。06 §9.4)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
 
 - private のリポジトリでは GitHub Actions の無料枠に分数の上限があり、Windows のジョブは Linux の2倍の分数として数える。v0.1 までは test-windows を軽く保ち、重いもの (fuzz-long、bench) は回数を絞る。
 - 有償版のリポジトリでは、公開側の開発ブランチの先端に対する夜間ビルドと、ライセンス境界の検査 (07 §3.2) を足す。

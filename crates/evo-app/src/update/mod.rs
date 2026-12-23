@@ -10,7 +10,9 @@ use std::sync::atomic::AtomicBool;
 
 use evo_platform::HttpClient;
 
+mod package;
 mod service;
+pub use package::PackageKind;
 pub use service::{RELEASES_PAGE, UpdateService, message};
 use sha2::Digest;
 
@@ -100,6 +102,8 @@ pub enum UpdateError {
     BadArchive(String),
     /// exe のフォルダに書けない
     NotWritable(PathBuf),
+    /// deb か rpm で入れたので、自分では入れ替えない (入れ直すコマンド)
+    Packaged(String),
     /// 入れ替えに失敗した (元に戻した)
     Replace(String),
     /// 止めた
@@ -117,6 +121,7 @@ impl std::fmt::Display for UpdateError {
             UpdateError::BadHash => f.write_str("the SHA-256 does not match"),
             UpdateError::BadArchive(s) => write!(f, "bad package: {s}"),
             UpdateError::NotWritable(p) => write!(f, "cannot write to {}", p.display()),
+            UpdateError::Packaged(c) => write!(f, "installed from a package; use: {c}"),
             UpdateError::Replace(s) => write!(f, "could not replace the program: {s}"),
             UpdateError::Cancelled => f.write_str("cancelled"),
         }
@@ -438,6 +443,9 @@ pub fn install(
     progress: &mut dyn FnMut(u64, Option<u64>),
     cancel: &AtomicBool,
 ) -> Result<(), UpdateError> {
+    if let Some(kind) = PackageKind::of(exe) {
+        return Err(UpdateError::Packaged(kind.command(rel.version)));
+    }
     let key = key.ok_or(UpdateError::NotSigned)?;
     check_writable(exe)?;
     let archive = rel.archive.as_ref().ok_or(UpdateError::NoAsset)?;
