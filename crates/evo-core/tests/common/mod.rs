@@ -45,6 +45,45 @@ impl H {
         }
     }
 
+    /// 名前と本文を決めて、ファイルを1つ開いた状態にする。
+    pub fn opened(settings: Settings, name: &str, text: &str) -> Self {
+        let mut h = Self::with(settings);
+        h.ui(Event::Resize {
+            pane: None,
+            rows: 10,
+            width: 40,
+        });
+        let arg = Value::object([("path", Value::from(path(name).to_string_lossy().as_ref()))]);
+        let out = h.cmd_args("file.open", arg);
+        let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("読み込み");
+        h.done(&load, loaded(text));
+        h.effects.clear();
+        h
+    }
+
+    /// 選択を (起点、頭) の組で決める。主選択は最初のもの。
+    pub fn select(&mut self, ranges: &[(usize, usize)]) {
+        let r = ranges
+            .iter()
+            .map(|&(a, b)| evo_text::Range::new(a, b))
+            .collect();
+        self.core.set_selection_for_test(Selection::new(r, 0));
+    }
+
+    /// 本文に、カーソルを `|`、選択を `<` `>` で書き込んだもの (選択の頭の側は見ない)。
+    pub fn marked(&self) -> String {
+        let mut s = self.text();
+        for r in self.sel().ranges().iter().rev() {
+            if r.is_empty() {
+                s.insert(r.head, '|');
+            } else {
+                s.insert(r.end(), '>');
+                s.insert(r.start(), '<');
+            }
+        }
+        s
+    }
+
     pub fn send(&mut self, e: CoreEvent) -> Vec<CoreEffect> {
         let env = Env {
             layout: &self.layout,

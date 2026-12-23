@@ -1095,7 +1095,9 @@ impl Core {
                     let s = c.to_string();
                     self.diff_edit(env, false, |c| c.insert_typed(&s, env));
                 } else if self.cur_doc().is_editable() {
-                    self.insert_typed(&c.to_string(), env);
+                    if !self.auto_close_typed(c, env) {
+                        self.insert_typed(&c.to_string(), env);
+                    }
                     self.lsp_typed(c);
                 } else if self.list_context().is_some() {
                     self.list_key_notice(c);
@@ -1408,9 +1410,11 @@ impl Core {
     pub(crate) fn after_change(&mut self, cs: &ChangeSet, sel_after: Selection, env: &Env<'_>) {
         let len = self.main().text.len_bytes();
         let main = self.main_id();
+        let text = self.main().text.clone();
         for v in self.views.values_mut() {
             if v.doc == main {
                 v.selection = v.selection.map(cs).clamp(len);
+                crate::autoclose::map_closers(&mut v.closers, cs, &text);
             }
         }
         if self.cur_view_is_main() {

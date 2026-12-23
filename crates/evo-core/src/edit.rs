@@ -99,6 +99,7 @@ impl Core {
         // 行の頭からカーソルまでの空白とタブを、次の行に引き継ぐ (04 §2.1.1)
         let sel = self.cur_view().selection.clone();
         let text = self.main().text.clone();
+        let unit = self.doc_settings(self.main()).indent_unit();
         let mut edits: Vec<Edit> = Vec::new();
         let mut after = Vec::new();
         let mut delta = 0isize;
@@ -110,7 +111,13 @@ impl Core {
             while end < start && matches!(text.byte(end), b' ' | b'\t') {
                 end += 1;
             }
-            let new = format!("{eol}{}", text.slice_to_string(head..end));
+            let mut new = format!("{eol}{}", text.slice_to_string(head..end));
+            // 括弧の組の間なら、間の行を1段深くし、閉じる側をその次の行へ送る (04 §2.1.3)
+            let mut tail = 0;
+            if r.is_empty() && self.between_brackets(self.main(), start) {
+                tail = new.len();
+                new = format!("{new}{unit}{new}");
+            }
             // 空白だけの行の終わりなら、空白を次の行へ移す (前のカーソルの編集とは重ねない)
             let blank = r.is_empty() && end == start && start == text.line_end(line);
             let from = if blank && edits.last().is_none_or(|e| e.range.end <= head) {
@@ -119,7 +126,7 @@ impl Core {
                 start
             };
             delta += new.len() as isize - (r.end() - from) as isize;
-            after.push(Range::point((r.end() as isize + delta) as usize));
+            after.push(Range::point((r.end() as isize + delta) as usize - tail));
             edits.push(Edit::new(from..r.end(), new));
         }
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
@@ -141,6 +148,11 @@ impl Core {
                 continue;
             }
             let h = r.head;
+            if !forward && !word && self.between_auto_pair(h) {
+                // 自動で入れた組の間では、両方を消す (04 §2.1.3)
+                edits.push(Edit::new(h - 1..h + 1, ""));
+                continue;
+            }
             let other = match (forward, word) {
                 (true, false) => evo_text::next_grapheme_boundary(&text, h),
                 (false, false) => evo_text::prev_grapheme_boundary(&text, h),
@@ -189,11 +201,7 @@ impl Core {
         let text = self.main().text.clone();
         let ds = self.doc_settings(self.main());
         let tab = ds.indent_width.max(1) as usize;
-        let unit: String = if ds.insert_spaces {
-            " ".repeat(tab)
-        } else {
-            "\t".into()
-        };
+        let unit = ds.indent_unit();
         let multi_line = sel
             .ranges()
             .iter()

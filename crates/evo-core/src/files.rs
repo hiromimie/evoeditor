@@ -1082,6 +1082,7 @@ impl Core {
                 self.with_doc(id, |c| c.confirm_external(stamp));
             }
         }
+        self.auto_close_tidy();
         self.sync_syntax();
         self.lsp_check_popups();
     }

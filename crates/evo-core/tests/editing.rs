@@ -6,7 +6,7 @@ use evo_core::editorconfig::IndentRules;
 use evo_core::jobs::{FileRecord, JobKind, JobOutcome, JobRequest, ServiceEvent};
 use evo_core::settings::Settings;
 use evo_core::{CoreEffect, CoreEvent};
-use evo_text::{Range, Selection, Text};
+use evo_text::Text;
 use evo_ui::{
     ClipboardRequest, Effect, Event, KeyCode, Modifiers, PasteSource, PointerButton, PointerEvent,
     PointerKind, Value,
@@ -22,7 +22,6 @@ trait Editing {
     fn open(&mut self, name: &str, text: &str) -> Option<JobRequest>;
     fn finish(&mut self, out: &[CoreEffect], text: &str) -> Option<JobRequest>;
     fn name(&self) -> String;
-    fn select(&mut self, ranges: &[(usize, usize)]);
     fn at(&self) -> (usize, String);
     fn mouse(&mut self, kind: PointerKind, pos: usize, overflow: i32) -> Vec<CoreEffect>;
     fn click(&mut self, pos: usize);
@@ -68,11 +67,6 @@ impl Editing for H {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
-    }
-
-    fn select(&mut self, ranges: &[(usize, usize)]) {
-        let r = ranges.iter().map(|&(a, b)| Range::new(a, b)).collect();
-        self.core.set_selection_for_test(Selection::new(r, 0));
     }
 
     /// 選択の頭のある行 (1から) と、選んだ文字列。
