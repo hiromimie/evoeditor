@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::time::Duration;
 
+use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
     DocId, JobKind, JobOutcome, LspAnswer, LspCodeAction, LspEvent, LspFileEdit, LspLocation,
     LspQuery, LspRequest, LspServerState, LspSignature, LspTextEdit, Saved, ServiceEffect,
@@ -128,6 +129,10 @@ fn auto_close_surrounds_and_works_for_each_cursor() {
 
 /// 言語サーバーの動いている文書を1つ開く。
 fn served(settings: Settings, name: &str, text: &str) -> (H, DocId) {
+    served_as(settings, name, common::loaded(text))
+}
+
+fn served_as(settings: Settings, name: &str, loaded: JobOutcome) -> (H, DocId) {
     let mut h = H::with(settings);
     h.core.set_trust_list(vec![path("")]);
     let arg = evo_ui::Value::object([(
@@ -136,7 +141,7 @@ fn served(settings: Settings, name: &str, text: &str) -> (H, DocId) {
     )]);
     let out = h.cmd_args("file.open", arg);
     let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("読み込み");
-    h.done(&load, common::loaded(text));
+    h.done(&load, loaded);
     let doc = h.core.main_document();
     lsp(
         &mut h,
@@ -247,6 +252,30 @@ fn saving() -> (H, DocId) {
         "a.rs",
         "a;  \n",
     )
+}
+
+#[test]
+fn format_keeps_the_encoding_and_line_endings() {
+    let mut loaded = common::loaded("// 表示\r\na;\r\n");
+    let JobOutcome::Loaded(l) = &mut loaded else {
+        unreachable!()
+    };
+    l.encoding = TextEncoding::Legacy(encoding_rs::SHIFT_JIS);
+    let (mut h, _) = served_as(Settings::default(), "a.rs", loaded);
+    let (id, _) = query(&h.cmd("lsp.format")).unwrap();
+    let all = 0..h.text().len();
+    answer(
+        &mut h,
+        id,
+        LspAnswer::Format(vec![(all, "// 表示\n    a;\n".into())]),
+    );
+    let out = h.cmd("file.save");
+    let save = job_of(&out, |k| matches!(k, JobKind::Save(_))).expect("保存");
+    let JobKind::Save(r) = save.kind else {
+        unreachable!()
+    };
+    assert_eq!(r.text.to_string_lossless(), "// 表示\r\n    a;\r\n");
+    assert_eq!(r.encoding, TextEncoding::Legacy(encoding_rs::SHIFT_JIS));
 }
 
 #[test]

@@ -361,7 +361,9 @@ impl Core {
                 PaletteItem {
                     command: "lsp.workspace_symbols".into(),
                     label: Message::new("finder-item").arg("name", sanitize(&s.name)),
-                    category: Message::new("finder-folder").arg("folder", sanitize(&place)),
+                    category: Message::new("symbol-file")
+                        .arg("kind", Message::new(kind_label(s.kind)))
+                        .arg("place", sanitize(&place)),
                     key: None,
                     matched: rank(query, std::iter::once(s.name.as_str()))
                         .pop()

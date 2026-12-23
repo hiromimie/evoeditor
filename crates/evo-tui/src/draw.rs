@@ -1801,8 +1801,11 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         let key = item.key.clone().unwrap_or_default();
         let kw = scr.text_width(&key);
         let label_end = x1.saturating_sub(kw + 2);
-        // ファイル名で開く (05 §3.2.3) は、名前の後ろにフォルダを薄く出す
-        let file = item.category.id == "finder-folder";
+        // ファイル名で開く (05 §3.2.3) とシンボルは、名前の後ろに場所を薄く出す
+        let file = matches!(
+            item.category.id.as_str(),
+            "finder-folder" | "symbol-place" | "symbol-file"
+        );
         let cat = if file {
             String::new()
         } else {
