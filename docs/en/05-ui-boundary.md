@@ -444,6 +444,21 @@ Selecting and copying work as in other read-only documents.
   - `view.set_split` {`path`, `index`, `permille`}: moves boundary number `index` of the split reached from the root through `path` to `permille` (the per-mille position within that split). With keys, `view.pane_wider` and so on.
   - `tree.set_width` {`width`}: the width of the tree. With keys, `tree.wider` and `tree.narrower`.
 
+### 2.14 The screen of the seven basic features for writing code (v0.6.14)
+
+The scope is **confirmed** and the details are **proposed** (ADR-0094). For how they work see 04 §2.1.3, §2.3, §2.4 and §11.3.1.
+
+| Item | Description |
+|---|---|
+| Function parameters | The form of the function is shown above the line with the cursor, on one line without a frame (below if it does not fit above). The current parameter is highlighted (style `ui.popup.active`). If there are several forms, `1/3` is put in front. If it is too long to fit, it is shifted so that the current parameter can be seen. When the completion list is above, it is shown above that |
+| Code actions, symbols | Listed in a picker (the same as the command palette. §3.2.2). Typing narrows them down, Enter chooses, and Esc closes. For symbols, the kind and line number are shown faintly after the name; for the whole project, the kind and the file |
+| Fold marks | In the one column between the line number and the text, a closed line shows `▸`, and the line with the cursor shows `▾` if it can be closed (style `ui.gutter.fold`). Clicking opens or closes it. After the text of a closed line, the number of hidden lines is shown in the form ` ⋯ +12` (style `fold.summary`). No column is added (the column left empty until now is used) |
+| Column selection | The selected range has the same selection color as before. When it starts, how to extend and end it is reported. The status bar shows the number of lines in the form "12 cursors" |
+
+- Added to the boundary types (contract 0.9. Additions only): `Gutter::fold` (`FoldMark::{Closed, Open}`), `ShellModel::signature` (`SignatureModel`. The view, the text of one line, the range of bytes to highlight, and the number of the current form and the count), and `PointerEvent::col` (the display column of the text where the pointer is. Counted from the left end of the visible text, also to the right of the end of the line. The core adds the horizontal scroll. `None` on the continuation of a wrapped line).
+- The command for clicking a mark is `view.toggle_fold` with arguments {`line` (from 0), `view`}. With keys, it is `view.toggle_fold` without arguments, and applies to the line with the cursor.
+- The `ScrollInfo` of a view with folds counts visible lines.
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -791,6 +806,13 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Choose a color scheme | Ctrl+K Y | `view.set_theme` | §5.6. The argument is `theme` (a name). Without it, a box for choosing is shown |
 | List of operations for this place | Shift+F10. Also ? in lists and the tree. Also Ctrl+K . in lists | `view.actions` | §3.6. In the tree it is `tree.context_menu` |
 | Refresh the list | F5 (context `list`) | `list.refresh` | A list that cannot be obtained again reports this |
+| Format, format the selection | Ctrl+K E, Ctrl+K Shift+E | `lsp.format`, `lsp.format_selection` | v0.6.14 (ADR-0094. Proposed). 04 §11.3.1. The rows below in this table are the same |
+| Suggested fixes | Ctrl+K C | `lsp.code_action` | |
+| Organize imports | None | `lsp.organize_imports` | From the menu and the palette |
+| Function parameters | Ctrl+K Shift+I | `lsp.signature_help` | Again for the next form |
+| Symbols of the document, symbols of the project | Ctrl+K N, Ctrl+K Shift+N | `lsp.document_symbols`, `lsp.workspace_symbols` | |
+| Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
+| Fold, close all, open all | Ctrl+K [, Ctrl+K 0, Ctrl+K 9 | `view.toggle_fold`, `view.fold_all`, `view.unfold_all` | 04 §2.4 |
 | Close the list | Esc (context `list`) | `list.close` | §3.6 |
 | Search within the list | / (context `list`) | `search.find` | In history, filtering (`git.log_filter`); in the tree, open by file name (`file.find`) |
 | fetch | F in the history list too | `git.fetch` | **Changed**: F in history was filtering. Filtering is / |
@@ -1134,7 +1156,7 @@ A theme decides only the colors of the following roles. The assignment to style 
 | Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
 | Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-The style names of the screen parts are as follows (v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
+The style names of the screen parts are as follows (v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
 `terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
 

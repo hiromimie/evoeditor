@@ -32,6 +32,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
+| v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed (scope and version) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -394,11 +395,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Done when**: the samples of the three added languages are colored, and with arbitrary edits simple highlighting gives the same result as rereading from the beginning. The new behavior of completion (no waiting, mapping and using answers, asking again, Esc, Enter, answers with more than 1,000 candidates) has tests. The existing tests pass as they are (tests that assumed the 150 ms wait are fixed). CI passes on Windows and Linux. Even with 10,000 candidates, the list appears by the second character when typing every 80 ms. Check that completion appears with gopls, jdtls and intelephense.
 
+### 6.10.10 Contents of v0.6.14 (seven basic features for writing code)
+
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-23. ADR-0094). The details are proposed. For details see 04 §2.1.3, §2.3, §2.4 and §11.3.1, and 05 §2.14.
+
+- Contents: formatting code (also on save), code actions and organizing imports, function parameters, a list and search of symbols, automatic closing of brackets and quotes, column selection, and folding.
+
+**Done when**: each of the seven features has core tests and screen tests. Every operation can be reached with keys and menus alone. Formatting documents in CRLF and Shift_JIS does not change the line endings or the encoding. Column selection on lines with full-width characters loses no characters. Formatting, code actions, function parameters and symbols work with a real rust-analyzer. The existing tests pass as they are. CI passes on Windows and Linux.
+
 ### 6.11 Assignment after v0.6
 
 | Version | Contents | Requirements | To decide first |
 |---|---|---|---|
-| After v0.6 | LSP code actions and formatting, rectangular selection. (The rest of Git went into v0.6.7. §6.10.2) | The rest of FR-402 | Encodings and line endings when formatting |
+| After v0.6 | Nothing assigned. (LSP code actions and formatting, and column selection, went into v0.6.14. §6.10.10. The rest of Git went into v0.6.7. §6.10.2) | — | — |
 
 - The timing of macOS is decided in OQ-07.
 - AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.

@@ -49,6 +49,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Choose from 10 color themes (four dark, three light, two high-contrast, and the terminal's own 16 colors). Press Ctrl+K Y to open the list: the screen previews each theme as you move with ↑ and ↓, and Enter keeps it and saves it to your settings. You can put your own themes in the `themes` folder in the settings folder (v0.6.10).
 - Every list uses the same keys: Enter to open, N to create, F2 to rename, Delete to delete, F5 to refresh, `/` to find, and Esc to close. Press `?` to see what you can do there. A single fill color shows where your keys go (v0.6.10).
 - Rename several items marked in the tree at once in an editor tab (F2). You can use multiple cursors and replace, swap names, and undo it all in one step. Long copies and moves show their progress, and Ctrl+K Q stops them (v0.6.11).
+- The basics for writing code: formatting (Ctrl+K E; `editor.format_on_save` in the settings formats on save), suggested fixes (Ctrl+K C) and organizing imports, function parameters (shown when you type `(`; Ctrl+K Shift+I), a list and a search of symbols (Ctrl+K N, Ctrl+K Shift+N), automatic closing of brackets and quotes (turn it off with `editor.auto_close`), column selection (Ctrl+K V or Alt+drag), and folding (Ctrl+K [). Formatting, fixes, parameters, and project-wide symbols need a language server. Column selection follows the width of full-width characters, and folding and the symbol list also work with Markdown headings (v0.6.14).
 
 ## Requirements
 
@@ -128,6 +129,11 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K Shift+T / Ctrl+K O | Reopen the closed tab / Close other tabs (v0.6.9) |
 | Ctrl+K R / Ctrl+K A | Recent files / Save all (v0.6.9) |
 | Ctrl+K ] | Go to the matching bracket (v0.6.9) |
+| Ctrl+K E / Ctrl+K Shift+E | Format the document / Format the selection (v0.6.14) |
+| Ctrl+K C / Ctrl+K Shift+I | Suggested fixes / Function parameters (v0.6.14) |
+| Ctrl+K N / Ctrl+K Shift+N | Symbols in this document / Symbols in the project (v0.6.14) |
+| Ctrl+K V | Start or end column selection (v0.6.14) |
+| Ctrl+K [ / Ctrl+K 0 / Ctrl+K 9 | Toggle a fold / Fold all / Unfold all (v0.6.14) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |

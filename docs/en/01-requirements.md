@@ -39,6 +39,9 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-112 | Reopen a closed tab, recent files, save all, close other tabs, resize panes (v0.6.9. ADR-0088, 05 §2.13) | Free | Confirmed |
 | FR-113 | Use the same keys in every list, and show a list of the operations for the place. Choose a color theme from the screen while looking at it (v0.6.10. ADR-0089, 05 §3.6, §5.6) | Free | Confirmed |
 | FR-114 | Show the progress of file operations in the tree, and stop them partway. Rename the marked files and folders together in an editor tab (v0.6.11. ADR-0090, 05 §2.7.1) | Free | Confirmed |
+| FR-115 | Typing a bracket or quote also inserts the closing one. Typing the closing one steps over it, and Backspace deletes the pair (v0.6.14. ADR-0094, 04 §2.1.3) | Free | Confirmed |
+| FR-116 | Select a rectangle by display columns (column selection). It follows the width of full-width characters, and can be pasted as a rectangle (v0.6.14. ADR-0094, 04 §2.3) | Free | Confirmed |
+| FR-117 | Fold by indentation and by Markdown headings (v0.6.14. ADR-0094, 04 §2.4) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -67,6 +70,10 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-403 | File tree (ADR-0054, 05 §2.7) | Free | Confirmed |
 | FR-404 | Command palette (ADR-0052, ADR-0053, 05 §3.2.2) | Free | Confirmed |
 | FR-405 | Find and open a file under a folder by part of its name (v0.4.4. ADR-0061, 05 §3.2.3) | Free | Confirmed |
+| FR-406 | Format code: the whole document, the selection, and on save (off by default) (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
+| FR-407 | Code actions (suggested fixes, organizing imports) (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
+| FR-408 | Show the parameters of a function (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
+| FR-409 | List and search symbols, in the current document and in the whole project. In Markdown, headings (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
 
 ### 2.5 diff (FR-5xx, ADR-0011)
 
