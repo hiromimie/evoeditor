@@ -102,6 +102,7 @@ pub struct App {
     fs: Arc<dyn FileSystem>,
     dirs: Dirs,
     me: ProcessIdentity,
+    marks: Arc<swap::OpenMarks>,
     tx: Sender<ServiceEvent>,
     rx: Receiver<ServiceEvent>,
     waker: Arc<WakerSlot>,
@@ -205,6 +206,7 @@ impl App {
             core,
             layout,
             fs: opts.fs,
+            marks: Arc::new(swap::OpenMarks::new(opts.dirs.swap(), me)),
             dirs: opts.dirs,
             me,
             tx,
@@ -480,7 +482,7 @@ impl App {
         jobs::JobEnv {
             fs: self.fs.clone(),
             markers: self.dirs.markers(),
-            swaps: self.dirs.swap(),
+            marks: self.marks.clone(),
             history: self.dirs.local.join("history"),
             config: self.dirs.config.clone(),
             global_ignores: self.jobs_enabled,
@@ -522,7 +524,7 @@ impl App {
             self.watcher_tried = true;
             let tx = self.tx.clone();
             let w = self.waker.clone();
-            self.watcher = evo_platform::os_watcher(Box::new(move |ev| {
+            let notify = move |ev: evo_platform::WatchEvent| {
                 let kind = match ev.kind {
                     evo_platform::WatchKind::Changed => FileChange::Changed,
                     evo_platform::WatchKind::Removed => FileChange::Removed,
@@ -538,6 +540,9 @@ impl App {
                 {
                     w.wake();
                 }
+            };
+            self.watcher = evo_platform::os_watcher(Box::new(move |ev| {
+                util::guarded("ファイルの監視", || notify(ev));
             }));
         }
         if let Some(w) = self.watcher.as_mut() {
@@ -591,6 +596,7 @@ impl App {
             }
             ServiceEffect::Timer { id, at } => self.timers.push(Reverse((at, id))),
             ServiceEffect::Swap(req) => self.swap.send(req),
+            ServiceEffect::DocClosed(doc) => self.marks.release(self.fs.as_ref(), doc),
             ServiceEffect::Recovery(action) => {
                 if let Some(n) = recovery::execute(self.fs.as_ref(), &action) {
                     let _ = self.tx.send(ServiceEvent::Notice(n));
@@ -685,6 +691,12 @@ impl Host for App {
         while let Ok(ev) = self.rx.try_recv() {
             if let ServiceEvent::JobDone { id, .. } = &ev {
                 self.cancels.remove(id);
+            }
+            // 閉じた後に読み終えた文書の印は、だれも消さないのでここで消す
+            if let ServiceEvent::JobDone { doc, .. } = &ev
+                && self.core.document(*doc).is_none()
+            {
+                self.marks.release(self.fs.as_ref(), *doc);
             }
             self.feed(CoreEvent::Service(ev), &mut out);
         }

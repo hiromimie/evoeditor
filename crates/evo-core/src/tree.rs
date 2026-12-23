@@ -669,7 +669,7 @@ impl Core {
             }
             "tree.home" => self.tree_move(isize::MIN / 2),
             "tree.end" => self.tree_move(isize::MAX / 2),
-            _ => {}
+            _ => self.no_handler(id),
         }
         self.redraw = true;
     }

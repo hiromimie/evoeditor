@@ -270,8 +270,8 @@ pub fn list_files(
             capped = true;
             return false;
         }
-        if let Ok(rel) = path.strip_prefix(&l.root) {
-            batch.push(rel.to_path_buf());
+        if let Some(rel) = evo_core::paths::relative(path, &l.root) {
+            batch.push(rel);
             total += 1;
         }
         if last.elapsed() >= BATCH_EVERY {

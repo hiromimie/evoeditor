@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use evo_core::encoding::{StreamEncoder, TextEncoding, decode_all};
+use evo_core::encoding::{TextEncoding, decode_all, encode_all};
 use evo_core::jobs::{
     DiffResult, GitBisect, GitBisectCommit, GitBisectMark, GitBlameLine, GitBranch, GitChange,
     GitChangeKind, GitCloneMode, GitCmd, GitCommitInfo, GitError, GitHead, GitInfo, GitLfs,
@@ -124,69 +124,9 @@ fn error(e: evo_vcs::Error) -> GitError {
     }
 }
 
-/// 作業ツリーのファイルをステージする。
-pub fn stage(git: &Git, workdir: &Path, path: &Path) -> Result<(), GitError> {
-    git.stage_path(workdir, path).map_err(error)
-}
-
-/// ステージを取り消す。
-pub fn unstage(git: &Git, workdir: &Path, path: &Path) -> Result<(), GitError> {
-    git.unstage_path(workdir, path).map_err(error)
-}
-
-/// 本文を文書の文字コードにして index に書く。
-pub fn stage_text(
-    git: &Git,
-    workdir: &Path,
-    path: &Path,
-    text: &Text,
-    encoding: TextEncoding,
-    bom: bool,
-) -> Result<(), GitError> {
-    let mut out = Vec::with_capacity(text.len_bytes() + 4);
-    if bom {
-        out.extend_from_slice(encoding.bom_bytes());
-    }
-    let mut enc = StreamEncoder::new(encoding);
-    enc.encode(&text.to_string_lossless(), true, &mut out)
-        .map_err(|_| GitError::Unencodable)?;
-    git.stage_content(workdir, path, &out).map_err(error)
-}
-
-/// index の内容でコミットする (`verify` が偽ならフックを飛ばす)。
-pub fn commit(
-    git: &Git,
-    workdir: &Path,
-    message: &str,
-    verify: bool,
-    amend: bool,
-) -> Result<String, GitError> {
-    git.commit_with(workdir, message, verify, amend)
-        .map_err(error)
-}
-
-/// fetch する。
-pub fn fetch(
-    git: &Git,
-    workdir: &Path,
-    prune: bool,
-    progress: &mut dyn FnMut(String),
-    cancel: &AtomicBool,
-) -> Result<String, GitError> {
-    git.fetch_with(workdir, prune, progress, cancel)
-        .map_err(error)
-}
-
-/// push する。
-pub fn push(
-    git: &Git,
-    workdir: &Path,
-    set_upstream: bool,
-    progress: &mut dyn FnMut(String),
-    cancel: &AtomicBool,
-) -> Result<String, GitError> {
-    git.push(workdir, set_upstream, progress, cancel)
-        .map_err(error)
+/// 本文をファイルのバイト列にする。
+fn encoded(text: &Text, encoding: TextEncoding, bom: bool) -> Result<Vec<u8>, GitError> {
+    encode_all(text, encoding, bom).map_err(|_| GitError::Unencodable)
 }
 
 /// index の内容の改行を、本文の改行にそろえる。
@@ -320,26 +260,6 @@ fn vcs_operation(op: GitOperation) -> evo_vcs::Operation {
     }
 }
 
-/// 遠くと通信する操作か (進み具合を出し、GitHub の資格情報を渡す。04 §10.7.1)。
-pub fn is_remote(cmd: &GitCmd) -> bool {
-    matches!(
-        cmd,
-        GitCmd::Pull(_)
-            | GitCmd::PushForce
-            | GitCmd::RemoteBranchDelete { .. }
-            | GitCmd::TagPush(_)
-            | GitCmd::TagDeleteRemote(_)
-            | GitCmd::FetchAll { .. }
-            | GitCmd::Clone { .. }
-            | GitCmd::SubmoduleUpdate
-            | GitCmd::SubmoduleAdd { .. }
-            | GitCmd::LfsLocks
-            | GitCmd::LfsLock { .. }
-            | GitCmd::LfsPull
-            | GitCmd::LfsPrune
-    )
-}
-
 /// ローカルの履歴に写す (捨てる前。ADR-0075)。写せなくても続ける。
 fn keep_history(env: &crate::jobs::JobEnv, path: &Path, limits: Option<HistoryLimits>) {
     if let Some(l) = limits
@@ -355,20 +275,6 @@ fn keep_history(env: &crate::jobs::JobEnv, path: &Path, limits: Option<HistoryLi
     }
 }
 
-/// ファイルを丸ごと読む。
-fn read_all(fs: &dyn evo_platform::FileSystem, path: &Path) -> Option<Vec<u8>> {
-    let mut h = fs.open_read(path).ok()?;
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        match h.read(&mut buf) {
-            Ok(0) => return Some(out),
-            Ok(n) => out.extend_from_slice(&buf[..n]),
-            Err(_) => return None,
-        }
-    }
-}
-
 /// `.gitignore` の末尾に1行足す (改行は今のファイルに合わせる)。
 fn append_ignore(
     fs: &dyn evo_platform::FileSystem,
@@ -381,7 +287,9 @@ fn append_ignore(
     }
     let path = workdir.join(".gitignore");
     let old = if fs.exists(&path) {
-        read_all(fs, &path).ok_or_else(|| "cannot read .gitignore".to_string())?
+        evo_platform::read_file(fs, &path, 4 * 1024 * 1024)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| ".gitignore is too large".to_string())?
     } else {
         Vec::new()
     };
@@ -397,16 +305,13 @@ fn append_ignore(
     {
         return Ok(());
     }
-    let mut new = old.clone();
+    let mut new = old;
     if !new.is_empty() && !new.ends_with(b"\n") {
         new.extend_from_slice(eol);
     }
     new.extend_from_slice(line.as_bytes());
     new.extend_from_slice(eol);
-    let mut h = fs.open_write(&path).map_err(|e| e.to_string())?;
-    h.write_all(&new).map_err(|e| e.to_string())?;
-    h.truncate_here().map_err(|e| e.to_string())?;
-    h.flush().map_err(|e| e.to_string())
+    crate::util::write_atomic(fs, &path, &new, false, false).map_err(|e| e.to_string())
 }
 
 /// v0.6 の Git の操作 (04 §10.7)。
@@ -545,6 +450,30 @@ pub fn run(
             }
             Ok(GitReply::Paths(left))
         }
+        GitCmd::StageFile(p) => git
+            .stage_path(workdir, p)
+            .map(|()| GitReply::Done(String::new()))
+            .map_err(error),
+        GitCmd::UnstageFile(p) => git
+            .unstage_path(workdir, p)
+            .map(|()| GitReply::Done(String::new()))
+            .map_err(error),
+        GitCmd::StageText {
+            path,
+            text,
+            encoding,
+            bom,
+        } => git
+            .stage_content(workdir, path, &encoded(text, *encoding, *bom)?)
+            .map(|()| GitReply::Done(String::new()))
+            .map_err(error),
+        GitCmd::Commit {
+            message,
+            verify,
+            amend,
+        } => done(git.commit_with(workdir, message, *verify, *amend)),
+        GitCmd::Fetch { prune } => done(git.fetch_with(workdir, *prune, progress, cancel)),
+        GitCmd::Push { set_upstream } => done(git.push(workdir, *set_upstream, progress, cancel)),
         GitCmd::StageAll => done(git.stage_all(workdir)),
         GitCmd::UnstageAll => done(git.unstage_all(workdir)),
         GitCmd::StagePaths(paths) => done(git.stage_paths(workdir, paths)),
@@ -636,12 +565,10 @@ pub fn run(
             path,
             text,
             encoding,
+            bom,
             ..
         } => {
-            let mut content = Vec::with_capacity(text.len_bytes());
-            StreamEncoder::new(*encoding)
-                .encode(&text.to_string_lossless(), true, &mut content)
-                .map_err(|_| GitError::Unencodable)?;
+            let content = encoded(text, *encoding, *bom)?;
             git.blame(workdir, path, &content)
                 .map(|v| {
                     GitReply::Blame(

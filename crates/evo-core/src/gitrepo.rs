@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 use evo_ui::{InputKind, Message, Notice};
 
 use crate::commands::Context;
-use crate::core::{Core, Env, JobPurpose};
-use crate::git::{GitJob, RemoteOp};
+use crate::core::{Core, Env};
 use crate::gitlog::valid_rev;
 use crate::gitops::{GitAfter, GitConfirm, GitListKind, GitRow};
-use crate::jobs::{GitCloneMode, GitCmd, GitRemote, GitTag, JobKind};
+use crate::jobs::{GitCloneMode, GitCmd, GitRemote, GitTag};
 use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, Field, InputPurpose, InputState};
@@ -161,32 +160,13 @@ impl Core {
 
     /// 作業フォルダを渡して git の操作を動かす (リポジトリがまだないとき。clone、init)。
     pub(crate) fn git_run_in(&mut self, workdir: PathBuf, cmd: GitCmd) {
-        let remote = matches!(cmd, GitCmd::Clone { .. }).then_some(RemoteOp::Fetch);
-        if remote.is_some() && self.git.remote.is_some() {
-            self.info("notice-git-remote-busy");
-            return;
-        }
         let git_dir = workdir.join(".git");
         let after = if matches!(cmd, GitCmd::Init) {
             GitAfter::Init(workdir.clone())
         } else {
             GitAfter::None
         };
-        let doc = self.main_id();
-        let id = self.start_job(
-            doc,
-            JobKind::GitRun {
-                workdir,
-                git_dir,
-                cmd: Box::new(cmd.clone()),
-            },
-            JobPurpose::Git(GitJob::Run(Box::new(cmd), after)),
-        );
-        if let Some(op) = remote {
-            self.git.remote = Some((id, op));
-            self.git.progress = None;
-        }
-        self.redraw = true;
+        self.git_start(workdir, git_dir, cmd, after);
     }
 
     // ---- 入力欄 ----

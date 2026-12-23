@@ -31,6 +31,7 @@ fn open_error(e: &LoadError, path: String) -> Message {
             .arg("reason", sanitize(s)),
         LoadError::Locked => Message::new("notice-open-locked").arg("path", path),
         LoadError::ReservedName => Message::new("notice-open-reserved").arg("path", path),
+        LoadError::NotRegular => Message::new("notice-open-not-regular").arg("path", path),
         LoadError::ChangedDuringLoad => Message::new("notice-load-changed").arg("path", path),
         LoadError::Other(s) => Message::new("notice-open-failed")
             .arg("path", path)

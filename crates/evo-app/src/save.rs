@@ -6,13 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use evo_core::encoding::StreamEncoder;
 use evo_core::jobs::{FileRecord, SaveFailKind, SaveFailure, SaveRequest, Saved};
 use evo_platform::{ContentHasher, FileSystem, FsError, FsErrorKind, WriteHandle};
-use evo_text::Text;
 use evo_ui::{Message, Notice};
 
-use crate::util::{hash_file, same_stamp, side_file, stamp, write_atomic};
+use crate::util::{copy_contents, hash_file, same_stamp, side_file, stamp, write_atomic};
 
 /// 書き込みの塊の大きさ。
 const WRITE_CHUNK: usize = 1 << 20;
@@ -62,33 +60,12 @@ fn encode_text(
     req: &SaveRequest,
     mut sink: impl FnMut(&[u8]) -> Result<(), FsError>,
 ) -> Result<Result<u64, usize>, FsError> {
-    let mut enc = StreamEncoder::new(req.encoding);
     let mut hasher = ContentHasher::new();
-    let mut out: Vec<u8> = Vec::with_capacity(WRITE_CHUNK + 4096);
-    if req.bom && req.encoding.supports_bom() {
-        out.extend_from_slice(req.encoding.bom_bytes());
-    }
-    let text: &Text = &req.text;
-    let mut offset = 0usize;
-    for chunk in text.chunks(0..text.len_bytes()) {
-        if let Err(at) = enc.encode(chunk, false, &mut out) {
-            return Ok(Err(offset + at));
-        }
-        offset += chunk.len();
-        if out.len() >= WRITE_CHUNK {
-            hasher.update(&out);
-            sink(&out)?;
-            out.clear();
-        }
-    }
-    if let Err(at) = enc.encode("", true, &mut out) {
-        return Ok(Err(offset + at));
-    }
-    hasher.update(&out);
-    if !out.is_empty() {
-        sink(&out)?;
-    }
-    Ok(Ok(hasher.finish()))
+    let r = evo_core::encoding::encode_text(&req.text, req.encoding, req.bom, WRITE_CHUNK, |b| {
+        hasher.update(b);
+        sink(b)
+    })?;
+    Ok(r.map(|()| hasher.finish()))
 }
 
 /// 外部の変更を確かめる (04 §5.1 の手順 4)。変わっていなければ `Ok(true)`、消えていれば `Ok(false)`。
@@ -188,7 +165,18 @@ fn save_replace(
 ) -> Result<Saved, Fallback> {
     // 手順 2: 符号化しながら一時ファイルへ書く
     let tmp = side_file(target, "tmp");
-    let mut h = fs.create_new(&tmp).map_err(|e| untouched(&e))?;
+    // 今あるファイルの権限は置き換えるときに写る。それまでは、ほかの利用者に中身を見せない
+    let created = if exists {
+        fs.create_private(&tmp)
+    } else {
+        fs.create_new(&tmp)
+    };
+    let mut h = match created {
+        Ok(h) => h,
+        // フォルダには書けないが、ファイルには書けるかもしれない (04 §5.2)
+        Err(e) if exists && e.kind == FsErrorKind::AccessDenied => return Err(Fallback::Direct),
+        Err(e) => return Err(untouched(&e).into()),
+    };
     let written = encode_text(req, |b| h.write_all(b));
     let hash = match written {
         Ok(Ok(hash)) => hash,
@@ -405,32 +393,21 @@ fn save_direct(
             Message::new("save-failed-external-changed"),
         ));
     }
-    // 3. 同じフォルダにバックアップを作り、ハッシュを確かめる
-    let bak = side_file(target, "bak");
-    let old_hash = match hash_file(fs, target) {
-        Ok(h) => h,
-        Err(e) => return Err(untouched(&e)),
-    };
-    let backup_ok = fs
-        .copy(target, &bak)
-        .and_then(|()| fs.open_write(&bak).and_then(|mut w| w.flush()))
-        .and_then(|()| hash_file(fs, &bak));
-    match backup_ok {
-        Ok(h) if h == old_hash => {}
-        Ok(_) => {
-            let _ = fs.remove(&bak);
-            return Err(plain("save-failed-backup", true));
-        }
-        Err(e) => {
-            let _ = fs.remove(&bak);
-            return Err(fail(
-                SaveFailKind::Plain {
-                    suggest_save_as: true,
-                },
-                Message::new("save-failed-backup").arg("reason", reason(&e)),
-            ));
-        }
+    // 書けるかを、控えを作る前に確かめる。まだ何も変えていないので、駄目なら元のまま
+    if req.clear_readonly {
+        let _ = fs.set_readonly(target, false);
     }
+    let undo_readonly = || {
+        if req.clear_readonly {
+            let _ = fs.set_readonly(target, true);
+        }
+    };
+    if let Err(e) = fs.open_write(target) {
+        undo_readonly();
+        return Err(untouched(&e));
+    }
+    // 3. バックアップを作り、ハッシュを確かめる
+    let (bak, old_hash) = backup(fs, target, markers).inspect_err(|_| undo_readonly())?;
     // 4. 「保存中」の印を原子的に書く
     let marker = markers.join(format!("{}.marker", crate::util::random_hex()));
     let body = marker_body(target, &bak, old_hash, new_hash);
@@ -438,10 +415,8 @@ fn save_direct(
         || write_atomic(fs, &marker, body.as_bytes(), false, true).is_err()
     {
         let _ = fs.remove(&bak);
+        undo_readonly();
         return Err(plain("save-failed-marker", true));
-    }
-    if req.clear_readonly {
-        let _ = fs.set_readonly(target, false);
     }
     // 5. 先に切り詰めずに先頭から書き、長さを合わせて flush する
     let r = (|| -> Result<u64, FsError> {
@@ -481,6 +456,44 @@ fn save_direct(
         ));
     }
     finish(fs, target, hash, notes).map_err(SaveFailure::from)
+}
+
+/// 直接書く前のバックアップを作り、場所と中身のハッシュを返す。同じフォルダに作れなければ、
+/// 「保存中」の印と同じ、本人だけが読めるフォルダに作る (04 §5.2 の手順 3)。
+fn backup(
+    fs: &dyn FileSystem,
+    target: &Path,
+    markers: &Path,
+) -> Result<(PathBuf, u64), SaveFailure> {
+    let old_hash = hash_file(fs, target).map_err(|e| untouched(&e))?;
+    let beside = side_file(target, "bak");
+    let made = match fs.copy(target, &beside) {
+        Err(e) if e.kind == FsErrorKind::AccessDenied => {
+            let away = markers.join(beside.file_name().unwrap_or_default());
+            let r = fs.create_dir_all(markers, true).and_then(|()| {
+                let mut w = fs.create_private(&away)?;
+                copy_contents(fs, target, w.as_mut())
+            });
+            (away, r)
+        }
+        r => (beside, r),
+    };
+    let (bak, r) = made;
+    let hash = r
+        .and_then(|()| fs.open_write(&bak).and_then(|mut w| w.flush()))
+        .and_then(|()| hash_file(fs, &bak));
+    let why = match hash {
+        Ok(h) if h == old_hash => return Ok((bak, old_hash)),
+        Ok(_) => String::new(),
+        Err(e) => reason(&e),
+    };
+    let _ = fs.remove(&bak);
+    Err(fail(
+        SaveFailKind::Plain {
+            suggest_save_as: true,
+        },
+        Message::new("save-failed-backup").arg("reason", why),
+    ))
 }
 
 /// 手順 9: 比べる値を取り直す。

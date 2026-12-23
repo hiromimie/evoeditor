@@ -171,14 +171,9 @@ impl Core {
         }
     }
 
-    /// キーの文脈 (`rename_list`)。
-    pub(crate) fn rename_list_context(&self) -> Option<Context> {
-        matches!(self.cur_doc().role, DocRole::RenameList(_)).then_some(Context::RenameList)
-    }
-
     /// 名前の一覧で出す、確定のキーの案内。
     pub(crate) fn rename_list_hint(&self) -> Option<StatusItem> {
-        self.rename_list_context()?;
+        self.role_context().filter(|c| *c == Context::RenameList)?;
         let keys = self
             .keymap
             .keys_for(Context::RenameList, "tree.rename_apply")

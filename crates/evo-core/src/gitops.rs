@@ -13,7 +13,8 @@ use crate::commands::Context;
 use crate::conflict::{self, Take};
 use crate::core::{Core, Env, JobPurpose};
 use crate::document::{DocRole, ReadOnly};
-use crate::git::{GitJob, RemoteOp};
+use crate::git::GitJob;
+use crate::gitcmd::GitTouches;
 use crate::jobs::{
     DiffSource, DocId, GitBranch, GitChangeKind, GitCmd, GitCommitInfo, GitError, GitLogFilter,
     GitMergeMode, GitOperation, GitPullMode, GitReply, GitStash, JobId, JobKind,
@@ -111,6 +112,8 @@ pub(crate) enum GitAfter {
     Init(PathBuf),
     /// push 済みかを確かめた後に行うこと (v0.6.3)
     Rewrite(crate::gitrewrite::Rewrite),
+    /// コミットした (閉じるメッセージの文書)
+    Commit(DocId),
     /// rebase が止まった所を確かめた (rebase を始めたところか。v0.6.3)
     RebaseStop(bool),
 }
@@ -159,60 +162,6 @@ pub(crate) enum TreeGitOp {
     Discard,
 }
 
-/// 作業ツリーのファイルを書き換える操作か (未保存の文書を先に確かめる。ADR-0075)。
-pub(crate) fn rewrites_worktree(cmd: &GitCmd) -> bool {
-    matches!(
-        cmd,
-        GitCmd::Switch { .. }
-            | GitCmd::BranchCreate { .. }
-            | GitCmd::Pull(_)
-            | GitCmd::Merge { .. }
-            | GitCmd::Continue(_)
-            | GitCmd::Abort(_)
-            | GitCmd::Skip(_)
-            | GitCmd::StashPush { .. }
-            | GitCmd::StashApply { .. }
-            | GitCmd::Discard { .. }
-            | GitCmd::TakeSide { .. }
-            | GitCmd::SwitchDetach(_)
-            | GitCmd::Rebase(_)
-            | GitCmd::RebaseInteractive { .. }
-            | GitCmd::CherryPick(_)
-            | GitCmd::Revert(_)
-            | GitCmd::BisectStart { .. }
-            | GitCmd::BisectMark(_)
-            | GitCmd::PatchApply { .. }
-            | GitCmd::PatchAm(_)
-            | GitCmd::SparseSet(_)
-            | GitCmd::SparseDisable
-            | GitCmd::LfsTrack { .. }
-            | GitCmd::LfsPull
-            | GitCmd::Reset {
-                mode: crate::jobs::GitResetMode::Hard,
-                ..
-            }
-    )
-}
-
-/// 遠くと通信する操作の種類 (状態表示と `git.cancel`)。
-fn remote_op(cmd: &GitCmd) -> Option<RemoteOp> {
-    match cmd {
-        GitCmd::Pull(_) => Some(RemoteOp::Pull),
-        GitCmd::PushForce => Some(RemoteOp::Push),
-        GitCmd::RemoteBranchDelete { .. } => Some(RemoteOp::Push),
-        GitCmd::TagPush(_) | GitCmd::TagDeleteRemote(_) => Some(RemoteOp::Push),
-        GitCmd::FetchAll { .. }
-        | GitCmd::Clone { .. }
-        | GitCmd::SubmoduleUpdate
-        | GitCmd::SubmoduleAdd { .. }
-        | GitCmd::LfsLocks
-        | GitCmd::LfsLock { .. }
-        | GitCmd::LfsPull
-        | GitCmd::LfsPrune => Some(RemoteOp::Fetch),
-        _ => None,
-    }
-}
-
 impl Core {
     /// 確認の枠を出す。既定は「やめる」(ADR-0075)。
     pub(crate) fn git_ask(
@@ -238,16 +187,27 @@ impl Core {
         let Some((workdir, git_dir)) = self.git_dirs() else {
             return;
         };
-        let remote = remote_op(&cmd);
-        if remote.is_some() && self.git.remote.is_some() {
+        self.git_start(workdir, git_dir, cmd, after);
+    }
+
+    /// 作業フォルダを渡して操作を動かす。Git の操作は、どれもここを通る (04 §10.6.1)。
+    pub(crate) fn git_start(
+        &mut self,
+        workdir: PathBuf,
+        git_dir: PathBuf,
+        cmd: GitCmd,
+        after: GitAfter,
+    ) {
+        let traits = cmd.traits();
+        if traits.remote.is_some() && self.git.remote.is_some() {
             self.info("notice-git-remote-busy");
             return;
         }
-        if rewrites_worktree(&cmd)
+        if traits.rewrites
             && self
                 .jobs
                 .values()
-                .any(|p| matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if rewrites_worktree(c)))
+                .any(|p| matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if c.traits().rewrites))
         {
             self.info("notice-git-busy");
             return;
@@ -262,7 +222,7 @@ impl Core {
             },
             JobPurpose::Git(GitJob::Run(Box::new(cmd), after)),
         );
-        if let Some(op) = remote {
+        if let Some(op) = traits.remote {
             self.git.remote = Some((id, op));
             self.git.progress = None;
         }
@@ -288,7 +248,7 @@ impl Core {
                 )
             })
             .collect();
-        if unsaved.is_empty() || !rewrites_worktree(&cmd) {
+        if unsaved.is_empty() || !cmd.traits().rewrites {
             self.git_run(cmd, GitAfter::None);
             return;
         }
@@ -980,25 +940,6 @@ impl Core {
         let line = doc.text.line_of(self.cur_view().selection.primary().head);
         let row = list.rows.get(line).cloned().flatten()?;
         Some((list.kind.clone(), row))
-    }
-
-    /// 一覧の文脈 (05 §3.5)。
-    pub(crate) fn git_list_context(&self) -> Option<Context> {
-        match &self.cur_doc().role {
-            DocRole::GitList(l) => Some(match l.kind {
-                GitListKind::Branches => Context::Branches,
-                GitListKind::Stashes => Context::Stashes,
-                GitListKind::Commit { .. } | GitListKind::Compare { .. } => Context::CommitView,
-                GitListKind::Log { .. } => Context::Log,
-                GitListKind::Tags => Context::Tags,
-                GitListKind::Remotes => Context::Remotes,
-                GitListKind::Reflog => Context::Reflog,
-                GitListKind::Worktrees => Context::Worktrees,
-                GitListKind::Bisect => Context::Bisect,
-                GitListKind::Lfs => Context::Lfs,
-            }),
-            _ => None,
-        }
     }
 
     // ---- ブランチ ----
@@ -1893,35 +1834,7 @@ impl Core {
             self.git.progress = None;
             self.redraw = true;
         }
-        let changes = !matches!(
-            cmd,
-            GitCmd::Branches
-                | GitCmd::Stashes
-                | GitCmd::ShowCommit(_)
-                | GitCmd::Blobs { .. }
-                | GitCmd::HeadMessage
-                | GitCmd::GitFileMessage(_)
-                | GitCmd::Untracked
-                | GitCmd::IsTracked(_)
-                | GitCmd::Log { .. }
-                | GitCmd::Compare { .. }
-                | GitCmd::Blame { .. }
-                | GitCmd::Tags
-                | GitCmd::Remotes
-                | GitCmd::Identity
-                | GitCmd::Pushed(_)
-                | GitCmd::RebaseTodo(_)
-                | GitCmd::RebaseStop
-                | GitCmd::Reflog(_)
-                | GitCmd::Worktrees
-                | GitCmd::WorktreeChanges(_)
-                | GitCmd::Bisect
-                | GitCmd::PatchInfo(_)
-                | GitCmd::Sparse
-                | GitCmd::SparseIgnored(_)
-                | GitCmd::Lfs
-                | GitCmd::LfsLocks
-        );
+        let touches = cmd.traits().touches;
         // 対話の rebase を始めたら (競合で止まっても)、予定の文書を閉じる
         if matches!(cmd, GitCmd::RebaseInteractive { .. })
             && matches!(r, Ok(_) | Err(GitError::Conflicts))
@@ -1942,11 +1855,16 @@ impl Core {
             Ok(reply) => self.git_reply(cmd, after, reply, env),
             Err(e) => self.git_failed(cmd, e),
         }
-        if changes {
-            // 作業ツリーを git が書き換えたかもしれない (ADR-0075)
-            self.check_all_external();
-            self.git_changed();
-            self.git_lists_refresh();
+        // 失敗しても、途中まで変わったかもしれないので読み直す
+        match touches {
+            GitTouches::Nothing => {}
+            GitTouches::Index => self.git_changed(),
+            GitTouches::All => {
+                // 作業ツリーを git が書き換えたかもしれない (ADR-0075)
+                self.check_all_external();
+                self.git_changed();
+                self.git_lists_refresh();
+            }
         }
         if let Some(started) = rebase_step {
             self.git_rebase_check(started);
@@ -2093,6 +2011,16 @@ impl Core {
                     }
                 }
             }
+            (GitCmd::StageFile(_) | GitCmd::UnstageFile(_) | GitCmd::StageText { .. }, _) => {
+                // 一覧と差分に出るので、知らせない
+            }
+            (GitCmd::Commit { .. }, GitReply::Done(hash)) => {
+                if let GitAfter::Commit(doc) = after {
+                    self.close_doc_views(doc);
+                }
+                self.notice_info(Message::new("notice-git-committed").arg("hash", hash));
+            }
+            (GitCmd::Fetch { .. }, _) => self.info("notice-git-fetched"),
             (GitCmd::SetUpstream(_), _) => {
                 // upstream を決めたので pull する
                 self.git_guarded(GitCmd::Pull(GitPullMode::Default));
@@ -2147,7 +2075,7 @@ impl Core {
                         "notice-git-deleted-branch"
                     }
                     GitCmd::Pull(_) => "notice-git-pulled",
-                    GitCmd::PushForce => "notice-git-pushed",
+                    GitCmd::Push { .. } | GitCmd::PushForce => "notice-git-pushed",
                     GitCmd::Merge { branch, .. } => {
                         self.notify(Notice::info(
                             Message::new("notice-git-merged-branch").arg("name", sanitize(&branch)),
@@ -2223,6 +2151,10 @@ impl Core {
         }
         match (cmd, e) {
             (_, GitError::Cancelled) => {}
+            (GitCmd::Commit { .. }, GitError::Conflicts) => {
+                // メッセージを書いている文書から動かさない
+                self.notify(Notice::error(Message::new("notice-git-conflicts")));
+            }
             (_, GitError::Conflicts) => {
                 self.notify(Notice::warning(Message::new("notice-git-conflicts")));
                 self.git_show_changes();
@@ -2285,6 +2217,24 @@ impl Core {
                 ));
                 self.git_pick(GitPickPurpose::Upstream);
             }
+            (GitCmd::Push { .. }, GitError::NoUpstream(b)) => {
+                // 何も失わないので、既定は設定して push する方にする
+                let mut c = ConfirmState::new(
+                    Message::new("confirm-git-set-upstream").arg("branch", sanitize(&b)),
+                    vec![
+                        ("choice-git-set-upstream", ConfirmAction::GitPushUpstream),
+                        ("choice-cancel", ConfirmAction::Cancel),
+                    ],
+                );
+                c.doc = None;
+                self.push_confirm(c);
+            }
+            (GitCmd::Fetch { .. }, GitError::Other(s)) => self.notify(Notice::error(
+                Message::new("notice-git-fetch-failed").arg("reason", sanitize(&s)),
+            )),
+            (GitCmd::Push { .. }, GitError::Other(s)) => self.notify(Notice::error(
+                Message::new("notice-git-push-failed").arg("reason", sanitize(&s)),
+            )),
             (_, GitError::NoBranch) => self.info("notice-git-no-branch"),
             (_, GitError::NoRemote) => self.info("notice-git-no-remote"),
             (_, GitError::NoIdentity) => {
@@ -2292,6 +2242,18 @@ impl Core {
             }
             (_, GitError::LocalChanges) => {
                 self.notify(Notice::error(Message::new("notice-git-local-changes")))
+            }
+            (_, GitError::NothingStaged) => {
+                self.notify(Notice::error(Message::new("notice-git-nothing-staged")))
+            }
+            (_, GitError::Unencodable) => {
+                self.notify(Notice::error(Message::new("notice-git-unencodable")))
+            }
+            (_, GitError::Diverged) => {
+                self.notify(Notice::error(Message::new("notice-git-diverged")))
+            }
+            (_, GitError::NotMerged) => {
+                self.notify(Notice::error(Message::new("notice-git-not-merged")))
             }
             (_, GitError::Locked) => self.notify(Notice::error(Message::new("notice-git-locked"))),
             (_, GitError::Other(s)) => self.notify(Notice::error(
@@ -2310,7 +2272,7 @@ impl Core {
             .values()
             .any(|d| matches!(d.role, DocRole::GitChanges(_)));
         if !open {
-            self.git_command_changes();
+            self.cmd_git_changes();
         }
     }
 

@@ -3,7 +3,9 @@
 //! コマンドパレットと同じ枠を使う。開いたときに、根の下のファイルの一覧を裏のジョブで集め、
 //! 打った文字であいまいに絞り込む。閉じたら一覧を捨てる (ADR-0039)。
 
+use std::cell::RefCell;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::sync::Arc;
 
 use evo_ui::{Message, PaletteItem};
 
@@ -24,10 +26,10 @@ const NOT_IN_NAME: u32 = 100;
 #[derive(Debug, Clone)]
 struct FileEntry {
     /// 根からの相対のパス (表示用。OS の区切り)
-    rel: String,
+    rel: Box<str>,
     /// 絞り込み用 (正規化して、区切りを `/` にしたもの)
-    key: Vec<char>,
-    /// `key` の中でファイル名が始まる位置
+    key: Box<str>,
+    /// `key` の中でファイル名が始まる位置 (文字の数)
     name_at: usize,
 }
 
@@ -42,17 +44,34 @@ pub(crate) struct FinderState {
     job: Option<JobId>,
     /// 上限で打ち切った
     capped: bool,
+    /// 前に並べた結果。同じ条件なら使い回す
+    ranked: RefCell<Option<(RankKey, Arc<Ranked>)>>,
+}
+
+/// よい順の候補 (`files` の番号と、ファイル名の中で一致した位置)。
+type Ranked = Vec<(usize, Vec<usize>)>;
+
+/// 並べ方を決めるもの (05 §3.2.3)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RankKey {
+    query: String,
+    files: usize,
+    /// 先に出すファイル (この起動の間に開いた順、続けて開いているもの)
+    recent: Vec<PathBuf>,
+    /// `recent` のうち、開いた順のあるものの数
+    ordered: usize,
 }
 
 impl FileEntry {
     fn new(rel: &Path) -> Self {
-        let rel = rel.to_string_lossy().into_owned();
-        let key: Vec<char> = fold(&rel)
-            .chars()
-            .map(|c| if c == '\\' { '/' } else { c })
-            .collect();
-        let name_at = key.iter().rposition(|c| *c == '/').map_or(0, |i| i + 1);
-        Self { rel, key, name_at }
+        let rel: Box<str> = rel.to_string_lossy().into();
+        let key = fold(&rel).replace('\\', "/");
+        let name_at = key.rfind('/').map_or(0, |i| key[..i].chars().count() + 1);
+        Self {
+            rel,
+            key: key.into(),
+            name_at,
+        }
     }
 
     /// ファイル名とフォルダ (表示用)。
@@ -65,12 +84,18 @@ impl FileEntry {
 }
 
 /// 1つの語を `hay[from..]` にあいまいに合わせる。点 (小さいほどよい) と一致した位置。
-fn match_token(tok: &[char], hay: &[char], from: usize) -> Option<(u32, Vec<usize>)> {
+/// `hay` は文字の並び。ASCII だけのパスはバイトのまま渡し、文字に直さない。
+fn match_token<T: Copy + Into<u32>>(
+    tok: &[char],
+    hay: &[T],
+    from: usize,
+) -> Option<(u32, Vec<usize>)> {
+    let at_is = |i: usize, c: char| -> bool { hay[i].into() == u32::from(c) };
     let first = *tok.first()?;
     let mut best: Option<(u32, Vec<usize>)> = None;
     let mut tried = 0;
     for s in from..hay.len() {
-        if hay[s] != first {
+        if !at_is(s, first) {
             continue;
         }
         tried += 1;
@@ -82,7 +107,7 @@ fn match_token(tok: &[char], hay: &[char], from: usize) -> Option<(u32, Vec<usiz
         let mut at = s + 1;
         let mut ok = true;
         for &q in &tok[1..] {
-            match (at..hay.len()).find(|&i| hay[i] == q) {
+            match (at..hay.len()).find(|&i| at_is(i, q)) {
                 Some(i) => {
                     pos.push(i);
                     at = i + 1;
@@ -97,7 +122,7 @@ fn match_token(tok: &[char], hay: &[char], from: usize) -> Option<(u32, Vec<usiz
             break; // これより後ろから始めても合わない
         }
         let gaps: u32 = pos.windows(2).map(|w| (w[1] - w[0] - 1) as u32).sum();
-        let word_start = s == from || matches!(hay[s - 1], '/' | ' ' | '.' | '_' | '-');
+        let word_start = s == from || ['/', ' ', '.', '_', '-'].iter().any(|c| at_is(s - 1, *c));
         let score = gaps * 4 + if word_start { 0 } else { 8 };
         if best.as_ref().is_none_or(|(b, _)| score < *b) {
             best = Some((score, pos));
@@ -108,14 +133,27 @@ fn match_token(tok: &[char], hay: &[char], from: usize) -> Option<(u32, Vec<usiz
 
 /// 語の並びを1件に合わせる。点と、ファイル名の中で一致した位置 (`key` の位置)。
 fn match_entry(tokens: &[Vec<char>], e: &FileEntry) -> Option<(u32, Vec<usize>)> {
+    if e.key.is_ascii() {
+        match_tokens(tokens, e.key.as_bytes(), e.name_at)
+    } else {
+        let hay: Vec<char> = e.key.chars().collect();
+        match_tokens(tokens, &hay, e.name_at)
+    }
+}
+
+fn match_tokens<T: Copy + Into<u32>>(
+    tokens: &[Vec<char>],
+    hay: &[T],
+    name_at: usize,
+) -> Option<(u32, Vec<usize>)> {
     let mut total = 0;
     let mut in_name = Vec::new();
     for t in tokens {
-        if let Some((s, pos)) = match_token(t, &e.key, e.name_at) {
+        if let Some((s, pos)) = match_token(t, hay, name_at) {
             total += s;
             in_name.extend(pos);
         } else {
-            let (s, _) = match_token(t, &e.key, 0)?;
+            let (s, _) = match_token(t, hay, 0)?;
             total += s + NOT_IN_NAME;
         }
     }
@@ -154,6 +192,52 @@ fn tokens(query: &str) -> Vec<Vec<char>> {
         .collect()
 }
 
+impl FinderState {
+    /// 絞り込んで、よい順に並べる。
+    fn rank(&self, key: &RankKey) -> Ranked {
+        let toks = tokens(&key.query);
+        let recent = |e: &FileEntry| -> usize {
+            let path = self.root.join(&*e.rel);
+            key.recent
+                .iter()
+                .position(|r| *r == path)
+                .map_or(usize::MAX, |i| i.min(key.ordered))
+        };
+        let mut found: Vec<(u32, usize, usize, Vec<usize>)> = Vec::new();
+        for (i, e) in self.files.iter().enumerate() {
+            let Some((score, pos)) = match_entry(&toks, e) else {
+                continue;
+            };
+            found.push((score, 0, i, pos));
+        }
+        // 点が同じものの中で、開いたもの、短いもの、名前の順
+        if toks.is_empty() {
+            for x in &mut found {
+                x.1 = recent(&self.files[x.2]);
+            }
+            found.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+        } else {
+            found.sort_by(|a, b| {
+                a.0.cmp(&b.0).then_with(|| {
+                    let (x, y) = (&self.files[a.2], &self.files[b.2]);
+                    x.rel
+                        .len()
+                        .cmp(&y.rel.len())
+                        .then_with(|| x.rel.cmp(&y.rel))
+                })
+            });
+            // 上位だけ、開いた新しさを優先する
+            let top = found.len().min(SHOWN);
+            for x in &mut found[..top] {
+                x.1 = recent(&self.files[x.2]);
+            }
+            found[..top].sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        }
+        found.truncate(SHOWN);
+        found.into_iter().map(|(_, _, i, pos)| (i, pos)).collect()
+    }
+}
+
 impl Core {
     /// `file.find`。開いていれば閉じる。
     pub(crate) fn cmd_file_find(&mut self) {
@@ -189,6 +273,7 @@ impl Core {
                 files: Vec::new(),
                 job: Some(job),
                 capped: false,
+                ranked: RefCell::default(),
             })),
             ..PaletteState::default()
         });
@@ -235,59 +320,30 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 絞り込んだ候補の番号 (よい順) と、ファイル名の中で一致した位置。
-    fn finder_ranked(&self, p: &PaletteState) -> Vec<(usize, Vec<usize>)> {
+    /// 絞り込んだ候補。条件が前と同じなら、並べ直さない。
+    fn finder_ranked(&self, p: &PaletteState) -> Arc<Ranked> {
         let Some(f) = &p.finder else {
-            return Vec::new();
+            return Arc::default();
         };
-        let toks = tokens(split_goto(&p.query.text).0);
         // 開いている文書と、この起動の間に開いたファイル
-        let recent = |e: &FileEntry| -> usize {
-            let path = f.root.join(&e.rel);
-            if let Some(i) = self.finder_recent.iter().position(|r| *r == path) {
-                return i;
-            }
-            if self
-                .docs
-                .values()
-                .any(|d| d.is_normal() && d.path.as_ref() == Some(&path))
-            {
-                return self.finder_recent.len();
-            }
-            usize::MAX
+        let mut recent = self.finder_recent.clone();
+        let open = self.docs.values().filter(|d| d.is_normal());
+        recent.extend(open.filter_map(|d| d.path.clone()));
+        let key = RankKey {
+            query: split_goto(&p.query.text).0.to_owned(),
+            files: f.files.len(),
+            recent,
+            ordered: self.finder_recent.len(),
         };
-        let mut found: Vec<(u32, usize, usize, Vec<usize>)> = Vec::new();
-        for (i, e) in f.files.iter().enumerate() {
-            let Some((score, pos)) = match_entry(&toks, e) else {
-                continue;
-            };
-            found.push((score, 0, i, pos));
+        let mut cache = f.ranked.borrow_mut();
+        if let Some((k, r)) = cache.as_ref()
+            && *k == key
+        {
+            return r.clone();
         }
-        // 点が同じものの中で、開いたもの、短いもの、名前の順
-        if toks.is_empty() {
-            for x in &mut found {
-                x.1 = recent(&f.files[x.2]);
-            }
-            found.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
-        } else {
-            found.sort_by(|a, b| {
-                a.0.cmp(&b.0).then_with(|| {
-                    let (x, y) = (&f.files[a.2], &f.files[b.2]);
-                    x.rel
-                        .len()
-                        .cmp(&y.rel.len())
-                        .then_with(|| x.rel.cmp(&y.rel))
-                })
-            });
-            // 上位だけ、開いた新しさを優先する
-            let top = found.len().min(SHOWN);
-            for x in &mut found[..top] {
-                x.1 = recent(&f.files[x.2]);
-            }
-            found[..top].sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        }
-        found.truncate(SHOWN);
-        found.into_iter().map(|(_, _, i, pos)| (i, pos)).collect()
+        let r = Arc::new(f.rank(&key));
+        *cache = Some((key, r.clone()));
+        r
     }
 
     /// パレットの枠に渡す候補。
@@ -296,9 +352,9 @@ impl Core {
             return Vec::new();
         };
         self.finder_ranked(p)
-            .into_iter()
+            .iter()
             .map(|(i, pos)| {
-                let e = &f.files[i];
+                let e = &f.files[*i];
                 let (name, folder) = e.split();
                 // ファイル名の中の位置を、元の文字の番号に直す
                 let (_, map) = fold_with_map(name);
@@ -336,7 +392,7 @@ impl Core {
         let Some((i, _)) = ranked.get(p.selected.min(ranked.len().saturating_sub(1))) else {
             return;
         };
-        let path = f.root.join(&f.files[*i].rel);
+        let path = f.root.join(&*f.files[*i].rel);
         self.finder_recent.retain(|r| *r != path);
         self.finder_recent.insert(0, path.clone());
         self.finder_recent.truncate(50);

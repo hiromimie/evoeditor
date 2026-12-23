@@ -6,7 +6,9 @@ use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
 /// 開く。ほかのアプリ (クリップボードの履歴など、変更のたびに中身を読むもの) が開いていれば、
@@ -47,11 +49,10 @@ pub(crate) fn get() -> Option<String> {
         if p.is_null() {
             return None;
         }
-        let mut len = 0usize;
-        while *p.add(len) != 0 {
-            len += 1;
-        }
-        let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+        // ほかのアプリが終わりの 0 を付け忘れていても、渡された領域の外は読まない (06 §5)
+        let units = std::slice::from_raw_parts(p, GlobalSize(h) / 2);
+        let len = units.iter().position(|u| *u == 0).unwrap_or(units.len());
+        let s = String::from_utf16_lossy(&units[..len]);
         GlobalUnlock(h);
         Some(s)
     }

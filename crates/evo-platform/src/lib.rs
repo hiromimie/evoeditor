@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 pub use fs::{
     DirEntry, FileSystem, FsError, FsErrorKind, FsResult, Meta, OsFs, ReadHandle, WriteHandle,
-    now_file_time,
+    now_file_time, read_file,
 };
 pub use http::{HttpClient, HttpResponse, UreqClient};
 pub use open::open_url;

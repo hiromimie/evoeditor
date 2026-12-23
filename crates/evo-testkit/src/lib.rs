@@ -563,6 +563,10 @@ impl FileSystem for FakeFs {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "`key` で大文字と小文字をそろえた形どうしで比べる"
+    )]
     fn rename(&self, from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
         self.check(Op::Rename, to)?;
         let (f, t) = (key(from), key(to));

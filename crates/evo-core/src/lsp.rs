@@ -438,7 +438,7 @@ impl Core {
                     self.lsp_why_not();
                 }
             }
-            _ => {}
+            _ => self.no_handler(id),
         }
     }
 
