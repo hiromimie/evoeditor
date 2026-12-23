@@ -523,7 +523,7 @@ fn killed_process_is_recovered_from_swap() {
     let mut t = sb.spawn(&["a.txt"]);
     t.wait_for("base");
     t.type_text("unsaved ");
-    std::thread::sleep(Duration::from_millis(600));
+    sb.wait_swap("unsaved base");
     t.pty.kill();
     assert!(t.wait_exit().is_some());
     drop(t);
@@ -560,7 +560,7 @@ fn closing_the_window_finishes_the_swap() {
     let mut t = sb.spawn(&["a.txt"]);
     t.wait_for("base");
     t.type_text("typed ");
-    std::thread::sleep(Duration::from_millis(300));
+    t.wait_for("typed base");
     t.pty.close_console();
     assert!(
         t.pty.wait(Duration::from_secs(10)).is_some(),
