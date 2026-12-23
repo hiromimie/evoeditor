@@ -18,6 +18,12 @@ pub(crate) enum Pick {
     Recent,
     /// 配色のテーマ (v0.6.10。05 §5.6)
     Theme,
+    /// コードアクション (v0.6.14。04 §11.3.1)
+    Actions,
+    /// 文書のシンボル (v0.6.14)
+    Symbols,
+    /// プロジェクトのシンボル (v0.6.14)
+    WorkspaceSymbols,
 }
 
 impl Core {
@@ -120,6 +126,9 @@ impl Core {
             }
             Pick::Recent => self.recent_items(query),
             Pick::Theme => self.theme_items(query),
+            Pick::Actions => self.action_items(query),
+            Pick::Symbols => self.symbol_items(query),
+            Pick::WorkspaceSymbols => self.workspace_symbol_items(query),
             Pick::Notices => self
                 .notices
                 .iter()
@@ -155,6 +164,9 @@ impl Core {
             }
             Some(Pick::Recent) => self.recent_accept(&p.query.text, p.selected, env),
             Some(Pick::Theme) => self.theme_accept(&p.query.text, p.selected),
+            Some(Pick::Actions) => self.action_accept(&p.query.text, p.selected),
+            Some(Pick::Symbols) => self.symbol_accept(&p.query.text, p.selected, env),
+            Some(Pick::WorkspaceSymbols) => self.workspace_symbol_accept(p.selected),
             Some(Pick::Notices) => {
                 let last = self.notices.len().saturating_sub(1);
                 let n = self.notices.iter().rev().nth(p.selected.min(last));

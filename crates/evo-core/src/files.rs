@@ -411,6 +411,15 @@ impl Core {
             self.cmd_save_as(&Value::Null, then, env);
             return;
         };
+        if self.format_before_save(&then, env) {
+            // 整形の答えを待つ。答えか時間切れで `save_now` に進む (v0.6.14。04 §11.3.1)
+            return;
+        }
+        self.save_now(path, then, env);
+    }
+
+    /// 整えてから、今の本文を保存する。
+    pub(crate) fn save_now(&mut self, path: PathBuf, then: Option<AfterSave>, env: &Env<'_>) {
         self.tidy_before_save(env);
         let doc = self.main();
         let req = SaveRequest {
@@ -429,7 +438,7 @@ impl Core {
         self.start_save(req, then);
     }
 
-    fn can_save(&mut self) -> bool {
+    pub(crate) fn can_save(&mut self) -> bool {
         let doc = self.main();
         if doc.is_loading() {
             self.notice_info(Message::new("notice-save-loading"));
@@ -1083,6 +1092,7 @@ impl Core {
             }
         }
         self.auto_close_tidy();
+        self.workspace_symbols_sync();
         self.sync_syntax();
         self.lsp_check_popups();
     }

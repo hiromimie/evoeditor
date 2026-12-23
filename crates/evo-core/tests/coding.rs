@@ -1,10 +1,19 @@
 //! コードを書く基本の試験 (v0.6.14。ADR-0094)。サービスの結果は試験が手で返す。
 
+use std::ops::Range;
+use std::time::Duration;
+
+use evo_core::jobs::{
+    DocId, JobKind, JobOutcome, LspAnswer, LspCodeAction, LspEvent, LspFileEdit, LspLocation,
+    LspQuery, LspRequest, LspServerState, LspSignature, LspTextEdit, Saved, ServiceEffect,
+    ServiceEvent, Symbol, SymbolKind, SyntaxRequest, WorkspaceSymbol,
+};
 use evo_core::settings::Settings;
-use evo_ui::{Event, KeyCode, Modifiers, PasteSource};
+use evo_core::{CoreEffect, CoreEvent};
+use evo_ui::{Event, KeyCode, Modifiers, PasteSource, SignatureModel};
 
 mod common;
-use common::H;
+use common::{H, job_of, path, timer};
 
 fn rust(text: &str) -> H {
     H::opened(Settings::default(), "a.rs", text)
@@ -113,4 +122,575 @@ fn auto_close_surrounds_and_works_for_each_cursor() {
         source: PasteSource::Clipboard,
     });
     assert_eq!(h.marked(), "(|\n");
+}
+
+// ---- 言語サーバー (04 §11.3.1) ----
+
+/// 言語サーバーの動いている文書を1つ開く。
+fn served(settings: Settings, name: &str, text: &str) -> (H, DocId) {
+    let mut h = H::with(settings);
+    h.core.set_trust_list(vec![path("")]);
+    let arg = evo_ui::Value::object([(
+        "path",
+        evo_ui::Value::from(path(name).to_string_lossy().as_ref()),
+    )]);
+    let out = h.cmd_args("file.open", arg);
+    let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("読み込み");
+    h.done(&load, common::loaded(text));
+    let doc = h.core.main_document();
+    lsp(
+        &mut h,
+        LspEvent::Triggers {
+            docs: vec![doc],
+            chars: vec!['.'],
+            signature: vec!['(', ','],
+        },
+    );
+    lsp(
+        &mut h,
+        LspEvent::State {
+            docs: vec![doc],
+            state: LspServerState::Running,
+        },
+    );
+    (h, doc)
+}
+
+fn lsp(h: &mut H, e: LspEvent) -> Vec<CoreEffect> {
+    h.send(CoreEvent::Service(ServiceEvent::Lsp(e)))
+}
+
+fn answer(h: &mut H, id: u64, answer: LspAnswer) -> Vec<CoreEffect> {
+    lsp(h, LspEvent::Answer { id, answer })
+}
+
+fn requests(out: &[CoreEffect]) -> Vec<LspRequest> {
+    out.iter()
+        .filter_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Lsp(r)) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 最後に送った問い合わせ。
+fn query(out: &[CoreEffect]) -> Option<(u64, LspQuery)> {
+    requests(out).into_iter().rev().find_map(|r| match r {
+        LspRequest::Query { id, kind, .. } => Some((id, kind)),
+        _ => None,
+    })
+}
+
+fn notice(h: &H) -> String {
+    h.notice().map(|m| m.id).unwrap_or_default()
+}
+
+fn save_job(out: &[CoreEffect]) -> Option<String> {
+    job_of(out, |k| matches!(k, JobKind::Save(_))).map(|j| match j.kind {
+        JobKind::Save(r) => r.text.to_string_lossless(),
+        _ => unreachable!(),
+    })
+}
+
+#[test]
+fn format_applies_only_the_changes_in_one_undo() {
+    let src = "fn a() {\r\nx;\r\n}\r\nfn b() {}\r\n";
+    let (mut h, doc) = served(Settings::default(), "a.rs", src);
+    h.select(&[(10, 10), (17, 17)]);
+    let v0 = h.doc().version;
+    let out = h.cmd("lsp.format");
+    let (id, kind) = query(&out).expect("整形を求める");
+    assert_eq!(
+        kind,
+        LspQuery::Format {
+            range: None,
+            width: 4,
+            spaces: false
+        }
+    );
+    // 言語サーバーは文書全体を LF で返してもよい
+    let len = src.len();
+    let new = "fn a() {\n    x;\n}\nfn b() {}\n";
+    answer(&mut h, id, LspAnswer::Format(vec![(0..len, new.into())]));
+    assert_eq!(h.text(), new.replace('\n', "\r\n"));
+    assert_eq!(notice(&h), "notice-formatted");
+    // カーソルは同じ文字のところに残る
+    let heads: Vec<usize> = h.sel().ranges().iter().map(|r| r.head).collect();
+    assert_eq!(heads, [14, 21]);
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), src);
+    // 変える所がない
+    let (id, _) = query(&h.cmd("lsp.format")).unwrap();
+    answer(&mut h, id, LspAnswer::Format(vec![(0..len, src.into())]));
+    assert_eq!(notice(&h), "notice-format-nothing");
+    // 待つ間に本文が変わったら捨てる
+    let (id, _) = query(&h.cmd("lsp.format")).unwrap();
+    h.typ("z");
+    let now = h.text();
+    answer(&mut h, id, LspAnswer::Format(vec![(0..1, "Q".into())]));
+    assert_eq!(h.text(), now);
+    assert_eq!(notice(&h), "notice-lsp-stale");
+    assert!(h.core.document(doc).unwrap().version > v0);
+    // 選んだ範囲
+    h.select(&[(0, 4)]);
+    let (_, kind) = query(&h.cmd("lsp.format_selection")).unwrap();
+    assert!(matches!(kind, LspQuery::Format { range: Some(r), .. } if r == (0..4)));
+}
+
+fn saving() -> (H, DocId) {
+    served(
+        Settings {
+            format_on_save: true,
+            trim_trailing_whitespace: true,
+            ..Settings::default()
+        },
+        "a.rs",
+        "a;  \n",
+    )
+}
+
+#[test]
+fn format_on_save_waits_then_saves() {
+    let (mut h, _) = saving();
+    h.typ("b");
+    let out = h.cmd("file.save");
+    assert!(save_job(&out).is_none(), "答えを待つ");
+    let (id, _) = query(&out).expect("整形を求める");
+    // もう一度押しても、保存は1回
+    assert!(query(&h.cmd("file.save")).is_none());
+    let out = answer(&mut h, id, LspAnswer::Format(vec![(0..0, "  ".into())]));
+    // 整形の後に、保存のときの整え
+    assert_eq!(save_job(&out).as_deref(), Some("  ba;\n"));
+}
+
+#[test]
+fn format_on_save_gives_up_without_losing_the_save() {
+    for (reply, want) in [
+        (
+            Some(LspAnswer::Failed("x".into())),
+            "notice-format-save-failed",
+        ),
+        (Some(LspAnswer::Unsupported), ""),
+        (
+            Some(LspAnswer::Format(vec![(90..99, "x".into())])),
+            "notice-format-save-failed",
+        ),
+        (None, "notice-format-save-timeout"),
+    ] {
+        let (mut h, _) = saving();
+        let out = h.cmd("file.save");
+        let (id, _) = query(&out).expect("整形を求める");
+        let out = match reply {
+            Some(a) => answer(&mut h, id, a),
+            None => {
+                let (t, at) = timer(&out).expect("待つ時間");
+                assert_eq!(at - h.now, Duration::from_secs(2));
+                h.now = at;
+                h.send(CoreEvent::Service(ServiceEvent::Timer(t)))
+            }
+        };
+        assert_eq!(save_job(&out).as_deref(), Some("a;\n"));
+        assert_eq!(notice(&h), want);
+    }
+    // 待つ間に打ったら、整形せずに今の本文を保存する
+    let (mut h, _) = saving();
+    let (id, _) = query(&h.cmd("file.save")).unwrap();
+    h.typ("z");
+    let out = answer(&mut h, id, LspAnswer::Format(vec![(0..0, "Q".into())]));
+    assert_eq!(save_job(&out).as_deref(), Some("za;\n"));
+    assert_eq!(notice(&h), "notice-format-save-skipped");
+}
+
+#[test]
+fn quitting_after_format_on_save_still_quits() {
+    let (mut h, _) = saving();
+    h.typ("b");
+    h.cmd("app.quit");
+    // 保存して終える
+    let out = h.choose(0);
+    let (id, _) = query(&out).expect("整形を求める");
+    let out = answer(&mut h, id, LspAnswer::Format(Vec::new()));
+    let j = job_of(&out, |k| matches!(k, JobKind::Save(_))).expect("保存");
+    let out = h.done(
+        &j,
+        JobOutcome::Saved(Saved {
+            record: Default::default(),
+            notes: Vec::new(),
+        }),
+    );
+    assert!(common::has_quit(&out));
+}
+
+fn edit(range: Range<usize>, old: &str, text: &str) -> LspTextEdit {
+    LspTextEdit {
+        range,
+        text: text.into(),
+        line: 0,
+        column: 0,
+        old: old.into(),
+        before: old.into(),
+        after: text.into(),
+    }
+}
+
+fn action(title: &str, kind: &str) -> LspCodeAction {
+    LspCodeAction {
+        title: title.into(),
+        kind: kind.into(),
+        raw: format!("raw {title}"),
+    }
+}
+
+#[test]
+fn code_actions_are_picked_and_applied() {
+    let (mut h, doc) = served(Settings::default(), "a.rs", "let x = 1;\n");
+    let out = h.cmd("lsp.code_action");
+    let (id, kind) = query(&out).unwrap();
+    assert_eq!(
+        kind,
+        LspQuery::CodeActions {
+            range: 0..0,
+            only: None
+        }
+    );
+    answer(
+        &mut h,
+        id,
+        LspAnswer::CodeActions(vec![action("a", "quickfix"), action("rename", "refactor")]),
+    );
+    let p = h.core.shell().palette.expect("選ぶ枠");
+    assert_eq!(p.items.len(), 2);
+    h.typ("ren");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (id, kind) = query(&out).unwrap();
+    assert_eq!(kind, LspQuery::Action("raw rename".into()));
+    // 今の文書だけなら、すぐ当てて、コマンドを動かす
+    let version = h.doc().version;
+    let here = |edits| LspFileEdit {
+        path: path("a.rs"),
+        doc: Some((doc, version)),
+        edits,
+    };
+    let out = answer(
+        &mut h,
+        id,
+        LspAnswer::Action {
+            files: vec![here(vec![edit(4..5, "x", "_x")])],
+            command: Some("cmd".into()),
+        },
+    );
+    assert_eq!(h.text(), "let _x = 1;\n");
+    let (run, kind) = query(&out).unwrap();
+    assert_eq!(kind, LspQuery::Execute("cmd".into()));
+    // コマンドの間は、言語サーバーの求めた編集を受ける
+    let version = h.doc().version;
+    let ask = |token, query, version| LspEvent::ApplyEdit {
+        token,
+        query,
+        files: vec![LspFileEdit {
+            path: path("a.rs"),
+            doc: Some((doc, version)),
+            edits: vec![edit(0..3, "let", "var")],
+        }],
+    };
+    let out = lsp(&mut h, ask(1, run, version));
+    assert!(matches!(
+        requests(&out).last(),
+        Some(LspRequest::EditApplied {
+            token: 1,
+            applied: true
+        })
+    ));
+    assert_eq!(h.text(), "var _x = 1;\n");
+    // 終わった後と、古い版の編集は断る
+    answer(&mut h, run, LspAnswer::Executed);
+    let version = h.doc().version;
+    let out = lsp(&mut h, ask(2, run, version));
+    assert!(matches!(
+        requests(&out).last(),
+        Some(LspRequest::EditApplied { applied: false, .. })
+    ));
+    h.cmd("edit.undo");
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "let x = 1;\n");
+}
+
+#[test]
+fn code_actions_for_other_files_are_reviewed() {
+    let (mut h, doc) = served(Settings::default(), "a.rs", "a\n");
+    let (id, _) = query(&h.cmd("lsp.code_action")).unwrap();
+    answer(&mut h, id, LspAnswer::CodeActions(vec![action("a", "")]));
+    let (id, _) = query(&h.key(KeyCode::Enter, Modifiers::NONE)).unwrap();
+    let version = h.doc().version;
+    let out = answer(
+        &mut h,
+        id,
+        LspAnswer::Action {
+            files: vec![
+                LspFileEdit {
+                    path: path("a.rs"),
+                    doc: Some((doc, version)),
+                    edits: vec![edit(0..1, "a", "b")],
+                },
+                LspFileEdit {
+                    path: path("b.rs"),
+                    doc: None,
+                    edits: vec![edit(0..1, "a", "b")],
+                },
+            ],
+            command: Some("after".into()),
+        },
+    );
+    // 当てるまで、コマンドは動かさない
+    assert!(query(&out).is_none());
+    assert_eq!(
+        h.core.document(doc).unwrap().text.to_string_lossless(),
+        "a\n"
+    );
+    let out = h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    assert_eq!(
+        h.core.document(doc).unwrap().text.to_string_lossless(),
+        "b\n"
+    );
+    let j = job_of(&out, |k| matches!(k, JobKind::ReplaceInFiles(_))).expect("書く");
+    let out = h.done(&j, JobOutcome::Replaced(Default::default()));
+    assert_eq!(query(&out).unwrap().1, LspQuery::Execute("after".into()));
+}
+
+#[test]
+fn organize_imports_takes_the_first_action() {
+    let (mut h, _) = served(Settings::default(), "a.rs", "a\n");
+    let (id, kind) = query(&h.cmd("lsp.organize_imports")).unwrap();
+    assert_eq!(
+        kind,
+        LspQuery::CodeActions {
+            range: 0..2,
+            only: Some("source.organizeImports")
+        }
+    );
+    let list = vec![action("x", "source.organizeImports")];
+    let out = answer(&mut h, id, LspAnswer::CodeActions(list));
+    assert!(h.core.shell().palette.is_none());
+    assert_eq!(query(&out).unwrap().1, LspQuery::Action("raw x".into()));
+    let (id, _) = query(&h.cmd("lsp.organize_imports")).unwrap();
+    answer(&mut h, id, LspAnswer::CodeActions(Vec::new()));
+    assert_eq!(notice(&h), "notice-organize-nothing");
+}
+
+fn signature(h: &H) -> Option<SignatureModel> {
+    h.core.shell().signature
+}
+
+fn sigs(active: Range<usize>, labels: &[&str]) -> LspAnswer {
+    LspAnswer::Signature {
+        list: labels
+            .iter()
+            .map(|l| LspSignature {
+                label: (*l).into(),
+                active: Some(active.clone()),
+            })
+            .collect(),
+        index: 0,
+    }
+}
+
+#[test]
+fn signature_help_follows_the_cursor() {
+    let (mut h, _) = served(Settings::default(), "a.rs", "\n");
+    h.typ("f");
+    let out = h.key(KeyCode::Char('('), Modifiers::NONE);
+    let (id, kind) = query(&out).unwrap();
+    assert_eq!(
+        kind,
+        LspQuery::Signature {
+            trigger: Some('('),
+            again: false
+        }
+    );
+    // 待つ間に打っても、問い合わせは増やさない
+    assert_eq!(query(&h.key(KeyCode::Char(' '), Modifiers::NONE)), None);
+    let out = answer(&mut h, id, sigs(2..8, &["f(a: i32, b\u{7}\n)", "f(x)"]));
+    let s = signature(&h).expect("案内");
+    assert_eq!(&s.label[s.active.clone().unwrap()], "a: i32");
+    assert_eq!((s.index, s.count), (0, 2));
+    assert!(!s.label.contains(['\n', '\u{7}']), "{:?}", s.label);
+    // 届いた答えが古いので、もう一度だけ求める
+    let (id, kind) = query(&out).expect("求め直す");
+    assert_eq!(
+        kind,
+        LspQuery::Signature {
+            trigger: None,
+            again: true
+        }
+    );
+    // もう一度押すと次の形。求め直しても、選んだ形を保つ
+    h.cmd("lsp.signature_help");
+    assert_eq!(signature(&h).unwrap().label, "f(x)");
+    let out = answer(&mut h, id, sigs(2..8, &["f(a: i32, b\u{7}\n)", "f(x)"]));
+    assert_eq!(signature(&h).unwrap().index, 1);
+    assert!(query(&out).is_none());
+    // 関数の外に出たら消える
+    let (id, _) = query(&h.key(KeyCode::End, Modifiers::NONE)).unwrap();
+    answer(
+        &mut h,
+        id,
+        LspAnswer::Signature {
+            list: Vec::new(),
+            index: 0,
+        },
+    );
+    assert!(signature(&h).is_none());
+    assert_eq!(notice(&h), "");
+}
+
+#[test]
+fn signature_help_closes_with_esc_and_can_be_off() {
+    let (mut h, _) = served(Settings::default(), "a.rs", "f(1)\n");
+    h.select(&[(2, 2)]);
+    let (id, _) = query(&h.cmd("lsp.signature_help")).unwrap();
+    answer(&mut h, id, sigs(2..3, &["f(a)"]));
+    assert!(signature(&h).is_some());
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(signature(&h).is_none());
+    // 手で求めて、なければ知らせる
+    let (id, _) = query(&h.cmd("lsp.signature_help")).unwrap();
+    answer(
+        &mut h,
+        id,
+        LspAnswer::Signature {
+            list: Vec::new(),
+            index: 0,
+        },
+    );
+    assert_eq!(notice(&h), "notice-lsp-no-signature");
+    let off = Settings {
+        lsp_signature_help: false,
+        ..Settings::default()
+    };
+    let (mut h, _) = served(off, "a.rs", "\n");
+    assert!(query(&h.key(KeyCode::Char('('), Modifiers::NONE)).is_none());
+}
+
+// ---- シンボル (04 §11.3.1) ----
+
+fn names(h: &H) -> Vec<String> {
+    let p = h.core.shell().palette.expect("選ぶ枠");
+    p.items
+        .iter()
+        .map(|i| match i.label.args.first() {
+            Some((_, evo_ui::MessageArg::Str(t))) => t.clone(),
+            a => panic!("{a:?}"),
+        })
+        .collect()
+}
+
+fn symbol(name: &str, depth: usize, range: Range<usize>) -> Symbol {
+    Symbol {
+        name: name.into(),
+        kind: SymbolKind::Function,
+        depth,
+        pos: range.start,
+        range,
+    }
+}
+
+#[test]
+fn markdown_headings_are_symbols() {
+    let mut h = H::opened(Settings::default(), "a.md", "# A\n\n## Bc\ntext\n# D\n");
+    h.select(&[(13, 13)]);
+    h.cmd("lsp.document_symbols");
+    assert_eq!(names(&h), ["A", "  Bc", "D"]);
+    // カーソルを含む一番内側を選んでおく
+    assert_eq!(h.core.shell().palette.unwrap().selected, 1);
+    h.typ("d");
+    assert_eq!(names(&h), ["D"]);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(h.sel().primary().head, 16);
+    h.cmd("cursor.back");
+    assert_eq!(h.sel().primary().head, 13);
+}
+
+#[test]
+fn symbols_come_from_the_tree_without_a_server() {
+    let tree = |out: &[CoreEffect]| {
+        out.iter().find_map(|e| match e {
+            CoreEffect::Service(ServiceEffect::Syntax(SyntaxRequest::Symbols {
+                doc,
+                version,
+                language,
+                ..
+            })) => Some((*doc, *version, *language)),
+            _ => None,
+        })
+    };
+    let mut h = rust("fn a() {}\nfn b() {}\n");
+    let (doc, version, language) = tree(&h.cmd("lsp.document_symbols")).expect("構文の木");
+    assert_eq!(language, "rust");
+    let reply = |list| CoreEvent::Service(ServiceEvent::Symbols { doc, version, list });
+    h.send(reply(Some(vec![
+        symbol("a", 0, 0..9),
+        symbol("b", 0, 10..19),
+    ])));
+    assert_eq!(names(&h), ["a", "b"]);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.cmd("lsp.document_symbols");
+    h.send(reply(None));
+    assert_eq!(notice(&h), "notice-no-symbol-rules");
+    // 言語サーバーが対応していなければ、構文の木から作る
+    let (mut h, _) = served(Settings::default(), "a.rs", "fn a() {}\n");
+    let (id, kind) = query(&h.cmd("lsp.document_symbols")).unwrap();
+    assert_eq!(kind, LspQuery::DocumentSymbols);
+    assert!(tree(&answer(&mut h, id, LspAnswer::Unsupported)).is_some());
+    // 対応していれば、その答えを出す
+    let (id, _) = query(&h.cmd("lsp.document_symbols")).unwrap();
+    let list = vec![symbol("a", 0, 0..9)];
+    answer(&mut h, id, LspAnswer::DocumentSymbols(list));
+    assert_eq!(names(&h), ["a"]);
+}
+
+#[test]
+fn workspace_symbols_ask_as_you_type() {
+    let (mut h, _) = served(Settings::default(), "a.rs", "a\n");
+    assert!(query(&h.cmd("lsp.workspace_symbols")).is_none());
+    let (id, kind) = query(&h.key(KeyCode::Char('f'), Modifiers::NONE)).unwrap();
+    assert_eq!(kind, LspQuery::WorkspaceSymbols("f".into()));
+    // 待つ間の入力は、答えが届いてからまとめて求める
+    assert!(query(&h.key(KeyCode::Char('o'), Modifiers::NONE)).is_none());
+    assert!(query(&h.key(KeyCode::Char('o'), Modifiers::NONE)).is_none());
+    let found = |name: &str| {
+        LspAnswer::WorkspaceSymbols(vec![WorkspaceSymbol {
+            name: name.into(),
+            kind: SymbolKind::Struct,
+            container: "m".into(),
+            path: path("b.rs"),
+            line: 1,
+            character: 3,
+        }])
+    };
+    let out = answer(&mut h, id, found("fx"));
+    let (id, kind) = query(&out).unwrap();
+    assert_eq!(kind, LspQuery::WorkspaceSymbols("foo".into()));
+    assert!(query(&answer(&mut h, id, found("foo"))).is_none());
+    assert_eq!(names(&h), ["foo"]);
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (id, kind) = query(&out).unwrap();
+    assert_eq!(
+        kind,
+        LspQuery::SymbolLocation {
+            path: path("b.rs"),
+            line: 1,
+            character: 3
+        }
+    );
+    let out = answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![LspLocation {
+            path: path("b.rs"),
+            line: 1,
+            column: 3,
+            preview: String::new(),
+        }]),
+    );
+    assert!(job_of(&out, |k| matches!(k, JobKind::Load(_))).is_some());
 }

@@ -295,6 +295,7 @@ fn edit_middle(r: &mut Run, size: usize) -> (Duration, Duration) {
             view,
             pos: size / 2,
             overflow: 0,
+            col: None,
         })
     };
     let t = Instant::now();

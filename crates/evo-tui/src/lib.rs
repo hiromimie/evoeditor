@@ -474,6 +474,10 @@ impl Frontend {
             Some(line) => line.range.end,
             None => 0,
         };
+        // 折り返した行の続きでは、行の頭からの桁が分からない
+        let first = lines
+            .get(row)
+            .is_some_and(|l| row == 0 || lines[row - 1].line != l.line);
         vec![Event::Pointer(PointerEvent {
             kind,
             button,
@@ -481,6 +485,7 @@ impl Frontend {
             view: rect.view,
             pos,
             overflow,
+            col: (first && cols.len() == 1).then_some(u32::from(x)),
         })]
     }
 

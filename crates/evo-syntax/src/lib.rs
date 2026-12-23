@@ -7,6 +7,7 @@
 
 mod grammar;
 mod lite;
+mod symbols;
 
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use evo_core::jobs::{DocId, SyntaxRequest, SyntaxResult, SyntaxSpan};
+use evo_core::jobs::{DocId, ServiceEvent, Symbol, SyntaxRequest, SyntaxResult, SyntaxSpan};
 use evo_text::{ChangeSet, Text};
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{InputEdit, ParseOptions, Parser, Point, QueryCursor, Tree};
@@ -88,6 +89,38 @@ impl Engine {
     /// 依頼を処理する。色を求めたら結果を返す。
     pub fn handle(&mut self, req: SyntaxRequest) -> Option<SyntaxResult> {
         self.process(req, true)
+    }
+
+    /// 文書のシンボル (04 §11.3.1)。規則のない言語と、時間切れでは `None`。
+    /// 色付けの木とは別に、渡された本文を解析する。
+    pub fn symbols(&mut self, language: &'static str, text: &Text) -> Option<Vec<Symbol>> {
+        if !symbols::supported(language) {
+            return None;
+        }
+        let cfg = grammar::config(language)?;
+        let tree = parse(&mut self.parser, cfg, language, text, None, self.timeout)?;
+        Some(symbols::collect(&mut self.cursor, language, &tree, text))
+    }
+
+    /// 依頼を処理して、Core への知らせにする。
+    pub fn answer(&mut self, req: SyntaxRequest) -> Option<ServiceEvent> {
+        self.respond(req, true)
+    }
+
+    fn respond(&mut self, req: SyntaxRequest, compute: bool) -> Option<ServiceEvent> {
+        match req {
+            SyntaxRequest::Symbols {
+                doc,
+                version,
+                language,
+                text,
+            } => Some(ServiceEvent::Symbols {
+                doc,
+                version,
+                list: self.symbols(language, &text),
+            }),
+            req => self.process(req, compute).map(ServiceEvent::Syntax),
+        }
     }
 
     /// 依頼を処理する。`compute` が偽なら、本文と変更を受け取るだけにして解析しない
@@ -225,50 +258,14 @@ impl Engine {
             return out;
         };
         if d.dirty || d.tree.is_none() {
-            if self.parser.set_language(&cfg.language).is_err() {
-                return out;
-            }
-            let text = &d.text;
-            let deadline = Instant::now() + self.timeout;
-            let mut progress = |_: &tree_sitter::ParseState| {
-                if Instant::now() > deadline {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            };
-            // Bash の文法の外部スキャナーは、ASCII でない文字で C の isdigit を呼び、表の外を
-            // 読んで落ちることがある (「{」の直後など)。Bash だけ、ASCII でない文字の各バイトを
-            // 同じ長さの `x` にして渡す (バイトの位置は変わらず、色付けにも影響しない)
-            let mask = d.language == "bash";
-            let mut input = |byte: usize, _: Point| -> std::borrow::Cow<'_, [u8]> {
-                if byte >= text.len_bytes() {
-                    return std::borrow::Cow::Borrowed(&[]);
-                }
-                // Bash では ASCII でない文字を `x` に見せるので、文字の途中を求められることがある。
-                // そのときは文字の頭から塊を取り、求められた位置から返す
-                let start = floor_boundary(text, byte);
-                let chunk = text
-                    .chunks(start..text.len_bytes())
-                    .next()
-                    .map_or(&[][..], str::as_bytes);
-                let chunk = chunk.get(byte - start..).unwrap_or(&[]);
-                if mask && !chunk.is_ascii() {
-                    let masked: Vec<u8> = chunk
-                        .iter()
-                        .map(|&b| if b.is_ascii() { b } else { b'x' })
-                        .collect();
-                    std::borrow::Cow::Owned(masked)
-                } else {
-                    std::borrow::Cow::Borrowed(chunk)
-                }
-            };
-            let tree = self.parser.parse_with_options(
-                &mut input,
+            let tree = parse(
+                &mut self.parser,
+                cfg,
+                d.language,
+                &d.text,
                 d.tree.as_ref(),
-                Some(ParseOptions::new().progress_callback(&mut progress)),
+                self.timeout,
             );
-            self.parser.reset();
             match tree {
                 Some(t) => {
                     d.tree = Some(t);
@@ -289,6 +286,59 @@ impl Engine {
         out.spans = highlight(&mut self.cursor, cfg, tree, &d.text, range);
         out
     }
+}
+
+/// 解析する。時間切れなら `None`。
+fn parse(
+    parser: &mut Parser,
+    cfg: &grammar::Config,
+    language: &str,
+    text: &Text,
+    old: Option<&Tree>,
+    timeout: Duration,
+) -> Option<Tree> {
+    parser.set_language(&cfg.language).ok()?;
+    let deadline = Instant::now() + timeout;
+    let mut progress = |_: &tree_sitter::ParseState| {
+        if Instant::now() > deadline {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    // Bash の文法の外部スキャナーは、ASCII でない文字で C の isdigit を呼び、表の外を
+    // 読んで落ちることがある (「{」の直後など)。Bash だけ、ASCII でない文字の各バイトを
+    // 同じ長さの `x` にして渡す (バイトの位置は変わらず、色付けにも影響しない)
+    let mask = language == "bash";
+    let mut input = |byte: usize, _: Point| -> std::borrow::Cow<'_, [u8]> {
+        if byte >= text.len_bytes() {
+            return std::borrow::Cow::Borrowed(&[]);
+        }
+        // Bash では ASCII でない文字を `x` に見せるので、文字の途中を求められることがある。
+        // そのときは文字の頭から塊を取り、求められた位置から返す
+        let start = floor_boundary(text, byte);
+        let chunk = text
+            .chunks(start..text.len_bytes())
+            .next()
+            .map_or(&[][..], str::as_bytes);
+        let chunk = chunk.get(byte - start..).unwrap_or(&[]);
+        if mask && !chunk.is_ascii() {
+            let masked: Vec<u8> = chunk
+                .iter()
+                .map(|&b| if b.is_ascii() { b } else { b'x' })
+                .collect();
+            std::borrow::Cow::Owned(masked)
+        } else {
+            std::borrow::Cow::Borrowed(chunk)
+        }
+    };
+    let tree = parser.parse_with_options(
+        &mut input,
+        old,
+        Some(ParseOptions::new().progress_callback(&mut progress)),
+    );
+    parser.reset();
+    tree
 }
 
 /// 変更セットを tree-sitter の変更の列にする。後ろの変更から伝えれば、前の位置は変わらない。
@@ -418,7 +468,7 @@ impl SyntaxHandle {
 }
 
 /// 色付けのスレッドを起こす。結果は `deliver` で返す。窓口をすべて捨てるとスレッドは終わる。
-pub fn spawn(deliver: Box<dyn Fn(SyntaxResult) + Send>) -> SyntaxHandle {
+pub fn spawn(deliver: Box<dyn Fn(ServiceEvent) + Send>) -> SyntaxHandle {
     let (tx, rx) = channel::<SyntaxRequest>();
     let r = std::thread::Builder::new()
         .name("evo-syntax".into())
@@ -429,7 +479,7 @@ pub fn spawn(deliver: Box<dyn Fn(SyntaxResult) + Send>) -> SyntaxHandle {
     SyntaxHandle { tx }
 }
 
-fn run(rx: &Receiver<SyntaxRequest>, deliver: &dyn Fn(SyntaxResult)) {
+fn run(rx: &Receiver<SyntaxRequest>, deliver: &dyn Fn(ServiceEvent)) {
     let mut engine = Engine::new();
     while let Ok(first) = rx.recv() {
         // 溜まった依頼をまとめて受け、文書ごとに最後の依頼だけ色を求める
@@ -454,8 +504,16 @@ fn run(rx: &Receiver<SyntaxRequest>, deliver: &dyn Fn(SyntaxResult)) {
                 _ => None,
             };
             // 1つの文書の色付けで落ちても、ほかの文書は続ける (06 §6.2、ADR-0092)
+            let failed = match &req {
+                SyntaxRequest::Symbols { doc, version, .. } => Some(ServiceEvent::Symbols {
+                    doc: *doc,
+                    version: *version,
+                    list: None,
+                }),
+                _ => None,
+            };
             let r = catch_unwind(AssertUnwindSafe(|| {
-                if let Some(res) = engine.process(req, compute) {
+                if let Some(res) = engine.respond(req, compute) {
                     deliver(res);
                 }
             }));
@@ -463,6 +521,9 @@ fn run(rx: &Receiver<SyntaxRequest>, deliver: &dyn Fn(SyntaxResult)) {
                 log::error!("構文の色付けが途中で落ちた。その文書の木を作り直す");
                 if let Some(doc) = doc {
                     engine.process(SyntaxRequest::Close(doc), false);
+                }
+                if let Some(e) = failed {
+                    deliver(e);
                 }
             }
         }

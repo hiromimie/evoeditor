@@ -457,6 +457,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     diff: dk,
                     diag: None,
                     blame: None,
+                    fold: None,
                 },
             )
         }
@@ -490,6 +491,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     let prev = line.checked_sub(1).map(|l| c.doc.text.line_start(l));
                     core.blame_text(b, start, prev)
                 }),
+                fold: None,
             },
         ),
     };
@@ -1209,6 +1211,7 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         help: help_model(core),
         tree: core.tree_model(),
         popup: core.lsp_popup(),
+        signature: core.signature_model(),
     }
 }
 

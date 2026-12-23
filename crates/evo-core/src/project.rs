@@ -65,6 +65,8 @@ pub struct Results {
     fixed_title: Option<Message>,
     /// 名前の変更の編集 (v0.5。`files` と同じ順)
     rename: Option<Vec<crate::jobs::LspFileEdit>>,
+    /// 編集を当てた後に動かす、言語サーバーのコマンド (v0.6.14)
+    after: Option<crate::lspcode::AfterEdit>,
 }
 
 /// プロジェクト全体の置換の案。
@@ -107,6 +109,7 @@ impl Results {
         title: Message,
         name: String,
         edits: Vec<crate::jobs::LspFileEdit>,
+        after_edit: Option<crate::lspcode::AfterEdit>,
     ) -> Self {
         let files: Vec<FileHits> = edits
             .iter()
@@ -134,6 +137,7 @@ impl Results {
             after,
         });
         r.rename = Some(edits);
+        r.after = after_edit;
         r
     }
 
@@ -679,6 +683,7 @@ impl Core {
             {
                 r.replace = None;
                 r.rename = None;
+                self.q.code.after = r.after.take();
             }
             if let Some(DocRole::Results(r)) =
                 self.docs.get_mut(&doc).map(|d| std::mem::take(&mut d.role))

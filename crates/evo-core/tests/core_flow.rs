@@ -1604,8 +1604,8 @@ fn large_files_switch_to_lite_highlighting() {
 
     // 2MB 以下に減らしても、開き直すまで簡易のまま
     h.cmd("edit.select_all");
-    let out = h.key(KeyCode::Char('['), Modifiers::NONE);
-    assert_eq!(h.text(), "[");
+    let out = h.key(KeyCode::Char('1'), Modifiers::NONE);
+    assert_eq!(h.text(), "1");
     assert_eq!(last_syntax(&out), Some((true, "json")));
     assert_eq!(language_status(&h).as_deref(), Some("JSON (簡易)"));
 
@@ -2196,6 +2196,7 @@ fn lsp_doc(h: &mut H, name: &str, text: &str) -> evo_core::jobs::DocId {
     h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Triggers {
         docs: vec![doc],
         chars: vec!['.'],
+        signature: Vec::new(),
     })));
     h.send(CoreEvent::Service(ServiceEvent::Lsp(LspEvent::State {
         docs: vec![doc],

@@ -161,6 +161,13 @@ pub enum LspRequest {
     },
     /// 問い合わせを取り消す (`$/cancelRequest`)
     Cancel(u64),
+    /// `LspEvent::ApplyEdit` の答え (v0.6.14)
+    EditApplied {
+        /// `LspEvent::ApplyEdit` の番号
+        token: u64,
+        /// 当てたか
+        applied: bool,
+    },
 }
 
 /// 位置について尋ねること (v0.5)。
@@ -179,6 +186,178 @@ pub enum LspQuery {
     References,
     /// 名前の変更 (新しい名前)
     Rename(String),
+    /// 整形 (v0.6.14。04 §11.3.1)
+    Format {
+        /// 整形する範囲 (`None` は文書全体)
+        range: Option<std::ops::Range<usize>>,
+        /// 字下げの幅
+        width: u32,
+        /// 字下げを空白にするか
+        spaces: bool,
+    },
+    /// コードアクションの一覧
+    CodeActions {
+        /// 範囲 (選択、なければカーソルの位置)
+        range: std::ops::Range<usize>,
+        /// この種類だけを求める (`source.organizeImports` など)
+        only: Option<&'static str>,
+    },
+    /// 選んだコードアクションの編集を求める (`LspCodeAction::raw`)
+    Action(String),
+    /// コードアクションに付いたコマンドを動かす (`LspAnswer::Action` の `command`)
+    Execute(String),
+    /// 引数の案内
+    Signature {
+        /// 打った文字 (手で求めたときと、移動で求め直すときは `None`)
+        trigger: Option<char>,
+        /// もう出しているか
+        again: bool,
+    },
+    /// 文書のシンボル
+    DocumentSymbols,
+    /// プロジェクトのシンボル (打った文字)
+    WorkspaceSymbols(String),
+    /// プロジェクトのシンボルの位置を本文の位置にする。答えは `LspAnswer::Locations`
+    SymbolLocation {
+        /// ファイル
+        path: PathBuf,
+        /// 行 (0 から)
+        line: u32,
+        /// 行の中の位置 (言語サーバーの数え方)
+        character: u32,
+    },
+}
+
+/// コードアクション (v0.6.14)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspCodeAction {
+    /// 見出し (制御文字を除く前)
+    pub title: String,
+    /// 種類 (`quickfix` など。なければ空)
+    pub kind: String,
+    /// 届いた形のままの JSON (選んだときに `LspQuery::Action` で返す)
+    pub raw: String,
+}
+
+/// 関数の形 (v0.6.14)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspSignature {
+    /// 1行の文
+    pub label: String,
+    /// 今の引数 (文のバイトの範囲)
+    pub active: Option<std::ops::Range<usize>>,
+}
+
+/// シンボルの種類 (v0.6.14)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SymbolKind {
+    /// モジュール、名前空間、パッケージ
+    Module,
+    /// クラス
+    Class,
+    /// 構造体
+    Struct,
+    /// 列挙型
+    Enum,
+    /// 列挙型の値
+    EnumMember,
+    /// インターフェース、トレイト
+    Interface,
+    /// 関数
+    Function,
+    /// メソッド
+    Method,
+    /// フィールド、プロパティ
+    Field,
+    /// 定数
+    Constant,
+    /// 変数
+    Variable,
+    /// 型
+    Type,
+    /// マクロ
+    Macro,
+    /// 見出し (Markdown)
+    Heading,
+    /// 上のどれでもない
+    Other,
+}
+
+impl SymbolKind {
+    /// LSP の番号から。
+    pub fn from_lsp(n: u8) -> Self {
+        match n {
+            2..=4 => Self::Module,
+            5 | 19 => Self::Class,
+            6 | 9 => Self::Method,
+            7 | 8 => Self::Field,
+            10 => Self::Enum,
+            11 => Self::Interface,
+            12 => Self::Function,
+            13 => Self::Variable,
+            14 => Self::Constant,
+            22 => Self::EnumMember,
+            23 => Self::Struct,
+            26 => Self::Type,
+            _ => Self::Other,
+        }
+    }
+
+    /// 文言 ID の終わり (`symbol-kind-…`)。
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Module => "module",
+            Self::Class => "class",
+            Self::Struct => "struct",
+            Self::Enum => "enum",
+            Self::EnumMember => "enum-member",
+            Self::Interface => "interface",
+            Self::Function => "function",
+            Self::Method => "method",
+            Self::Field => "field",
+            Self::Constant => "constant",
+            Self::Variable => "variable",
+            Self::Type => "type",
+            Self::Macro => "macro",
+            Self::Heading => "heading",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// 文書のシンボル (v0.6.14。位置は本文のバイト)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symbol {
+    /// 名前
+    pub name: String,
+    /// 種類
+    pub kind: SymbolKind,
+    /// 深さ
+    pub depth: usize,
+    /// 名前の位置
+    pub pos: usize,
+    /// 全体の範囲
+    pub range: std::ops::Range<usize>,
+}
+
+/// 文書のシンボルの数の上限 (04 §11.3.1)。
+pub const MAX_SYMBOLS: usize = 10_000;
+
+/// プロジェクトのシンボル (v0.6.14)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceSymbol {
+    /// 名前
+    pub name: String,
+    /// 種類
+    pub kind: SymbolKind,
+    /// 入っているもの (モジュールなど。なければ空)
+    pub container: String,
+    /// ファイル
+    pub path: PathBuf,
+    /// 行 (0 から)
+    pub line: u32,
+    /// 行の中の位置 (言語サーバーの数え方)
+    pub character: u32,
 }
 
 /// 補完の候補 (v0.5。位置は本文のバイト)。
@@ -259,6 +438,30 @@ pub enum LspAnswer {
     Locations(Vec<LspLocation>),
     /// 名前の変更の編集
     Rename(Vec<LspFileEdit>),
+    /// 整形の編集 (位置は尋ねた版の本文。v0.6.14)
+    Format(Vec<(std::ops::Range<usize>, String)>),
+    /// コードアクションの一覧
+    CodeActions(Vec<LspCodeAction>),
+    /// 選んだコードアクションの編集と、後に動かすコマンド
+    Action {
+        /// 編集
+        files: Vec<LspFileEdit>,
+        /// コマンド (`LspQuery::Execute` で返す)
+        command: Option<String>,
+    },
+    /// コマンドが終わった
+    Executed,
+    /// 引数の案内 (形がなければ空)
+    Signature {
+        /// 形
+        list: Vec<LspSignature>,
+        /// 今の形
+        index: usize,
+    },
+    /// 文書のシンボル (文書の順)
+    DocumentSymbols(Vec<Symbol>),
+    /// プロジェクトのシンボル
+    WorkspaceSymbols(Vec<WorkspaceSymbol>),
     /// 言語サーバーができない、つながっていない
     Unsupported,
     /// 失敗した (言語サーバーの文)
@@ -383,6 +586,18 @@ pub enum LspEvent {
         docs: Vec<DocId>,
         /// 区切りの文字
         chars: Vec<char>,
+        /// 引数の案内を求める文字 (v0.6.14)
+        signature: Vec<char>,
+    },
+    /// 言語サーバーが本文の書き換えを求めた。動かしたコマンドの答えを待っている間だけ届く
+    /// (v0.6.14)。`LspRequest::EditApplied` で答える
+    ApplyEdit {
+        /// 番号
+        token: u64,
+        /// もとのコマンドの問い合わせの番号
+        query: u64,
+        /// 編集
+        files: Vec<LspFileEdit>,
     },
 }
 
@@ -406,6 +621,17 @@ pub enum SyntaxRequest {
         range: std::ops::Range<usize>,
         /// 構文の木を作らず、行ごとの字句解析で色を付ける (2MB を超える文書。04 §9.5、ADR-0058)
         lite: bool,
+    },
+    /// 文書のシンボルを構文の木から作る (v0.6.14。04 §11.3.1)。答えは `ServiceEvent::Symbols`
+    Symbols {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// 言語の名前
+        language: &'static str,
+        /// 本文の写し
+        text: Text,
     },
     /// 文書の木を捨てる (閉じた、色を付けなくなった)
     Close(DocId),
@@ -2302,6 +2528,15 @@ pub enum ServiceEvent {
     },
     /// 構文の色付けの結果
     Syntax(SyntaxResult),
+    /// `SyntaxRequest::Symbols` の答え (v0.6.14)
+    Symbols {
+        /// 文書
+        doc: DocId,
+        /// 版番号
+        version: u64,
+        /// シンボル。文法に名前の規則がないか、解析できなければ `None`
+        list: Option<Vec<Symbol>>,
+    },
 }
 
 /// 監視の通知の種類 (04 §5.6)。

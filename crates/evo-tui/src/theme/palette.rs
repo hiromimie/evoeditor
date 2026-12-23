@@ -398,6 +398,7 @@ impl Palette {
             bg("ui.text.inactive", p.panel),
             fg("ui.gutter", p.faint),
             fg("ui.gutter.blame", p.dim),
+            fg("ui.gutter.fold", p.accent),
             ("ui.gutter.current", Some(p.accent), None, BOLD),
             fg("ui.nontext", p.ghost),
             fg("ui.separator", p.ghost),
@@ -415,6 +416,12 @@ impl Palette {
             focus("ui.popup.selected"),
             on("ui.popup.detail", p.dim, p.bar),
             on("ui.popup.code", p.accent, p.bar),
+            (
+                "ui.popup.active",
+                Some(p.accent),
+                Some(p.bar),
+                BOLD | UNDERLINE,
+            ),
             on("ui.tree", p.text, p.panel),
             ("ui.tree.title", Some(p.accent), None, BOLD),
             (
@@ -451,6 +458,7 @@ impl Palette {
             on("search.match", p.text, p.found),
             ("search.current", Some(p.on_hit), Some(p.hit), BOLD),
             fg("whitespace", p.ghost),
+            fg("fold.summary", p.dim),
             fg("control", p.kind),
             ("control.bidi", Some(p.ground), Some(p.red), BOLD),
             (

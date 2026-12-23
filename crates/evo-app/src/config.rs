@@ -1492,8 +1492,8 @@ mod tests {
                 assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
             }
         }
-        // 言語ごとの表に書けるキーは10個 (06 §6.5)
-        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 10);
+        // 言語ごとの表に書けるキーは12個 (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 12);
         // 同じキーを2度書かない
         for (i, d) in KEYS.iter().enumerate() {
             assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);

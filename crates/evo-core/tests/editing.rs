@@ -85,6 +85,7 @@ impl Editing for H {
             view,
             pos,
             overflow,
+            col: None,
         }))
     }
 

@@ -28,20 +28,36 @@ pub const HOVER_ROWS: usize = 20;
 /// 答えを待っている問い合わせ。
 #[derive(Debug, Clone)]
 pub(crate) struct Pending {
-    doc: DocId,
-    view: ViewId,
-    version: u64,
-    pos: usize,
-    kind: Kind,
+    pub(crate) doc: DocId,
+    pub(crate) view: ViewId,
+    pub(crate) version: u64,
+    pub(crate) pos: usize,
+    pub(crate) kind: Kind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Completion,
     Hover,
     Definition,
     References,
     Rename(String),
+    /// 整形 (v0.6.14。`lspcode.rs`)
+    Format,
+    /// コードアクションの一覧 (`organize` なら import の整理)
+    Actions {
+        organize: bool,
+    },
+    /// 選んだコードアクションの中身 (見出し)
+    Action(String),
+    /// コードアクションのコマンド (見出し)
+    Execute(String),
+    /// 引数の案内 (`signature.rs`)
+    Signature,
+    /// シンボル (`symbols.rs`)
+    DocumentSymbols,
+    WorkspaceSymbols,
+    SymbolLocation,
 }
 
 /// 開いている補完の一覧。
@@ -87,6 +103,12 @@ pub(crate) struct QueryState {
     hover: Option<HoverState>,
     /// Esc で一覧を閉じた名前 (ビューと名前の頭)。この名前の続きでは自動で求めない
     dismissed: Option<(ViewId, usize)>,
+    /// 整形とコードアクション (v0.6.14)
+    pub(crate) code: crate::lspcode::CodeState,
+    /// 引数の案内 (v0.6.14)
+    pub(crate) signature: crate::signature::SignatureState,
+    /// シンボル (v0.6.14)
+    pub(crate) symbols: crate::symbols::SymbolState,
 }
 
 fn is_word(c: char) -> bool {
@@ -196,7 +218,7 @@ fn hover_lines(s: &str) -> Vec<PopupLine> {
 
 impl Core {
     /// 問い合わせを送れる文書 (前のビューが表示している、言語サーバーが動いている)。
-    fn lsp_target(&self) -> Option<(DocId, ViewId, u64, usize)> {
+    pub(crate) fn lsp_target(&self) -> Option<(DocId, ViewId, u64, usize)> {
         let v = self.cur_view();
         if v.source.is_some() {
             return None;
@@ -212,7 +234,7 @@ impl Core {
     }
 
     /// 問い合わせを送れないわけを知らせる。
-    fn lsp_not_ready(&mut self) {
+    pub(crate) fn lsp_not_ready(&mut self) {
         self.lsp_why_not();
     }
 
@@ -225,36 +247,46 @@ impl Core {
             self.lsp_not_ready();
             return None;
         };
-        self.q.next += 1;
-        let id = self.q.next;
         let query = match &kind {
             Kind::Completion => LspQuery::Completion { trigger },
             Kind::Hover => LspQuery::Hover,
             Kind::Definition => LspQuery::Definition,
             Kind::References => LspQuery::References,
             Kind::Rename(n) => LspQuery::Rename(n.clone()),
+            // ほかは `lsp_send` を使う
+            _ => return None,
         };
-        self.q.pending.insert(
-            id,
-            Pending {
-                doc,
-                view,
-                version,
-                pos,
-                kind,
-            },
-        );
-        self.emit(ServiceEffect::Lsp(LspRequest::Query {
-            id,
+        let p = Pending {
             doc,
+            view,
             version,
             pos,
-            kind: query,
-        }));
-        Some(id)
+            kind,
+        };
+        Some(self.lsp_send(p, query))
     }
 
-    fn lsp_cancel(&mut self, id: u64) {
+    /// 問い合わせを送り、答えを待つ。返すのは番号。
+    pub(crate) fn lsp_send(&mut self, p: Pending, query: LspQuery) -> u64 {
+        self.q.next += 1;
+        let id = self.q.next;
+        self.emit(ServiceEffect::Lsp(LspRequest::Query {
+            id,
+            doc: p.doc,
+            version: p.version,
+            pos: p.pos,
+            kind: query,
+        }));
+        self.q.pending.insert(id, p);
+        id
+    }
+
+    /// 答えを待っている問い合わせ。
+    pub(crate) fn lsp_pending(&self, id: u64) -> Option<&Pending> {
+        self.q.pending.get(&id)
+    }
+
+    pub(crate) fn lsp_cancel(&mut self, id: u64) {
         if self.q.pending.remove(&id).is_some() {
             self.emit(ServiceEffect::Lsp(LspRequest::Cancel(id)));
         }
@@ -594,6 +626,7 @@ impl Core {
     /// 毎回の処理の後に、浮かぶ要素がまだ合っているかを確かめる
     /// (ビューを変えた、カーソルが名前の外に出た、ホバーの位置から動いた)。
     pub(crate) fn lsp_check_popups(&mut self) {
+        self.signature_check();
         if self.q.completion.is_none() && self.q.hover.is_none() {
             return;
         }
@@ -673,6 +706,7 @@ impl Core {
         for id in ids {
             self.q.pending.remove(&id);
         }
+        self.signature_forget(doc);
         if self.q.completion.as_ref().is_some_and(|c| c.doc == doc) {
             self.q.completion = None;
         }
@@ -742,7 +776,7 @@ impl Core {
         if cur != Some(p.version) {
             return;
         }
-        let definition = p.kind == Kind::Definition;
+        let definition = matches!(p.kind, Kind::Definition | Kind::SymbolLocation);
         if list.is_empty() {
             self.info(if definition {
                 "notice-lsp-no-definition"
@@ -839,17 +873,30 @@ impl Core {
     }
 
     fn rename_answer(&mut self, name: &str, files: Vec<LspFileEdit>) {
+        self.review_edits("lsp-rename-title", name, files, None);
+    }
+
+    /// 編集を一覧に出して確かめる (名前の変更、ほかのファイルにもかかるコードアクション)。
+    /// `after` は、当てた後に動かすコマンド。
+    pub(crate) fn review_edits(
+        &mut self,
+        title: &str,
+        name: &str,
+        files: Vec<LspFileEdit>,
+        after: Option<crate::lspcode::AfterEdit>,
+    ) {
         let count: usize = files.iter().map(|f| f.edits.len()).sum();
         if count == 0 {
             self.info("notice-lsp-rename-nothing");
             return;
         }
         let root = self.tree_root().map(PathBuf::from).unwrap_or_default();
-        let title = Message::new("lsp-rename-title")
+        let title = Message::new(title)
             .arg("name", sanitize(name))
             .arg("count", count as u64)
             .arg("files", files.len() as u64);
-        let results = crate::project::Results::for_rename(root, title, name.to_string(), files);
+        let results =
+            crate::project::Results::for_rename(root, title, name.to_string(), files, after);
         self.results_tab(results);
         self.info("notice-lsp-rename-review");
     }
@@ -950,6 +997,9 @@ impl Core {
                 .arg("files", files as u64),
         ));
         self.notify_skipped(&skipped);
+        if let Some(a) = self.q.code.after.take() {
+            self.execute_after(a);
+        }
     }
 
     // ---- 答えとコマンド ----
@@ -963,7 +1013,6 @@ impl Core {
             LspAnswer::Completion { items, incomplete } => {
                 self.completion_answer(id, &p, items, incomplete);
             }
-            LspAnswer::Dropped => self.completion_dropped(id, &p),
             LspAnswer::Hover(text) => self.hover_answer(&p, text),
             LspAnswer::Locations(list) => self.locations_answer(&p, list, env),
             LspAnswer::Rename(files) => {
@@ -972,6 +1021,19 @@ impl Core {
                     self.rename_answer(&name, files);
                 }
             }
+            LspAnswer::Format(edits) => self.format_answer(id, &p, edits, env),
+            LspAnswer::CodeActions(list) => self.actions_answer(&p, list),
+            LspAnswer::Action { files, command } => self.action_answer(&p, files, command, env),
+            LspAnswer::Executed => {}
+            LspAnswer::Signature { list, index } => self.signature_answer(id, list, index),
+            LspAnswer::DocumentSymbols(list) => self.symbols_answer(&p, list),
+            LspAnswer::WorkspaceSymbols(list) => self.workspace_symbols_answer(id, list),
+            // 保存を待たせている整形、自動で求めた引数の案内、構文の木で代われるシンボル
+            LspAnswer::Unsupported | LspAnswer::Dropped | LspAnswer::Failed(_)
+                if self.format_save_failed(id, &answer, env)
+                    || self.signature_failed(id, &answer)
+                    || self.symbols_failed(id, &p, &answer) => {}
+            LspAnswer::Dropped => self.completion_dropped(id, &p),
             LspAnswer::Unsupported => {
                 if p.kind == Kind::Completion {
                     if self.q.completion.as_ref().is_some_and(|c| c.manual) {
@@ -1021,6 +1083,13 @@ impl Core {
                 self.lsp_ask(Kind::References);
             }
             "lsp.rename" => self.lsp_rename_ask(),
+            "lsp.format" => self.cmd_format(false),
+            "lsp.format_selection" => self.cmd_format(true),
+            "lsp.code_action" => self.cmd_code_action(false),
+            "lsp.organize_imports" => self.cmd_code_action(true),
+            "lsp.signature_help" => self.cmd_signature_help(),
+            "lsp.document_symbols" => self.cmd_document_symbols(),
+            "lsp.workspace_symbols" => self.cmd_workspace_symbols(),
             "lsp.completion_next" => self.lsp_completion_move(true),
             "lsp.completion_previous" => self.lsp_completion_move(false),
             "lsp.completion_page_down" => self.lsp_completion_page(true),

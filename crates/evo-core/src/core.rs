@@ -179,6 +179,8 @@ pub(crate) enum TimerPurpose {
     UpdateCheck,
     /// 区画の端を越えて選んでいる間の送り (v0.6.8。05 §2.12)
     DragScroll,
+    /// 保存の前の整形の答えを待つのをやめる (v0.6.14。04 §11.3.1)
+    FormatSave(DocId),
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -1099,6 +1101,7 @@ impl Core {
                         self.insert_typed(&c.to_string(), env);
                     }
                     self.lsp_typed(c);
+                    self.signature_typed(c);
                 } else if self.list_context().is_some() {
                     self.list_key_notice(c);
                 } else {
@@ -1626,6 +1629,7 @@ impl Core {
                 }
                 self.emit(ServiceEffect::Swap(req));
             }
+            TimerPurpose::FormatSave(doc) => self.format_save_timeout(doc, env),
             TimerPurpose::Recount(doc) => {
                 if self.docs.contains_key(&doc) {
                     self.with_doc(doc, Self::recount);
@@ -1785,6 +1789,7 @@ impl Core {
             ServiceEvent::RestoreSession(s, missing) => self.restore_session(*s, missing, env),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
             ServiceEvent::Syntax(r) => self.syntax_done(r),
+            ServiceEvent::Symbols { doc, version, list } => self.tree_symbols(doc, version, list),
         }
     }
 

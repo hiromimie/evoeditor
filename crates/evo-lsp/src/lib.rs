@@ -5,6 +5,7 @@
 //! 結果をどう見せるかは evo-app と evo-core が決める。tokio は使わない。
 
 pub mod client;
+pub mod coding;
 pub mod pos;
 pub mod protocol;
 pub mod rpc;

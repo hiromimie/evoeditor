@@ -15,6 +15,8 @@ const EDITOR_ACTIONS: &[&str] = &[
     "lsp.goto_definition",
     "lsp.references",
     "lsp.rename",
+    "lsp.code_action",
+    "lsp.format",
     "lsp.hover",
     "search.find",
     "search.replace",

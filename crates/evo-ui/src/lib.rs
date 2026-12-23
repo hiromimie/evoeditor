@@ -20,13 +20,13 @@ pub use message::{Message, MessageArg, Notice, Severity};
 pub use shell::{
     ConfirmModel, DriveKind, GitMark, HelpModel, HelpRow, InputField, InputKind, InputModel,
     InputToggle, MenuGroup, MenuItem, MenuModel, PaletteItem, PaletteModel, PaneId, PaneModel,
-    PopupItem, PopupKind, PopupLine, PopupModel, ShellModel, SplitDir, SplitModel, StatusItem,
-    TabModel, TreeModel, TreeRow, TreeRowKind,
+    PopupItem, PopupKind, PopupLine, PopupModel, ShellModel, SignatureModel, SplitDir, SplitModel,
+    StatusItem, TabModel, TreeModel, TreeRow, TreeRowKind,
 };
 pub use value::Value;
 pub use view::{
-    ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine, Gutter,
-    ScrollInfo, Segment, ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
+    ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine, FoldMark,
+    Gutter, ScrollInfo, Segment, ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
 };
 
 /// 境界の契約の版番号 (ADR-0037)。互換を壊す変更で major、追加で minor を上げる。
@@ -35,7 +35,8 @@ pub use view::{
 /// 0.3: 状態表示の言語、ファイルツリー (v0.3。ADR-0054)。
 /// 0.6: ツリーのキーの案内、行の印、ツリーのマウス (v0.6.5。ADR-0084)。
 /// 0.7: 入力欄の選択、隠れた知らせの文、ポインタが区画の外に出た行数 (v0.6.8。ADR-0087)。
-pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 8 };
+/// 0.9: 引数の案内、折りたたみの印、ポインタの表示の桁 (v0.6.14。ADR-0094)。
+pub const CONTRACT_VERSION: ContractVersion = ContractVersion { major: 0, minor: 9 };
 
 /// 契約の版番号。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
