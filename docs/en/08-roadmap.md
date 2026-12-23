@@ -31,7 +31,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
 | v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
-| v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed (details proposed) |
+| v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -388,7 +388,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.9 Contents of v0.6.13 (Go, Java and PHP, and faster completion)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-23. ADR-0093). The details are **Proposed**. For details see 04 §9.1, §9.5, and §11.1 to §11.3.
+**Confirmed** (the scope, the version number, and the details. Decided by the user on 2026-12-23. ADR-0093). For details see 04 §9.1, §9.5, and §11.1 to §11.3.
 
 - Contents: highlighting, simple highlighting, line comments and language servers for Go, Java and PHP. Completion is requested from the first character without waiting, and answers are not discarded while typing. Reading answers is lighter. A fix for the defect where candidates after the 1,000th never appeared.
 

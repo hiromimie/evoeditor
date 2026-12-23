@@ -104,7 +104,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Confirmed | 2026-12-22 |
 | [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed | 2026-12-23 |
 | [ADR-0092](#adr-0092-fixing-defects-slow-places-and-duplication-found-in-a-full-review-v0612) | Fixing defects, slow places, and duplication found in a full review (v0.6.12) | Confirmed | 2026-12-23 |
-| [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed (details proposed) | 2026-12-23 |
+| [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1436,7 +1436,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0093 Add Go, Java and PHP, and make completion faster (v0.6.13)
 
-**Confirmed** (the scope and the version number. On 2026-12-23 the user decided to put Go, Java and PHP into v0.6.13, and to include all of the measures for faster completion below). The details decided during implementation are **Proposed** (to be confirmed after testing on a real machine). For details see 04 §2.1, §9.1, §9.5, §11.1 to §11.3, and 05 §2.9.
+**Confirmed** (the scope and the version number. On 2026-12-23 the user decided to put Go, Java and PHP into v0.6.13, and to include all of the measures for faster completion below). The details decided during implementation were also confirmed by the user on the same day after testing on a PC. For details see 04 §2.1, §9.1, §9.5, §11.1 to §11.3, and 05 §2.9.
 
 - **Reason (languages)**: among commonly used languages, Go, Java and PHP had no highlighting and could not use a language server.
 - **Reason (completion)**: measurement showed that language servers answer in 5 to 45 ms, but when typing continuously the list did not appear until typing stopped. The slowness was on evoeditor's side, with these four causes.
