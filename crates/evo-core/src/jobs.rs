@@ -536,17 +536,18 @@ pub enum JobKind {
         /// 件数の上限
         limit: usize,
     },
-    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) を書く (v0.6.5)
-    WriteBookmarks {
-        /// 登録したフォルダ
-        bookmarks: Vec<PathBuf>,
-        /// 最近根にしたフォルダ
-        recent: Vec<PathBuf>,
+    /// よく使うフォルダと最近のフォルダ (`bookmarks.toml`) に変更を当てる (v0.6.5)。
+    /// ほかの evoeditor が書いた分を消さないよう、一覧ではなく変更を渡す (ADR-0090)
+    UpdatePlaces(PlaceChange),
+    /// ファイルの操作 (ファイルツリー。05 §2.7)。順に行い、項目ごとの結果を返す (ADR-0090)
+    FileOps(Vec<FileOp>),
+    /// 信頼の一覧 (`trust.toml`) に、このフォルダを足すか外す (06 §6.6、ADR-0090)
+    UpdateTrust {
+        /// フォルダ
+        dir: PathBuf,
+        /// 足すか (偽なら、このフォルダと下を外す)
+        trusted: bool,
     },
-    /// ファイルの操作 (ファイルツリー。05 §2.7)
-    FileOp(FileOp),
-    /// 信頼の一覧 (`trust.toml`) を書く (06 §6.6)
-    WriteTrust(Vec<PathBuf>),
     /// ドライブの一覧 (ラベルは読まない。05 §2.7)
     Volumes,
     /// ドライブのラベルを読む
@@ -1788,6 +1789,57 @@ pub struct DriveInfo {
     pub kind: evo_ui::DriveKind,
 }
 
+/// よく使うフォルダと最近のフォルダ (05 §2.7.1)。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Places {
+    /// 登録したフォルダ
+    pub bookmarks: Vec<PathBuf>,
+    /// 最近根にしたフォルダ (新しいものが先)
+    pub recent: Vec<PathBuf>,
+}
+
+/// [`Places`] の1つの変更。画面の一覧とファイルの両方に同じものを当てる (ADR-0090)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceChange {
+    /// 根にした (最近のフォルダの先頭へ)
+    Visit(PathBuf),
+    /// 登録する
+    Add(PathBuf),
+    /// 登録から外す
+    Remove(PathBuf),
+    /// 登録と最近のフォルダの両方から外す
+    Forget(PathBuf),
+}
+
+impl Places {
+    /// 最近のフォルダの上限。
+    pub const RECENT_MAX: usize = 10;
+
+    /// 変更を当てる。変わったら真。
+    pub fn apply(&mut self, change: &PlaceChange) -> bool {
+        use crate::paths::same;
+        let before = self.clone();
+        match change {
+            PlaceChange::Visit(d) => {
+                self.recent.retain(|p| !same(p, d));
+                self.recent.insert(0, d.clone());
+                self.recent.truncate(Self::RECENT_MAX);
+            }
+            PlaceChange::Add(d) => {
+                if !self.bookmarks.iter().any(|p| same(p, d)) {
+                    self.bookmarks.push(d.clone());
+                }
+            }
+            PlaceChange::Remove(d) => self.bookmarks.retain(|p| !same(p, d)),
+            PlaceChange::Forget(d) => {
+                self.bookmarks.retain(|p| !same(p, d));
+                self.recent.retain(|p| !same(p, d));
+            }
+        }
+        *self != before
+    }
+}
+
 /// ファイルツリーからのファイルの操作。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1825,6 +1877,22 @@ pub enum FileOp {
     Overwrite(Box<FileOp>),
     /// 空のファイルか空のフォルダなら、ごみ箱へ送る (新規を戻す。v0.6.5)
     TrashIfEmpty(PathBuf),
+    /// まとめて名前を変える (元と先)。入れ替えもできる。どれか1つでも失敗したら、全部を
+    /// 元の名前に戻す (ADR-0090)
+    RenameMany(Vec<(PathBuf, PathBuf)>),
+}
+
+/// ファイルの操作の進み具合 (ADR-0090)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FileOpsProgress {
+    /// 終わった項目の数 (失敗したものも数える)
+    pub done: usize,
+    /// 今の項目の中で、写し終えたファイルの数 (フォルダのとき)
+    pub files: u64,
+    /// 今のファイルかフォルダの名前
+    pub name: String,
+    /// 大きなファイルの割合 (%)
+    pub percent: Option<u8>,
 }
 
 /// ファイルの操作の失敗。
@@ -1842,6 +1910,17 @@ pub enum FileOpError {
     Mismatch(PathBuf),
     /// 中身がある (新規を戻すとき。v0.6.5)
     NotEmpty,
+    /// 途中でやめた (ADR-0090)
+    Cancelled,
+    /// まとめての操作の中の、この場所での失敗
+    At(PathBuf, Box<FileOpError>),
+    /// まとめての名前の変更に失敗し、元に戻せないものが残った
+    Stuck {
+        /// 今の場所と元の場所
+        left: Vec<(PathBuf, PathBuf)>,
+        /// 最初の失敗のわけ
+        reason: String,
+    },
     /// その他 (OS の文)
     Other(String),
 }
@@ -2270,8 +2349,10 @@ pub enum JobOutcome {
     FileInfo(Result<Box<FileInfo>, String>),
     /// フォルダ同士を比べた結果 (v0.6.5)
     FoldersCompared(Result<Box<FolderComparison>, String>),
-    /// ファイルの操作の結果
-    FileOpDone(Result<(), FileOpError>),
+    /// ファイルの操作の結果 (項目ごと。頼んだ順)
+    FileOpsDone(Vec<Result<(), FileOpError>>),
+    /// ファイルの操作の途中経過 (`ServiceEvent::Partial` で送る)
+    FileOpsProgress(FileOpsProgress),
     /// 設定などのファイルを書いた結果。`Err` は OS の文
     Written(Result<(), String>),
     /// ドライブの一覧

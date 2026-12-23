@@ -149,7 +149,8 @@ impl ProcessSpawner for FakeLanguageServer {
         let state = self.state.clone();
         let done = Arc::new(Mutex::new(false));
         let done2 = done.clone();
-        std::thread::spawn(move || {
+        let worker = std::thread::Builder::new().name("fake-lsp".into());
+        worker.spawn(move || {
             let mut r = BufReader::new(in_r);
             while let Some(body) = read_one(&mut r) {
                 let Ok(v) = serde_json::from_slice::<Value>(&body) else {
@@ -177,7 +178,7 @@ impl ProcessSpawner for FakeLanguageServer {
             }
             *done2.lock().unwrap_or_else(|e| e.into_inner()) = true;
             // out_w を捨てて、出力を閉じる
-        });
+        })?;
         Ok(Box::new(FakeChild {
             stdin: Some(Box::new(in_w)),
             stdout: Some(Box::new(out_r)),

@@ -55,7 +55,7 @@ fn std_handle(which: u32) -> io::Result<HANDLE> {
     } else {
         "CONOUT$"
     };
-    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide = super::wide(name.as_ref());
     // SAFETY: 名前は 0 で終わる。ほかの引数は値だけ。開いたハンドルはプロセスの終わりまで使う。
     let h = unsafe {
         CreateFileW(

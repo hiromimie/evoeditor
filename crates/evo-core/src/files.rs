@@ -1029,7 +1029,7 @@ impl Core {
             let at = env.now + std::time::Duration::from_millis(WATCH_DELAY_MS);
             self.set_timer(crate::core::TimerPurpose::GitChanged, at);
         }
-        self.tree_file_changed(if all { None } else { path.as_deref() });
+        self.tree_file_changed(if all { None } else { path.as_deref() }, env.now);
         let ids: Vec<DocId> = self
             .docs
             .values()
@@ -1061,7 +1061,7 @@ impl Core {
             .filter(|p| !p.as_os_str().is_empty())
             .collect();
         if let Some(t) = &self.tree {
-            dirs.extend(t.watched_dirs());
+            dirs.extend(t.watched_dirs().iter().cloned());
         }
         dirs.extend(self.git_watched_dirs());
         dirs.sort();

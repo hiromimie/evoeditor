@@ -72,6 +72,8 @@ pub enum FsErrorKind {
     ReplaceUnableToMove,
     /// 置き換え: 元のファイルはバックアップの名前に移り、一時ファイルは元の名前のまま
     ReplaceUnableToMove2,
+    /// 途中でやめた (`copy_with`)
+    Cancelled,
     /// そのほか
     Other,
 }
@@ -189,6 +191,22 @@ pub trait FileSystem: Send + Sync {
     fn rename(&self, from: &Path, to: &Path, overwrite: bool) -> FsResult<()>;
     /// コピーする。
     fn copy(&self, from: &Path, to: &Path) -> FsResult<()>;
+    /// 進み具合を知らせながらコピーする (06 §6.7、ADR-0090)。`progress` には写したバイト数を渡し、
+    /// 偽が返ったら書きかけを消して `Cancelled` で終わる。`to` があれば `Exists` で失敗する。
+    fn copy_with(
+        &self,
+        from: &Path,
+        to: &Path,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> FsResult<()> {
+        if !progress(0) {
+            return Err(FsError::new(FsErrorKind::Cancelled));
+        }
+        if self.exists(to) {
+            return Err(FsError::new(FsErrorKind::Exists));
+        }
+        self.copy(from, to)
+    }
     /// 消す。
     fn remove(&self, path: &Path) -> FsResult<()>;
     /// フォルダを作る。`private` なら本人だけが使える権限にする (ADR-0030)。
@@ -431,6 +449,22 @@ impl FileSystem for OsFs {
         Ok(())
     }
 
+    fn copy_with(
+        &self,
+        from: &Path,
+        to: &Path,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> FsResult<()> {
+        #[cfg(windows)]
+        {
+            crate::win::fs::copy_file(from, to, progress)
+        }
+        #[cfg(not(windows))]
+        {
+            copy_in_parts(from, to, progress)
+        }
+    }
+
     fn remove(&self, path: &Path) -> FsResult<()> {
         Ok(std::fs::remove_file(path)?)
     }
@@ -622,9 +656,70 @@ fn file_meta(file: &std::fs::File) -> FsResult<Meta> {
     }
 }
 
+/// 1回に写す大きさ。この切れ目で進み具合を知らせ、やめるかを見る。
+#[cfg(not(windows))]
+const COPY_PART: u64 = 8 * 1024 * 1024;
+
+/// 少しずつコピーする。権限も写す。
+#[cfg(not(windows))]
+fn copy_in_parts(from: &Path, to: &Path, progress: &mut dyn FnMut(u64) -> bool) -> FsResult<()> {
+    use std::io::Read;
+    let src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create_new(to)?;
+    let mut run = || -> FsResult<()> {
+        let mut done = 0;
+        loop {
+            if !progress(done) {
+                return Err(FsError::new(FsErrorKind::Cancelled));
+            }
+            let n = io::copy(&mut (&src).take(COPY_PART), &mut dst)?;
+            if n == 0 {
+                break;
+            }
+            done += n;
+        }
+        dst.set_permissions(src.metadata()?.permissions())?;
+        Ok(())
+    };
+    // ここで作ったファイルなので、途中で終わったら消してよい
+    run().inspect_err(|_| {
+        let _ = std::fs::remove_file(to);
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 進み具合を知らせ、やめたら書きかけを残さず、先にあるものには触らない。
+    #[test]
+    fn copy_with_reports_and_stops() {
+        let dir = std::env::var_os("EVO_TMP")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(format!("evo-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.bin"), dir.join("b.bin"));
+        let body = vec![7u8; 20 * 1024 * 1024];
+        std::fs::write(&a, &body).unwrap();
+        let fs = OsFs;
+        let mut seen = Vec::new();
+        fs.copy_with(&a, &b, &mut |n| {
+            seen.push(n);
+            true
+        })
+        .unwrap();
+        assert!(std::fs::read(&b).unwrap() == body);
+        assert!(seen.len() > 2, "{seen:?}");
+        assert!(seen.is_sorted());
+        let e = fs.copy_with(&a, &b, &mut |_| true).unwrap_err();
+        assert_eq!(e.kind, FsErrorKind::Exists);
+        assert!(b.exists());
+        std::fs::remove_file(&b).unwrap();
+        let e = fs.copy_with(&a, &b, &mut |n| n == 0).unwrap_err();
+        assert_eq!(e.kind, FsErrorKind::Cancelled);
+        assert!(!b.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn reserved_names() {

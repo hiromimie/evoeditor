@@ -38,6 +38,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-111 | Show and go to the matching bracket; clean up trailing whitespace and the final newline on save (off by default) (v0.6.9. ADR-0088, 04 §2.1.2) | Free | Confirmed |
 | FR-112 | Reopen a closed tab, recent files, save all, close other tabs, resize panes (v0.6.9. ADR-0088, 05 §2.13) | Free | Confirmed |
 | FR-113 | Use the same keys in every list, and show a list of the operations for the place. Choose a color theme from the screen while looking at it (v0.6.10. ADR-0089, 05 §3.6, §5.6) | Free | Confirmed |
+| FR-114 | Show the progress of file operations in the tree, and stop them partway. Rename the marked files and folders together in an editor tab (v0.6.11. ADR-0090, 05 §2.7.1) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 

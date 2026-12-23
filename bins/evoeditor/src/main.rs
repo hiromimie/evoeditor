@@ -442,6 +442,11 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let swap2 = swap.clone();
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // ジョブが落ちても画面は続ける (ADR-0090)。端末を閉じず、標準エラーにも書かない
+        if evo_app::jobs::on_job_thread() {
+            log::error!("panic (ジョブ): {info}");
+            return;
+        }
         swap2.wait_idle(evo_app::CLOSE_WAIT);
         let mut out = std::io::stdout();
         let _ = out.write_all(evo_platform::LEAVE_SEQ.as_bytes());

@@ -278,11 +278,7 @@ pub(crate) enum ConfirmAction {
     Recovery(RecoveryAction),
     RestoreSwap(Box<RecoveryItem>),
     Later,
-    /// ツリーの項目をごみ箱へ (v0.4)
-    TreeTrash(PathBuf),
-    /// ツリーの項目を完全に消す (v0.4)
-    TreeRemove(PathBuf),
-    /// ツリーのまとめての操作 (v0.6.5)
+    /// ツリーの操作 (v0.4、v0.6.5)
     Tree(Box<crate::tree::TreeConfirm>),
     /// 信頼の確認の答え (v0.5)
     Trust(crate::trust::TrustAnswer),
@@ -711,8 +707,6 @@ impl Core {
                     ConfirmAction::Later
                         | ConfirmAction::Recovery(_)
                         | ConfirmAction::RestoreSwap(_)
-                        | ConfirmAction::TreeTrash(_)
-                        | ConfirmAction::TreeRemove(_)
                         | ConfirmAction::Tree(_)
                         | ConfirmAction::Trust(_)
                         | ConfirmAction::GitPushUpstream
@@ -734,9 +728,7 @@ impl Core {
         match a {
             ConfirmAction::Cancel => self.discarded.clear(),
             ConfirmAction::Later => self.next_recovery(env),
-            ConfirmAction::TreeTrash(p) => self.tree_delete(p, true),
-            ConfirmAction::TreeRemove(p) => self.tree_delete(p, false),
-            ConfirmAction::Tree(c) => self.tree_confirmed(*c),
+            ConfirmAction::Tree(c) => self.tree_confirmed(*c, env),
             ConfirmAction::Trust(a) => self.trust_answered(a),
             ConfirmAction::GitPushUpstream => self.git_push(true),
             ConfirmAction::UpdateInstall(tag) => self.update_install(tag),

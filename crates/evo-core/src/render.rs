@@ -814,6 +814,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
             Message::new("status-key-prefix").arg("key", k.to_string()),
         ));
     }
+    items.extend(core.ops_status_items());
     items.extend(core.git_status_items());
     // blame の欄: カーソルの行のコミットの件名 (v0.6.1。05 §2.8.1)
     if let Some(c) = core.blame_cursor_commit() {

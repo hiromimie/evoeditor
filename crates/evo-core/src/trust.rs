@@ -58,6 +58,22 @@ fn trusting<'a>(list: &'a [PathBuf], dir: &Path) -> Option<&'a PathBuf> {
     list.iter().find(|t| within(dir, t))
 }
 
+/// 一覧に `dir` を足すか (`trusted`)、`dir` とその下の記録を外す。変わったら真。
+/// 画面の一覧と `trust.toml` の両方に同じ決まりを当てる (ADR-0090)。
+pub fn set_trusted(list: &mut Vec<PathBuf>, dir: &Path, trusted: bool) -> bool {
+    if trusted && is_trusted(list, dir) {
+        return false;
+    }
+    let before = list.len();
+    // 足すときも、下のフォルダの記録は `dir` に含まれるので外す
+    list.retain(|t| !within(t, dir));
+    if trusted {
+        list.push(dir.to_path_buf());
+        return true;
+    }
+    list.len() != before
+}
+
 impl Core {
     /// 信頼の一覧を渡す (起動のとき。evo-app が `trust.toml` から読む)。
     pub fn set_trust_list(&mut self, list: Vec<PathBuf>) {
@@ -157,10 +173,7 @@ impl Core {
         self.trust_run.asking = None;
         match a {
             TrustAnswer::Save(dir, _asked) => {
-                if !is_trusted(&self.trust, &dir) {
-                    self.trust.retain(|t| !within(t, &dir));
-                    self.trust.push(dir.clone());
-                    self.save_trust();
+                if self.change_trust(&dir, true) {
                     self.notify(Notice::info(
                         Message::new("notice-trust-added")
                             .arg("path", sanitize(&dir.to_string_lossy())),
@@ -211,15 +224,11 @@ impl Core {
         let Some(root) = self.work_root() else {
             return;
         };
-        if is_trusted(&self.trust, &root) {
+        if !self.change_trust(&root, true) {
             self.info("notice-trust-already");
             return;
         }
-        // 下のフォルダの記録は、親の記録に含まれるので外す
-        self.trust.retain(|t| !within(t, &root));
-        self.trust.push(root.clone());
         self.trust_run.declined.retain(|t| !within(t, &root));
-        self.save_trust();
         self.notify(Notice::info(
             Message::new("notice-trust-added").arg("path", sanitize(&root.to_string_lossy())),
         ));
@@ -236,22 +245,17 @@ impl Core {
         let Some(root) = self.work_root() else {
             return;
         };
-        let before = self.trust.len();
-        self.trust.retain(|t| !within(t, &root));
+        let changed = self.change_trust(&root, false);
         if let Some(parent) = trusting(&self.trust, &root) {
             let m = Message::new("notice-trust-parent")
                 .arg("path", sanitize(&parent.to_string_lossy()));
-            if self.trust.len() != before {
-                self.save_trust();
-            }
             self.notify(Notice::warning(m));
             return;
         }
-        if self.trust.len() == before {
+        if !changed {
             self.info("notice-trust-not-trusted");
             return;
         }
-        self.save_trust();
         self.notify(Notice::info(
             Message::new("notice-trust-removed").arg("path", sanitize(&root.to_string_lossy())),
         ));
@@ -261,15 +265,22 @@ impl Core {
         self.lsp_untrusted(&root);
     }
 
-    /// 一覧を書くジョブを出す。
-    fn save_trust(&mut self) {
+    /// 一覧を変え、`trust.toml` にも同じ変更を当てるジョブを出す。変わらなければ偽。
+    fn change_trust(&mut self, dir: &Path, trusted: bool) -> bool {
+        if !set_trusted(&mut self.trust, dir, trusted) {
+            return false;
+        }
         let doc = self.main_id();
         self.start_job(
             doc,
-            JobKind::WriteTrust(self.trust.clone()),
+            JobKind::UpdateTrust {
+                dir: dir.to_path_buf(),
+                trusted,
+            },
             JobPurpose::WriteTrust,
         );
         self.redraw = true;
+        true
     }
 }
 

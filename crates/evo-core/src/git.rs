@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use evo_text::{Assoc, ChangeSet, LineToken, Text};
@@ -93,6 +94,40 @@ pub(crate) struct ChangesList {
     heads: Vec<(usize, bool)>,
 }
 
+/// 最後に求めた状態と、そこから作ったツリーの印の写し。状態は丸ごと置き換えるだけなので、
+/// 置き換えれば写しも消える (ADR-0090)。
+#[derive(Debug, Default)]
+pub(crate) struct InfoSlot {
+    info: Option<GitInfo>,
+    marks: std::sync::OnceLock<Arc<TreeMarks>>,
+}
+
+impl From<Option<GitInfo>> for InfoSlot {
+    fn from(info: Option<GitInfo>) -> Self {
+        Self {
+            info,
+            ..Self::default()
+        }
+    }
+}
+
+impl InfoSlot {
+    /// 状態の読み直しを待たずに、進行中の操作だけを合わせる (ツリーの印は変わらない)。
+    pub(crate) fn note_operation(&mut self, op: crate::jobs::GitOperation) {
+        if let Some(i) = self.info.as_mut() {
+            i.operation.get_or_insert(op);
+        }
+    }
+}
+
+impl std::ops::Deref for InfoSlot {
+    type Target = Option<GitInfo>;
+
+    fn deref(&self) -> &Option<GitInfo> {
+        &self.info
+    }
+}
+
 /// Core が持つ Git の状態。
 #[derive(Debug, Default)]
 pub(crate) struct GitState {
@@ -103,7 +138,7 @@ pub(crate) struct GitState {
     /// リポジトリが見つかって状態を求めたら動かすコマンド (使った文書。v0.6.9)
     pub(crate) waiting: Option<(String, DocId)>,
     /// 最後に求めた状態
-    pub info: Option<GitInfo>,
+    pub info: InfoSlot,
     /// 状態を求めているジョブ
     status_job: Option<JobId>,
     /// 求めている間に、もう一度求める理由ができた
@@ -279,7 +314,7 @@ impl Core {
     /// 信頼していないので、Git の状態を捨てる (v0.5)。
     pub(crate) fn git_restrict(&mut self) {
         self.git.repo = None;
-        self.git.info = None;
+        self.git.info = None.into();
         self.git.avail = GitAvail::Restricted;
         for d in self.docs.values_mut() {
             d.git = None;
@@ -419,7 +454,7 @@ impl Core {
                     self.git_discover_trusted(dir);
                 } else {
                     self.git.repo = None;
-                    self.git.info = None;
+                    self.git.info = None.into();
                     self.git.avail = GitAvail::Unknown;
                     for d in self.docs.values_mut() {
                         d.git = None;
@@ -453,7 +488,7 @@ impl Core {
                     return;
                 }
                 self.git.repo = repo;
-                self.git.info = None;
+                self.git.info = None.into();
                 self.redraw = true;
                 if self.git.repo.is_some() {
                     self.git_refresh_status();
@@ -472,7 +507,7 @@ impl Core {
                 if let Ok(info) = r
                     && self.git.info.as_ref() != Some(&info)
                 {
-                    self.git.info = Some(info);
+                    self.git.info = Some(info).into();
                     self.git_status_changed();
                 }
                 if std::mem::take(&mut self.git.status_again) {
@@ -583,10 +618,21 @@ impl Core {
     }
 
     /// ツリーの行の Git の印の表。リポジトリでなければ `None`。
-    pub(crate) fn git_tree_marks(&self) -> Option<TreeMarks> {
-        use evo_ui::GitMark;
+    pub(crate) fn git_tree_marks(&self) -> Option<Arc<TreeMarks>> {
         let repo = self.git.repo.as_ref()?;
         let info = self.git.info.as_ref()?;
+        let marks = &self.git.info.marks;
+        Some(
+            marks
+                .get_or_init(|| Arc::new(TreeMarks::new(&repo.workdir, info)))
+                .clone(),
+        )
+    }
+}
+
+impl TreeMarks {
+    fn new(workdir: &Path, info: &GitInfo) -> Self {
+        use evo_ui::GitMark;
         let mut files = std::collections::HashMap::new();
         let mut dirs = std::collections::HashSet::new();
         let mut subs = std::collections::HashMap::new();
@@ -628,14 +674,16 @@ impl Core {
             }
             // 消したファイルも、フォルダには変更として示す
             for a in c.path.ancestors().skip(1) {
-                if !within(a, &repo.workdir) || !dirs.insert(a.to_path_buf()) {
+                if !within(a, workdir) || !dirs.insert(a.to_path_buf()) {
                     break;
                 }
             }
         }
-        Some(TreeMarks { files, dirs, subs })
+        Self { files, dirs, subs }
     }
+}
 
+impl Core {
     /// 状態表示の Git の項目 (v0.5。05 §2.8)。
     pub(crate) fn git_status_items(&self) -> Vec<evo_ui::StatusItem> {
         use evo_ui::StatusItem;
@@ -761,6 +809,7 @@ fn missing_notice(m: &GitMissing) -> Notice {
 }
 
 /// ツリーの行の Git の印を引く表 (05 §2.8)。
+#[derive(Debug)]
 pub(crate) struct TreeMarks {
     files: std::collections::HashMap<PathBuf, evo_ui::GitMark>,
     dirs: std::collections::HashSet<PathBuf>,

@@ -26,6 +26,7 @@ pub fn same(a: &Path, b: &Path) -> bool {
 }
 
 /// `path` が `base` と同じか、その下にあるか。
+#[expect(clippy::disallowed_methods, reason = "ここが比べ方の1か所")]
 pub fn within(path: &Path, base: &Path) -> bool {
     if cfg!(windows) {
         key(path).starts_with(key(base))

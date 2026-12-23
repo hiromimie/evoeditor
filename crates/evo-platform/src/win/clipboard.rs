@@ -58,7 +58,7 @@ pub(crate) fn get() -> Option<String> {
 }
 
 pub(crate) fn set(text: &str) -> bool {
-    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let units = super::wide(text.as_ref());
     if !open() {
         return false;
     }

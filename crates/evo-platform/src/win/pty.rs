@@ -5,7 +5,6 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::windows::ffi::OsStrExt;
 
 use super::wide;
 use std::os::windows::io::FromRawHandle;
@@ -200,8 +199,7 @@ impl Pty {
             let mut s = std::ffi::OsString::from(k);
             s.push("=");
             s.push(v);
-            env_block.extend(s.encode_wide());
-            env_block.push(0);
+            env_block.extend(wide(&s));
         }
         env_block.push(0);
         let cwd_w = cwd.map(|c| wide(c.as_os_str()));

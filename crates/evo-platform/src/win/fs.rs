@@ -1,5 +1,6 @@
 //! ファイルの Win32 API (06 §3)。
 
+use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
@@ -9,15 +10,17 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, EncryptFileW, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_ENCRYPTED, FILE_ATTRIBUTE_READONLY, FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO,
-    FileIdInfo, FileRemoteProtocolInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    GetVolumeInformationByHandleW, MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING,
-    MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    BY_HANDLE_FILE_INFORMATION, COPY_FILE_FAIL_IF_EXISTS, CopyFileExW, CreateDirectoryW,
+    EncryptFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_ENCRYPTED, FILE_ATTRIBUTE_READONLY,
+    FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO, FileIdInfo, FileRemoteProtocolInfo,
+    GetFileInformationByHandle, GetFileInformationByHandleEx, GetVolumeInformationByHandleW,
+    LPPROGRESS_ROUTINE_CALLBACK_REASON, MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING,
+    MOVEFILE_WRITE_THROUGH, MoveFileExW, PROGRESS_CANCEL, PROGRESS_CONTINUE,
+    REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
 };
 
 use super::wide_path;
-use crate::fs::{FsError, FsResult, Meta};
+use crate::fs::{FsError, FsErrorKind, FsResult, Meta};
 
 fn last_error() -> FsError {
     FsError::from_io(&std::io::Error::last_os_error())
@@ -140,6 +143,72 @@ pub(crate) fn move_file(from: &Path, to: &Path, overwrite: bool) -> FsResult<()>
     // SAFETY: パスは NUL で終わる UTF-16 で、呼び出しの間生きている。
     let ok = unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), flags) };
     if ok == 0 { Err(last_error()) } else { Ok(()) }
+}
+
+/// `copy_file` の通知に渡すもの。
+struct CopyWatch<'a> {
+    progress: &'a mut dyn FnMut(u64) -> bool,
+    stopped: bool,
+}
+
+/// `CopyFileExW` の通知。
+unsafe extern "system" fn copy_step(
+    _total: i64,
+    done: i64,
+    _stream_size: i64,
+    _stream_done: i64,
+    _stream: u32,
+    _reason: LPPROGRESS_ROUTINE_CALLBACK_REASON,
+    _source: HANDLE,
+    _dest: HANDLE,
+    data: *const c_void,
+) -> u32 {
+    // SAFETY: data は copy_file が渡した CopyWatch で、CopyFileExW が戻るまで生きている。
+    // 通知は CopyFileExW を呼んだスレッドで1つずつ来るので、同時に借りることはない。
+    let watch = unsafe { &mut *data.cast_mut().cast::<CopyWatch<'_>>() };
+    // 落ちたまま OS の関数を越えないよう、ここで止める
+    let go = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        (watch.progress)(done.max(0) as u64)
+    }))
+    .unwrap_or(false);
+    if go {
+        PROGRESS_CONTINUE
+    } else {
+        watch.stopped = true;
+        PROGRESS_CANCEL
+    }
+}
+
+/// 進み具合を知らせながらコピーする (`CopyFileExW`)。やめると、OS が書きかけを消す。
+pub(crate) fn copy_file(
+    from: &Path,
+    to: &Path,
+    progress: &mut dyn FnMut(u64) -> bool,
+) -> FsResult<()> {
+    let f = wide_path(from);
+    let t = wide_path(to);
+    let mut watch = CopyWatch {
+        progress,
+        stopped: false,
+    };
+    // SAFETY: パスは NUL で終わる UTF-16。watch は呼び出しの間生きていて、copy_step だけが使う。
+    let ok = unsafe {
+        CopyFileExW(
+            f.as_ptr(),
+            t.as_ptr(),
+            Some(copy_step),
+            (&raw mut watch).cast_const().cast(),
+            std::ptr::null_mut(),
+            COPY_FILE_FAIL_IF_EXISTS,
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else if watch.stopped {
+        Err(FsError::new(FsErrorKind::Cancelled))
+    } else {
+        Err(last_error())
+    }
 }
 
 /// フォルダを作る。`private` なら継承を切り、本人だけが使える DACL にする (ADR-0030)。

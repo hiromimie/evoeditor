@@ -28,6 +28,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
 | v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
 | v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
+| v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -357,6 +358,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: common keys for lists and the list of operations, how focus is shown, reviewing the colors, ten built-in themes and switching them from the screen (FR-113).
 
 **Exit criteria**: The tests of the added operations pass. Existing tests pass unchanged (tests of changed behavior are updated). CI passes on Windows and Linux. The built-in themes pass the tests of the rules in 05 §5.4 (contrast, saturation, number of colors, color vision). No default key uses Alt or Ctrl+Shift+letter. On real hardware (Windows), check how each theme looks, how easy the focus is to see, and switching and saving the theme.
+
+### 6.10.6 Contents of v0.6.11 (rework of background work and file operations)
+
+**Confirmed** (the scope was decided by the user on 2026-12-22, and the version number and the details on 2026-12-23. ADR-0090). For details see 04 §5.6, §7.2, §8.6, 05 §2.7.1, and 06 §6.6.
+
+- Contents: always return the end of background work, put file operations in one queue with progress and stopping, merge writes of the trust list and the favorite folders, search the whole project in parallel, rebuild and reread the tree less often, checks of the rules, and renaming together (FR-114).
+
+**Done when**: the tests of the added operations pass. The existing tests pass as they are (tests of changed behavior are fixed). CI passes on Windows and Linux. After a crashed job, opening, saving, and exiting still work. No default key uses Alt or Ctrl+Shift+letter. In the tree measurement (09 §5), one key in a tree of 10,000 rows fits in half of 16 ms. On a real machine (Windows), check that no half-written file is left when copying a large folder is stopped, and check renaming together and undoing it.
 
 ### 6.11 Assignment after v0.6
 

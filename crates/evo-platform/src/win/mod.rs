@@ -15,6 +15,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 /// NUL で終わる UTF-16 の列。
+#[expect(clippy::disallowed_methods, reason = "ここが変換の1か所")]
 pub(crate) fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
