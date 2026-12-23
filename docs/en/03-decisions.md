@@ -105,7 +105,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed | 2026-12-23 |
 | [ADR-0092](#adr-0092-fixing-defects-slow-places-and-duplication-found-in-a-full-review-v0612) | Fixing defects, slow places, and duplication found in a full review (v0.6.12) | Confirmed | 2026-12-23 |
 | [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
-| [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed (scope and version), details proposed | 2026-12-23 |
+| [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1459,7 +1459,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0094 Seven basic features for writing code (v0.6.14)
 
-**Confirmed** (the scope and the version number. On 2026-12-23 the user decided to put the seven features below into v0.6.14). The details under "Decision" below are **proposed**. For details see 01 FR-115 to FR-117 and FR-406 to FR-409, 04 §2.1.3, §2.3, §2.4 and §11.3.1, 05 §2.14, and 06 §6.4.
+**Confirmed** (the scope and the version number. On 2026-12-23 the user decided to put the seven features below into v0.6.14). The details under "Decision" below were also confirmed by the user on the same day after testing on a PC. For details see 01 FR-115 to FR-117 and FR-406 to FR-409, 04 §2.1.3, §2.3, §2.4 and §11.3.1, 05 §2.14, and 06 §6.4.
 
 - **Reason**: formatting, suggested fixes, function parameters, a list of symbols, automatic closing of brackets, column selection and folding are ordinary in an editor for writing code. Without them, the editor is dropped from consideration before its strengths in Japanese and encodings are seen.
 - **Decision (formatting)**: use the formatting of the language server, for the whole document and for the selection. Formatting on save is turned on with the setting `editor.format_on_save` (off by default). The answer is not applied as is; it is first turned into edits of only the parts that changed. Line endings are aligned with those of the document, and the encoding and BOM do not change. One undo takes it back.

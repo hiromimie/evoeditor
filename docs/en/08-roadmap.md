@@ -32,7 +32,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
-| v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed (scope and version) |
+| v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -397,7 +397,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.10 Contents of v0.6.14 (seven basic features for writing code)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-23. ADR-0094). The details are proposed. For details see 04 §2.1.3, §2.3, §2.4 and §11.3.1, and 05 §2.14.
+**Confirmed** (the scope, the version number, and the details. Decided by the user on 2026-12-23. ADR-0094). For details see 04 §2.1.3, §2.3, §2.4 and §11.3.1, and 05 §2.14.
 
 - Contents: formatting code (also on save), code actions and organizing imports, function parameters, a list and search of symbols, automatic closing of brackets and quotes, column selection, and folding.
 

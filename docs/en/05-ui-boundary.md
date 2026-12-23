@@ -446,7 +446,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.14 The screen of the seven basic features for writing code (v0.6.14)
 
-The scope is **confirmed** and the details are **proposed** (ADR-0094). For how they work see 04 §2.1.3, §2.3, §2.4 and §11.3.1.
+**Confirmed** (ADR-0094). For how they work see 04 §2.1.3, §2.3, §2.4 and §11.3.1.
 
 | Item | Description |
 |---|---|
@@ -806,7 +806,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Choose a color scheme | Ctrl+K Y | `view.set_theme` | §5.6. The argument is `theme` (a name). Without it, a box for choosing is shown |
 | List of operations for this place | Shift+F10. Also ? in lists and the tree. Also Ctrl+K . in lists | `view.actions` | §3.6. In the tree it is `tree.context_menu` |
 | Refresh the list | F5 (context `list`) | `list.refresh` | A list that cannot be obtained again reports this |
-| Format, format the selection | Ctrl+K E, Ctrl+K Shift+E | `lsp.format`, `lsp.format_selection` | v0.6.14 (ADR-0094. Proposed). 04 §11.3.1. The rows below in this table are the same |
+| Format, format the selection | Ctrl+K E, Ctrl+K Shift+E | `lsp.format`, `lsp.format_selection` | v0.6.14 (ADR-0094. Confirmed). 04 §11.3.1. The rows below in this table are the same |
 | Suggested fixes | Ctrl+K C | `lsp.code_action` | |
 | Organize imports | None | `lsp.organize_imports` | From the menu and the palette |
 | Function parameters | Ctrl+K Shift+I | `lsp.signature_help` | Again for the next form |

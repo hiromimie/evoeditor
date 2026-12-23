@@ -193,8 +193,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Confirmed) |
 | `editor.trim_trailing_whitespace` | false | Remove spaces and tabs at the ends of lines on save (v0.6.9. 04 §2.1.2. ADR-0088. Confirmed) |
 | `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Confirmed) |
-| `editor.auto_close` | true | Typing a bracket or quote also inserts the closing one (v0.6.14. 04 §2.1.3. Proposed) |
-| `editor.format_on_save` | false | Format with the language server on save (v0.6.14. 04 §11.3.1. Proposed) |
+| `editor.auto_close` | true | Typing a bracket or quote also inserts the closing one (v0.6.14. 04 §2.1.3. Confirmed) |
+| `editor.format_on_save` | false | Format with the language server on save (v0.6.14. 04 §11.3.1. Confirmed) |
 | `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
 | `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
@@ -234,7 +234,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
-| `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Proposed) |
+| `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Confirmed) |
 | `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
 
 - The file is written only for the first template and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.

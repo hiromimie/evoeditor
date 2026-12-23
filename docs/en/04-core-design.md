@@ -127,7 +127,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 
 ### 2.1.3 Automatic closing of brackets and quotes (v0.6.14)
 
-The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-115). The setting is `editor.auto_close` (true by default. It can also be written per language).
+**Confirmed** (ADR-0094, FR-115). The setting is `editor.auto_close` (true by default. It can also be written per language).
 
 - **Documents covered**: documents whose language is known (04 §9.1) and that can be edited. It does not work in documents without a language (prose and so on).
 - **Pairs**: `()`, `[]`, `{}`, `""`, `''`, `` `` ``. Brackets are pairs in every language. Quotes differ by language: `"` in all but Markdown (because it is prose). `'` in all but Rust (lifetimes), JSON and Markdown. `` ` `` only in Go, JavaScript, TypeScript, TSX, Bash and Markdown.
@@ -158,7 +158,7 @@ The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-115). 
 
 ### 2.3 Column selection (v0.6.14)
 
-The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-116).
+**Confirmed** (ADR-0094, FR-116).
 
 - **Mode**: started with `selection.toggle_column` (Ctrl+K V). ↑↓←→, PageUp, PageDown, Home and End (the same with Shift) extend the rectangle. Home moves to the column of the start of the line, and End to the column of the end of the longest line in between. Esc ends it and leaves one cursor. Pressing Ctrl+K V again ends only the mode and keeps the selection. An edit such as typing or deleting ends the mode, and the cursors on each line remain as multiple cursors.
 - **Mouse**: drag while holding Alt. Pressing alone adds a cursor as before. When the pointer leaves the pane at the top or bottom, the rectangle extends while scrolling (05 §2.12).
@@ -172,7 +172,7 @@ The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-116).
 
 ### 2.4 Folding (v0.6.14)
 
-The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-117).
+**Confirmed** (ADR-0094, FR-117).
 
 - **How ranges are decided**: if the next non-empty line after a line is indented deeper than it, that line is the heading, and the lines up to just before the next line with the same or shallower indentation can be folded. Empty lines in between are included, and empty lines at the end are not. The depth of indentation is counted with tabs as `editor.tab_width`. The line with the closing bracket stays visible.
   - In Markdown, from the line of a `#` heading to just before the next heading of the same or a higher level. A `#` inside a code fence is not a heading. Lines that are not headings are decided by indentation.
@@ -976,7 +976,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - For position encoding, request UTF-8 with `positionEncodings`, and switch to UTF-16 if it is not accepted.
 - Text is sent incrementally (`didChange` with ranges). Documents whose encoding is not UTF-8 are also sent with the text converted to UTF-8. Documents over 10 MB and documents being loaded are not sent.
 - Responses that have become stale (the text changed after sending) are discarded. For hover, issuing a new request cancels the previous one (`$/cancelRequest`). Completion is the exception: while the same name is being typed, the request is not canceled, and the answer is mapped onto the current text and used (v0.6.13. §11.3, ADR-0093).
-- When the language server refuses with "content modified" (`ContentModified`), the request is sent again up to 5 times if the text is the same (v0.6.14. **Proposed**, ADR-0094), because this happens easily while a project is loading. Completion, function parameters and symbols of the project are requested again on typing, so they are not sent again. Commands of the language server are not sent again either.
+- When the language server refuses with "content modified" (`ContentModified`), the request is sent again up to 5 times if the text is the same (v0.6.14. **Confirmed**, ADR-0094), because this happens easily while a project is loading. Completion, function parameters and symbols of the project are requested again on typing, so they are not sent again. Commands of the language server are not sent again either.
 
 ### 11.3 Features
 
@@ -1011,7 +1011,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ### 11.3.1 Formatting, code actions, function parameters, and symbols (v0.6.14)
 
-The scope is **confirmed** and the details are **proposed** (ADR-0094, FR-406 to FR-409). For the screen see 05 §2.14.
+**Confirmed** (ADR-0094, FR-406 to FR-409). For the screen see 05 §2.14.
 
 | Feature | Description |
 |---|---|

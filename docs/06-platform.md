@@ -191,8 +191,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。確定) |
 | `editor.trim_trailing_whitespace` | false | 保存のときに行末の空白とタブを消す (v0.6.9。04 §2.1.2。ADR-0088。確定) |
 | `editor.insert_final_newline` | false | 保存のときに、最後が改行で終わっていなければ足す (v0.6.9。04 §2.1.2。確定) |
-| `editor.auto_close` | true | 括弧と引用符を打つと閉じる側も入れる (v0.6.14。04 §2.1.3。提案) |
-| `editor.format_on_save` | false | 保存のときに言語サーバーで整形する (v0.6.14。04 §11.3.1。提案) |
+| `editor.auto_close` | true | 括弧と引用符を打つと閉じる側も入れる (v0.6.14。04 §2.1.3。確定) |
+| `editor.format_on_save` | false | 保存のときに言語サーバーで整形する (v0.6.14。04 §11.3.1。確定) |
 | `display.current_line` | true | カーソルのある行を薄く示す (v0.6.9。05 §2.13。確定) |
 | `display.match_brackets` | true | カーソルの所の括弧と、対応する括弧を示す (v0.6.9。04 §2.1.2。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
@@ -232,7 +232,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |
 | `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5。ワークスペースの設定でも書ける) |
 | `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5。04 §11.3) |
-| `lsp.signature_help` | true | `(` や `,` を打つと関数の引数の案内を出す (v0.6.14。04 §11.3.1。提案) |
+| `lsp.signature_help` | true | `(` や `,` を打つと関数の引数の案内を出す (v0.6.14。04 §11.3.1。確定) |
 | `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5。1日に1回まで。§6.9。ADR-0070) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
