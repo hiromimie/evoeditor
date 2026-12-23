@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use evo_ui::{InputKind, Message, Notice, TreeModel, TreeRow, TreeRowKind, Value};
+use evo_ui::{
+    ClipboardRequest, Effect, InputKind, Message, Notice, TreeModel, TreeRow, TreeRowKind, Value,
+};
 
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::jobs::{DirListing, DriveInfo, FileOp, JobId, JobKind, JobOutcome};
@@ -140,6 +142,8 @@ pub(crate) struct TreeState {
     pub rows: u32,
     /// 切り取りかコピーをしたもの (真なら切り取り。v0.6.5 から複数)
     clip: Option<(Vec<PathBuf>, bool)>,
+    /// `clip` と一緒にクリップボードへ書いた文字 (`tree_pasted` で比べる)
+    clip_text: String,
     /// 印を付けた行 (v0.6.5。05 §2.7.1)
     marks: BTreeSet<PathBuf>,
     /// 頭の文字で飛ぶ: 打った文字と、最後に打った時刻
@@ -161,6 +165,7 @@ impl TreeState {
             first: 0,
             rows: 20,
             clip: None,
+            clip_text: String::new(),
             marks: BTreeSet::new(),
             typed: None,
             changed: BTreeSet::new(),
@@ -1018,7 +1023,11 @@ impl Core {
         } else {
             sanitize(&first.to_string_lossy())
         };
+        // 端末が Ctrl+V を受け取っても、貼り付けが届くようにする (`tree_pasted`)
+        let text = clip_text(&targets);
+        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text.clone())));
         if let Some(t) = self.tree.as_mut() {
+            t.clip_text = text;
             t.clip = Some((targets, cut));
             t.marks.clear();
         }
@@ -1028,6 +1037,21 @@ impl Core {
             "notice-tree-copied"
         };
         self.notify(Notice::info(Message::new(id).arg("path", name)));
+    }
+
+    /// 端末から届いた貼り付け。Ctrl+V を自分で受け取る端末では、キーではなく
+    /// クリップボードの文字が届くので、`tree.paste` とみなす (05 §2.7.1)。
+    /// 自分が書いた文字と違えば、ほかで写した文字か、端末へ落としたファイルなので、動かさない。
+    pub(crate) fn tree_pasted(&mut self, text: &str) {
+        let changed = self
+            .tree
+            .as_ref()
+            .is_some_and(|t| t.clip.is_some() && t.clip_text.trim() != text.trim());
+        if changed {
+            self.info("notice-tree-clip-changed");
+        } else {
+            self.tree_paste();
+        }
     }
 
     /// `tree.paste`。選んでいる行のフォルダ (ファイルならその親) へ。同じ名前があれば尋ねる (v0.6.5)。
@@ -2010,6 +2034,28 @@ fn name_list(list: &[PathBuf]) -> String {
         .join("、");
     if list.len() > 10 {
         out.push_str(&format!(" … (+{})", list.len() - 10));
+    }
+    out
+}
+
+/// コピーか切り取りをしたものの、クリップボードへ書く文字。1つならパス、2つ以上なら
+/// 引用符で囲んで空白で区切る。端末が貼り付けの前に確かめないように、1行で短くする。
+fn clip_text(list: &[PathBuf]) -> String {
+    const MAX: usize = 4000;
+    if let [one] = list {
+        return sanitize(&one.to_string_lossy());
+    }
+    let mut out = String::new();
+    for p in list {
+        let item = format!("\"{}\"", sanitize(&p.to_string_lossy()));
+        if out.len() + item.len() > MAX {
+            out.push_str(" …");
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&item);
     }
     out
 }

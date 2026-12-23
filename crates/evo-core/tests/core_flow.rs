@@ -13,8 +13,8 @@ use evo_core::settings::Settings;
 use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
 use evo_text::{Eol, EolCounts, Text};
 use evo_ui::{
-    Capabilities, CommandRequest, Decoration, Effect, Event, ImeEvent, Invoker, KeyCode, KeyEvent,
-    Message, Modifiers, PasteSource, StatusItem, Value, ViewRequest,
+    Capabilities, ClipboardRequest, CommandRequest, Decoration, Effect, Event, ImeEvent, Invoker,
+    KeyCode, KeyEvent, Message, Modifiers, PasteSource, StatusItem, Value, ViewRequest,
 };
 
 struct H {
@@ -3523,6 +3523,42 @@ fn quitting_during_tree_ops_asks_first() {
 }
 
 /// まとめて名前の変更 (05 §2.7.1、ADR-0090)。
+#[test]
+fn terminal_paste_in_the_tree_pastes_files() {
+    let clip = |out: &[CoreEffect]| {
+        out.iter().find_map(|e| match e {
+            CoreEffect::Ui(Effect::Clipboard(ClipboardRequest::Write(s))) => Some(s.clone()),
+            _ => None,
+        })
+    };
+    let paste = |h: &mut H, text: &str| {
+        h.ui(Event::Paste {
+            text: text.into(),
+            source: PasteSource::Bracketed,
+        })
+    };
+    let mut h = H::new();
+    let root = open_tree(&mut h, &["a.txt", "b.txt"]);
+    // コピーするとクリップボードにも書き、Ctrl+V を端末が受け取って届けた文字で貼り付く
+    let out = h.key(KeyCode::Char('c'), Modifiers::CTRL);
+    let text = clip(&out).expect("クリップボードへ書く");
+    assert_eq!(text, root.join("a.txt").to_string_lossy());
+    let out = paste(&mut h, &text);
+    let (j, ops) = file_ops(&out).expect("貼り付け");
+    assert_eq!(ops.len(), 1);
+    h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
+    // ほかで写した文字や、端末へ落としたファイルのパスでは動かさない
+    let out = paste(&mut h, "ほかの文字");
+    assert!(file_ops(&out).is_none());
+    assert_eq!(notice_id(&h).as_deref(), Some("notice-tree-clip-changed"));
+    // 2つ以上は、引用符で囲んで1行にする
+    h.cmd("tree.mark_all");
+    let out = h.key(KeyCode::Char('c'), Modifiers::CTRL);
+    let text = clip(&out).expect("クリップボードへ書く");
+    assert!(text.starts_with('"') && text.ends_with('"') && !text.contains('\n'));
+    assert!(file_ops(&paste(&mut h, &text)).is_some());
+}
+
 #[test]
 fn rename_many_in_an_editor_tab() {
     use evo_core::jobs::{FileOp, FileOpError};

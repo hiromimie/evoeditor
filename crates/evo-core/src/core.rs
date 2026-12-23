@@ -986,7 +986,11 @@ impl Core {
             Event::Ime(evo_ui::ImeEvent::Commit { text }) if self.context() == Context::Tree => {
                 self.tree_type(&text, env.now);
             }
-            Event::Ime(_) | Event::Paste { .. } if self.context() == Context::Tree => {}
+            Event::Paste {
+                text,
+                source: PasteSource::Bracketed,
+            } if self.context() == Context::Tree => self.tree_pasted(&text),
+            Event::Ime(_) if self.context() == Context::Tree => {}
             Event::Ime(ime) => self.handle_ime(ime, env),
             Event::Paste { text, source } => self.paste(text, source, env),
             Event::Pointer(p) => {

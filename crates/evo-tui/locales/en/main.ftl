@@ -423,6 +423,7 @@ notice-tree-removed = Deleted "{ $path }".
 notice-tree-cut = Cut "{ $path }". Press Ctrl+V in the destination folder.
 notice-tree-copied = Copied "{ $path }". Press Ctrl+V in the destination folder.
 notice-tree-clip-empty = Nothing has been cut or copied.
+notice-tree-clip-changed = The clipboard has changed since you copied or cut in the tree. Copy again, or use Paste in the Shift+F10 menu.
 notice-tree-path-copied = Copied "{ $path }" to the clipboard.
 notice-tree-ignored-shown = Showing ignored files in the tree (for this run).
 notice-tree-ignored-hidden = Hiding ignored files in the tree (for this run).

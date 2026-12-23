@@ -423,6 +423,7 @@ notice-tree-removed = 「{ $path }」を消しました。
 notice-tree-cut = 「{ $path }」を切り取りました。貼り付ける先のフォルダで Ctrl+V を押してください。
 notice-tree-copied = 「{ $path }」をコピーしました。貼り付ける先のフォルダで Ctrl+V を押してください。
 notice-tree-clip-empty = 切り取りかコピーをしたものがありません。
+notice-tree-clip-changed = クリップボードの中身が変わっています。もう一度コピーするか、Shift+F10 の「ツリーで貼り付け」を使ってください。
 notice-tree-path-copied = 「{ $path }」をクリップボードにコピーしました。
 notice-tree-ignored-shown = 無視したファイルをツリーに出します (この起動の間)。
 notice-tree-ignored-hidden = 無視したファイルをツリーで隠します (この起動の間)。
