@@ -122,6 +122,7 @@ If a paste arrives as key input one character at a time, a 1 MB paste becomes ab
 - Read and write with `CF_UNICODETEXT`. Called directly with windows-sys to avoid adding dependencies.
 - CRLF is customary for line endings in the clipboard, so convert to CRLF when writing, and convert to the document's line ending when pasting.
 - When another app has the clipboard open, retry a few times at short intervals.
+- When reading, check the size of the memory passed, and do not read outside it even if there is no terminating 0 (v0.6.12. **Proposed**, ADR-0092).
 
 ## 6. Other OS features
 
@@ -153,6 +154,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - Receive notifications of console close, logoff and shutdown with `SetConsoleCtrlHandler`. Windows gives this handler only a few seconds, so do not create a new swap; only finish writing the copy of the text already handed to the swap thread. Do not go and read a possibly broken state (ADR-0030).
 - The panic hook likewise only finishes writing the handed-over copy (04 §6).
 - In both cases, do not overwrite the previous good swap; write under another name, then replace (ADR-0030).
+- Long-running threads (swap, highlighting, the language server manager, watching) leave a record and continue with the next request even if handling one request panics (v0.6.12. **Proposed**, ADR-0092). The panic hook closes the terminal only when the screen thread crashes. When the thread that reads input crashes, nothing can be operated any more, so the terminal is restored and the editor exits.
 - Swap files are created as EFS-encrypted files (when the original file is EFS. ADR-0044). If they cannot be written, this is reported in the status bar. The swap name includes a per-process identifier (process ID and creation time), and swap files of living processes are excluded from the recovery candidates (04 §6).
 
 ### 6.3 Child processes
@@ -325,6 +327,11 @@ What v0.6.11 adds (**Confirmed**. ADR-0090):
 
 - Copying large files (16 MB or more) reports progress and can be stopped partway. Windows uses `CopyFileExW`, and Linux copies 8 MB at a time. When stopped, the half-written file is removed.
 
+What v0.6.12 adds (**Proposed**. ADR-0092):
+
+- Before sending, check whether the item fits in the Windows recycle bin. Look at the per-drive settings (`NukeOnDelete` and `MaxCapacity` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{GUID}`) and the size of what is sent. If the settings cannot be read, treat it as fitting.
+- Something that does not fit is treated like a "place without a recycle bin", and the user is asked whether to delete it permanently. In case it would still be deleted, add `FOF_WANTNUKEWARNING` to the call that sends it (the OS shows a confirmation).
+
 ### 6.8 HTTP entry point (v0.5)
 
 **Confirmed** (ADR-0071).
@@ -423,6 +430,10 @@ For now, only the portable version (zip) is released. The installed version is o
 Implementation details (decided in the v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
 
 - Saving: the temporary file is fsynced with `File::sync_all` (the same `flush` as Windows). Before replacing, copy the original file's owner (`fchown`; continue even if it fails) and permissions to the temporary file. The old version is kept with a hard link, or copied on file systems where links cannot be made. After `rename`, fsync the folder. Symbolic links are followed with `canonicalize` (the same as 04 §5.2).
+- Permissions when saving (v0.6.12. **Proposed**, ADR-0092): when replacing an existing file, the temporary file and the backup are created with 0600. The original file's owner and permissions are copied after the contents are written. Removing read-only adds only the owner's write permission (0444 becomes 0644, and nothing is opened up to other users).
+- Kinds of errors (v0.6.12. **Proposed**): the table of OS error numbers is used only on Windows. On Linux, the kind of error returned by Rust's standard library decides.
+- Files the editor writes for itself (settings, the session, `.gitignore`, and so on. v0.6.12. **Proposed**): when the destination is a link, keep the link and replace the file it points to.
+- Special files (v0.6.12. **Proposed**): attributes are checked with `stat` without opening the file. Anything that is not a regular file is not opened for reading (04 §8.3).
 - Swap files and save-in-progress markers: folders are created with 0700, and files are set to 0600 before writing (`FileSystem::make_private`; does nothing on Windows).
 - Exit notifications: wait for SIGHUP and SIGTERM on a signal-hook thread; after finishing writing the handed-over copy, restore the terminal and exit with `128 + signal number`.
 - Process identity (04 §6): the start time in `/proc/<pid>/stat` (clock ticks since boot) is used as the creation time. Memory figures (09 §5) are VmHWM (peak resident) and RssAnon (anonymous resident; the equivalent of commit on Windows) from `/proc/self/status`.
