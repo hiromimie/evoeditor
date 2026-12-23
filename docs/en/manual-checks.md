@@ -85,6 +85,7 @@ Check by extracting the distributed tar.gz. Terminals: GNOME Terminal, Konsole, 
 
 - [x] Auto: settings are created in `$XDG_CONFIG_HOME/evoeditor/`, swap files and markers in `$XDG_STATE_HOME/evoeditor/`; folders are 0700 and swap files 0600 (evo-platform and evo-app tests).
 - [x] Auto: process identity uses the start time from `/proc/<pid>/stat`; if the start time differs, the process is judged not running even with the same number (`identity_uses_start_time`).
+- [x] Auto: the deb and rpm install in containers of Debian, Ubuntu, Fedora, AlmaLinux and openSUSE, start, and leave nothing behind after removal (CI's package-linux. v0.6.12).
 - [ ] Manual: if `evoeditor-config/` is created next to the executable, it is used for settings (portable). Reason: the executable's location is hard to check except by extracting the distribution.
 - [ ] Manual: closing the terminal window (SIGHUP) and `kill` (SIGTERM) finish writing the handed-over swap, and it can be recovered at the next start. The terminal display is restored too. Reason: each terminal closes differently.
 - [ ] Manual: in an environment with a display (X11, Wayland), copy and paste work with other apps. Reason: needs a desktop.

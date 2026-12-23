@@ -122,7 +122,7 @@ If a paste arrives as key input one character at a time, a 1 MB paste becomes ab
 - Read and write with `CF_UNICODETEXT`. Called directly with windows-sys to avoid adding dependencies.
 - CRLF is customary for line endings in the clipboard, so convert to CRLF when writing, and convert to the document's line ending when pasting.
 - When another app has the clipboard open, retry a few times at short intervals.
-- When reading, check the size of the memory passed, and do not read outside it even if there is no terminating 0 (v0.6.12. **Proposed**, ADR-0092).
+- When reading, check the size of the memory passed, and do not read outside it even if there is no terminating 0 (v0.6.12. **Confirmed**, ADR-0092).
 
 ## 6. Other OS features
 
@@ -154,7 +154,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - Receive notifications of console close, logoff and shutdown with `SetConsoleCtrlHandler`. Windows gives this handler only a few seconds, so do not create a new swap; only finish writing the copy of the text already handed to the swap thread. Do not go and read a possibly broken state (ADR-0030).
 - The panic hook likewise only finishes writing the handed-over copy (04 §6).
 - In both cases, do not overwrite the previous good swap; write under another name, then replace (ADR-0030).
-- Long-running threads (swap, highlighting, the language server manager, watching) leave a record and continue with the next request even if handling one request panics (v0.6.12. **Proposed**, ADR-0092). The panic hook closes the terminal only when the screen thread crashes. When the thread that reads input crashes, nothing can be operated any more, so the terminal is restored and the editor exits.
+- Long-running threads (swap, highlighting, the language server manager, watching) leave a record and continue with the next request even if handling one request panics (v0.6.12. **Confirmed**, ADR-0092). The panic hook closes the terminal only when the screen thread crashes. When the thread that reads input crashes, nothing can be operated any more, so the terminal is restored and the editor exits.
 - Swap files are created as EFS-encrypted files (when the original file is EFS. ADR-0044). If they cannot be written, this is reported in the status bar. The swap name includes a per-process identifier (process ID and creation time), and swap files of living processes are excluded from the recovery candidates (04 §6).
 
 ### 6.3 Child processes
@@ -327,7 +327,7 @@ What v0.6.11 adds (**Confirmed**. ADR-0090):
 
 - Copying large files (16 MB or more) reports progress and can be stopped partway. Windows uses `CopyFileExW`, and Linux copies 8 MB at a time. When stopped, the half-written file is removed.
 
-What v0.6.12 adds (**Proposed**. ADR-0092):
+What v0.6.12 adds (**Confirmed**. ADR-0092):
 
 - Before sending, check whether the item fits in the Windows recycle bin. Look at the per-drive settings (`NukeOnDelete` and `MaxCapacity` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{GUID}`) and the size of what is sent. If the settings cannot be read, treat it as fitting.
 - Something that does not fit is treated like a "place without a recycle bin", and the user is asked whether to delete it permanently. In case it would still be deleted, add `FOF_WANTNUKEWARNING` to the call that sends it (the OS shows a confirmation).
@@ -357,6 +357,7 @@ What v0.6.12 adds (**Proposed**. ADR-0092):
 - **Replacement (Linux)**: write the new file in the same folder, give it the same execute permission as the original, then replace by renaming.
 - **Cleanup**: at startup, delete `evoeditor.exe.old` and `.new` next to the exe (if they cannot be deleted, try again at the next start).
 - **When writing is not possible**: if the exe's folder cannot be written to, refuse before downloading and show the URL of the release page.
+- **When installed from a deb or rpm** (v0.6.12. **Proposed**, ADR-0091): if `../share/evoeditor/package-type`, seen from the executable, says `deb` or `rpm`, nothing is downloaded or replaced (also when running as root, where writing is possible). Instead, show the new version, the release page and the command to install it. The command is `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb` for deb and `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` for rpm (`sudo zypper install …` if `/usr/bin/zypper` exists). Because it is pasted into a shell, the file name is made from the version numbers, not from the release response. `--update` does not ask y/N; it writes this to standard output and exits.
 - **Opening the release page**: only `https://` URLs are passed to the default browser, with `ShellExecuteW` on Windows and `xdg-open` on Linux (evo-platform's `open_url`). If it cannot be opened, the URL is shown in a notice.
 - **Setting**: `update.check_on_start` (default false). When true, check in the background 5 seconds after startup, but not if 24 hours have not passed since the last check (the time is written in `update-checked` in the per-PC location). If there is a new version, only show "Update available (vX.Y.Z)" in the status bar.
 - **From the terminal** (`evoeditor --update`): do the same procedure without opening the screen, and ask y/N whether to proceed. Write the result to standard output and return success or failure with the exit code.
@@ -376,7 +377,7 @@ What v0.6.12 adds (**Proposed**. ADR-0092):
 
 ## 7. Distribution
 
-For now, only the portable version (zip) is released. The installed version is on hold (ADR-0041).
+On Windows, only the portable version (zip) is released for now. The installed version is on hold (ADR-0041). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091).
 
 | Item | Content |
 |---|---|
@@ -386,7 +387,7 @@ For now, only the portable version (zip) is released. The installed version is o
 | Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
 | Code signing | Without an Authenticode signature, SmartScreen warns about the executable. v0.1 is not signed (ADR-0051). The warning and how to get past it are written in the README and on the download page |
 | Version number | SemVer. Tags are `vX.Y.Z` (ADR-0037). Releases are per minor version, and re-releases with fixes raise the patch number by one (ADR-0047). The same version number is used in the distribution's file names |
-| Package managers | winget and the like later |
+| Package managers | winget, apt and dnf repositories and the like later |
 | Updates | Only when the user checks with a command (`app.check_update`, `evoeditor --update`) (§6.9, ADR-0070). Checking at startup is off by default |
 
 ## 8. Tests
@@ -407,6 +408,7 @@ For now, only the portable version (zip) is released. The installed version is o
 |---|---|
 | Target | x86_64 Linux. Statically linked with `x86_64-unknown-linux-musl` into a single executable that works on any distribution. aarch64 later |
 | Distribution | tar.gz. The executable, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README. No empty `evoeditor-config/` (the default below is used). Included in SHA256SUMS |
+| deb and rpm | From v0.6.12 (§9.4) |
 | Settings location | If there is `evoeditor-config/` next to the executable, there (portable). Otherwise `$XDG_CONFIG_HOME/evoeditor/` (`~/.config/evoeditor/` if not set). Created if missing |
 | Per-PC location | Swap files, save-in-progress markers and logs in `$XDG_STATE_HOME/evoeditor/` (`~/.local/state/evoeditor/` if not set). Caches in `$XDG_CACHE_HOME/evoeditor/` (`~/.cache/evoeditor/` if not set) |
 | What decides locations | Only `Dirs`, as on Windows (§2) |
@@ -430,10 +432,10 @@ For now, only the portable version (zip) is released. The installed version is o
 Implementation details (decided in the v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
 
 - Saving: the temporary file is fsynced with `File::sync_all` (the same `flush` as Windows). Before replacing, copy the original file's owner (`fchown`; continue even if it fails) and permissions to the temporary file. The old version is kept with a hard link, or copied on file systems where links cannot be made. After `rename`, fsync the folder. Symbolic links are followed with `canonicalize` (the same as 04 §5.2).
-- Permissions when saving (v0.6.12. **Proposed**, ADR-0092): when replacing an existing file, the temporary file and the backup are created with 0600. The original file's owner and permissions are copied after the contents are written. Removing read-only adds only the owner's write permission (0444 becomes 0644, and nothing is opened up to other users).
-- Kinds of errors (v0.6.12. **Proposed**): the table of OS error numbers is used only on Windows. On Linux, the kind of error returned by Rust's standard library decides.
-- Files the editor writes for itself (settings, the session, `.gitignore`, and so on. v0.6.12. **Proposed**): when the destination is a link, keep the link and replace the file it points to.
-- Special files (v0.6.12. **Proposed**): attributes are checked with `stat` without opening the file. Anything that is not a regular file is not opened for reading (04 §8.3).
+- Permissions when saving (v0.6.12. **Confirmed**, ADR-0092): when replacing an existing file, the temporary file and the backup are created with 0600. The original file's owner and permissions are copied after the contents are written. Removing read-only adds only the owner's write permission (0444 becomes 0644, and nothing is opened up to other users).
+- Kinds of errors (v0.6.12. **Confirmed**): the table of OS error numbers is used only on Windows. On Linux, the kind of error returned by Rust's standard library decides.
+- Files the editor writes for itself (settings, the session, `.gitignore`, and so on. v0.6.12. **Confirmed**): when the destination is a link, keep the link and replace the file it points to.
+- Special files (v0.6.12. **Confirmed**): attributes are checked with `stat` without opening the file. Anything that is not a regular file is not opened for reading (04 §8.3).
 - Swap files and save-in-progress markers: folders are created with 0700, and files are set to 0600 before writing (`FileSystem::make_private`; does nothing on Windows).
 - Exit notifications: wait for SIGHUP and SIGTERM on a signal-hook thread; after finishing writing the handed-over copy, restore the terminal and exit with `128 + signal number`.
 - Process identity (04 §6): the start time in `/proc/<pid>/stat` (clock ticks since boot) is used as the creation time. Memory figures (09 §5) are VmHWM (peak resident) and RssAnon (anonymous resident; the equivalent of commit on Windows) from `/proc/self/status`.
@@ -450,6 +452,23 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 - Clipboard: NSPasteboard, OSC 52 over SSH
 - Locations: the `~/Library` conventions, and how to handle the portable version (the rest of OQ-20)
 - Signals: writing the swap on SIGHUP and SIGTERM
+
+### 9.4 deb and rpm (v0.6.12)
+
+Distributing them is **confirmed**; the details are **proposed** (ADR-0091).
+
+| Item | Content |
+|---|---|
+| File names | `evoeditor_X.Y.Z-1_amd64.deb`, `evoeditor-X.Y.Z-1.x86_64.rpm` |
+| Executable | `/usr/bin/evoeditor`. The same as in the tar.gz (statically linked with musl and `strip`ped) |
+| Marker | `/usr/share/evoeditor/package-type` (`deb` or `rpm`), to change how updates are handled (§6.9) |
+| Documents | README.md and README.ja.md in `/usr/share/doc/evoeditor/`. The licenses and THIRD-PARTY-NOTICES are in the same folder for deb (the licenses combined into `copyright`), and in `/usr/share/licenses/evoeditor/` for rpm |
+| Dependencies | None required. git is recommended |
+| Processing on install and removal | None (no scripts are included). The user's settings, swap files and history are not deleted |
+| Compression | xz (so that older Debian and the RHEL 8 family can open them) |
+| How they are made | `.github/package/build.sh` makes both with nfpm and `nfpm.yaml`. The dates of the files inside are set to the commit date |
+| How they are checked | `.github/package/check.sh` tries installing, starting and removing without a network, in containers of Debian, Ubuntu 22.04, Fedora, AlmaLinux 8 and openSUSE (09 §4) |
+| Verification | Included in SHA256SUMS and verified with the minisign signature. There is no signature inside the packages |
 
 ## 10. Open questions
 

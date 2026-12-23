@@ -102,6 +102,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed | 2026-12-22 |
 | [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed | 2026-12-22 |
 | [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Confirmed | 2026-12-22 |
+| [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed (details proposed) | 2026-12-23 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -481,6 +482,7 @@ B1–B9 of the re-review. Only the policy is decided; details are worked out bef
   - `--version` and help show the settings location.
 - **Preparing for the future**: Locations are decided only by `Dirs` in evo-platform. When the installer edition is added, it should be enough to add the mode detection to `Dirs`.
 - **Impact**: Building an installer is removed from the v0.1 work. OQ-19 (installer tool) is put on hold.
+- **Addendum** (2026-12-23, ADR-0091): On Linux, deb and rpm packages are also released from v0.6.12. The Windows installer edition stays on hold.
 
 ## ADR-0042 Keep working data and build output outside the repository
 
@@ -1391,9 +1393,23 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Addendum (Ctrl+V in the tree)**: testing on a PC showed that Ctrl+V in the tree does not work with the default settings of Windows Terminal. The terminal takes Ctrl+V and delivers a text paste instead of the key. Copy and cut in the tree also write the path to the clipboard, and a paste of the same text is treated as pasting the files (**confirmed**. 05 §2.7.1). Adding a different key for the tree was not chosen, so that the same key works as in the text.
 - Rejected: running file operations in parallel (the order of touching the same place is not fixed, and it is not faster on a slow disk). Also undoing finished items when stopped (more failures while undoing; `tree.undo` can undo them). A dedicated screen for naming rules such as numbering and regular expressions (the editing features are enough). Locking the settings file and waiting in turn (if a lock is left behind, nothing can be written).
 
+## ADR-0091 Distribute deb and rpm packages for Linux (v0.6.12)
+
+**Confirmed** (2026-12-23, user instruction: from v0.6.12, deb and rpm packages for Linux are also part of the release). The details below are **proposed**. This changes the Linux part of ADR-0041 and the Linux replacement in ADR-0070. Details are in 06 §6.9, §9.4 and 09 §4.
+
+- **Decision (distributions)**: each release provides, in addition to the zip and tar.gz so far, an x86_64 deb (`evoeditor_X.Y.Z-1_amd64.deb`) and rpm (`evoeditor-X.Y.Z-1.x86_64.rpm`). The executable inside is the same as in the tar.gz (statically linked with musl), so there are no required dependencies. Only git, used by the Git features, is "recommended". The tar.gz stays.
+- **Proposed (settings)**: `$XDG_CONFIG_HOME/evoeditor/` is used, as with the tar.gz (ADR-0054). Removing the package does not delete the user's settings.
+- **Proposed (updates)**: when installed from a package, evoeditor does not replace itself. `app.check_update` and `evoeditor --update` only show the new version and the command to install it (such as `sudo apt install ./….deb`). This also applies when running as root, where writing would be possible.
+- **Proposed (how to tell)**: only the packages contain a marker file, `/usr/share/evoeditor/package-type` (its content is `deb` or `rpm`). It is read as `../share/evoeditor/package-type` from the executable, so a tar.gz version placed in `~/.local/bin` or `/usr/local/bin` can still update itself as before.
+- **Proposed (build tool)**: nfpm (MIT). It makes both from one settings file, and works in CI without the rpm tools. It is downloaded with a fixed version and SHA256. It is not part of the distribution. The settings and scripts are in `.github/package/` (the "CI definitions" of ADR-0042).
+- **Proposed (signing)**: the deb and rpm are also listed in SHA256SUMS, so they can be verified with the existing minisign signature. The GPG signature inside the rpm is not added. From Fedora 45, rpm refuses unsigned packages by default, but `dnf install ./….rpm` installs them with only a warning (checked on Fedora 45 on 2026-12-23). `rpm -i` needs `--nosignature`. zypper on openSUSE asks for confirmation because there is no signature.
+- **Reason**: if evoeditor rewrites a file of the package, it no longer matches the package manager's records, and looks broken at the next update or verification.
+- Not chosen: cargo-deb and cargo-generate-rpm (the settings are split in two). Telling by whether it is in `/usr/bin/` (cannot be distinguished from a version placed by hand). evoeditor downloading the package and installing it with `sudo` (the editor would ask for administrator rights). Adding a GPG signature right now (needs managing a new secret key: either moving it to GitHub, or a procedure to rebuild on the PC).
+- To decide later: apt and dnf repositories, the GPG signature, aarch64.
+
 ## ADR-0092 Fixing defects, slow places, and duplication found in a full review (v0.6.12)
 
-**Confirmed** (on 2026-12-23 the user decided to put the 21 items below into v0.6.12). The details are **proposed** (decided during implementation). For details see 04 §1.5, §5.2, §5.3, §5.5, §6, §7, §8.3, §10.6.1, §11.1, 05 §3.2.3, §3.5, 06 §5, §6.2, §6.7, §9.2, and 09 §4, §5.
+**Confirmed** (on 2026-12-23 the user decided to put the 21 items below into v0.6.12). The details below were decided during implementation, and confirmed by the user together with the version number on the same day after testing on a PC. For details see 04 §1.5, §5.2, §5.3, §5.5, §6, §7, §8.3, §10.6.1, §11.1, 05 §3.2.3, §3.5, 06 §5, §6.2, §6.7, §9.2, and 09 §4, §5.
 
 - **Reason**: a review of the whole code found a defect where saving on Linux widens permissions, a case where searching a large file becomes very slow, and places where the same processing exists in several copies and only one was fixed. It also showed that a large rebuild is not needed, so the places found are fixed one by one.
 - **Decision (scope, defects)**: fix these nine.

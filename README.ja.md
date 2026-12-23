@@ -89,6 +89,16 @@ cp evoeditor-v0.6.9-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
+deb と rpm もあります (v0.6.12)。落としたフォルダで、次のように入れます。`X.Y.Z` は落とした版に置き換えてください。
+
+```sh
+sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb       # Debian、Ubuntu など
+sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm      # Fedora、RHEL、AlmaLinux など
+sudo zypper install ./evoeditor-X.Y.Z-1.x86_64.rpm   # openSUSE
+```
+
+rpm には GPG の署名がないので、dnf は警告を出し、zypper は「Abort, retry, ignore?」と尋ねます (`i` で続けます)。先に上の `sha256sum` で確かめてください。更新は、新しい版を落として同じコマンドで入れます (`evoeditor --update` は新しい版と入れるコマンドを示すだけです)。消しても、設定は `~/.config/evoeditor/` に残ります。
+
 ### Windows の SmartScreen の警告について
 
 実行ファイルにはコード署名をしていないため、初めて起動するときに「Windows によって PC が保護されました」と出ることがあります。上の手順でハッシュを確かめたうえで、「詳細情報」から「実行」を選ぶと起動できます。zip のプロパティで「許可する」(ブロックの解除) にチェックを入れてから展開しても、警告を減らせます。

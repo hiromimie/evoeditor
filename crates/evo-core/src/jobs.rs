@@ -2421,6 +2421,9 @@ pub struct UpdateFound {
     pub notes: String,
     /// リリースのページ
     pub page: String,
+    /// deb か rpm で入れたときの、入れ直すコマンド (v0.6.12。ADR-0091)。
+    /// あれば自分では入れ替えず、これを案内する
+    pub package_command: Option<String>,
 }
 
 /// すべて置換ができなかった理由。
