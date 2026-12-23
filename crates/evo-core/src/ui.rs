@@ -948,6 +948,10 @@ impl Core {
         if self.signature_close() {
             return;
         }
+        // 矩形選択を終える (v0.6.14。04 §2.3)
+        if self.column_cancel() {
+            return;
+        }
         // カーソルが2つ以上なら、主のカーソルだけを残す (04 §2.2)
         if self.keep_primary_only() {
             return;

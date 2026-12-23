@@ -280,6 +280,8 @@ pub struct Core {
     pub(crate) nav: crate::nav::NavState,
     /// マウスで選んでいる状態 (v0.6.8)
     pub(crate) mouse: Option<crate::mouse::MouseState>,
+    /// 矩形でコピーした中身 (v0.6.14。04 §2.3)
+    pub(crate) column_clip: Option<crate::column::ColumnClip>,
     /// 監視を頼んでいるフォルダ (04 §5.6)
     pub(crate) watched: Vec<PathBuf>,
     /// ファイルツリー (v0.3。05 §2.7)。フォルダを開くまでは `None`
@@ -362,6 +364,7 @@ impl Core {
             deferred_open: Vec::new(),
             nav: Default::default(),
             mouse: None,
+            column_clip: None,
             loaded: settings.clone(),
             settings,
         };
@@ -1258,8 +1261,9 @@ impl Core {
                         .docs
                         .get(&v.doc)
                         .map_or(0, |d| d.text.len_lines().saturating_sub(1));
+                    let line = self.hidden(v).line_at(n as usize).min(last);
                     if let Some(v) = self.views.get_mut(&view) {
-                        v.scroll_line = (n as usize).min(last);
+                        v.scroll_line = line;
                         v.scroll_off = 0;
                     }
                 }
@@ -1269,16 +1273,16 @@ impl Core {
             return;
         }
         let lines = self.docs.get(&v.doc).map_or(1, |d| d.text.len_lines());
+        let hidden = self.hidden(v);
         let Some(v) = self.views.get_mut(&view) else {
             return;
         };
         match amount {
             ScrollAmount::Lines(n) => {
-                let max = lines.saturating_sub(1) as i64;
-                v.scroll_line = (v.scroll_line as i64 + n as i64).clamp(0, max) as usize;
+                v.scroll_line = hidden.step(v.scroll_line, n as isize, lines).0;
             }
             ScrollAmount::ToLine(n) => {
-                v.scroll_line = (n as usize).min(lines.saturating_sub(1));
+                v.scroll_line = hidden.line_at(n as usize).min(lines.saturating_sub(1));
             }
             ScrollAmount::Columns(n) => {
                 v.scroll_col = (v.scroll_col as i64 + n as i64).max(0) as u32;
@@ -1418,6 +1422,7 @@ impl Core {
             if v.doc == main {
                 v.selection = v.selection.map(cs).clamp(len);
                 crate::autoclose::map_closers(&mut v.closers, cs, &text);
+                v.folds.map(cs, &text);
             }
         }
         if self.cur_view_is_main() {
@@ -1472,6 +1477,9 @@ impl Core {
 
     /// 貼り付け。行の数とカーソルの数が同じなら1行ずつ配る (04 §2.2)。
     pub(crate) fn paste_text(&mut self, text: &str, env: &Env<'_>) {
+        if self.column_paste(text, env) {
+            return;
+        }
         let n = self.cur_view().selection.ranges().len();
         if n > 1 {
             let eol = self.main().eol.as_str();
@@ -1503,6 +1511,8 @@ impl Core {
             // 後ろのタブの文書の処理では、前のビューを動かさない
             return;
         }
+        // 検索や移動で折りたたみの中に入ったら開く (04 §2.4)
+        self.reveal_cursors(self.active_view());
         let rows = self.pane().rows as usize;
         let width = self.pane().width;
         if let Some(wo) = self.wrap_options(self.cur_view()) {
@@ -1533,12 +1543,18 @@ impl Core {
         if side_by_side {
             self.ensure_visible_rows(rows.max(1));
         }
+        let hidden = self.hidden(self.cur_view());
         let v = self.cur_view_mut();
-        if side_by_side {
-        } else if line < v.scroll_line {
-            v.scroll_line = line;
-        } else if line >= v.scroll_line + rows {
-            v.scroll_line = line + 1 - rows;
+        if !side_by_side {
+            let top = hidden.shown(v.scroll_line);
+            let (at, first) = (hidden.index_of(line), hidden.index_of(top));
+            v.scroll_line = if line < top {
+                line
+            } else if at >= first + rows {
+                hidden.line_at(at + 1 - rows)
+            } else {
+                top
+            };
         }
         let margin = (width / 8).min(8);
         if col < v.scroll_col {

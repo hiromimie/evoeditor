@@ -611,7 +611,7 @@ fn key_prefix_and_portable_keys() {
     h.key(KeyCode::Esc, Modifiers::NONE);
     // 割り当てのないキーは知らせるだけ
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
-    let out = h.key(KeyCode::Char('v'), Modifiers::NONE);
+    let out = h.key(KeyCode::Char('5'), Modifiers::NONE);
     assert!(format!("{out:?}").contains("notice-key-unbound"));
     // 文字は入らない
     assert_eq!(h.text(), "");

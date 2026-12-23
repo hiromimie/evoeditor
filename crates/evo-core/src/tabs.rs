@@ -110,6 +110,7 @@ impl Core {
         view.source = cur.source;
         view.selection = cur.selection.clone();
         view.scroll_line = cur.scroll_line;
+        view.folds = cur.folds.clone();
         view.scroll_col = cur.scroll_col;
         view.scroll_off = cur.scroll_off;
         view.wrap = cur.wrap;

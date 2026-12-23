@@ -265,28 +265,33 @@ impl Core {
         let text = self.main().text.clone();
         let (l, pos) = char_pos(&text, line, col);
         self.cur_view_mut().selection = Selection::point(pos);
+        self.reveal_cursors(self.active_view());
         let rows = self.pane().rows as usize;
         if self.wrap_options(self.cur_view()).is_none() && !self.side_by_side() {
+            let hidden = self.hidden(self.cur_view());
             let v = self.cur_view_mut();
-            if l < v.scroll_line || l >= v.scroll_line + rows.max(1) {
-                v.scroll_line = l.saturating_sub(rows / 2);
+            let (at, top) = (hidden.index_of(l), hidden.index_of(v.scroll_line));
+            if at < top || at >= top + rows.max(1) {
+                v.scroll_line = hidden.line_at(at.saturating_sub(rows / 2));
             }
         }
         self.ensure_visible(env);
         self.redraw = true;
     }
 
-    fn line_op_ready(&mut self) -> bool {
+    fn line_op_ready(&mut self, env: &Env<'_>) -> bool {
         if !self.cur_doc().is_editable() {
             self.read_only_notice();
             return false;
         }
+        // 隠れた行を気づかずに変えない (04 §2.4)
+        self.open_selected_folds(env);
         true
     }
 
     /// `edit.toggle_comment`。選択がかかる行をまとめて切り替える (04 §2.2)。
     pub(crate) fn toggle_comment(&mut self, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let lang = self.main().language.map(|l| l.id);
@@ -309,7 +314,7 @@ impl Core {
 
     /// `edit.delete_lines` (v0.6.8)。対象の行を改行ごと消す。
     pub(crate) fn delete_lines(&mut self, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let text = self.main().text.clone();
@@ -362,7 +367,7 @@ impl Core {
 
     /// `edit.join_lines` (v0.6.8)。対象が1行なら、次の行をつなぐ。
     pub(crate) fn join_lines(&mut self, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let text = self.main().text.clone();
@@ -385,7 +390,7 @@ impl Core {
 
     /// `edit.sort_lines_ascending`、`edit.sort_lines_descending` (v0.6.8)。
     pub(crate) fn sort_lines(&mut self, descending: bool, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let text = self.main().text.clone();
@@ -420,7 +425,7 @@ impl Core {
 
     /// `edit.duplicate_lines_down`、`edit.duplicate_lines_up`。行のまとまりごとに写す。
     pub(crate) fn duplicate_lines(&mut self, up: bool, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let text = self.main().text.clone();
@@ -475,7 +480,7 @@ impl Core {
     /// `edit.move_lines_up`、`edit.move_lines_down`。行のまとまりごとに動かす。
     /// どれか1つでも動かせなければ (先頭か末尾) 何もしない。
     pub(crate) fn move_lines(&mut self, up: bool, env: &Env<'_>) {
-        if !self.line_op_ready() {
+        if !self.line_op_ready(env) {
             return;
         }
         let text = self.main().text.clone();

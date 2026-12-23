@@ -1092,6 +1092,8 @@ impl Core {
             }
         }
         self.auto_close_tidy();
+        self.fold_tidy();
+        self.column_tidy();
         self.workspace_symbols_sync();
         self.sync_syntax();
         self.lsp_check_popups();

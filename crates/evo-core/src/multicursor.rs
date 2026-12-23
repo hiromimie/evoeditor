@@ -205,17 +205,12 @@ impl Core {
         let m = env.layout.measure();
         let head = sel.primary().head.min(text.len_bytes());
         let line = text.line_of(head);
-        let target = if below {
-            if line + 1 >= text.len_lines() {
-                return;
-            }
-            line + 1
-        } else {
-            let Some(l) = line.checked_sub(1) else {
-                return;
-            };
-            l
-        };
+        let delta = if below { 1 } else { -1 };
+        let hidden = self.hidden(self.cur_view());
+        let (target, moved) = hidden.step(line, delta, text.len_lines());
+        if moved == 0 {
+            return;
+        }
         let pos = {
             let doc = self.cur_doc();
             let mut cols = doc.cols(&opts);

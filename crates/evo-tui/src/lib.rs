@@ -474,10 +474,21 @@ impl Frontend {
             Some(line) => line.range.end,
             None => 0,
         };
+        // 折りたたみの印を押したら開閉する (05 §2.14)
+        if kind == PointerKind::Press
+            && button == PointerButton::Left
+            && col + 1 == rect.x + rect.gutter
+            && let Some(l) = lines.get(row).filter(|l| l.gutter.fold.is_some())
+        {
+            self.dragging = None;
+            self.grab = Some(Grab::Done);
+            return command(
+                "view.toggle_fold",
+                [("line", int(l.line)), ("view", int(rect.view.0))],
+            );
+        }
         // 折り返した行の続きでは、行の頭からの桁が分からない
-        let first = lines
-            .get(row)
-            .is_some_and(|l| row == 0 || lines[row - 1].line != l.line);
+        let first = lines.get(row).is_some_and(|l| l.gutter.number.is_some());
         vec![Event::Pointer(PointerEvent {
             kind,
             button,
