@@ -348,7 +348,7 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 - **入れ替え (Linux)**: 新しいファイルを同じフォルダに書き、実行の権限を元と同じにしてから、名前の変更で置き換える。
 - **後始末**: 起動したときに、exe の横の `evoeditor.exe.old` と `.new` を消す (消せなければ次の起動でもう一度)。
 - **書けないとき**: exe のフォルダに書けないときは、落とす前に断り、リリースのページの URL を示す。
-- **deb か rpm で入れたとき** (v0.6.12。**提案**、ADR-0091): 実行ファイルから見た `../share/evoeditor/package-type` に `deb` か `rpm` とあれば、落とさず、入れ替えない (root で書けるときも同じ)。代わりに、新しい版、リリースのページ、入れ直すコマンドを示す。コマンドは、deb は `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb`、rpm は `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` (`/usr/bin/zypper` があれば `sudo zypper install …`)。シェルに貼るものなので、ファイルの名前はリリースの応答ではなく版の数字から作る。`--update` は y/N を尋ねず、これを標準出力に出して終わる。
+- **deb か rpm で入れたとき** (v0.6.12。**確定**、ADR-0091): 実行ファイルから見た `../share/evoeditor/package-type` に `deb` か `rpm` とあれば、落とさず、入れ替えない (root で書けるときも同じ)。代わりに、新しい版、リリースのページ、入れ直すコマンドを示す。コマンドは、deb は `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb`、rpm は `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` (`/usr/bin/zypper` があれば `sudo zypper install …`)。シェルに貼るものなので、ファイルの名前はリリースの応答ではなく版の数字から作る。`--update` は y/N を尋ねず、これを標準出力に出して終わる。
 - **リリースのページを開く**: `https://` の URL だけを、Windows は `ShellExecuteW`、Linux は `xdg-open` で既定のブラウザーに渡す (evo-platform の `open_url`)。開けなければ URL を知らせに出す。
 - **設定**: `update.check_on_start` (既定 false)。true のとき、起動から 5 秒後に裏で確かめ、前に確かめてから 24 時間たっていなければ確かめない (時刻は PC ごとの場所の `update-checked` に書く)。新しい版があれば、状態表示に「更新があります (vX.Y.Z)」と出すだけにする。
 - **端末から** (`evoeditor --update`): 画面を開かずに同じ手順を行い、確かめるかを y/N で尋ねる。結果を標準出力に書き、終了コードで成否を返す。
@@ -442,7 +442,7 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 
 ### 9.4 deb と rpm (v0.6.12)
 
-配布することは**確定**、細部は**提案** (ADR-0091)。
+**確定** (ADR-0091)。
 
 | 項目 | 内容 |
 |---|---|
