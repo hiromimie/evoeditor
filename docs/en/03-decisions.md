@@ -102,7 +102,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed | 2026-12-22 |
 | [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed | 2026-12-22 |
 | [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Confirmed | 2026-12-22 |
-| [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed (details proposed) | 2026-12-23 |
+| [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed | 2026-12-23 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1395,14 +1395,14 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0091 Distribute deb and rpm packages for Linux (v0.6.12)
 
-**Confirmed** (2026-12-23, user instruction: from v0.6.12, deb and rpm packages for Linux are also part of the release). The details below are **proposed**. This changes the Linux part of ADR-0041 and the Linux replacement in ADR-0070. Details are in 06 §6.9, §9.4 and 09 §4.
+**Confirmed** (2026-12-23, user instruction: from v0.6.12, deb and rpm packages for Linux are also part of the release. On the same day the user also confirmed the details below as implemented). This changes the Linux part of ADR-0041 and the Linux replacement in ADR-0070. Details are in 06 §6.9, §9.4 and 09 §4.
 
 - **Decision (distributions)**: each release provides, in addition to the zip and tar.gz so far, an x86_64 deb (`evoeditor_X.Y.Z-1_amd64.deb`) and rpm (`evoeditor-X.Y.Z-1.x86_64.rpm`). The executable inside is the same as in the tar.gz (statically linked with musl), so there are no required dependencies. Only git, used by the Git features, is "recommended". The tar.gz stays.
-- **Proposed (settings)**: `$XDG_CONFIG_HOME/evoeditor/` is used, as with the tar.gz (ADR-0054). Removing the package does not delete the user's settings.
-- **Proposed (updates)**: when installed from a package, evoeditor does not replace itself. `app.check_update` and `evoeditor --update` only show the new version and the command to install it (such as `sudo apt install ./….deb`). This also applies when running as root, where writing would be possible.
-- **Proposed (how to tell)**: only the packages contain a marker file, `/usr/share/evoeditor/package-type` (its content is `deb` or `rpm`). It is read as `../share/evoeditor/package-type` from the executable, so a tar.gz version placed in `~/.local/bin` or `/usr/local/bin` can still update itself as before.
-- **Proposed (build tool)**: nfpm (MIT). It makes both from one settings file, and works in CI without the rpm tools. It is downloaded with a fixed version and SHA256. It is not part of the distribution. The settings and scripts are in `.github/package/` (the "CI definitions" of ADR-0042).
-- **Proposed (signing)**: the deb and rpm are also listed in SHA256SUMS, so they can be verified with the existing minisign signature. The GPG signature inside the rpm is not added. From Fedora 45, rpm refuses unsigned packages by default, but `dnf install ./….rpm` installs them with only a warning (checked on Fedora 45 on 2026-12-23). `rpm -i` needs `--nosignature`. zypper on openSUSE asks for confirmation because there is no signature.
+- **Decision (settings)**: `$XDG_CONFIG_HOME/evoeditor/` is used, as with the tar.gz (ADR-0054). Removing the package does not delete the user's settings.
+- **Decision (updates)**: when installed from a package, evoeditor does not replace itself. `app.check_update` and `evoeditor --update` only show the new version and the command to install it (such as `sudo apt install ./….deb`). This also applies when running as root, where writing would be possible.
+- **Decision (how to tell)**: only the packages contain a marker file, `/usr/share/evoeditor/package-type` (its content is `deb` or `rpm`). It is read as `../share/evoeditor/package-type` from the executable, so a tar.gz version placed in `~/.local/bin` or `/usr/local/bin` can still update itself as before.
+- **Decision (build tool)**: nfpm (MIT). It makes both from one settings file, and works in CI without the rpm tools. It is downloaded with a fixed version and SHA256. It is not part of the distribution. The settings and scripts are in `.github/package/` (the "CI definitions" of ADR-0042).
+- **Decision (signing)**: the deb and rpm are also listed in SHA256SUMS, so they can be verified with the existing minisign signature. The GPG signature inside the rpm is not added. From Fedora 45, rpm refuses unsigned packages by default, but `dnf install ./….rpm` installs them with only a warning (checked on Fedora 45 on 2026-12-23). `rpm -i` needs `--nosignature`. zypper on openSUSE asks for confirmation because there is no signature.
 - **Reason**: if evoeditor rewrites a file of the package, it no longer matches the package manager's records, and looks broken at the next update or verification.
 - Not chosen: cargo-deb and cargo-generate-rpm (the settings are split in two). Telling by whether it is in `/usr/bin/` (cannot be distinguished from a version placed by hand). evoeditor downloading the package and installing it with `sudo` (the editor would ask for administrator rights). Adding a GPG signature right now (needs managing a new secret key: either moving it to GitHub, or a procedure to rebuild on the PC).
 - To decide later: apt and dnf repositories, the GPG signature, aarch64.

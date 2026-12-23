@@ -29,7 +29,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
 | v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
 | v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
-| v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed (details proposed) |
+| v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
@@ -371,7 +371,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.7 Contents of v0.6.12 (distributing deb and rpm packages)
 
-**Confirmed** (scope and version, decided by the user on 2026-12-23. ADR-0091). The details are proposed, in 06 §6.9 and §9.4.
+**Confirmed** (scope and version, decided by the user on 2026-12-23. ADR-0091). The details are in 06 §6.9 and §9.4.
 
 - Contents: make and distribute deb and rpm packages for Linux. When installed from a package, evoeditor does not replace itself but shows how to install the new version.
 
