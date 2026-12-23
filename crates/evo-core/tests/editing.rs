@@ -1,41 +1,36 @@
 //! v0.6.8 の編集の改善の試験 (ADR-0087。04 §2.1.1、05 §2.12)。サービスの結果は試験が手で返す。
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use evo_core::commands::Keymap;
 use evo_core::editorconfig::IndentRules;
-use evo_core::encoding::TextEncoding;
-use evo_core::jobs::{
-    FileRecord, JobKind, JobOutcome, JobRequest, Loaded, ServiceEffect, ServiceEvent, TimerId,
-};
+use evo_core::jobs::{FileRecord, JobKind, JobOutcome, JobRequest, ServiceEvent};
 use evo_core::settings::Settings;
-use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
-use evo_text::{EolCounts, Range, Selection, Text};
+use evo_core::{CoreEffect, CoreEvent};
+use evo_text::{Range, Selection, Text};
 use evo_ui::{
-    Capabilities, ClipboardRequest, CommandRequest, Effect, Event, Invoker, KeyCode, KeyEvent,
-    Modifiers, PasteSource, PointerButton, PointerEvent, PointerKind, Value,
+    ClipboardRequest, Effect, Event, KeyCode, Modifiers, PasteSource, PointerButton, PointerEvent,
+    PointerKind, Value,
 };
 
-struct H {
-    core: Core,
-    now: Instant,
-    layout: CellLayout,
+mod common;
+use common::{H, first_job as job, loaded, path, timer};
+
+/// この試験だけで使う操作。
+trait Editing {
+    fn sized(settings: Settings) -> Self;
+    fn with_text(text: &str) -> Self;
+    fn open(&mut self, name: &str, text: &str) -> Option<JobRequest>;
+    fn finish(&mut self, out: &[CoreEffect], text: &str) -> Option<JobRequest>;
+    fn name(&self) -> String;
+    fn select(&mut self, ranges: &[(usize, usize)]);
+    fn at(&self) -> (usize, String);
+    fn mouse(&mut self, kind: PointerKind, pos: usize, overflow: i32) -> Vec<CoreEffect>;
+    fn click(&mut self, pos: usize);
 }
 
-impl H {
-    fn new(text: &str) -> Self {
-        let mut h = Self::with(Settings::default());
-        h.open("a.txt", text);
-        h
-    }
-
-    fn with(settings: Settings) -> Self {
-        let mut h = Self {
-            core: Core::new(settings, Keymap::defaults(), Capabilities::default()),
-            now: Instant::now(),
-            layout: CellLayout::default(),
-        };
+impl Editing for H {
+    fn sized(settings: Settings) -> Self {
+        let mut h = Self::with(settings);
         h.ui(Event::Resize {
             pane: None,
             rows: 5,
@@ -44,45 +39,10 @@ impl H {
         h
     }
 
-    fn send(&mut self, e: CoreEvent) -> Vec<CoreEffect> {
-        let env = Env {
-            layout: &self.layout,
-            now: self.now,
-        };
-        self.core.handle(e, &env)
-    }
-
-    fn ui(&mut self, e: Event) -> Vec<CoreEffect> {
-        self.send(CoreEvent::Ui(e))
-    }
-
-    fn key(&mut self, code: KeyCode, mods: Modifiers) -> Vec<CoreEffect> {
-        self.ui(Event::Key(KeyEvent::new(code, mods)))
-    }
-
-    fn typ(&mut self, s: &str) {
-        for c in s.chars() {
-            self.key(KeyCode::Char(c), Modifiers::NONE);
-        }
-    }
-
-    fn cmd(&mut self, id: &str) -> Vec<CoreEffect> {
-        self.cmd_args(id, Value::Null)
-    }
-
-    fn cmd_args(&mut self, id: &str, args: Value) -> Vec<CoreEffect> {
-        self.ui(Event::Command(
-            CommandRequest::user(id, Invoker::External).with_args(args),
-        ))
-    }
-
-    fn done(&mut self, j: &JobRequest, outcome: JobOutcome) -> Vec<CoreEffect> {
-        self.send(CoreEvent::Service(ServiceEvent::JobDone {
-            id: j.id,
-            doc: j.doc,
-            version: j.version,
-            outcome,
-        }))
+    fn with_text(text: &str) -> Self {
+        let mut h = Self::sized(Settings::default());
+        h.open("a.txt", text);
+        h
     }
 
     /// ファイルを開き、読み込みを終える。返すのは `.editorconfig` を読むジョブ。
@@ -101,14 +61,6 @@ impl H {
         job(out, |k| matches!(k, JobKind::EditorConfig(_)))
     }
 
-    fn text(&self) -> String {
-        self.doc().text.to_string_lossless()
-    }
-
-    fn doc(&self) -> &evo_core::Document {
-        self.core.document(self.core.main_document()).unwrap()
-    }
-
     fn name(&self) -> String {
         self.doc()
             .path
@@ -116,14 +68,6 @@ impl H {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
-    }
-
-    fn sel(&self) -> &Selection {
-        &self
-            .core
-            .view_state(self.core.active_view())
-            .unwrap()
-            .selection
     }
 
     fn select(&mut self, ranges: &[(usize, usize)]) {
@@ -154,46 +98,6 @@ impl H {
         self.mouse(PointerKind::Press, pos, 0);
         self.mouse(PointerKind::Release, pos, 0);
     }
-
-    fn notice(&self) -> Option<evo_ui::Message> {
-        self.core.shell().notice.map(|n| n.message)
-    }
-}
-
-fn path(name: &str) -> PathBuf {
-    PathBuf::from(if cfg!(windows) { "C:\\w" } else { "/w" }).join(name)
-}
-
-fn job(out: &[CoreEffect], f: impl Fn(&JobKind) -> bool) -> Option<JobRequest> {
-    out.iter().find_map(|e| match e {
-        CoreEffect::Service(ServiceEffect::Job(j)) if f(&j.kind) => Some(j.clone()),
-        _ => None,
-    })
-}
-
-fn timer(out: &[CoreEffect]) -> Option<(TimerId, Instant)> {
-    out.iter().find_map(|e| match e {
-        CoreEffect::Service(ServiceEffect::Timer { id, at }) => Some((*id, *at)),
-        _ => None,
-    })
-}
-
-fn loaded(text: &str) -> JobOutcome {
-    let mut eols = EolCounts::default();
-    let mut cr = false;
-    eols.scan(text.as_bytes(), &mut cr);
-    JobOutcome::Loaded(Box::new(Loaded {
-        text: Text::from_str(text),
-        encoding: TextEncoding::Utf8,
-        bom: false,
-        eols,
-        record: FileRecord::default(),
-        low_confidence: false,
-        roundtrip_error: None,
-        other_process: false,
-        max_line_len: 10,
-        reload_changes: None,
-    }))
 }
 
 const ENTER: (KeyCode, Modifiers) = (KeyCode::Enter, Modifiers::NONE);
@@ -215,7 +119,7 @@ fn newline_keeps_the_indentation() {
         // 全角空白は字下げとして扱わない
         ("\u{3000}a\n", 4, "\u{3000}a\n\n", 5),
     ] {
-        let mut h = H::new(src);
+        let mut h = H::with_text(src);
         h.select(&[(at, at)]);
         h.key(ENTER.0, ENTER.1);
         assert_eq!(h.text(), want, "{src:?} {at}");
@@ -224,12 +128,12 @@ fn newline_keeps_the_indentation() {
         assert_eq!(h.text(), src);
     }
     // 選択と複数のカーソル。同じ空白だけの行に2つあっても重ならない
-    let mut h = H::new("  ab\n    \n");
+    let mut h = H::with_text("  ab\n    \n");
     h.select(&[(3, 4), (7, 7), (9, 9)]);
     h.key(ENTER.0, ENTER.1);
     assert_eq!(h.text(), "  a\n  \n  \n    \n    \n");
     // 貼り付けには効かない (改行は文書に合わせるので、本文に改行を入れて OS の既定によらなくする)
-    let mut h = H::new("  a\n");
+    let mut h = H::with_text("  a\n");
     h.select(&[(3, 3)]);
     h.ui(Event::Paste {
         text: "\nb".into(),
@@ -237,7 +141,7 @@ fn newline_keeps_the_indentation() {
     });
     assert_eq!(h.text(), "  a\nb\n");
     // 設定で切る
-    let mut h = H::with(Settings {
+    let mut h = H::sized(Settings {
         auto_indent: false,
         ..Settings::default()
     });
@@ -250,7 +154,7 @@ fn newline_keeps_the_indentation() {
 #[test]
 fn tab_follows_the_file_then_editorconfig() {
     let two = "a:\n  b:\n    c\n";
-    let mut h = H::with(Settings::default());
+    let mut h = H::sized(Settings::default());
     let j = h.open("a.yaml", two).expect("パスが決まれば読む");
     assert!(matches!(&j.kind, JobKind::EditorConfig(p) if *p == path("a.yaml")));
     h.key(TAB.0, TAB.1);
@@ -272,7 +176,7 @@ fn tab_follows_the_file_then_editorconfig() {
     h.done(&j, JobOutcome::EditorConfig(IndentRules::default()));
 
     // タブの文書では、空白を入れる設定でもタブを入れる
-    let mut h = H::with(Settings {
+    let mut h = H::sized(Settings {
         insert_spaces: true,
         ..Settings::default()
     });
@@ -281,7 +185,7 @@ fn tab_follows_the_file_then_editorconfig() {
     assert_eq!(h.text(), "\tx\n\ty\n");
 
     // どちらも設定で切れる
-    let mut h = H::with(Settings {
+    let mut h = H::sized(Settings {
         detect_indent: false,
         editorconfig: false,
         ..Settings::default()
@@ -293,7 +197,7 @@ fn tab_follows_the_file_then_editorconfig() {
 
 #[test]
 fn editorconfig_for_an_old_path_is_dropped() {
-    let mut h = H::with(Settings::default());
+    let mut h = H::sized(Settings::default());
     let j = h.open("a.txt", "x\n").unwrap();
     let out = h.cmd_args(
         "file.save_as",
@@ -340,7 +244,7 @@ fn delete_lines_keeps_the_column() {
         // 文書の末尾の空の行
         ("a\n", (2, 2), "a", 0),
     ] {
-        let mut h = H::new(src);
+        let mut h = H::with_text(src);
         h.select(&[sel]);
         h.cmd("edit.delete_lines");
         assert_eq!(h.text(), want, "{src:?} {sel:?}");
@@ -348,7 +252,7 @@ fn delete_lines_keeps_the_column() {
         h.cmd("edit.undo");
         assert_eq!(h.text(), src);
     }
-    let mut h = H::new("1\n2\n3\n4\n5");
+    let mut h = H::with_text("1\n2\n3\n4\n5");
     h.select(&[(2, 2), (8, 8)]);
     h.cmd("edit.delete_lines");
     assert_eq!(h.text(), "1\n3\n4");
@@ -371,7 +275,7 @@ fn join_lines_puts_one_space() {
         ("a\n", (0, 0), "a\n"),
         ("a", (0, 0), "a"),
     ] {
-        let mut h = H::new(src);
+        let mut h = H::with_text(src);
         h.select(&[sel]);
         h.cmd("edit.join_lines");
         assert_eq!(h.text(), want, "{src:?} {sel:?}");
@@ -380,7 +284,7 @@ fn join_lines_puts_one_space() {
 
 #[test]
 fn sort_lines_leaves_line_ends_in_place() {
-    let mut h = H::new("b\r\n日\na\nB");
+    let mut h = H::with_text("b\r\n日\na\nB");
     h.cmd("edit.select_all");
     h.cmd("edit.sort_lines_ascending");
     assert_eq!(h.text(), "B\r\na\nb\n日");
@@ -398,7 +302,7 @@ fn sort_lines_leaves_line_ends_in_place() {
 
 #[test]
 fn case_changes_only_the_selection() {
-    let mut h = H::new("abc ａß xyz");
+    let mut h = H::with_text("abc ａß xyz");
     h.select(&[(0, 9)]);
     h.cmd("edit.to_uppercase");
     assert_eq!(h.text(), "ABC ＡSS xyz");
@@ -415,7 +319,7 @@ fn case_changes_only_the_selection() {
 #[test]
 fn clicks_select_word_then_line() {
     let src = "let 漢字かな = 1;\nnext\n";
-    let mut h = H::new(src);
+    let mut h = H::with_text(src);
     h.click(4);
     assert_eq!(h.at().1, "");
     h.click(4);
@@ -449,7 +353,7 @@ fn clicks_select_word_then_line() {
 #[test]
 fn dragging_past_the_edge_keeps_scrolling() {
     let text: String = (1..=30).map(|i| format!("line {i}\n")).collect();
-    let mut h = H::new(&text);
+    let mut h = H::with_text(&text);
     h.mouse(PointerKind::Press, 2, 0);
     // 区画 (5行) の2行下
     let row5 = h.doc().text.line_start(4) + 2;
@@ -492,7 +396,7 @@ fn dragging_past_the_edge_keeps_scrolling() {
 #[test]
 fn back_and_forward_walk_the_jumps() {
     let text: String = (1..=100).map(|i| format!("line {i}\n")).collect();
-    let mut h = H::new(&text);
+    let mut h = H::with_text(&text);
     let line = |n: i64| Value::object([("line", Value::Int(n))]);
     h.cmd("cursor.back");
     assert_eq!(h.notice().unwrap().id, "notice-cursor-no-back");
@@ -522,7 +426,7 @@ fn repeated_search_keeps_only_the_start() {
     let text: String = (1..=40)
         .map(|i| if i % 10 == 0 { "hit\n" } else { "x\n" })
         .collect();
-    let mut h = H::new(&text);
+    let mut h = H::with_text(&text);
     h.cmd_args("cursor.goto_line", Value::object([("line", Value::Int(3))]));
     h.key(KeyCode::Char('f'), Modifiers::CTRL);
     h.typ("hit");
@@ -540,7 +444,7 @@ fn repeated_search_keeps_only_the_start() {
 
 #[test]
 fn back_returns_to_an_unnamed_document_while_open() {
-    let mut h = H::with(Settings::default());
+    let mut h = H::sized(Settings::default());
     h.typ("memo");
     h.open("b.txt", "1\n2\n3\n");
     h.cmd_args("cursor.goto_line", Value::object([("line", Value::Int(3))]));
@@ -560,7 +464,7 @@ fn back_returns_to_an_unnamed_document_while_open() {
 
 #[test]
 fn open_with_a_line_moves_after_loading() {
-    let mut h = H::with(Settings::default());
+    let mut h = H::sized(Settings::default());
     let args = |name: &str, line: i64, column: Option<i64>, background: bool| {
         let mut v = vec![
             ("path", Value::from(path(name).to_string_lossy().as_ref())),
@@ -586,7 +490,7 @@ fn open_with_a_line_moves_after_loading() {
 
 #[test]
 fn characters_are_counted_for_all_and_selection() {
-    let mut h = H::new("a b\u{3000}か\u{3099}\r\n👨‍👩‍👧\n");
+    let mut h = H::with_text("a b\u{3000}か\u{3099}\r\n👨‍👩‍👧\n");
     h.select(&[(0, 3)]);
     let out = h.cmd("view.count_characters");
     let j = job(&out, |k| matches!(k, JobKind::CountChars { .. })).unwrap();
@@ -609,7 +513,7 @@ fn characters_are_counted_for_all_and_selection() {
 
 #[test]
 fn language_is_picked_by_hand_and_returns_to_auto() {
-    let mut h = H::new("x\n");
+    let mut h = H::with_text("x\n");
     let lang = |h: &H| h.doc().language.map(|l| l.id);
     assert_eq!(lang(&h), None);
     h.cmd("view.set_language");
@@ -633,7 +537,7 @@ fn overlapping_notices_keep_the_heavier_and_the_list() {
             evo_ui::Message::new(id),
         )))
     };
-    let mut h = H::with(Settings::default());
+    let mut h = H::sized(Settings::default());
     h.cmd("view.notices");
     assert_eq!(h.notice().unwrap().id, "notice-no-notices");
     h.typ("x");
@@ -665,7 +569,7 @@ fn overlapping_notices_keep_the_heavier_and_the_list() {
 #[test]
 fn input_field_replaces_its_selection() {
     let text = "x\n".repeat(200);
-    let mut h = H::new(&text);
+    let mut h = H::with_text(&text);
     h.select(&[(20, 20)]);
     let field = |h: &H| h.core.shell().input.unwrap().fields[0].clone();
     // 11 が入って全体を選んでいる。打つと置き換わる

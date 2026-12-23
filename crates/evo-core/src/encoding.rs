@@ -417,6 +417,55 @@ impl StreamEncoder {
     }
 }
 
+/// 本文をファイルのバイト列にして、`chunk` バイトほどごとに `sink` へ渡す (04 §10.6.1)。
+///
+/// 本文をバイト列にするときは、保存、Git、一時ファイルのどれでも、ここを使う。`bom` は、
+/// BOM のある文字コードのときだけ効く。内側の `Err` は、表せない文字の本文のバイト位置。
+pub fn encode_text<E>(
+    text: &evo_text::Text,
+    enc: TextEncoding,
+    bom: bool,
+    chunk: usize,
+    mut sink: impl FnMut(&[u8]) -> Result<(), E>,
+) -> Result<Result<(), usize>, E> {
+    let mut encoder = StreamEncoder::new(enc);
+    let mut out: Vec<u8> = Vec::with_capacity(chunk.min(text.len_bytes()) + 4096);
+    if bom && enc.supports_bom() {
+        out.extend_from_slice(enc.bom_bytes());
+    }
+    let mut offset = 0usize;
+    for part in text.chunks(0..text.len_bytes()) {
+        if let Err(at) = encoder.encode(part, false, &mut out) {
+            return Ok(Err(offset + at));
+        }
+        offset += part.len();
+        if out.len() >= chunk {
+            sink(&out)?;
+            out.clear();
+        }
+    }
+    if let Err(at) = encoder.encode("", true, &mut out) {
+        return Ok(Err(offset + at));
+    }
+    if !out.is_empty() {
+        sink(&out)?;
+    }
+    Ok(Ok(()))
+}
+
+/// 本文の全体をファイルのバイト列にする。表せない文字があれば、本文のバイト位置を返す。
+pub fn encode_all(text: &evo_text::Text, enc: TextEncoding, bom: bool) -> Result<Vec<u8>, usize> {
+    let mut all = Vec::with_capacity(text.len_bytes() + 4);
+    let r = encode_text(text, enc, bom, 64 * 1024, |b| {
+        all.extend_from_slice(b);
+        Ok::<(), std::convert::Infallible>(())
+    });
+    match r {
+        Ok(r) => r.map(|()| all),
+        Err(e) => match e {},
+    }
+}
+
 /// 文字列が文字コードで表せるかを確かめ、表せない最初の文字の位置を返す。
 pub fn find_unencodable(enc: TextEncoding, s: &str) -> Option<usize> {
     let mut e = StreamEncoder::new(enc);

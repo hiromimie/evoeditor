@@ -320,6 +320,7 @@ impl Core {
         // 縦の移動で覚える桁は、カーソルが1つのときだけ使う (複数ならそれぞれの桁で動く)
         let single = sel.ranges().len() == 1;
         let sticky = self.cur_view().sticky_col.filter(|_| single);
+        let unknown = std::cell::Cell::new(false);
         let mut new_sticky = None;
         let wrap = self.wrap_options(self.cur_view());
         let doc = self.cur_doc();
@@ -407,12 +408,19 @@ impl Core {
                     "word_right" => evo_text::next_word_boundary(&text, h),
                     "doc_start" => 0,
                     "doc_end" => len,
-                    _ => h,
+                    _ => {
+                        unknown.set(true);
+                        h
+                    }
                 };
                 moved(snap(&text, head))
             })
             .collect();
         drop(cols);
+        if unknown.get() {
+            self.no_handler(id);
+            return;
+        }
         let primary = sel.primary_index();
         {
             let v = self.cur_view_mut();

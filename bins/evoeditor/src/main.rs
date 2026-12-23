@@ -453,10 +453,13 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let swap = app.swap_handle();
     let swap2 = swap.clone();
     let default_hook = std::panic::take_hook();
+    let main_thread = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        // ジョブが落ちても画面は続ける (ADR-0090)。端末を閉じず、標準エラーにも書かない
-        if evo_app::jobs::on_job_thread() {
-            log::error!("panic (ジョブ): {info}");
+        // ジョブと長く動くスレッドが落ちても、画面は続ける (ADR-0090、ADR-0092)。
+        // 端末を閉じず、標準エラーにも書かない
+        let t = std::thread::current();
+        if t.id() != main_thread {
+            log::error!("panic ({}): {info}", t.name().unwrap_or("?"));
             return;
         }
         swap2.wait_idle(evo_app::CLOSE_WAIT);

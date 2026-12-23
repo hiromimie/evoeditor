@@ -6,15 +6,19 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Storage::FileSystem::{
-    GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, GetVolumePathNameW,
+    GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW,
+    GetVolumePathNameW,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW,
+};
 use windows_sys::Win32::System::WindowsProgramming::{
     DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOTE, DRIVE_REMOVABLE,
 };
 use windows_sys::Win32::UI::Shell::{
-    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-    SHFileOperationW,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
 use super::wide;
@@ -105,8 +109,66 @@ fn volume_root(path: &Path) -> Option<Vec<u16>> {
     Some(v)
 }
 
+/// ごみ箱に入るか。固定のディスクの上で、ごみ箱の設定が受け付けるもの (06 §6.7)。
 pub(crate) fn can_trash(path: &Path) -> bool {
-    volume_root(path).is_some_and(|r| kind_of(&r) == VolumeKind::Fixed)
+    let Some(root) = volume_root(path).filter(|r| kind_of(r) == VolumeKind::Fixed) else {
+        return false;
+    };
+    const POLICY: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+    if [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .any(|k| dword(k, POLICY, "NoRecycleFiles") == Some(1))
+    {
+        return false;
+    }
+    // 設定が読めないときは入るとみなす。外れても、送るときに OS が確かめる
+    let Some(id) = volume_guid(&root) else {
+        return true;
+    };
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{id}");
+    if dword(HKEY_CURRENT_USER, &key, "NukeOnDelete") == Some(1) {
+        return false;
+    }
+    // 上限は MB
+    dword(HKEY_CURRENT_USER, &key, "MaxCapacity")
+        .is_none_or(|mb| !crate::volume::larger_than(path, u64::from(mb) << 20))
+}
+
+/// ボリュームの GUID (`{...}` の形)。`root` は NUL で終わる `C:\` の形。
+fn volume_guid(root: &[u16]) -> Option<String> {
+    // `\\?\Volume{GUID}\` は 49 文字と NUL
+    let mut buf = [0u16; 64];
+    // SAFETY: root は NUL で終わる。buf の長さを正しく渡している。
+    let ok = unsafe {
+        GetVolumeNameForVolumeMountPointW(root.as_ptr(), buf.as_mut_ptr(), buf.len() as u32)
+    };
+    if ok == 0 {
+        return None;
+    }
+    let n = buf.iter().position(|&c| c == 0)?;
+    let s = String::from_utf16_lossy(&buf[..n]);
+    let (a, b) = (s.find('{')?, s.find('}')?);
+    s.get(a..=b).map(str::to_owned)
+}
+
+/// レジストリの DWORD の値。なければ `None`。
+fn dword(root: HKEY, key: &str, name: &str) -> Option<u32> {
+    let (key, name) = (wide(key.as_ref()), wide(name.as_ref()));
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: key と name は NUL で終わる。value は size のとおりの大きさで、呼び出しの間だけ書かれる。
+    let r = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut value).cast(),
+            &mut size,
+        )
+    };
+    (r == 0).then_some(value)
 }
 
 pub(crate) fn volume_id(path: &Path) -> Option<u64> {
@@ -130,7 +192,12 @@ pub(crate) fn trash(path: &Path) -> FsResult<()> {
         wFunc: FO_DELETE,
         pFrom: from.as_ptr(),
         pTo: std::ptr::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
+        // `can_trash` で見落としても黙って消えないよう、ごみ箱に入らないときは OS に尋ねさせる
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_NOERRORUI
+            | FOF_SILENT
+            | FOF_WANTNUKEWARNING) as u16,
         fAnyOperationsAborted: 0,
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),

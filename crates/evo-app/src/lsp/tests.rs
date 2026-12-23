@@ -496,3 +496,34 @@ fn real_rust_analyzer_diagnoses_finds_and_renames() {
     drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// 言語サーバーが入力を読まなくなっても、係は依頼を受け続け、エディタの終了を待たせない (ADR-0092)。
+#[test]
+fn a_stuck_server_does_not_hold_the_exit() {
+    let (release, wait) = channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    let server = FakeLanguageServer::standard(move |m| {
+        if m.get("method").and_then(Value::as_str) == Some("textDocument/didOpen") {
+            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(30));
+            return None;
+        }
+        Some(Vec::new())
+    });
+    let r = rig(server, true);
+    // 管に入りきらない大きさ
+    let mut o = open(&"fn a() {}\n".repeat(100_000));
+    r.h.send(LspRequest::Open(Box::new(o.clone())));
+    assert!(r.server.wait_for(|m| {
+        m.iter()
+            .any(|v| v["method"] == json!("textDocument/didOpen"))
+    }));
+    o.doc = DocId(2);
+    o.path = root().join("src").join("b.rs");
+    r.h.send(LspRequest::Open(Box::new(o)));
+    r.h.send(LspRequest::Status);
+    next(&r.rx, |e| matches!(e, LspEvent::Status(_)));
+    let begin = Instant::now();
+    drop(r.h);
+    assert!(begin.elapsed() < HANDLE_WAIT + Duration::from_secs(1));
+    let _ = release.send(());
+}

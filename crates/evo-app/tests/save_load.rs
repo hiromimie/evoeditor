@@ -103,9 +103,9 @@ fn unencodable_removes_temp() {
 #[test]
 fn temp_create_failure_leaves_original() {
     let (fs, rec) = setup(b"old");
-    fs.inject(Fault::once(Op::CreateNew, FsErrorKind::AccessDenied));
+    fs.inject(Fault::once(Op::CreateNew, FsErrorKind::BadPath));
     let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
-    assert_eq!(f.message.id, "save-failed-denied");
+    assert_eq!(f.message.id, "save-failed-bad-path");
     assert_eq!(
         f.kind,
         SaveFailKind::Plain {
@@ -113,6 +113,117 @@ fn temp_create_failure_leaves_original() {
         }
     );
     assert_eq!(fs.get_string(FILE).unwrap(), "old");
+}
+
+/// `DIR` に新しいファイルを作れないようにする (ファイルには書ける)。
+fn lock_folder(fs: &FakeFs) {
+    for op in [Op::CreateNew, Op::Copy, Op::Replace] {
+        fs.inject(Fault::once(op, FsErrorKind::AccessDenied).on(FILE).times(9));
+        fs.inject(
+            Fault::once(op, FsErrorKind::AccessDenied)
+                .on(&at(".a.txt").to_string_lossy())
+                .times(9),
+        );
+    }
+}
+
+/// フォルダに書けなくても、書けるファイルは直接書いて保存する (ADR-0092)。
+#[test]
+fn unwritable_folder_falls_back_to_direct_write() {
+    let (fs, rec) = setup(b"old");
+    lock_folder(&fs);
+    let s = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap();
+    assert_eq!(fs.get_string(FILE).unwrap(), "new");
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
+    assert!(leftovers(&fs).is_empty());
+    assert!(
+        fs.names_in(MARKERS).is_empty(),
+        "控えと印を片付ける: {:?}",
+        fs.names_in(MARKERS)
+    );
+}
+
+/// ファイルにも書けなければ、何も残さずに断る。読み取り専用も元に戻す。
+#[test]
+fn unwritable_folder_and_file_changes_nothing() {
+    let (fs, rec) = setup(b"old");
+    lock_folder(&fs);
+    fs.set_ro(FILE, true);
+    fs.inject(
+        Fault::once(Op::OpenWrite, FsErrorKind::AccessDenied)
+            .on(FILE)
+            .times(9),
+    );
+    let mut r = req("new", Some(rec));
+    r.clear_readonly = true;
+    let f = save(&fs, &r, Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-denied");
+    assert_eq!(fs.get_string(FILE).unwrap(), "old");
+    assert!(fs.metadata(Path::new(FILE)).unwrap().readonly);
+    assert!(leftovers(&fs).is_empty());
+    assert!(fs.names_in(MARKERS).is_empty());
+}
+
+/// 書けないフォルダで、書いている途中に落ちても、印の場所の控えから戻せる。
+#[test]
+fn backup_beside_the_marker_is_written_back() {
+    use evo_core::jobs::{MarkerState, RecoveryAction, RecoveryItem};
+    let (fs, rec) = setup(b"old content");
+    lock_folder(&fs);
+    fs.inject(Fault::once(Op::Truncate, FsErrorKind::DiskFull).on(FILE));
+    let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
+    assert_eq!(f.message.id, "save-failed-direct");
+    assert_eq!(fs.get_string(FILE).unwrap(), "new content", "書きかけ");
+    let items = evo_app::recovery::scan_markers(&fs, Path::new(MARKERS));
+    let [
+        RecoveryItem::Marker {
+            marker,
+            target,
+            backup,
+            state: MarkerState::Incomplete,
+        },
+    ] = &items[..]
+    else {
+        panic!("{items:?}");
+    };
+    let n = evo_app::recovery::execute(
+        &fs,
+        &RecoveryAction::RestoreMarker {
+            marker: marker.clone(),
+            backup: backup.clone(),
+            target: target.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(n.message.id, "notice-backup-restored");
+    assert_eq!(fs.get_string(FILE).unwrap(), "old content");
+    assert!(fs.names_in(MARKERS).is_empty());
+}
+
+/// 本物のファイルで、読み取り専用を外して保存しても権限が広がらない (ADR-0092)。
+#[cfg(unix)]
+#[test]
+fn clearing_readonly_does_not_open_the_file_to_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::var_os("EVO_TMP")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("evo-save-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.txt");
+    std::fs::write(&file, b"old").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let fs = evo_platform::OsFs::new();
+    let rec = load_simple(&fs, &file, None).unwrap().record;
+    let mut r = req("new", Some(rec));
+    r.path = file.clone();
+    r.clear_readonly = true;
+    save(&fs, &r, &dir.join("markers")).unwrap();
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(
+        (std::fs::read(&file).unwrap(), mode),
+        (b"new".to_vec(), 0o644)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

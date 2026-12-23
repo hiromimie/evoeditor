@@ -2,6 +2,7 @@
 //!
 //! 境界の版番号 (CONTRACT_VERSION) の対象外。evo-app が実行し、結果をイベントで返す。
 
+pub use crate::gitcmd::{GitRemoteOp, GitTouches, GitTraits};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -101,6 +102,8 @@ pub enum ServiceEffect {
     },
     /// 言語サーバーの係への依頼 (届いた順に処理する。v0.5。04 §11)
     Lsp(LspRequest),
+    /// 文書を閉じた。ほかのプロセスに見せる「開いている」印を消す (04 §6)
+    DocClosed(DocId),
 }
 
 /// 言語サーバーの係への依頼 (v0.5。04 §11)。
@@ -597,58 +600,6 @@ pub enum JobKind {
         /// 文書の文字コード
         encoding: TextEncoding,
     },
-    /// 作業ツリーのファイルをステージする (なければ削除をステージする)
-    GitStage {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// ファイル
-        path: PathBuf,
-    },
-    /// ステージを取り消す (index を HEAD の内容に戻す)
-    GitUnstage {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// ファイル
-        path: PathBuf,
-    },
-    /// 渡した本文を index に書く (ハンク単位のステージと取り消し)
-    GitStageText {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// ファイル
-        path: PathBuf,
-        /// 本文
-        text: Text,
-        /// 文字コード
-        encoding: TextEncoding,
-        /// BOM を付けるか
-        bom: bool,
-    },
-    /// index の内容でコミットする (v0.5 からフックが動く。ADR-0069)
-    GitCommit {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// メッセージ
-        message: String,
-        /// フックを動かすか (偽なら `--no-verify`)
-        verify: bool,
-        /// 直前のコミットを直すか (`--amend`。v0.6)
-        amend: bool,
-    },
-    /// 今のブランチの remote から取ってくる (v0.5。04 §10.6)
-    GitFetch {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// remote で消えたブランチも片付けるか (`--prune`。v0.6.2)
-        prune: bool,
-    },
-    /// push する (v0.5。04 §10.6)
-    GitPush {
-        /// 作業ツリーの一番上
-        workdir: PathBuf,
-        /// `origin` に同じ名前で push して追跡を設定するか
-        set_upstream: bool,
-    },
     /// 新しい版があるかを調べる (v0.5。06 §6.9、ADR-0070)。
     /// `auto` は起動のときの確認 (前に調べてから 24 時間たっていなければ調べない)
     UpdateCheck {
@@ -785,6 +736,40 @@ pub enum GitCmd {
         /// 完全に消すか
         remove: bool,
     },
+    /// ファイルをステージする (なければ削除をステージする)
+    StageFile(PathBuf),
+    /// ファイルのステージを取り消す (index を HEAD の内容に戻す)
+    UnstageFile(PathBuf),
+    /// 渡した本文を index に書く (ハンクと行の単位のステージと取り消し)
+    StageText {
+        /// ファイル
+        path: PathBuf,
+        /// 本文
+        text: Text,
+        /// 文字コード
+        encoding: TextEncoding,
+        /// BOM を付けるか
+        bom: bool,
+    },
+    /// index の内容でコミットする (v0.5 からフックが動く。ADR-0069)
+    Commit {
+        /// メッセージ
+        message: String,
+        /// フックを動かすか (偽なら `--no-verify`)
+        verify: bool,
+        /// 直前のコミットを直すか (`--amend`。v0.6)
+        amend: bool,
+    },
+    /// 今のブランチの remote から取ってくる (v0.5。04 §10.6)
+    Fetch {
+        /// remote で消えたブランチも片付けるか (`--prune`。v0.6.2)
+        prune: bool,
+    },
+    /// push する (v0.5。04 §10.6)
+    Push {
+        /// `origin` に同じ名前で push して追跡を設定するか
+        set_upstream: bool,
+    },
     /// 全部ステージする
     StageAll,
     /// 全部外す
@@ -863,6 +848,8 @@ pub enum GitCmd {
         text: Text,
         /// 文字コード
         encoding: TextEncoding,
+        /// BOM を付けるか
+        bom: bool,
         /// 求めたときの文書の版番号
         version: u64,
     },
@@ -2391,10 +2378,7 @@ pub enum JobOutcome {
     GitBase(Result<Option<Text>, String>),
     /// 変更行
     GitMarks(Vec<LineMark>),
-    /// ステージ、取り消し、コミット、fetch、push の結果 (コミットなら短いハッシュ、
-    /// fetch と push なら git の出力の最後の行)
-    GitDone(Result<Option<String>, GitError>),
-    /// v0.6 の Git の操作の結果
+    /// Git の操作の結果
     GitRan(Result<GitReply, GitError>),
     /// 更新を調べた結果 (`Ok(None)` は最新か、起動のときの確認を飛ばした。v0.5)
     UpdateChecked(Result<Option<UpdateFound>, Message>),
@@ -2490,6 +2474,8 @@ pub enum LoadError {
     Locked,
     /// 予約名 (`CON` など)
     ReservedName,
+    /// 普通のファイルでない (名前つきパイプ、デバイスなど)
+    NotRegular,
     /// テキストでない (04 §4.3)
     Binary,
     /// 日本語以外の文字コードと判定した。開いてよいか確かめる

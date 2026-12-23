@@ -582,3 +582,40 @@ fn pull_fast_forward_and_diverged() {
     let _ = std::fs::remove_dir_all(&bare);
     let _ = std::fs::remove_dir_all(&other);
 }
+
+/// 作業ツリーからの相対のパス。Windows では大文字と小文字の違いを区別しない (04 §1.5)。
+#[test]
+fn relative_paths_follow_the_case_rule() {
+    let (w, p) = (Path::new("/Work/Repo"), Path::new("/work/repo/Src/a.rs"));
+    assert_eq!(relative(w, p, true), Some(PathBuf::from("Src/a.rs")));
+    assert_eq!(relative(w, p, false), None);
+    // 名前の途中までが同じだけのフォルダは、下ではない
+    assert_eq!(relative(w, Path::new("/work/repository/a"), true), None);
+    assert_eq!(relative(w, Path::new("/work"), true), None);
+    assert_eq!(relative(w, w, false), Some(PathBuf::new()));
+}
+
+/// 違う大文字と小文字で開いたファイルでも、index の内容と blame が分かる。
+#[cfg(windows)]
+#[test]
+fn finds_files_opened_with_another_case() {
+    let Some(r) = repo("case") else { return };
+    write(&r.dir, "Src/File.txt", "one\n");
+    git(&r.dir, &["add", "-A"]);
+    git(&r.dir, &["commit", "-q", "-m", "first"]);
+    let dir = PathBuf::from(r.dir.to_string_lossy().to_uppercase());
+    let p = dir.join("src").join("file.TXT");
+    assert_eq!(
+        r.g.index_blob(&r.dir, &p).unwrap().as_deref(),
+        Some(&b"one\n"[..])
+    );
+    assert_eq!(
+        r.g.head_blob(&r.dir, &p).unwrap().as_deref(),
+        Some(&b"one\n"[..])
+    );
+    let b = r.g.blame(&r.dir, &p, b"one\n").unwrap();
+    assert!(b[0].hash.is_some());
+    // 別の名前の項目を作らない
+    r.g.stage_content(&r.dir, &p, b"two\n").unwrap();
+    assert_eq!(git(&r.dir, &["ls-files"]).trim(), "Src/File.txt");
+}

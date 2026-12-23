@@ -5,6 +5,9 @@ use std::io::{self, BufRead, Write};
 /// 1つの通知の大きさの上限 (これを超える見出しは壊れたものとして断る)。
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 
+/// 見出しの1行の長さの上限。
+const MAX_HEADER_LINE: u64 = 8 * 1024;
+
 /// 1つ書く。
 pub fn write_message(w: &mut dyn Write, body: &[u8]) -> io::Result<()> {
     write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
@@ -19,7 +22,14 @@ pub fn read_message(r: &mut dyn BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut first = true;
     loop {
         line.clear();
-        if r.read_line(&mut line)? == 0 {
+        let n = io::Read::take(&mut *r, MAX_HEADER_LINE).read_line(&mut line)?;
+        if n as u64 == MAX_HEADER_LINE && !line.ends_with('\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "header too long",
+            ));
+        }
+        if n == 0 {
             if first {
                 return Ok(None);
             }
@@ -82,5 +92,9 @@ mod tests {
         assert!(read_message(&mut r).is_err());
         let mut r = std::io::Cursor::new(b"Content-Length: 5\r\n\r\n{}".to_vec());
         assert!(read_message(&mut r).is_err());
+        // 改行のない出力を、いつまでも溜めない
+        let mut r = std::io::Cursor::new(vec![b'x'; 1 << 20]);
+        assert!(read_message(&mut r).is_err());
+        assert!(r.position() < 64 * 1024);
     }
 }

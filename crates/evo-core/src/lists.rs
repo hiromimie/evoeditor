@@ -32,15 +32,37 @@ impl Core {
         self.cur_view().source.is_none() && self.cur_doc().is_list()
     }
 
-    /// 一覧ごとの文脈 (検索の結果を含む)。
-    fn list_kind(&self) -> Option<Context> {
-        if !self.in_list() {
-            return None;
+    /// 前に出ている文書の役目ごとの文脈 (05 §3.5)。役目を足したときは、ここだけを直す。
+    pub(crate) fn role_context(&self) -> Option<Context> {
+        match &self.cur_doc().role {
+            DocRole::Normal | DocRole::GitIndex | DocRole::About => None,
+            DocRole::Diff(_) => Some(Context::Diff),
+            DocRole::Results(_) => Some(Context::Results),
+            DocRole::GitChanges(_) => Some(Context::Changes),
+            DocRole::CommitMessage => Some(Context::Commit),
+            DocRole::GitList(l) => Some(match l.kind {
+                GitListKind::Branches => Context::Branches,
+                GitListKind::Stashes => Context::Stashes,
+                GitListKind::Commit { .. } | GitListKind::Compare { .. } => Context::CommitView,
+                GitListKind::Log { .. } => Context::Log,
+                GitListKind::Tags => Context::Tags,
+                GitListKind::Remotes => Context::Remotes,
+                GitListKind::Reflog => Context::Reflog,
+                GitListKind::Worktrees => Context::Worktrees,
+                GitListKind::Bisect => Context::Bisect,
+                GitListKind::Lfs => Context::Lfs,
+            }),
+            DocRole::RebaseTodo(_) => Some(Context::RebaseTodo),
+            DocRole::Sparse(_) => Some(Context::Sparse),
+            DocRole::FolderCompare(_) => Some(Context::FolderCompare),
+            DocRole::RenameList(_) => Some(Context::RenameList),
         }
-        if self.cur_doc().is_results() {
-            return Some(Context::Results);
-        }
-        self.list_context()
+    }
+
+    /// 文字のキーで操作する一覧の文脈 (検索の結果のほか、本文を書く一覧は含まない)。
+    pub(crate) fn list_context(&self) -> Option<Context> {
+        self.role_context()
+            .filter(|c| self.in_list() && *c != Context::Results)
     }
 
     /// 今の場所のキー割り当ての文脈 (優先の順)。編集の区画の普通のキーは入れない。
@@ -48,13 +70,12 @@ impl Core {
         if self.tree_focused() {
             return vec![Context::Tree];
         }
-        if let Some(c) = self.list_kind() {
-            return vec![c, Context::List];
-        }
-        if self.cur_doc().is_diff() {
-            return vec![Context::Diff];
-        }
-        self.conflict_context().into_iter().collect()
+        let list = self.in_list().then_some(Context::List);
+        self.role_context()
+            .into_iter()
+            .chain(self.conflict_context())
+            .chain(list)
+            .collect()
     }
 
     /// 今の場所でコマンドに割り当てたキー。
@@ -131,7 +152,7 @@ impl Core {
             return;
         }
         match &self.cur_doc().role {
-            DocRole::GitChanges(_) => self.git_command_changes(),
+            DocRole::GitChanges(_) => self.cmd_git_changes(),
             DocRole::GitList(l) => match l.kind.clone() {
                 // コミットの中身は変わらない
                 GitListKind::Commit { .. } => {}

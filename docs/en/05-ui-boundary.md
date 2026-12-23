@@ -516,7 +516,7 @@ Enable conditions (those used in v0.2; there is no expression language, only com
 
 - Run functions are functions inside the core and use v0.1's `cmd_*` as they are. Instead of the branch, the registry is looked up by ID and the function is called.
 - The registry is a table in ID order (binary search). It is built once at startup and, in v0.2, does not grow while running (extension registration happens only at startup).
-- Tests: tests check that every built-in command has a name message, an enable condition and a run function. Menus and the F1 help are built from the registry as now.
+- Tests: tests check that every built-in command has a name message, an enable condition and a run function. Tests also find a command that is handled by a shared function but has no branch there (v0.6.12. ADR-0092). Menus and the F1 help are built from the registry as now.
 
 #### Command palette (FR-404)
 
@@ -550,6 +550,7 @@ Enable conditions (those used in v0.2; there is no expression language, only com
 
 - The control character rules of §4.4 apply to list rows (control characters in file names are not sent to the terminal).
 - The name messages are passed as message IDs that take the file name and folder as arguments (`finder-item`, `finder-folder`). The truncation notice is `finder-truncated`.
+- Filtering and sorting are done only when the input, the number collected, or the recent list changes, and the result is remembered (v0.6.12. **Confirmed**, ADR-0092). Moving the selected row alone does not sort again.
 
 ### 3.3 Default key bindings
 
@@ -882,7 +883,7 @@ v0.2 adds two contexts (**Confirmed**, ADR-0053). `palette` is while the palette
 
 v0.3 adds one context (**Confirmed**, ADR-0054). `tree` is when the file tree has focus.
 
-**Confirmed** (v0.5.1, ADR-0072). When the editor has focus, contexts are resolved in order of priority: the completion and hover lists (v0.5), the diff view (`diff`), the results tab (`results`), the Git change list or commit document (`changes`, `commit`), then `editor`; the first one where a binding is found is used. For the tree (`tree`), after `tree`, `editor` is consulted only for combinations with Ctrl, Alt and function keys. This order is decided in one function in the core, and only that function is changed when contexts are added.
+**Confirmed** (v0.5.1, ADR-0072). When the editor has focus, contexts are resolved in order of priority: the completion and hover lists (v0.5), the diff view (`diff`), the results tab (`results`), the Git change list or commit document (`changes`, `commit`), then `editor`; the first one where a binding is found is used. For the tree (`tree`), after `tree`, `editor` is consulted only for combinations with Ctrl, Alt and function keys. This order is decided in one function in the core, and only that function is changed when contexts are added. The `view.actions` box (§3.6) uses the same function, so the places where a key works and the places where it is listed as an action agree (v0.6.12. ADR-0092).
 
 v0.4 adds three contexts (**Confirmed**, checked by the user on 2026-12-18; decided in the v0.4 implementation). `results` is the results tab of project-wide search, `changes` is the Git change list tab, and `commit` is the Git commit message document. All are contexts inside `editor`, resolved with the `editor` bindings if there is no binding. v0.4.8 adds R (`search.replace_in_project`), Space (`search.toggle_replace_line`) and Ctrl+Enter (`search.replace_in_project_apply`) to `results` (ADR-0065). v0.4.9 also binds Ctrl+D in `results` and `commit` to confirm (for terminals where Ctrl+Enter does not arrive, ADR-0066). In v0.4.10, the list of folder-wide batch conversion (`file.convert_folder`) also opens in the `results` context, and Space, Ctrl+Enter, Ctrl+D and Esc are used with the same meaning as for replace (ADR-0067).
 
@@ -948,6 +949,7 @@ os = ["linux", "macos"]
 - The `view.actions` box lists the key bindings of the place in the same order as the guide line (the often used ones first), with the keys on the right. Typing characters narrows the list. In editing panes, it lists often used editing operations such as cut, copy, go to definition, and search.
 - The keys of lists and the tree also work with the full-width letters, digits and symbols (`？`, `Ｎ`, and so on) typed with Japanese input left on.
 - Every list opened from the tree moves focus to the list. Only search results had been left with focus on the tree, and this was fixed.
+- In the list for renaming together and in the commit message, `view.actions` also shows the actions of that place (v0.6.12. **Confirmed**, ADR-0092).
 
 ## 4. Display model (ViewModel)
 

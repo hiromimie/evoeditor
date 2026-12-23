@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{DocId, ServiceEvent, SwapMeta, SwapRequest};
-use evo_platform::{ContentHasher, FileSystem, ProcessIdentity};
+use evo_platform::{ContentHasher, FileSystem, FsResult, ProcessIdentity, WriteHandle};
 use evo_text::Text;
 
-use crate::util::{random_hex, write_atomic};
+use crate::util::{guarded, random_hex, write_atomic, write_atomic_with};
 
 /// スワップの拡張子。
 pub const SWAP_EXT: &str = "swp";
@@ -22,9 +22,14 @@ pub const SWAP_EXT: &str = "swp";
 /// 「このプロセスが開いている」印の拡張子 (中身は空。ADR-0044)。
 pub const OPEN_EXT: &str = "open";
 
-/// パスからスワップの名前の頭を作る (大文字と小文字を区別しない)。
+/// パスからスワップの名前の頭を作る。大文字と小文字を区別しない OS では、違いをならす。
 pub fn path_key(path: &Path) -> String {
-    let s = path.to_string_lossy().to_lowercase();
+    let s = path.to_string_lossy();
+    let s = if cfg!(any(windows, target_os = "macos")) {
+        s.to_lowercase()
+    } else {
+        s.into_owned()
+    };
     format!("{:016x}", ContentHasher::hash(s.as_bytes()))
 }
 
@@ -51,9 +56,17 @@ fn parse_owned_name(path: &Path) -> Option<(String, ProcessIdentity)> {
     Some((key, ProcessIdentity { pid, created }))
 }
 
-/// スワップの中身を作る。
-pub fn encode_swap(meta: &SwapMeta, version: u64, text: &Text, me: ProcessIdentity) -> Vec<u8> {
-    let mut out = format!(
+/// スワップの中身を書く。本文は塊のまま順に書き、全体の写しを作らない (04 §6、ADR-0092)。
+pub fn write_swap(
+    out: &mut dyn WriteHandle,
+    meta: &SwapMeta,
+    version: u64,
+    text: &Text,
+    me: ProcessIdentity,
+) -> FsResult<()> {
+    /// まとめて書く大きさ (塊は 1KB ほどなので、1つずつ書くと呼び出しが多すぎる)。
+    const PART: usize = 1 << 18;
+    let mut buf = format!(
         "evoeditor-swap 1\npid={}\ncreated={}\nversion={version}\npath={}\nencoding={}\nbom={}\nhash={}\n\n",
         me.pid,
         me.created,
@@ -68,11 +81,14 @@ pub fn encode_swap(meta: &SwapMeta, version: u64, text: &Text, me: ProcessIdenti
             .unwrap_or_default(),
     )
     .into_bytes();
-    out.reserve(text.len_bytes());
     for c in text.chunks(0..text.len_bytes()) {
-        out.extend_from_slice(c.as_bytes());
+        buf.extend_from_slice(c.as_bytes());
+        if buf.len() >= PART {
+            out.write_all(&buf)?;
+            buf.clear();
+        }
     }
-    out
+    out.write_all(&buf)
 }
 
 /// 読んだスワップ。
@@ -198,8 +214,13 @@ fn run(
     wake: &(dyn Fn() + Send + Sync),
     pending: &Pending,
 ) {
-    let mut written: HashMap<DocId, Written> = HashMap::new();
-    let mut untitled: HashMap<DocId, String> = HashMap::new();
+    let mut writer = Writer {
+        fs,
+        dir,
+        me,
+        written: HashMap::new(),
+        untitled: HashMap::new(),
+    };
     let mut last_ok: HashMap<DocId, bool> = HashMap::new();
     while let Ok(req) = rx.recv() {
         match req {
@@ -209,46 +230,75 @@ fn run(
                 text,
                 meta,
             } => {
-                let key = match &meta.path {
-                    Some(p) => path_key(p),
-                    None => untitled
-                        .entry(doc)
-                        .or_insert_with(|| format!("untitled{}", &random_hex()[..8]))
-                        .clone(),
-                };
-                let file = dir.join(swap_name(&key, me));
-                let encrypt = meta
-                    .path
-                    .as_ref()
-                    .and_then(|p| fs.metadata(p).ok())
-                    .is_some_and(|m| m.encrypted);
-                let bytes = encode_swap(&meta, version, &text, me);
-                let ok = fs.create_dir_all(dir, true).is_ok()
-                    && write_atomic(fs, &file, &bytes, encrypt, true).is_ok();
-                if ok {
-                    if let Some(old) = written.get(&doc)
-                        && old.file != file
-                    {
-                        let _ = fs.remove(&old.file);
-                    }
-                    written.insert(doc, Written { file, version });
-                }
+                let ok = guarded("スワップ", || writer.write(doc, version, &text, &meta))
+                    .unwrap_or(false);
                 if last_ok.insert(doc, ok) != Some(ok) {
                     let _ = events.send(ServiceEvent::SwapStatus { doc, ok });
                     wake();
                 }
             }
             SwapRequest::Delete { doc, up_to } => {
-                if let Some(w) = written.get(&doc)
-                    && w.version <= up_to
-                {
-                    let _ = fs.remove(&w.file);
-                    written.remove(&doc);
-                }
+                guarded("スワップ", || writer.delete(doc, up_to));
             }
             _ => {}
         }
+        // 書けなくても数える。数え残すと、終わるときに待ち続ける
         pending.done();
+    }
+}
+
+/// スワップを書く側の持ち物。
+struct Writer<'a> {
+    fs: &'a dyn FileSystem,
+    dir: &'a Path,
+    me: ProcessIdentity,
+    written: HashMap<DocId, Written>,
+    /// 名前のない文書の、名前の頭
+    untitled: HashMap<DocId, String>,
+}
+
+impl Writer<'_> {
+    /// 書く。書けたら真。
+    fn write(&mut self, doc: DocId, version: u64, text: &Text, meta: &SwapMeta) -> bool {
+        let (fs, me) = (self.fs, self.me);
+        let key = match &meta.path {
+            Some(p) => path_key(p),
+            None => self
+                .untitled
+                .entry(doc)
+                .or_insert_with(|| format!("untitled{}", &random_hex()[..8]))
+                .clone(),
+        };
+        let file = self.dir.join(swap_name(&key, me));
+        let encrypt = meta
+            .path
+            .as_ref()
+            .and_then(|p| fs.metadata(p).ok())
+            .is_some_and(|m| m.encrypted);
+        let ok = fs.create_dir_all(self.dir, true).is_ok()
+            && write_atomic_with(fs, &file, encrypt, true, |h| {
+                write_swap(h, meta, version, text, me)
+            })
+            .is_ok();
+        if ok {
+            if let Some(old) = self.written.get(&doc)
+                && old.file != file
+            {
+                let _ = fs.remove(&old.file);
+            }
+            self.written.insert(doc, Written { file, version });
+        }
+        ok
+    }
+
+    /// `up_to` 版までのスワップを消す。
+    fn delete(&mut self, doc: DocId, up_to: u64) {
+        if let Some(w) = self.written.get(&doc)
+            && w.version <= up_to
+        {
+            let _ = self.fs.remove(&w.file);
+            self.written.remove(&doc);
+        }
     }
 }
 
@@ -263,12 +313,65 @@ pub fn open_elsewhere(fs: &dyn FileSystem, dir: &Path, path: &Path, me: ProcessI
     })
 }
 
-/// このプロセスがパスを開いた印を置く。前に開いていたファイルの印は消す (v0.1 は1つの文書だけを開く)。
-pub fn mark_open(fs: &dyn FileSystem, dir: &Path, path: &Path, me: ProcessIdentity) {
-    release_open_marks(fs, dir, me);
-    let name = format!("{}-{}-{}.{OPEN_EXT}", path_key(path), me.pid, me.created);
-    if fs.create_dir_all(dir, true).is_ok() {
-        let _ = write_atomic(fs, &dir.join(name), b"", false, true);
+/// このプロセスがファイルを開いている印 (ADR-0044)。開いている文書ごとに1つ置く。
+#[derive(Debug)]
+pub struct OpenMarks {
+    dir: PathBuf,
+    me: ProcessIdentity,
+    /// 文書と、置いた印のパスの頭
+    held: Mutex<HashMap<DocId, String>>,
+}
+
+impl OpenMarks {
+    /// 作る。`dir` はスワップの置き場所。
+    pub fn new(dir: PathBuf, me: ProcessIdentity) -> Self {
+        Self {
+            dir,
+            me,
+            held: Mutex::default(),
+        }
+    }
+
+    /// ほかの生きているプロセスが、同じパスを開いているか。
+    pub fn elsewhere(&self, fs: &dyn FileSystem, path: &Path) -> bool {
+        open_elsewhere(fs, &self.dir, path, self.me)
+    }
+
+    fn file(&self, key: &str) -> PathBuf {
+        let me = self.me;
+        self.dir
+            .join(format!("{key}-{}-{}.{OPEN_EXT}", me.pid, me.created))
+    }
+
+    /// 文書がパスを開いた印を置く。同じ文書が前に置いた別のパスの印は消す。
+    pub fn mark(&self, fs: &dyn FileSystem, doc: DocId, path: &Path) {
+        let key = path_key(path);
+        // 置くのと消すのが入れ替わらないよう、書き終えるまで放さない
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if held.get(&doc) == Some(&key) {
+            return;
+        }
+        if fs.create_dir_all(&self.dir, true).is_ok() {
+            let _ = write_atomic(fs, &self.file(&key), b"", false, true);
+        }
+        let old = held.insert(doc, key);
+        self.drop_unused(fs, &held, old);
+    }
+
+    /// 文書を閉じた。
+    pub fn release(&self, fs: &dyn FileSystem, doc: DocId) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let old = held.remove(&doc);
+        self.drop_unused(fs, &held, old);
+    }
+
+    /// どの文書も使わなくなった印を消す。
+    fn drop_unused(&self, fs: &dyn FileSystem, held: &HashMap<DocId, String>, old: Option<String>) {
+        if let Some(k) = old
+            && !held.values().any(|h| *h == k)
+        {
+            let _ = fs.remove(&self.file(&k));
+        }
     }
 }
 
@@ -306,8 +409,12 @@ mod tests {
             original_hash: Some(0xabc),
         };
         let text = Text::from_str("x\r\n\n\ny");
-        let b = encode_swap(&meta, 7, &text, me);
-        let f = decode_swap(&b).unwrap();
+        let fs = evo_testkit::FakeFs::new();
+        let file = Path::new(if cfg!(windows) { "C:\\s.swp" } else { "/s.swp" });
+        fs.mkdir(file.parent().unwrap());
+        let mut h = fs.create_new(file).unwrap();
+        write_swap(h.as_mut(), &meta, 7, &text, me).unwrap();
+        let f = decode_swap(&fs.get(file).unwrap()).unwrap();
         assert_eq!(f.meta, meta);
         assert_eq!(f.owner, me);
         assert_eq!(f.text.to_string_lossless(), "x\r\n\n\ny");
@@ -323,10 +430,76 @@ mod tests {
     }
 
     #[test]
-    fn key_ignores_case() {
+    fn key_follows_the_case_rule_of_the_os() {
         assert_eq!(
-            path_key(Path::new(r"C:\A\B.txt")),
-            path_key(Path::new(r"c:\a\b.TXT"))
+            path_key(Path::new(r"C:\A\B.txt")) == path_key(Path::new(r"c:\a\b.TXT")),
+            cfg!(any(windows, target_os = "macos"))
         );
+    }
+
+    /// 印は開いている文書の数だけ残り、閉じた分だけ消える (ADR-0092)。
+    #[test]
+    fn each_document_keeps_its_own_mark() {
+        let fs = evo_testkit::FakeFs::new();
+        let root = PathBuf::from(if cfg!(windows) { "C:\\s" } else { "/s" });
+        let at = |n: &str| root.join(n);
+        let marks = OpenMarks::new(at("swap"), ProcessIdentity { pid: 1, created: 2 });
+        let count = || fs.names_in(at("swap")).len();
+        let has = |p: &str| {
+            let key = path_key(&at(p));
+            fs.names_in(at("swap")).iter().any(|n| n.starts_with(&key))
+        };
+        marks.mark(&fs, DocId(1), &at("a"));
+        marks.mark(&fs, DocId(2), &at("b"));
+        assert!(has("a") && has("b"));
+        // 名前を付けて保存した
+        marks.mark(&fs, DocId(2), &at("c"));
+        assert!(has("a") && !has("b") && has("c"));
+        // 同じファイルを2つの文書で開いた
+        marks.mark(&fs, DocId(3), &at("a"));
+        marks.release(&fs, DocId(1));
+        assert!(has("a"));
+        marks.release(&fs, DocId(3));
+        marks.release(&fs, DocId(3));
+        assert_eq!((has("a"), count()), (false, 1));
+    }
+
+    /// 1つの依頼で panic しても、次の依頼を続け、待つ側を止めたままにしない (ADR-0092)。
+    #[test]
+    fn a_panic_does_not_stop_the_thread() {
+        use evo_testkit::Op;
+        let fs = Arc::new(evo_testkit::FakeFs::new());
+        let dir = PathBuf::from(if cfg!(windows) { "C:\\s" } else { "/s" });
+        let me = ProcessIdentity { pid: 1, created: 2 };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let h = spawn(fs.clone(), dir.clone(), me, tx, Arc::new(|| {}));
+        let write = |version| SwapRequest::Write {
+            doc: DocId(1),
+            version,
+            text: Text::from_str("abc"),
+            meta: SwapMeta {
+                path: None,
+                encoding: TextEncoding::Utf8,
+                bom: false,
+                original_hash: None,
+            },
+        };
+        fs.before(Op::CreateNew, "", |_| panic!("試験の panic"));
+        let limit = Duration::from_secs(20);
+        let started = std::time::Instant::now();
+        h.send(write(1));
+        h.wait_idle(limit);
+        h.send(write(2));
+        h.wait_idle(limit);
+        assert!(started.elapsed() < limit);
+        let ok: Vec<bool> = rx
+            .try_iter()
+            .filter_map(|e| match e {
+                ServiceEvent::SwapStatus { ok, .. } => Some(ok),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ok, [false, true]);
+        assert!(fs.names_in(&dir).iter().any(|n| n.ends_with(".swp")));
     }
 }

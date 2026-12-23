@@ -69,6 +69,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - Paths are normalized when opening, so everyday behavior does not change. Paths that differ only in case are also treated as under the same folder (the same treatment as the trust check in 06 §6.6).
 - In v0.5, conversion to and from LSP file URIs is added to this module.
 - The rule is checked with the clippy settings (v0.6.11. **Confirmed**, ADR-0090). Using `Path::starts_with` as it is makes CI fail. It may be used only inside this module and where the rules of a component apply, such as Git exclude rules.
+- `Path::strip_prefix`, which makes the relative form, follows the same rule (v0.6.12. **Confirmed**, ADR-0092). Paths inside a Git repository (separated by `/`) are made by one function in evo-vcs. evo-vcs does not depend on the Core, so that function holds the same rule as well.
 - Paths that are entered (input fields, command arguments, the saved session and trust list) are made usable with the functions of the same module (decided in the v0.5 implementation). On Windows, a bare `E:` is taken as `E:\`, and `E:foo` (relative to the drive's current folder) as `E:\foo` (the editor does not rely on the process's working folder). Other relative paths are taken from the tree root or the current document's folder. `.` and `..` are collapsed textually. Sessions and trust lists that an earlier version wrote in the `E:foo` form are also fixed when read.
 
 ## 2. Selection and cursor
@@ -296,18 +297,21 @@ In the following cases, replacement is not used; instead, **a backup is made fir
 
 - Places where `ReplaceFileW` fails, such as some network drives and WSL's DrvFs
 - Files with hard links (replacing breaks the links)
+- When there is no permission to write to the folder, so the temporary file cannot be created, but the file itself can be written (v0.6.12. **Confirmed**, ADR-0092). Whether it can be written is checked before making the backup, by opening it without truncating
 
 The procedure is as follows (confirmed, ADR-0029).
 
 1. Encode the text once without writing, to check that there are no characters that cannot be represented (so the write is never stopped after it has started).
 2. Check for external changes (the same as step 4 of §5.1).
-3. Copy the original file to `.<name>.evoeditor-<random>.bak` on **the same volume** (the same folder), flush it, and check that its hash matches the record.
+3. Copy the original file to `.<name>.evoeditor-<random>.bak` on **the same volume** (the same folder), flush it, and check that its hash matches the record. When the copy cannot be made because there is no permission to write to the folder, put it in the same folder as the marker in the per-PC location (v0.6.12. **Confirmed**, ADR-0092).
 4. Atomically write a **"saving" marker** to the per-PC location (`%LOCALAPPDATA%\evoeditor\`, ADR-0038). It contains the target path, the backup path, the hash of the backup (the old version) and the hash of the content to be written.
 5. Open the original file and write from the beginning **without truncating it first**. After writing, set the length with `SetEndOfFile` and `FlushFileBuffers`.
 6. Take the comparison values again (step 9 of §5.1). With this method, the owner and file ID do not change, and hard links are kept.
 7. Delete the backup, and finally delete the marker.
 
 If anything fails partway, show where the backup is (§5.3).
+
+When restoring from the backup and replacement is not possible, the contents of the backup are likewise written directly to the original file (v0.6.12. **Confirmed**).
 
 **If the marker remains at the next start** (the process crashed or power was lost while writing), the following is done during startup (§8.2).
 
@@ -327,7 +331,8 @@ Failures in replacement (§5.1):
 
 | Stage / error code | Original file | Temporary file | Backup | Message (summary) | What happens next |
 |---|---|---|---|---|---|
-| Creating the temporary file (no permission, path too long, and so on) | Unchanged | Not created | None | Could not save. The original file is unchanged. Reason | Suggest save as |
+| Creating the temporary file (no permission to write to the folder, but the original file can be written) | Unchanged | Not created | None | Nothing is reported | Move to the direct-write procedure (§5.2) (v0.6.12) |
+| Creating the temporary file (other than the above: path too long, and so on) | Unchanged | Not created | None | Could not save. The original file is unchanged. Reason | Suggest save as |
 | Writing (`ERROR_DISK_FULL`, `ERROR_HANDLE_DISK_FULL`, and so on) | Unchanged | Deleted | None | Could not save (not enough free space, and so on). The original file is unchanged | Delete the temporary file, then report |
 | Flushing the temporary file | Unchanged | Deleted | None | Same as above | Same as above |
 | Sharing violation (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`) | Unchanged | Deleted | None | Could not save because another program is using it. The original file is unchanged | Retry a few times at short intervals (about 1 second in total), then report (06 §3.3) |
@@ -370,6 +375,7 @@ The details are in 09 §2.3.
 | Version that does not ask | The write procedure of §5.1 without the branches that let the user choose (the diff for external changes, unrepresentable characters, handling of the old version). Used for settings and swap. If replacement fails, the original is kept and only a record is made |
 | Writing settings | Reread the settings file just before writing, merge our changes, then write (so changes by other processes or by hand are not lost) |
 | Leftover temporary files | Temporary files (`.tmp`) and backups (`.bak`) left partway through the procedure are looked for before reading settings and when opening the user's files (§8.2, §8.3). When found, the user chooses whether to restore them, together with the "saving" marker of §5.2 |
+| Permissions of temporary files (v0.6.12. **Confirmed**, ADR-0092) | When replacing an existing file, the temporary file and the backup are created with 0600 on Linux, and the original permissions are copied after writing finishes. This keeps other users from reading the contents while they are being written. New files follow the umask |
 | FAT and exFAT | Atomic replacement is not guaranteed (06 §3.3). The search above makes it possible to find leftovers from a crash partway through |
 
 ### 5.6 File watching (v0.2)
@@ -409,18 +415,19 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | Permissions | Swap files and their folder are created with an explicit DACL readable only by the user (inheritance broken). If the original file is EFS-encrypted, the swap is also created as an EFS-encrypted file (ADR-0044; replaces the DPAPI of ADR-0030). If the swap cannot be written, this is reported in the status bar |
 | Files not written | No swap is written for files matching patterns in the settings. The default is `.env`, `*.pem`, `*.key`, `*.kdbx`, and so on (ADR-0030, ADR-0036) |
 | When it is written | When there are unsaved changes, after a fixed time (proposal: 2 seconds) once editing stops (NFR-105). Nothing is written if the version number has not changed since the last write. Deleted when saved. Deleted only when the saved version is the same as or newer than the version written to the swap, and the deletion is also requested from the swap thread, in order with the writes (never delete while writing, never write an old version after deleting. ADR-0044). Not written until loading finishes (§4.4). For files over the limit, the interval is lengthened (§4.6) |
-| How it is written | ropey's O(1) clone of the text and the version number are passed to the swap thread to write (§1.4). The previous good swap is not overwritten; write under another name, then replace (atomic write) |
+| How it is written | ropey's O(1) clone of the text and the version number are passed to the swap thread to write (§1.4). The previous good swap is not overwritten; write under another name, then replace (atomic write). The text is written in order, chunk by chunk, without making a full copy (v0.6.12. ADR-0092) |
 | Content | The original path, records such as the encoding, the hash of the original content, the version number, and the whole text (ADR-0027) |
 | On panic or console close | Only finish writing the clone already handed to the swap thread. Do not go and read a possibly broken state (the core's text) (ADR-0030). For large files, writing is not guaranteed |
 | At startup | If remaining swap files are found, show the diff against the original file and let the user choose to recover or discard. **If declined, delete at once**. Swap files of living processes are excluded from the recovery candidates (ADR-0044) |
 | Old swap files | Those past a time limit (proposal: 30 days) are reported at startup and deleted |
-| Opening twice | The swap records the pair of process ID and **process creation time**. Whether another process is editing the same file is decided by this pair (process IDs are reused). When the same file is opened in two processes, a warning is shown and the one that opened later opens read-only (it can be edited if the user says so explicitly. ADR-0044) |
+| Opening twice | The swap records the pair of process ID and **process creation time**. Whether another process is editing the same file is decided by this pair (process IDs are reused). When the same file is opened in two processes, a warning is shown and the one that opened later opens read-only (it can be edited if the user says so explicitly. ADR-0044). One "being edited" marker is kept per open file. When a file is closed or saved under another name, only the marker of that file is removed (v0.6.12. **Confirmed**, ADR-0092) |
 
 ## 7. Search and replace
 
 - regex is the default engine, and regex-cursor searches the rope without copying it (ADR-0013). Search jobs receive ropey's O(1) clone of the text and the version number (§1.4).
 - For search-as-you-type, the visible range is searched first, and the rest by a job. There is a limit on the number of results. If results are for an old version number, positions are mapped through the change sets in between.
 - The regex engine cache has a limit (confirmed, ADR-0039).
+- When searching from the middle, walk the tree of the text and move directly to that position, without reading from the beginning (v0.6.12. **Confirmed**, ADR-0092). The job that counts matches and the "Replace all" job can be cancelled partway. When the field is changed, counting for the previous term stops.
 - **"Replace all"**: the replacement change set is made by the search job, and the core only applies it once (confirmed, ADR-0035). It is one transaction and can be undone with one undo. If the job result's version number differs from the current version number (the document was edited during the replace), the result is discarded and this is reported (not mapped, because if the replacement overlaps the edits, its meaning changes).
 - **Rules** (confirmed, ADR-0046): case sensitivity, whole words and regular expressions can be toggled.
   - Line endings: `^` and `$` match at any line ending (CR, LF, CRLF). `.` does not match a line ending.
@@ -487,7 +494,7 @@ For unknown arguments, show the reason and a pointer to `--help`, and do not sta
 1. Read the arguments. `--version` and `--help` print here and exit, without creating folders.
 2. Install the panic hook and the handling for Ctrl+C and console close (06 §6.2).
 3. Check the terminal. If it is the legacy console (conhost), show a warning (ADR-0025). Set the terminal modes (06 §4.1).
-4. Check the settings location (`evoeditor-config\`) and create it if missing (ADR-0041, 06 §6.1). Look for leftover temporary files (`.tmp`) and backups (`.bak`) (§5.5, ADR-0044). Read the settings. Unknown keys only produce warnings (NFR-502).
+4. Check the settings location (`evoeditor-config\`) and create it if missing (ADR-0041, 06 §6.1). Look for leftover temporary files (`.tmp`) and backups (`.bak`) (§5.5, ADR-0044). Backups in the per-PC location (§5.2) that no marker points to are deleted after one day (v0.6.12. **Confirmed**, ADR-0092). Read the settings. Unknown keys only produce warnings (NFR-502).
 5. Decide the per-PC location and prepare logging (written only with `--log`).
 6. If a "saving" marker remains, handle it according to the table in §5.2. Next, if swap files remain, handle them according to "At startup" in §6. Report and delete expired swap files.
 7. Open the files from the arguments (§8.3). If a file is the same as a swap recovery candidate, ask first whether to recover. If it cannot be opened, report the reason and start with an empty document.
@@ -503,6 +510,7 @@ For unknown arguments, show the reason and a pointer to `--help`, and do not sta
 | Locked by another process (sharing violation) | Report the reason and do not open |
 | Not text | §4.3 |
 | Reserved names (`CON`, `NUL`, and so on) | Report the reason and do not open (06 §3.1) |
+| Something that is neither a regular file nor a folder (named pipes, sockets and devices on Linux) | Report the reason without opening it, because opening may wait for the other side and never return (v0.6.12. **Confirmed**, ADR-0092) |
 
 - v0.1 shows only one document. When opening (Ctrl+O) while the current document has unsaved changes, the user chooses "Save / Don't save / Cancel" as in §8.6. v0.2 opens in a new tab, so it does not ask (05 §2.5.3. ADR-0053).
 - When opening the user's files, leftover temporary files (`.tmp`) and backups (`.bak`) for that file are also looked for (§5.5, ADR-0044).
@@ -713,6 +721,16 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **When not trusted**: git is not run. The status bar shows `git:制限モード` (restricted mode).
 - **Tests**: the tests in §10.5 pass as they are with the external git implementation (CI has git). With `FakeSpawner`, test the arguments and environment variables passed, and how failures are reported. fetch and push are tested with a bare repository in a temporary folder as the remote (no networking).
 
+#### 10.6.1 Using one path (v0.6.12)
+
+**Confirmed** (ADR-0092). The screens and commands do not change.
+
+- Stage, commit, fetch and push also go through the same path as the operations added in v0.6. Every operation treats the repository settings the same way (removing unsafe settings, hooks, checking the owner).
+- After an operation that changes the history or branches, such as commit, integration, or moving a branch, the open history and branch lists are reread. Staging files and hunks is often done many times in a row, so only the status and the diff are reread.
+- Turning the text into the bytes of a file (encoding, BOM, line endings) is one function. Saving, staging a hunk, and blame give the same result.
+- The nature of an operation (what changes, whether it rewrites the working tree, whether it talks to a remote, whether it only reads) is decided in one function that lists every operation. Forgetting it when adding an operation does not build.
+- Paths returned by git and paths held by the editor are compared with the functions of §1.5. On Windows, paths that differ only in case are treated as the same file. git looks up names in the index and the history with case, so names passed to git are given the case of the names on disk.
+
 ### 10.7 Adding Git operations (v0.6)
 
 **Confirmed** (ADR-0074–ADR-0076). The screens are in 05 §2.8.1. Every operation follows the common rules of §10.6 (`ProcessSpawner`, `GIT_TERMINAL_PROMPT=0`, the repository root as the working folder, jobs one at a time). In addition, `GIT_EDITOR=:` is passed so that git does not open an editor (ADR-0075).
@@ -900,6 +918,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - A server is started the first time a document in that language is opened in a trusted folder. One per language and root (the opened folder; if no folder is open, the place found by walking up from the file to `.git`, `Cargo.toml`, `package.json` or `pyproject.toml`). If not found, "Language server not found" is reported once per language.
 - Implementation details (decided in the v0.5 implementation): the language server manager is a single thread in evo-app that processes requests from the Core and messages from language servers in order. `didOpen` waits until initialization is done. When all of a language server's documents are closed, that language server is shut down. Documents in languages that are neither in the built-in table nor in the settings are silently not sent. Documents under folders whose trust was removed also stop being sent.
 - If it crashes, it is restarted up to 3 times within 3 minutes. Beyond that, it is stopped and this is reported. It can be operated by hand with `lsp.restart` and `lsp.stop`. On exiting the editor, `shutdown` and `exit` are sent, and it is stopped if it does not end within 1 second.
+- Writing to a language server is done on a dedicated thread per server, and the manager does not wait (v0.6.12. **Confirmed**, ADR-0092). When more than 64 MB is waiting for a server that does not respond, it is treated as crashed. Exiting the editor waits up to 2 seconds for the manager to finish, and beyond that exits without waiting. One header line from a language server is read up to 8 KB; beyond that, the server is treated as crashed.
 
 ### 11.2 Communication
 

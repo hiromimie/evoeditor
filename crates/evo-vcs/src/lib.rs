@@ -335,12 +335,45 @@ fn join(workdir: &Path, rel: &[u8]) -> PathBuf {
     }
 }
 
-/// 作業ツリーからの相対のパス (区切りは `/`)。
+/// 作業ツリーからの相対のパス (区切りは `/`)。git に渡すパスは、どれもここで作る。
+///
+/// evo-vcs は Core に頼らないので、`evo_core::paths` と同じ決まり (Windows では大文字と小文字を
+/// 区別しない。04 §1.5) をここに持つ。
 fn rela(workdir: &Path, path: &Path) -> Result<String> {
-    let rel = path
-        .strip_prefix(workdir)
-        .map_err(|_| Error::Other(format!("outside of the repository: {}", path.display())))?;
+    let rel = relative(workdir, path, cfg!(windows))
+        .ok_or_else(|| Error::Other(format!("outside of the repository: {}", path.display())))?;
+    #[cfg(windows)]
+    let rel = on_disk_case(path, &rel).unwrap_or(rel);
     Ok(rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// `workdir` から見た `path`。下になければ `None`。`fold` なら大文字と小文字を区別しない。
+fn relative(workdir: &Path, path: &Path, fold: bool) -> Option<PathBuf> {
+    let mut parts = path.components();
+    for w in workdir.components() {
+        let p = parts.next()?;
+        let same = p == w
+            || (fold
+                && p.as_os_str().to_string_lossy().to_lowercase()
+                    == w.as_os_str().to_string_lossy().to_lowercase());
+        if !same {
+            return None;
+        }
+    }
+    Some(parts.collect())
+}
+
+/// ディスクにある名前の大文字と小文字にそろえる。git は index と履歴の名前を区別して探すので、
+/// 違う書き方で開いたファイルでは見つからない (04 §10.6.1)。リンクなどで別の場所を指す
+/// ときと、ファイルがないときは `None`。
+#[cfg(windows)]
+fn on_disk_case(path: &Path, rel: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let n = rel.components().count();
+    let all: Vec<_> = real.components().collect();
+    let tail: PathBuf = all[all.len().checked_sub(n)?..].iter().collect();
+    let low = |p: &Path| p.to_string_lossy().to_lowercase();
+    (low(&tail) == low(rel)).then_some(tail)
 }
 
 impl Git {

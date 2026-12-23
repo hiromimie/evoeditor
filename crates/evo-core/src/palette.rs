@@ -327,11 +327,13 @@ impl Core {
                 self.command(CommandRequest::user(cmd, Invoker::Palette), env);
             }
             _ => {
-                if let Some(p) = self.palette.as_mut()
-                    && let Some(op) = id.strip_prefix("palette.")
-                    && p.query.edit(op) == Some(FieldEdit::Changed)
-                {
-                    p.selected = 0;
+                let Some(p) = self.palette.as_mut() else {
+                    return;
+                };
+                match id.strip_prefix("palette.").and_then(|op| p.query.edit(op)) {
+                    Some(FieldEdit::Changed) => p.selected = 0,
+                    Some(_) => {}
+                    None => self.no_handler(id),
                 }
             }
         }

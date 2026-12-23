@@ -240,7 +240,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("confirm.", |c, r, e| c.confirm_command(&r.id, &r.args, e)),
     ("conflict.", |c, r, e| c.conflict_command(&r.id, e)),
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
-    ("git.", |c, r, e| c.git_command(&r.id, &r.args, e)),
+    ("git.", |c, r, e| c.git_command(&r.id, e)),
     ("input.", |c, r, e| c.input_command(&r.id, e)),
     ("lsp.", |c, r, e| c.lsp_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, &r.args, e)),

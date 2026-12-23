@@ -4,67 +4,26 @@
 //! - 編集の後の選択の範囲は重ならず、並んでいて、本文の中の文字の境目にある。主選択は列の中にある。
 //! - undo すると、元の本文と選択に戻る。redo すると、編集の後の本文と選択に戻る。
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use evo_core::commands::Keymap;
-use evo_core::settings::Settings;
-use evo_core::{CellLayout, Core, CoreEvent, Env};
 use evo_text::{Range, Selection};
-use evo_ui::{Capabilities, CommandRequest, Event, Invoker, PasteSource, Value};
+use evo_ui::{CommandRequest, Event, Invoker, PasteSource, Value};
 use proptest::prelude::*;
 
-struct H {
-    core: Core,
-    now: Instant,
-    layout: CellLayout,
-}
+mod common;
+use common::H;
 
-impl H {
-    fn new(text: &str) -> Self {
-        let mut h = Self {
-            core: Core::new(
-                Settings::default(),
-                Keymap::defaults(),
-                Capabilities::default(),
-            ),
-            now: Instant::now(),
-            layout: CellLayout::default(),
-        };
-        if !text.is_empty() {
-            h.ui(Event::Paste {
-                text: text.to_string(),
-                source: PasteSource::Bracketed,
-            });
-        }
-        h
+/// 本文を貼り付けた Core。入力のまとまりが続かないよう、毎回時刻を進める。
+fn pasted(text: &str) -> H {
+    let mut h = H::new();
+    h.step = Duration::from_secs(5);
+    if !text.is_empty() {
+        h.ui(Event::Paste {
+            text: text.to_string(),
+            source: PasteSource::Bracketed,
+        });
     }
-
-    fn ui(&mut self, e: Event) {
-        // 入力のまとまりが続かないよう、毎回時刻を進める
-        self.now += Duration::from_secs(5);
-        let env = Env {
-            layout: &self.layout,
-            now: self.now,
-        };
-        self.core.handle(CoreEvent::Ui(e), &env);
-    }
-
-    fn cmd(&mut self, id: &str) {
-        self.ui(Event::Command(CommandRequest::user(id, Invoker::Palette)));
-    }
-
-    fn text(&self) -> String {
-        let d = self.core.document(self.core.main_document()).unwrap();
-        d.text.to_string_lossless()
-    }
-
-    fn selection(&self) -> Selection {
-        self.core
-            .view_state(self.core.active_view())
-            .unwrap()
-            .selection
-            .clone()
-    }
+    h
 }
 
 #[derive(Debug, Clone)]
@@ -126,11 +85,11 @@ fn apply(h: &mut H, op: &Op) {
         Op::MoveUp => h.cmd("edit.move_lines_up"),
         Op::MoveDown => h.cmd("edit.move_lines_down"),
         Op::ToFullwidth => h.cmd("edit.to_fullwidth"),
-    }
+    };
 }
 
 fn check_selection(h: &H) -> Result<(), TestCaseError> {
-    let sel = h.selection();
+    let sel = h.sel().clone();
     let doc = h.core.document(h.core.main_document()).unwrap();
     let len = doc.text.len_bytes();
     prop_assert!(sel.primary_index() < sel.ranges().len());
@@ -166,7 +125,7 @@ proptest! {
         primary in 0usize..6,
         op in op(),
     ) {
-        let mut h = H::new(&text);
+        let mut h = pasted(&text);
         // Settings の既定は Windows で CRLF のことがあるので、貼った後の本文を元にする
         let original = h.text();
         let ranges: Vec<Range> = points
@@ -174,19 +133,19 @@ proptest! {
             .map(|&(a, w)| Range::new(a, a + w))
             .collect();
         h.core.set_selection_for_test(Selection::new(ranges, primary));
-        let before_sel = h.selection();
+        let before_sel = h.sel().clone();
         check_selection(&h)?;
         apply(&mut h, &op);
         check_selection(&h)?;
         let after_text = h.text();
-        let after_sel = h.selection();
+        let after_sel = h.sel().clone();
         if after_text != original {
             h.cmd("edit.undo");
             prop_assert_eq!(h.text(), original.clone(), "undo で本文が戻らない ({:?})", op);
-            prop_assert_eq!(h.selection(), before_sel, "undo で選択が戻らない ({:?})", op);
+            prop_assert_eq!(h.sel().clone(), before_sel, "undo で選択が戻らない ({:?})", op);
             h.cmd("edit.redo");
             prop_assert_eq!(h.text(), after_text, "redo で本文が戻らない ({:?})", op);
-            prop_assert_eq!(h.selection(), after_sel, "redo で選択が戻らない ({:?})", op);
+            prop_assert_eq!(h.sel().clone(), after_sel, "redo で選択が戻らない ({:?})", op);
         }
     }
 }

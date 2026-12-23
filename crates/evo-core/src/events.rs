@@ -129,5 +129,6 @@ impl Core {
             self.jobs.remove(&j);
         }
         self.timers.retain(|_, p| *p != TimerPurpose::Swap(doc));
+        self.emit(ServiceEffect::DocClosed(doc));
     }
 }

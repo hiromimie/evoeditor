@@ -111,3 +111,25 @@ fn spawn_failure_is_an_error() {
     );
     assert!(r.is_err());
 }
+
+/// 入力を読まなくなったサーバーに送っても待たず、溜まりすぎたら断る (ADR-0092)。
+#[test]
+fn sending_to_a_stuck_server_does_not_wait() {
+    let (release, wait) = mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    let server = FakeLanguageServer::standard(move |_| {
+        let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(30));
+        None
+    });
+    let (c, _rx) = start(&server);
+    let begin = std::time::Instant::now();
+    let part = "x".repeat(8 * 1024 * 1024);
+    let sent = (0..20)
+        .map(|_| c.notify("textDocument/didChange", json!({ "text": part })))
+        .take_while(Result::is_ok)
+        .count();
+    assert!((7..=9).contains(&sent), "{sent}");
+    drop(c);
+    assert!(begin.elapsed() < Duration::from_secs(10));
+    let _ = release.send(());
+}

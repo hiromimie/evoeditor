@@ -881,20 +881,7 @@ pub(crate) fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
 
 /// 設定の場所のファイルをそのまま読む。設定とテーマは小さいので、大きすぎるものは読まない。
 fn read_small(fs: &dyn FileSystem, path: &Path) -> Option<Vec<u8>> {
-    let mut h = fs.open_read(path).ok()?;
-    let mut bytes = Vec::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = h.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&buf[..n]);
-        if bytes.len() > 1 << 20 {
-            return None;
-        }
-    }
-    Some(bytes)
+    evo_platform::read_file(fs, path, 1 << 20).ok()?
 }
 
 /// テーマのフォルダの名前 (設定の場所の下。05 §5.3)。

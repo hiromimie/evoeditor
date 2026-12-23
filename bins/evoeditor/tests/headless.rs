@@ -4201,3 +4201,141 @@ fn focus_fill_is_in_one_place() {
     h.key(Key::Char('?'), none);
     assert_eq!(filled(&h).len(), 1, "{}", h.all());
 }
+
+fn open_file(h: &mut Harness, p: &std::path::Path) {
+    use evo_app::ui::Value;
+    h.command(
+        "file.open",
+        Value::object([("path", Value::from(p.to_string_lossy().as_ref()))]),
+    );
+    h.pump();
+}
+
+/// BOM のある文書でも、blame の1行目を「まだコミットしていない」にしない (ADR-0092)。
+#[test]
+fn git_blame_keeps_the_bom() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("bom-blame") else {
+        return;
+    };
+    more_commit(&repo, "b.txt", "\u{feff}one\ntwo\n", "first");
+    let mut h = Harness::os(&base, 120, 12);
+    open_folder(&mut h, &repo);
+    open_file(&mut h, &repo.join("b.txt"));
+    h.command("git.blame", Value::Null);
+    h.pump();
+    let all = h.all();
+    // 同じコミットが続く行は、最初の行にだけ出る
+    let line = all.lines().find(|l| l.contains(" one")).unwrap_or_default();
+    assert!(line.contains("Tester"), "{all}");
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// コミットすると、開いている履歴にも出る (ADR-0092)。
+#[test]
+fn git_log_shows_a_new_commit() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("log-commit") else {
+        return;
+    };
+    more_commit(&repo, "b.txt", "one\n", "first");
+    std::fs::write(repo.join("b.txt"), "two\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    let mut h = Harness::os(&base, 120, 14);
+    open_folder(&mut h, &repo);
+    h.command("git.log", Value::Null);
+    h.pump();
+    h.command("git.commit", Value::Null);
+    h.pump();
+    h.typ("second-msg");
+    h.command("git.commit_confirm", Value::Null);
+    h.pump();
+    h.command("git.log", Value::Null);
+    let all = h.all();
+    assert!(all.contains("second-msg") && all.contains("first"), "{all}");
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// まとめて名前の変更の一覧とコミットのメッセージでも、`view.actions` にその場所の操作が出る
+/// (ADR-0092)。
+#[test]
+fn actions_in_the_rename_list_and_the_commit_message() {
+    use evo_app::ui::Value;
+    let Some((base, repo)) = more_repo("place-actions") else {
+        return;
+    };
+    more_commit(&repo, "a.txt", "one\n", "first");
+    more_commit(&repo, "b.txt", "one\n", "second");
+    let mut h = Harness::os(&base, 100, 30);
+    open_folder(&mut h, &repo);
+    h.command("git.commit", Value::Null);
+    h.pump();
+    h.command("view.actions", Value::Null);
+    assert!(
+        h.all().contains("このメッセージでコミットする"),
+        "{}",
+        h.all()
+    );
+    h.key(Key::Esc, KeyMods::default());
+    h.key(Key::F(6), KeyMods::default());
+    h.key(Key::Down, KeyMods::default());
+    h.command("tree.mark_all", Value::Null);
+    h.key(Key::F(2), KeyMods::default());
+    h.pump();
+    h.command("view.actions", Value::Null);
+    assert!(
+        h.all().contains("まとめて名前を変える: 確定"),
+        "{}",
+        h.all()
+    );
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 入力を読むスレッドが落ちたら、操作できないまま残らずに、失敗として終わる (ADR-0092)。
+/// 端末は呼ぶ側が戻す。
+#[test]
+fn a_panic_while_reading_input_ends_the_run() {
+    struct Input;
+    impl evo_platform::TermInput for Input {
+        fn read(&mut self, _: std::time::Duration) -> std::io::Result<Vec<TermEvent>> {
+            panic!("試験の panic")
+        }
+    }
+    struct Term;
+    impl evo_platform::Terminal for Term {
+        fn size(&self) -> std::io::Result<(u16, u16)> {
+            Ok((80, 24))
+        }
+        fn take_input(&mut self) -> Option<Box<dyn evo_platform::TermInput>> {
+            Some(Box::new(Input))
+        }
+        fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn restore(&mut self) {}
+        fn is_supported_terminal(&self) -> bool {
+            true
+        }
+    }
+    struct Clip;
+    impl evo_platform::Clipboard for Clip {
+        fn get(&mut self) -> Option<String> {
+            None
+        }
+        fn set(&mut self, _: &str) -> bool {
+            true
+        }
+    }
+    let mut h = Harness::new(Lang::Ja, 80, 24);
+    let tui = evo_tui::Tui::new(evo_tui::TuiOptions {
+        lang: Lang::Ja,
+        measure: CellMeasure::default(),
+        theme: Arc::new(evo_tui::theme::Theme::builtin()),
+        colors: evo_app::ui::ColorDepth::TrueColor,
+    });
+    let r = tui.run(&mut h.app, &mut Term, &mut Clip, App::next_deadline);
+    assert!(r.is_err());
+}

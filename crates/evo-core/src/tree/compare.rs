@@ -310,11 +310,6 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 一覧の文脈 (05 §3.5)。
-    pub(crate) fn folder_compare_context(&self) -> Option<Context> {
-        matches!(self.cur_doc().role, DocRole::FolderCompare(_)).then_some(Context::FolderCompare)
-    }
-
     /// カーソルのある行の項目 (左のパス、右のパス、結果)。
     fn folder_compare_row(&self) -> Option<(PathBuf, PathBuf, FolderDiff)> {
         let doc = self.cur_doc();
@@ -330,7 +325,7 @@ impl Core {
     /// `tree.compare_open` (Enter): 違うものは差分のビュー、片方だけのものは開く。
     pub(crate) fn folder_compare_open(&mut self, env: &Env<'_>) {
         let Some((left, right, k)) = self.folder_compare_row() else {
-            if self.folder_compare_context().is_some() {
+            if self.role_context() == Some(Context::FolderCompare) {
                 self.info("notice-git-pick-file");
             }
             return;

@@ -51,6 +51,8 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [ ] Manual: in Windows Terminal, Ctrl+C and Ctrl+V in the tree copy a file (v0.6.11). Reason: the terminal taking Ctrl+V and turning it into a paste can only be seen in a real terminal.
 - [ ] Manual: copy a large folder and a file of several GB in the tree, and the status bar shows the progress. After stopping with Ctrl+K Q, no half-written file or folder is left (v0.6.11). Reason: the progress of `CopyFileExW` and the cleanup when stopped can only be seen on a real disk.
 - [ ] Manual: stopping a move to another drive partway keeps the source file (v0.6.11). Reason: needs a second drive.
+- [ ] Manual: make the maximum size of the recycle bin small (in its properties), then delete a file larger than that in the tree, and the editor asks whether to delete it permanently because it does not fit. A small file goes to the recycle bin without asking. It also asks on a drive set to "Don't move files to the Recycle Bin" (v0.6.12). Reason: it changes the recycle bin settings, so it is not automated.
+- [ ] Manual: a writable file inside a folder that denies writing can be saved. No `.tmp` or `.bak` is left (v0.6.12). Reason: there are many combinations of Windows permissions, and the common ones are checked on the real thing.
 
 ## 4. Distribution (ADR-0041)
 

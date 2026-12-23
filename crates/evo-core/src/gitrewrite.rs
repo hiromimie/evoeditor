@@ -410,11 +410,6 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 予定の一覧の中か。
-    pub(crate) fn git_todo_context(&self) -> Option<Context> {
-        matches!(self.cur_doc().role, DocRole::RebaseTodo(_)).then_some(Context::RebaseTodo)
-    }
-
     /// カーソルのある予定の行 (見出しなら `None`)。
     fn git_todo_row(&self) -> Option<usize> {
         let d = self.cur_doc();
