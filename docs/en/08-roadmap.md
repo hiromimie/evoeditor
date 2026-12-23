@@ -28,6 +28,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.8 | Fixing defects and small editing improvements (ADR-0087) | §6.10.3 | Confirmed |
 | v0.6.9 | The remaining small improvements to editing and the screen (ADR-0088) | §6.10.4 | Confirmed |
 | v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
+| v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -360,7 +361,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.6 Contents of v0.6.11 (rework of background work and file operations)
 
-**Confirmed** (the scope only. Decided by the user on 2026-12-22. ADR-0090). The version number is **proposed**. For details see 04 §5.6, §7.2, §8.6, 05 §2.7.1, and 06 §6.6.
+**Confirmed** (the scope was decided by the user on 2026-12-22, and the version number and the details on 2026-12-23. ADR-0090). For details see 04 §5.6, §7.2, §8.6, 05 §2.7.1, and 06 §6.6.
 
 - Contents: always return the end of background work, put file operations in one queue with progress and stopping, merge writes of the trust list and the favorite folders, search the whole project in parallel, rebuild and reread the tree less often, checks of the rules, and renaming together (FR-114).
 

@@ -68,7 +68,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - The strict check of whether two paths are the same file (volume and file ID. 06 §3.1) is done by evo-app and evo-platform as before.
 - Paths are normalized when opening, so everyday behavior does not change. Paths that differ only in case are also treated as under the same folder (the same treatment as the trust check in 06 §6.6).
 - In v0.5, conversion to and from LSP file URIs is added to this module.
-- The rule is checked with the clippy settings (v0.6.11. **Proposed**, ADR-0090). Using `Path::starts_with` as it is makes CI fail. It may be used only inside this module and where the rules of a component apply, such as Git exclude rules.
+- The rule is checked with the clippy settings (v0.6.11. **Confirmed**, ADR-0090). Using `Path::starts_with` as it is makes CI fail. It may be used only inside this module and where the rules of a component apply, such as Git exclude rules.
 - Paths that are entered (input fields, command arguments, the saved session and trust list) are made usable with the functions of the same module (decided in the v0.5 implementation). On Windows, a bare `E:` is taken as `E:\`, and `E:foo` (relative to the drive's current folder) as `E:\foo` (the editor does not rely on the process's working folder). Other relative paths are taken from the tree root or the current document's folder. `.` and `..` are collapsed textually. Sessions and trust lists that an earlier version wrote in the `E:foo` form are also fixed when read.
 
 ## 2. Selection and cursor
@@ -396,7 +396,7 @@ How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
 - Prompts for documents in background tabs are shown when that tab is brought to the front (05 §2.5.3). The tab gets a mark.
 - Automatic reload uses the load procedure (§4) as is. The encoding from opening is used, without detecting it again. If the round-trip check fails, the file is not reloaded and a prompt is shown.
 - Documents being loaded ignore watch notifications and are checked once after loading finishes (ADR-0032's "cancel on external change" stays as is).
-- Folders in the tree (v0.6.11. **Proposed**, ADR-0090): do not reread on every notification; collect the folders that changed. Read them together 100 ms after the first notification, and while notifications continue, leave 500 ms after the previous read. It does not wait for notifications to stop, so the list does not stay old even when they continue for a long time, as in a build.
+- Folders in the tree (v0.6.11. **Confirmed**, ADR-0090): do not reread on every notification; collect the folders that changed. Read them together 100 ms after the first notification, and while notifications continue, leave 500 ms after the previous read. It does not wait for notifications to stop, so the list does not stay old even when they continue for a long time, as in a build.
 
 ## 6. Recovering from crashes (swap)
 
@@ -457,7 +457,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 - Editing remains possible during the search. Esc or `search.cancel_project` stops it. Even when stopped, the results so far are kept.
 - Replace is not included in v0.4 (a safety specification for rewriting many files at once is needed).
 - Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18): a line is shown as one result line however many matches it has (the destination is the first match in the line). Results are added in batches every 150 ms. The key context of the results tab is `results` (Enter opens, Esc stops).
-- Searching in parallel (v0.6.11. **Proposed**, ADR-0090): first collect the list of files, then read and search them with as many threads as there are CPUs (up to 8). Results are shown in the order of the file list. The limit on their number is also counted in that order, so the results are the same as when searching with one thread. When stopped, every thread ends at the file it is reading. Whether a file is an open document is decided with the path comparison (§1.5).
+- Searching in parallel (v0.6.11. **Confirmed**, ADR-0090): first collect the list of files, then read and search them with as many threads as there are CPUs (up to 8). Results are shown in the order of the file list. The limit on their number is also counted in that order, so the results are the same as when searching with one thread. When stopped, every thread ends at the file it is reading. Whether a file is an open document is decided with the path comparison (§1.5).
 - When opened from results (added in v0.4.8, addendum to ADR-0065. **Confirmed**, decided by the user on 2026-12-19): the match at that position is selected (cursor at its end), and the other matches in the file are highlighted and counted, the same as in-file search (the start of §7). Esc clears the highlights. F3 and Shift+F3 move to the next and previous match.
 - When no folder is open (v0.6.9. **Confirmed**, ADR-0088): search under the folder of the current file. If the current document has no location (new), report that a folder should be opened.
 
@@ -539,7 +539,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | "Save" | Save with the procedure in §5. New documents without a name use "Save as". **If saving fails, do not exit** |
 | "Don't save" | Ask the swap thread to delete that document's swap, then exit (§6) |
 | "Cancel" | Cancel the exit |
-| During a file operation (v0.6.11. **Proposed**, ADR-0090) | Before asking about unsaved documents, let the user choose "Wait, then quit", "Stop it and quit", or "Go back" (05 §2.7.1). Either way of ending leaves no half-written file. If, after waiting, something failed or could not go to the trash, do not exit, and say so |
+| During a file operation (v0.6.11. **Confirmed**, ADR-0090) | Before asking about unsaved documents, let the user choose "Wait, then quit", "Stop it and quit", or "Go back" (05 §2.7.1). Either way of ending leaves no half-written file. If, after waiting, something failed or could not go to the trash, do not exit, and say so |
 | There are documents being loaded | They cannot be saved (§4.4), so cancel loading and exit. Documents being loaded are read-only (ADR-0046, ADR-0051) |
 | Console close, logoff, shutdown | No confirmation is possible, so leave it to the swap (§6, 06 §6.2) |
 

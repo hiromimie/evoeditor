@@ -101,7 +101,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0087](#adr-0087-fix-defects-and-make-small-editing-improvements-v068) | Fix defects and make small editing improvements (v0.6.8) | Confirmed | 2026-12-22 |
 | [ADR-0088](#adr-0088-the-remaining-small-improvements-to-editing-and-the-screen-v069) | The remaining small improvements to editing and the screen (v0.6.9) | Confirmed | 2026-12-22 |
 | [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed | 2026-12-22 |
-| [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Scope confirmed, details proposed | 2026-12-22 |
+| [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Confirmed | 2026-12-22 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1373,7 +1373,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0090 Rework of background work and file operations, and renaming together (v0.6.11)
 
-**Confirmed** (the scope only. On 2026-12-22 the user decided to put seven reworks and two features into the next version). The version number v0.6.11 and the details below are **proposed**. For details see 04 §1.5, §5.6, §7.2, §8.6, 05 §2.7.1, §6.2, 06 §6.6, and 09 §4, §5.
+**Confirmed** (on 2026-12-22 the user decided to put seven reworks and two features into the next version. The version number and the details below were drafted during implementation, and confirmed by the user on 2026-12-23 after testing on a PC). For details see 04 §1.5, §5.6, §7.2, §8.6, 05 §2.7.1, §6.2, 06 §6.6, and 09 §4, §5.
 
 - **Reason**: a review of the structure found places where the editor stays stuck, places where what one of two running evoeditors wrote is lost, and places that become slow with many items. The measured values are in 09 §5.
 - **Decision (scope, rework)**: always return the end of background work. Put file operations in one queue. When writing the trust list and the favorite folders, do not erase what another evoeditor wrote. Search the whole project with several threads in parallel. Rebuild the tree rows less often. Reread the tree less often on watch notifications. Add checks of the rules to CI.
@@ -1388,7 +1388,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (number of search threads)**: follow the number of CPUs, up to 8. The order of results, the limit on their number, and what is skipped are the same as with one thread.
 - **Decision (checks)**: list the functions that must not be used in the clippy settings file `clippy.toml`: `Path::starts_with`, which compares paths as they are (use the functions of ADR-0057); `std::thread::spawn`, which hides that a thread crashed or could not be started; and `encode_wide`, the Windows string conversion (use the one shared function). Places where they may be used are marked with a reason. No new CI job is needed. `clippy.toml` is not a Cargo configuration file, so it may be in the repository (ADR-0042).
 - **Boundary**: the boundary types do not change. Progress is passed as a job item of the status bar. The contract version stays 0.8.
-- **Addendum (Ctrl+V in the tree)**: testing on a PC showed that Ctrl+V in the tree does not work with the default settings of Windows Terminal. The terminal takes Ctrl+V and delivers a text paste instead of the key. Copy and cut in the tree also write the path to the clipboard, and a paste of the same text is treated as pasting the files (**proposed**. 05 §2.7.1). Adding a different key for the tree was not chosen, so that the same key works as in the text.
+- **Addendum (Ctrl+V in the tree)**: testing on a PC showed that Ctrl+V in the tree does not work with the default settings of Windows Terminal. The terminal takes Ctrl+V and delivers a text paste instead of the key. Copy and cut in the tree also write the path to the clipboard, and a paste of the same text is treated as pasting the files (**confirmed**. 05 §2.7.1). Adding a different key for the tree was not chosen, so that the same key works as in the text.
 - Rejected: running file operations in parallel (the order of touching the same place is not fixed, and it is not faster on a slow disk). Also undoing finished items when stopped (more failures while undoing; `tree.undo` can undo them). A dedicated screen for naming rules such as numbering and regular expressions (the editing features are enough). Locking the settings file and waiting in turn (if a lock is left behind, nothing can be written).
 
 ## Open questions
