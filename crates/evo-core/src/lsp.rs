@@ -84,10 +84,18 @@ impl Core {
         let Some(dir) = path.parent() else {
             return;
         };
+        let folder = folder.filter(|f| within(&path, f));
         if !self.trusted_now(dir) {
+            // 開いているフォルダの文書で、言語サーバーがあれば、信頼するかを尋ねる (06 §6.6)
+            if folder.is_some_and(|f| self.trust_can_ask(&f)) {
+                self.emit(ServiceEffect::Lsp(LspRequest::Find {
+                    doc,
+                    language: lang.id,
+                    command: ls.command,
+                }));
+            }
             return;
         }
-        let folder = folder.filter(|f| within(&path, f));
         let req = LspOpen {
             doc,
             path,
@@ -226,6 +234,16 @@ impl Core {
                     }
                 }
                 self.redraw = true;
+            }
+            LspEvent::Found(doc) => {
+                let root = self.docs.get(&doc).and_then(|d| {
+                    let path = d.path.as_deref()?;
+                    let root = self.tree_root().filter(|r| within(path, r))?;
+                    d.lsp.is_none().then(|| root.to_path_buf())
+                });
+                if let Some(root) = root {
+                    self.require_trust(&root, crate::trust::TrustWait::Lsp);
+                }
             }
             LspEvent::Detached(doc) => {
                 if let Some(d) = self.docs.get_mut(&doc) {

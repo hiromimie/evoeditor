@@ -27,6 +27,8 @@ const CRASH_LIMIT: usize = 3;
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 /// エディタを終えるときに、係が終わるのを待つ時間。
 const HANDLE_WAIT: Duration = Duration::from_secs(2);
+/// 補完の候補を Core に渡す数の上限。超えたら、打った文字に合うものだけを渡す (04 §11.3)。
+const MAX_COMPLETIONS: usize = 1_000;
 
 /// 実行ファイルを探す関数 (名前か絶対パスから)。試験では差し替える。
 pub type Resolver = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
@@ -172,6 +174,31 @@ fn severity(s: Severity) -> DiagSeverity {
     }
 }
 
+/// 候補が多すぎるときは、打った文字 (`head` の範囲) に合うものを、頭から合うものを先にして
+/// 上限まで残す。減らしたら `true` (続けて打ったら尋ね直す)。
+fn limit_completions(
+    entries: Vec<protocol::CompletionEntry>,
+    text: &Text,
+    head: &std::ops::Range<usize>,
+) -> (Vec<protocol::CompletionEntry>, bool) {
+    if entries.len() <= MAX_COMPLETIONS {
+        return (entries, false);
+    }
+    let m = evo_core::PrefixMatcher::new(&text.slice_to_string(head.clone()));
+    let mut first = Vec::new();
+    let mut rest = Vec::new();
+    for e in entries {
+        match m.rank(&e.filter) {
+            Some(true) => first.push(e),
+            Some(false) => rest.push(e),
+            None => {}
+        }
+    }
+    first.append(&mut rest);
+    first.truncate(MAX_COMPLETIONS);
+    (first, true)
+}
+
 impl Manager {
     fn run(&mut self, rx: &Receiver<Msg>) {
         while let Ok(m) = rx.recv() {
@@ -207,6 +234,21 @@ impl Manager {
     fn request(&mut self, r: LspRequest) {
         match r {
             LspRequest::Open(o) => self.open(*o),
+            LspRequest::Find {
+                doc,
+                language,
+                command,
+            } => {
+                let found = match command {
+                    Some(c) => (self.resolve)(&c).is_some(),
+                    None => servers::builtin(language)
+                        .iter()
+                        .any(|c| (self.resolve)(&c.program).is_some()),
+                };
+                if found {
+                    self.emit(LspEvent::Found(doc));
+                }
+            }
             LspRequest::Change {
                 doc,
                 version,
@@ -416,6 +458,7 @@ impl Manager {
             LspQuery::Completion { .. } => {
                 let (entries, incomplete) = protocol::parse_completion(result);
                 let head = word_start(&p.text, p.pos);
+                let (entries, cut) = limit_completions(entries, &p.text, &head);
                 let items = entries
                     .into_iter()
                     .map(|c| CompletionItem {
@@ -434,7 +477,10 @@ impl Manager {
                         filter: c.filter,
                     })
                     .collect();
-                LspAnswer::Completion { items, incomplete }
+                LspAnswer::Completion {
+                    items,
+                    incomplete: incomplete || cut,
+                }
             }
             LspQuery::Hover => LspAnswer::Hover(protocol::parse_hover(result)),
             LspQuery::Definition | LspQuery::References => {
@@ -725,9 +771,19 @@ impl Manager {
                     let p = self.pending.remove(i);
                     let answer = match &result {
                         Ok(v) => self.convert(&p, v),
+                        // 言語サーバーの側でやめた (取り消し、本文が変わった。ADR-0093)
+                        Err(e)
+                            if matches!(p.kind, LspQuery::Completion { .. })
+                                && (-32802..=-32800).contains(&e.code) =>
+                        {
+                            LspAnswer::Dropped
+                        }
                         // 取り消した問い合わせ
                         Err(e) if e.code == -32800 => return,
-                        Err(e) => LspAnswer::Failed(e.message.clone()),
+                        Err(e) => {
+                            log::warn!("言語サーバーが問い合わせに答えられなかった ({})", e.code);
+                            LspAnswer::Failed(e.message.clone())
+                        }
                     };
                     self.answer(p.query, answer);
                     return;

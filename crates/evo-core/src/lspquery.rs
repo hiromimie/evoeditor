@@ -1,16 +1,16 @@
 //! 言語サーバーへの問い合わせ (補完、ホバー、定義、参照、名前の変更。v0.5。04 §11.3、05 §2.9)。
 //!
 //! 問い合わせは番号を付けて係に送り、答えは `LspEvent::Answer` で受ける。送った後に本文や
-//! カーソルが変わった答えは捨てる。補完とホバーは、新しく尋ねたら前の問い合わせを取り消す。
+//! カーソルが変わった答えは捨てる。ホバーは、新しく尋ねたら前の問い合わせを取り消す。補完だけは、
+//! 同じ名前を打ち続けている間は答えを待ち、今の本文に写して使う (ADR-0093)。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use evo_text::{Assoc, ChangeSet, Origin, Selection};
 use evo_ui::{Message, PopupItem, PopupKind, PopupLine, PopupModel, ViewId};
 
-use crate::core::{Core, Env, TimerPurpose};
+use crate::core::{Core, Env};
 use crate::jobs::{
     CompletionItem, DocId, ExactEdits, FileHits, Hit, JobKind, LspAnswer, LspFileEdit, LspLocation,
     LspQuery, LspRequest, LspServerState, ProjectReplace, ReplaceSkip, ReplaceSummary,
@@ -24,8 +24,7 @@ use evo_ui::InputKind;
 pub const COMPLETION_ROWS: usize = 10;
 /// ホバーに出す行の数 (05 §2.9)。
 pub const HOVER_ROWS: usize = 20;
-/// 名前の途中の入力で、補完を求めるまで待つ時間 (04 §11.3)。
-pub const COMPLETION_DELAY: Duration = Duration::from_millis(150);
+
 /// 答えを待っている問い合わせ。
 #[derive(Debug, Clone)]
 pub(crate) struct Pending {
@@ -65,6 +64,8 @@ pub(crate) struct CompletionState {
     manual: bool,
     /// 最後に絞り込んだ文字列
     prefix: String,
+    /// 待っている問い合わせを送った後の変更 (答えの範囲を今の本文に写す)
+    since: Vec<ChangeSet>,
 }
 
 /// 開いているホバー。
@@ -84,8 +85,8 @@ pub(crate) struct QueryState {
     pending: HashMap<u64, Pending>,
     completion: Option<CompletionState>,
     hover: Option<HoverState>,
-    /// 補完を待っているビューと版 (150ms の後に求める)
-    auto: Option<(ViewId, u64)>,
+    /// Esc で一覧を閉じた名前 (ビューと名前の頭)。この名前の続きでは自動で求めない
+    dismissed: Option<(ViewId, usize)>,
 }
 
 fn is_word(c: char) -> bool {
@@ -105,9 +106,11 @@ fn word_start(text: &evo_text::Text, pos: usize) -> usize {
     pos - n
 }
 
-/// 絞り込み (大文字と小文字を区別しない、飛ばし飛ばしの一致)。頭からの一致を先に並べる。
+/// 絞り込み (大文字と小文字を区別しない、飛ばし飛ばしの一致)。打った文字そのもの、頭からの一致、
+/// ほかの一致の順に並べる。
 fn filter_items(items: &[CompletionItem], prefix: &str) -> Vec<usize> {
-    let p: Vec<char> = prefix.chars().flat_map(char::to_lowercase).collect();
+    let p = PrefixMatcher::new(prefix);
+    let mut same = Vec::new();
     let mut head = Vec::new();
     let mut rest = Vec::new();
     for (i, it) in items.iter().enumerate() {
@@ -116,18 +119,56 @@ fn filter_items(items: &[CompletionItem], prefix: &str) -> Vec<usize> {
         } else {
             &it.filter
         };
-        let k: Vec<char> = key.chars().flat_map(char::to_lowercase).collect();
-        if k.starts_with(&p) {
-            head.push(i);
-            continue;
-        }
-        let mut ki = k.iter();
-        if p.iter().all(|c| ki.any(|x| x == c)) {
-            rest.push(i);
+        match p.rank(key) {
+            Some(_) if key == prefix => same.push(i),
+            Some(true) => head.push(i),
+            Some(false) => rest.push(i),
+            None => {}
         }
     }
-    head.extend(rest);
-    head
+    same.extend(head);
+    same.extend(rest);
+    same
+}
+
+/// 補完の候補を、打った文字で絞り込む (大文字と小文字を区別しない)。
+#[derive(Debug, Clone)]
+pub struct PrefixMatcher(Vec<char>);
+
+impl PrefixMatcher {
+    /// 打った文字から作る。
+    pub fn new(prefix: &str) -> Self {
+        Self(prefix.chars().flat_map(char::to_lowercase).collect())
+    }
+
+    /// 合わなければ `None`、頭から合えば `true`、飛ばし飛ばしに合えば `false`。
+    pub fn rank(&self, key: &str) -> Option<bool> {
+        let mut k = key.chars().flat_map(char::to_lowercase);
+        let mut head = true;
+        for c in &self.0 {
+            loop {
+                if k.next()? == *c {
+                    break;
+                }
+                head = false;
+            }
+        }
+        Some(head)
+    }
+}
+
+/// 候補の範囲を変更セットで写す。
+fn map_items(items: &mut [CompletionItem], cs: &ChangeSet) {
+    let map = |r: &mut std::ops::Range<usize>| {
+        let s = cs.map_pos(r.start, Assoc::Before);
+        *r = s..cs.map_pos(r.end, Assoc::After).max(s);
+    };
+    for it in items {
+        map(&mut it.range);
+        for (r, _) in &mut it.extra {
+            map(r);
+        }
+    }
 }
 
 /// ホバーの文を行にする (Markdown は文字のまま。コードの囲みの印の行は出さない)。
@@ -226,6 +267,7 @@ impl Core {
         if let Some(p) = self.q.completion.as_ref().and_then(|c| c.pending) {
             self.lsp_cancel(p);
         }
+        self.q.dismissed = None;
         let Some((doc, view, _, pos)) = self.lsp_target() else {
             if manual {
                 self.lsp_not_ready();
@@ -245,6 +287,7 @@ impl Core {
             let c = self.q.completion.as_mut().expect("ある");
             c.pending = Some(id);
             c.manual |= manual;
+            c.since.clear();
         } else {
             self.q.completion = Some(CompletionState {
                 doc,
@@ -258,24 +301,23 @@ impl Core {
                 pending: Some(id),
                 manual,
                 prefix: String::new(),
+                since: Vec::new(),
             });
         }
     }
 
-    /// 文字を入れた後 (区切りの文字なら補完を求め、名前の途中なら少し待って求める)。
-    pub(crate) fn lsp_typed(&mut self, c: char, env: &Env<'_>) {
-        let Some((doc, view, version, _)) = self.lsp_target() else {
+    /// 文字を入れた後 (区切りの文字か、名前の途中なら補完を求める)。待たずに求め、答えを待つ間に
+    /// 続けて打っても取り消さない (ADR-0093)。
+    pub(crate) fn lsp_typed(&mut self, c: char) {
+        let Some((doc, view, _, pos)) = self.lsp_target() else {
             return;
         };
-        let triggers = self.docs[&doc]
-            .lsp
-            .as_ref()
-            .map(|l| l.triggers.clone())
-            .unwrap_or_default();
+        let d = &self.docs[&doc];
+        let trigger = d.lsp.as_ref().is_some_and(|l| l.triggers.contains(&c));
         if self.cur_view().selection.ranges().len() > 1 {
             return;
         }
-        if triggers.contains(&c) {
+        if trigger {
             self.lsp_close_completion();
             self.lsp_complete(Some(c), false);
             return;
@@ -286,34 +328,22 @@ impl Core {
         }
         match &self.q.completion {
             Some(cs) if cs.view == view => {
-                // 一覧が途中か、まだ答えがなければ尋ね直す。そうでなければ手元で絞り込む
-                if cs.incomplete || cs.pending.is_some() {
+                // 答えを待っているなら、届いた答えを今の本文に写して使う。一覧が途中なら尋ね直す。
+                // そうでなければ手元で絞り込む
+                if cs.pending.is_none() && cs.incomplete {
                     self.lsp_complete(None, false);
                 }
             }
             _ => {
-                if self.settings.lsp_auto_completion {
-                    self.q.auto = Some((view, version));
-                    self.set_timer(TimerPurpose::LspComplete, env.now + COMPLETION_DELAY);
+                let start = word_start(&d.text, pos);
+                if start + c.len_utf8() == pos {
+                    // 新しい名前の頭
+                    self.q.dismissed = None;
+                }
+                if self.settings.lsp_auto_completion && self.q.dismissed != Some((view, start)) {
+                    self.lsp_complete(None, false);
                 }
             }
-        }
-    }
-
-    /// 150ms 待った。まだ同じ所で名前の途中なら求める。
-    pub(crate) fn lsp_auto_timer(&mut self) {
-        let Some((view, version)) = self.q.auto.take() else {
-            return;
-        };
-        let Some((doc, v, ver, pos)) = self.lsp_target() else {
-            return;
-        };
-        if v != view || ver != version || self.q.completion.is_some() {
-            return;
-        }
-        let text = &self.docs[&doc].text;
-        if word_start(text, pos) < pos {
-            self.lsp_complete(None, false);
         }
     }
 
@@ -340,28 +370,57 @@ impl Core {
             return;
         }
         c.pending = None;
-        let cur = self.docs.get(&p.doc).map(|d| d.version);
-        if cur != Some(p.version) {
-            // 送った後に本文が変わった
-            return;
-        }
+        // 答えを待つ間に選んだ候補は、新しい一覧でも選んだままにする
+        let chosen = (c.selected > 0)
+            .then(|| c.shown.get(c.selected).map(|i| c.items[*i].clone()))
+            .flatten();
         c.items = items;
+        for cs in std::mem::take(&mut c.since) {
+            map_items(&mut c.items, &cs);
+        }
         c.incomplete = incomplete;
         c.prefix = "\u{0}".into();
         let manual = c.manual;
         self.lsp_refilter();
-        if self
-            .q
-            .completion
-            .as_ref()
-            .is_some_and(|c| c.shown.is_empty())
-        {
+        let changed = self.docs.get(&p.doc).map(|d| d.version) != Some(p.version);
+        let head = self.views.get(&p.view).map(|v| v.selection.primary().head);
+        let Some(c) = self.q.completion.as_mut() else {
+            return;
+        };
+        self.redraw = true;
+        if changed && (incomplete || c.shown.is_empty() || head < Some(p.pos)) {
+            // 尋ねた後に打った文字では候補が変わりうる。今の一覧を出したまま尋ね直す
+            self.lsp_complete(None, false);
+        } else if c.shown.is_empty() {
             self.q.completion = None;
             if manual {
                 self.info("notice-lsp-no-completion");
             }
+            return;
         }
-        self.redraw = true;
+        if let Some(x) = chosen
+            && let Some(to) = self.q.completion.as_ref().and_then(|c| {
+                c.shown
+                    .iter()
+                    .position(|i| c.items[*i].label == x.label && c.items[*i].detail == x.detail)
+            })
+        {
+            self.lsp_completion_select(to);
+        }
+    }
+
+    /// 言語サーバーが、本文が変わったなどのわけで答えなかった。まだ同じ名前の途中で、尋ねた後に
+    /// 本文が変わっていれば尋ね直す。
+    fn completion_dropped(&mut self, id: u64, p: &Pending) {
+        let Some(c) = self.q.completion.as_mut().filter(|c| c.pending == Some(id)) else {
+            return;
+        };
+        c.pending = None;
+        if self.docs.get(&p.doc).map(|d| d.version) != Some(p.version) {
+            self.lsp_complete(None, false);
+        } else if c.shown.is_empty() {
+            self.q.completion = None;
+        }
     }
 
     /// 今の名前の頭からカーソルまでで絞り込む。
@@ -432,6 +491,24 @@ impl Core {
             c.first = c.selected + 1 - COMPLETION_ROWS;
         }
         self.redraw = true;
+    }
+
+    /// 選んでいる候補を入れても本文が変わらない (打った文字と同じ)。Enter を改行として扱う。
+    pub(crate) fn lsp_completion_is_typed(&self) -> bool {
+        let Some(c) = &self.q.completion else {
+            return false;
+        };
+        let (Some(v), Some(d)) = (self.views.get(&c.view), self.docs.get(&c.doc)) else {
+            return false;
+        };
+        let head = v.selection.primary().head;
+        c.shown.get(c.selected).is_some_and(|i| {
+            let it = &c.items[*i];
+            it.extra.is_empty()
+                && it.range.end <= head
+                && it.range.start <= head
+                && d.text.slice_to_string(it.range.start..head) == it.insert
+        })
     }
 
     /// 選んだ候補を入れる (Enter、Tab)。ほかの所の編集も同じトランザクションで当てる。
@@ -507,6 +584,7 @@ impl Core {
 
     /// 浮かぶ要素を閉じる (Esc)。
     fn lsp_popup_close(&mut self) {
+        self.q.dismissed = self.q.completion.as_ref().map(|c| (c.view, c.start));
         self.lsp_close_completion();
         if self.q.hover.take().is_some() {
             self.redraw = true;
@@ -576,15 +654,9 @@ impl Core {
             && c.doc == doc
         {
             c.start = cs.map_pos(c.start, Assoc::Before);
-            for it in &mut c.items {
-                let s = cs.map_pos(it.range.start, Assoc::Before);
-                let e = cs.map_pos(it.range.end, Assoc::After).max(s);
-                it.range = s..e;
-                for (r, _) in &mut it.extra {
-                    let s = cs.map_pos(r.start, Assoc::Before);
-                    let e = cs.map_pos(r.end, Assoc::After).max(s);
-                    *r = s..e;
-                }
+            map_items(&mut c.items, cs);
+            if c.pending.is_some() {
+                c.since.push(cs.clone());
             }
         }
     }
@@ -891,6 +963,7 @@ impl Core {
             LspAnswer::Completion { items, incomplete } => {
                 self.completion_answer(id, &p, items, incomplete);
             }
+            LspAnswer::Dropped => self.completion_dropped(id, &p),
             LspAnswer::Hover(text) => self.hover_answer(&p, text),
             LspAnswer::Locations(list) => self.locations_answer(&p, list, env),
             LspAnswer::Rename(files) => {
@@ -911,7 +984,11 @@ impl Core {
             }
             LspAnswer::Failed(reason) => {
                 if p.kind == Kind::Completion {
-                    self.q.completion = None;
+                    let manual = self.q.completion.take().is_some_and(|c| c.manual);
+                    if !manual {
+                        // 自動で求めた分は、打つたびに知らせない (わけは係がログに書く)
+                        return;
+                    }
                 }
                 self.notify(evo_ui::Notice::warning(
                     Message::new("notice-lsp-query-failed").arg("reason", sanitize(&reason)),

@@ -2,16 +2,18 @@
 //!
 //! 2MB を超え 10MB までの文書に、行ごとの状態を持つ軽い字句解析で色を付ける。
 //! 構文の木を作らないので、メモリは行の始まりの状態の目印 (1000 行ごと) だけで済む。
-//! 字句の決まりは logos で書く。言語は4つの仲間に分ける。
+//! 字句の決まりは logos で書く。言語は5つの仲間に分ける。
 //! - `json`: JSON
-//! - `clike`: C、C++、C#、JavaScript、TypeScript、TSX、Rust、CSS
+//! - `clike`: C、C++、C#、JavaScript、TypeScript、TSX、Rust、CSS、Go、Java
 //! - `hash`: Python、YAML、TOML、Bash、PowerShell
 //! - `markup`: XML、HTML、Markdown
+//! - `php`: PHP
 
 mod clike;
 mod hash;
 mod json;
 mod markup;
+mod php;
 
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -127,6 +129,7 @@ pub(crate) enum Lang {
     C(&'static clike::Spec),
     Hash(hash::Kind),
     Markup(markup::Kind),
+    Php,
 }
 
 impl Lang {
@@ -142,6 +145,7 @@ impl Lang {
             "xml" => Self::Markup(markup::Kind::Xml),
             "html" => Self::Markup(markup::Kind::Html),
             "markdown" => Self::Markup(markup::Kind::Markdown),
+            "php" => Self::Php,
             _ => Self::C(clike::spec(id)?),
         })
     }
@@ -153,6 +157,7 @@ impl Lang {
             Self::C(spec) => clike::line(spec, line, state, out),
             Self::Hash(k) => hash::line(k, line, state, out),
             Self::Markup(k) => markup::line(k, line, state, out),
+            Self::Php => php::line(line, state, out),
         }
     }
 }

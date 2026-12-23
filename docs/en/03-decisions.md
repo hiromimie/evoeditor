@@ -103,6 +103,8 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0089](#adr-0089-make-operations-consistent-and-make-focus-and-colors-easier-to-see-v0610) | Make operations consistent and make focus and colors easier to see (v0.6.10) | Confirmed | 2026-12-22 |
 | [ADR-0090](#adr-0090-rework-of-background-work-and-file-operations-and-renaming-together-v0611) | Rework of background work and file operations, and renaming together (v0.6.11) | Confirmed | 2026-12-22 |
 | [ADR-0091](#adr-0091-distribute-deb-and-rpm-packages-for-linux-v0612) | Distribute deb and rpm packages for Linux (v0.6.12) | Confirmed | 2026-12-23 |
+| [ADR-0092](#adr-0092-fixing-defects-slow-places-and-duplication-found-in-a-full-review-v0612) | Fixing defects, slow places, and duplication found in a full review (v0.6.12) | Confirmed | 2026-12-23 |
+| [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1431,6 +1433,28 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (when a thread crashes)**: a long-running thread continues with the next request even if handling one request crashes. The screen is not closed. Only the input thread, which cannot continue, restores the terminal and exits.
 - **Boundary**: the boundary types do not change. The contract version stays 0.8.
 - Rejected, or left for a later version: the memory of the diff view, large pastes, the speed of each character in the search field, how git is waited for, how special tabs are swapped, and how the palette keeps its state. All of them either fit the targets at today's sizes or need wide changes. Putting the backup in the OS temporary folder (not chosen, because that place is shared with other users).
+
+## ADR-0093 Add Go, Java and PHP, and make completion faster (v0.6.13)
+
+**Confirmed** (the scope and the version number. On 2026-12-23 the user decided to put Go, Java and PHP into v0.6.13, and to include all of the measures for faster completion below). The details decided during implementation were also confirmed by the user on the same day after testing on a PC. For details see 04 §2.1, §9.1, §9.5, §11.1 to §11.3, and 05 §2.9.
+
+- **Reason (languages)**: among commonly used languages, Go, Java and PHP had no highlighting and could not use a language server.
+- **Reason (completion)**: measurement showed that language servers answer in 5 to 45 ms, but when typing continuously the list did not appear until typing stopped. The slowness was on evoeditor's side, with these four causes.
+  1. In the middle of a name, completion was not requested until typing paused for 150 ms. Each character restarted the wait.
+  2. Typing while waiting for an answer canceled the request and asked again, and the answer that arrived was discarded.
+  3. The whole answer was copied before reading it, including descriptions that are not used.
+  4. Candidates were cut to 1,000 before filtering. A candidate after the 1,000th never appeared, however much was typed (a defect, not only a matter of speed).
+- **Decision (languages)**: add Go, Java and PHP to syntax highlighting, simple highlighting, line comments (`//`), and the built-in table of language servers. The languages go from 16 to 19. The grammars are crates.io crates (all MIT) built into the executable.
+- **Decision (language servers)**: Go uses `gopls`, Java `jdtls`, and PHP `intelephense --stdio` (if missing, `phpactor language-server`). As before, the ones installed on the PC are used, and evoeditor does not download them.
+- **Decision (ask without waiting)**: request completion at the first character of a name, without waiting. The 150 ms wait is removed.
+- **Decision (do not discard answers)**: while the same name is being typed, do not cancel the request, and map the answer that arrives onto the current text and use it. Only when the list is incomplete or no candidate matches, ask again while keeping the list shown.
+- **Decision (lighter reading)**: read only the items of the answer that are used. Descriptions are not shown in the list, so tell the language server that they can be sent later, and it does not send them.
+- **Decision (many candidates)**: when there are more than 1,000, keep the ones that match what was typed. Remember that there are more, and ask again when typing continues.
+- **Decision (care for a list that appears early)**: since the list appears from the first character, do the following so that it does not get in the way. After closing it with Esc, do not show it automatically until that name is finished. Put a candidate equal to what was typed first, and while it is selected, Enter is a line break. Do not report failures of automatic requests (requests with Ctrl+Space are reported).
+- **Addendum (asking for trust)**: testing on a PC showed that in a folder that is not a Git repository, opening a document that has a language server did not ask whether to trust the folder, and completion did not appear without any reason given. The implementation did not follow the rule in 06 §6.6, so fix it to ask when the document is opened, as the rule says. When the PC has no language server, do not ask.
+- **Result**: when typing continuously (every 80 ms), the time from the first character until the wanted candidate appears went from 657 ms to 19 ms for Rust, 572 ms to 27 ms for Go, 566 ms to 83 ms for Java, 475 ms to 5 ms for PHP, and 405 ms to 14 ms for TypeScript (measured in a container on 2026-12-23 with real language servers; one example each).
+- **Boundary**: the boundary types do not change. The contract version stays 0.8. The setting `lsp.auto_completion` works as before.
+- Rejected: only shortening the wait (typing continuously restarts the wait, so the list still would not appear until typing stops). Asking again at every character and using only the last answer (with a language server slower than the typing, the list would never appear). Keeping all candidates (some language servers return more than 10,000, which increases memory and filtering time). evoeditor downloading and installing language servers (they are large, and it adds responsibility for updates and safety).
 
 ## Open questions
 

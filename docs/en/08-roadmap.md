@@ -31,6 +31,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
 | v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
+| v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -384,6 +385,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: nine defects (permissions when saving on Linux, saving when the folder cannot be written, the in-use marker, the recycle bin, a language server that does not respond, what Git shows, and so on), four items for speed and memory (search, tab names, swap, opening by file name), and eight items of tidying duplication.
 
 **Done when**: each fixed defect has a test that fails before the fix (what can only be tried on a real machine is written in manual-checks). The existing tests pass as they are (tests of changed behavior are fixed). CI passes on Windows and Linux. Counting a search with 100,000 matches in a 100 MB file finishes within 1 second. One screen with 200 tabs fits in half of 16 ms. On a real machine (Windows), check that deleting something that does not fit in the recycle bin asks first.
+
+### 6.10.9 Contents of v0.6.13 (Go, Java and PHP, and faster completion)
+
+**Confirmed** (the scope, the version number, and the details. Decided by the user on 2026-12-23. ADR-0093). For details see 04 §9.1, §9.5, and §11.1 to §11.3.
+
+- Contents: highlighting, simple highlighting, line comments and language servers for Go, Java and PHP. Completion is requested from the first character without waiting, and answers are not discarded while typing. Reading answers is lighter. A fix for the defect where candidates after the 1,000th never appeared.
+
+**Done when**: the samples of the three added languages are colored, and with arbitrary edits simple highlighting gives the same result as rereading from the beginning. The new behavior of completion (no waiting, mapping and using answers, asking again, Esc, Enter, answers with more than 1,000 candidates) has tests. The existing tests pass as they are (tests that assumed the 150 ms wait are fixed). CI passes on Windows and Linux. Even with 10,000 candidates, the list appears by the second character when typing every 80 ms. Check that completion appears with gopls, jdtls and intelephense.
 
 ### 6.11 Assignment after v0.6
 

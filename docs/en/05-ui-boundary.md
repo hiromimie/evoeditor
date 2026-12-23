@@ -379,7 +379,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Diagnostic at cursor | When the cursor is in a diagnostic's range, show its first line on the left of the status display |
 | Diagnostic list | `lsp.diagnostics` lists the diagnostics of open documents in a results tab. Enter moves to it |
 | Diagnostic counts | Shown in the status display as `E2 W5` (not shown when 0) |
-| Completion | A floating list below the cursor (above if it does not fit). Up to 10 lines. Choose with ↑↓, accept with Enter or Tab, close with Esc. Continuing to type narrows it locally. The context is `completion` |
+| Completion | A floating list below the cursor (above if it does not fit). Up to 10 lines. It appears from the first character of a name (setting `lsp.auto_completion`). Choose with ↑↓, accept with Enter or Tab, close with Esc (it is then not shown automatically until that name is finished). Continuing to type narrows it locally. While the candidate equal to what was typed is selected, Enter is a line break (v0.6.13. 04 §11.3, ADR-0093). The context is `completion` |
 | Hover | A floating frame below the cursor. Up to 20 lines. Scroll with PageUp and PageDown |
 | Language server state | `lsp.status` shows running language servers, their roots and crash counts. Next to the language name in the status display, show `…` while starting and `!` when stopped |
 | Rename list | A results tab of the same form as project-wide replace (`results` context) |

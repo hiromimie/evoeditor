@@ -34,6 +34,12 @@ pub fn builtin(language: &str) -> Vec<ServerCommand> {
         "javascript" | "typescript" | "tsx" => {
             vec![c("typescript-language-server", &["--stdio"])]
         }
+        "go" => vec![c("gopls", &[])],
+        "java" => vec![c("jdtls", &[])],
+        "php" => vec![
+            c("intelephense", &["--stdio"]),
+            c("phpactor", &["language-server"]),
+        ],
         "json" => vec![c("vscode-json-language-server", &["--stdio"])],
         "css" => vec![c("vscode-css-language-server", &["--stdio"])],
         "html" => vec![c("vscode-html-language-server", &["--stdio"])],
@@ -56,7 +62,17 @@ pub fn language_id(language: &str) -> &str {
 }
 
 /// 根の印 (フォルダを開いていないときに、ファイルから上へたどって探す。04 §11.1)。
-pub const ROOT_MARKERS: &[&str] = &[".git", "Cargo.toml", "package.json", "pyproject.toml"];
+pub const ROOT_MARKERS: &[&str] = &[
+    ".git",
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+];
 
 #[cfg(test)]
 mod tests {
@@ -66,6 +82,9 @@ mod tests {
     fn table() {
         assert_eq!(builtin("rust")[0].program, "rust-analyzer");
         assert_eq!(builtin("python").len(), 2);
+        assert_eq!(builtin("go")[0].program, "gopls");
+        assert_eq!(builtin("java")[0].program, "jdtls");
+        assert_eq!(builtin("php").len(), 2);
         assert!(builtin("powershell").is_empty());
         assert_eq!(language_id("tsx"), "typescriptreact");
         assert_eq!(language_id("rust"), "rust");

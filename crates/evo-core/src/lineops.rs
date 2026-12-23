@@ -20,9 +20,8 @@ pub(crate) enum Comment {
 /// 言語 (04 §9.1) のコメントの記号。コメントのない言語は `None`。
 pub(crate) fn comment_for(language: Option<&str>) -> Option<Comment> {
     match language? {
-        "rust" | "c" | "cpp" | "csharp" | "javascript" | "typescript" | "tsx" => {
-            Some(Comment::Line("//"))
-        }
+        "rust" | "c" | "cpp" | "csharp" | "javascript" | "typescript" | "tsx" | "go" | "java"
+        | "php" => Some(Comment::Line("//")),
         "python" | "yaml" | "toml" | "bash" | "powershell" => Some(Comment::Line("#")),
         "css" => Some(Comment::Block("/*", "*/")),
         "html" | "xml" | "markdown" => Some(Comment::Block("<!--", "-->")),

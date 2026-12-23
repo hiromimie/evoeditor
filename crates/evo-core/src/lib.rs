@@ -80,6 +80,7 @@ mod workspace;
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
 pub use document::{DocState, Document, ReadOnly, View};
 pub use files::LONG_LINE_BYTES;
+pub use lspquery::PrefixMatcher;
 pub use query::{DocumentInfo, Query, QueryResult};
 pub use render::line_col;
 

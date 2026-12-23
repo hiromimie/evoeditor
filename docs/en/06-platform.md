@@ -296,7 +296,7 @@ Details decided during implementation (v0.4 implementation. **Confirmed**, check
 
 Added in v0.5 (**Confirmed**. ADR-0068):
 
-- **When the prompt is shown**: in an untrusted folder, when git is run for the first time (when a folder that is a Git repository is opened), or when a language server is started for the first time (when a document in a language that has a language server is opened). Shown only once per folder per run. The screen is in 05 §2.10.
+- **When the prompt is shown**: in an untrusted folder, when git is run for the first time (when a folder that is a Git repository is opened), or when a language server is started for the first time (when a document in a language that has a language server is opened from inside the open folder). First check that the executable of the language server is on the PC, and do not ask if it is not. This only checks and does not start it (v0.6.13, ADR-0093). When only one file is opened without a folder, ask when a language server command (such as completion) is used. Shown only once per folder per run. The screen is in 05 §2.10.
 - **After choosing**: "Trust this folder" and "Trust the parent folder" are written to `trust.toml`. "Trust just this time" trusts only for that run (not written). "Don't trust" does not ask again during that run. Once trusted, the waiting git and language servers start at once.
 - **Parent folder**: the folder one level up. The user's home folder and the top of a drive (`/` on Linux) are not offered (too broad).
 - **Checked in one place**: the trust check before starting a child process is done in one function in the Core (06 §6.3, "put in one place on the Core side that asks for the start").

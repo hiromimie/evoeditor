@@ -395,6 +395,79 @@ fn lsp_diags(dir: &Path) {
     );
 }
 
+/// 候補を 10,000 件返す偽の言語サーバーで、続けて打ったとき、打ち始めから目的の候補が出るまで
+/// (v0.6.13、ADR-0093)。
+fn lsp_complete(dir: &Path) {
+    use serde_json::json;
+    const ITEMS: usize = 10_000;
+    const WORD: &str = "item_";
+    let proj = std::path::absolute(dir.join("lsp-comp")).expect("絶対のパス");
+    std::fs::create_dir_all(&proj).expect("作れる");
+    std::fs::write(proj.join("Cargo.toml"), "").expect("書ける");
+    let file = proj.join("main.rs");
+    std::fs::write(&file, "\n").expect("書ける");
+    let body: Vec<serde_json::Value> = (0..ITEMS)
+        .map(|i| {
+            json!({"label": format!("item_{i:05}"), "kind": 3, "detail": "fn(&self) -> usize",
+                   "documentation": {"kind": "markdown", "value": "x".repeat(200)}})
+        })
+        .collect();
+    let server = evo_testkit::FakeLanguageServer::standard(move |m| {
+        if m["method"] == "textDocument/didOpen" {
+            let at = json!({"line": 0, "character": 0});
+            return Some(vec![json!({"jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": m["params"]["textDocument"]["uri"],
+                    "diagnostics": [{"range": {"start": at, "end": at}, "message": "ready"}]}})]);
+        }
+        if m["method"] != "textDocument/completion" {
+            return Some(Vec::new());
+        }
+        Some(vec![json!({"jsonrpc": "2.0", "id": m["id"],
+            "result": {"isIncomplete": false, "items": body}})])
+    });
+    let mut r = Run::trusting(Settings::default(), std::slice::from_ref(&proj));
+    r.app.set_lsp_spawner(
+        Arc::new(server),
+        Arc::new(|name: &str| Some(PathBuf::from("/bin").join(name))),
+    );
+    let _ = r.app.handle(vec![open(&file)]);
+    r.until_loaded();
+    // 起動が済むのを、診断の印で待つ
+    let limit = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _ = r.app.handle(Vec::new());
+        if r.view().lines.iter().any(|l| l.gutter.diag.is_some()) {
+            break;
+        }
+        assert!(Instant::now() < limit, "言語サーバーが 30 秒で起きない");
+        let _ = r.rx.recv_timeout(Duration::from_millis(20));
+    }
+    // 80ms ごとに1文字打つ
+    let start = Instant::now();
+    let limit = start + Duration::from_secs(30);
+    let mut typed = 0;
+    let shown = loop {
+        let _ = r.app.handle(Vec::new());
+        if r.app.shell().popup.is_some() {
+            break start.elapsed();
+        }
+        assert!(Instant::now() < limit, "候補が 30 秒で出ない");
+        let next = start + Duration::from_millis(80) * typed as u32;
+        if typed < WORD.len() && Instant::now() >= next {
+            let _ = r.app.handle(vec![key(char::from(WORD.as_bytes()[typed]))]);
+            typed += 1;
+        }
+        let _ = r.rx.recv_timeout(Duration::from_millis(1));
+    };
+    r.frame();
+    println!(
+        "| 補完の候補 {ITEMS} 件 (偽の言語サーバー、80ms ごとに打つ) | 打ち始めから一覧まで {} ({typed} 文字目) | {} |",
+        ms(shown),
+        mem()
+    );
+}
+
 fn scenario(name: &str) {
     let dir = work_dir();
     match name {
@@ -718,6 +791,7 @@ fn scenario(name: &str) {
             );
         }
         "lsp-diags" => lsp_diags(&dir),
+        "lsp-complete" => lsp_complete(&dir),
         "search-100mb" => {
             let p = dir.join("needle100.txt");
             generate_needles(&p, 100 * MB);
@@ -861,6 +935,7 @@ fn main() {
         "frame-1mb",
         "multicursor-10k",
         "lsp-diags",
+        "lsp-complete",
         "search-100mb",
         "swap-100mb",
         "finder-50k",

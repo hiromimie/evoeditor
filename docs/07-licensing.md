@@ -93,6 +93,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 構文解析 (v0.3。evo-syntax の中だけ) | tree-sitter | 0.27.3 | MIT。Rust 1.90 以上 (2026-12-18 に crates.io で確認) |
 | 文法 (v0.3) | tree-sitter-rust 0.24.2、-c 0.24.2、-cpp 0.23.4、-c-sharp 0.25.0、-python 0.25.0、-javascript 0.25.0、-typescript 0.23.2、-json 0.24.8、-toml-ng 0.7.0、-yaml 0.7.2、-md 0.5.4、-html 0.23.2、-css 0.25.0、-xml 0.7.0、-bash 0.25.1、-powershell 0.26.6 | 左の版 | どれも MIT (2026-12-18 に crates.io で確認)。色付けの規則 (highlights.scm) はクレートに入っているものをそのまま使うので、クレートのライセンスとして cargo-about の一覧に載る。クレートの外から写したファイルはないので、台帳 (§3.3) に足すものはない |
+| 文法 (v0.6.13、ADR-0093) | tree-sitter-go 0.25.0、-java 0.23.5、-php 0.25.2 | 左の版 | どれも MIT (2026-12-23 に crates.io で確認)。色付けの規則の扱いは上と同じ |
 | 構文解析の補助 (v0.3。evo-syntax の中だけ) | streaming-iterator | 0.1.9 | MIT OR Apache-2.0。tree-sitter の検索の結果を回すのに使う |
 | 簡易の色付けの字句解析 (v0.4.2。evo-syntax の中だけ) | logos | 0.16.2 | MIT OR Apache-2.0。Rust 1.80 以上。マクロで字句解析のコードを作る (ビルドのときだけ regex-syntax、regex-automata、syn などを使う。どれも MIT OR Apache-2.0、aho-corasick と memchr は Unlicense OR MIT)。2026-12-18 に crates.io で確認 (ADR-0058) |
 | クリップボード (v0.3、Linux。evo-platform の中だけ) | arboard | 3.7.0 | MIT OR Apache-2.0。画像の機能は切り、Wayland の data-control を有効にする。X11 と Wayland の通信は Rust だけで書かれた依存 (x11rb、wayland-client) で、musl の静的なビルドで C のライブラリを要らない |
