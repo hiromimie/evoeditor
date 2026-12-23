@@ -231,6 +231,31 @@ fn close_drops_tree() {
     assert!(e.is_empty());
 }
 
+/// 1つの依頼で panic しても、次の依頼を続ける (ADR-0092)。
+#[test]
+fn a_panic_does_not_stop_the_thread() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let h = spawn(Box::new(move |r| {
+        assert!(
+            !first.swap(false, std::sync::atomic::Ordering::SeqCst),
+            "試験の panic"
+        );
+        let _ = tx.send(r.version);
+    }));
+    let t = Text::from_str("fn a() {}");
+    h.send(update(1, 1, "rust", &t, None));
+    h.send(update(2, 2, "rust", &t, None));
+    h.send(update(1, 3, "rust", &t, None));
+    let wait = std::time::Duration::from_secs(20);
+    // 1つ目の答えは失われるが、残りは届く
+    let mut got = Vec::new();
+    while got.last() != Some(&3) {
+        got.push(rx.recv_timeout(wait).expect("続きの結果"));
+    }
+    assert!(!got.contains(&1), "{got:?}");
+}
+
 #[test]
 fn timeout_reports() {
     let mut e = Engine::new();

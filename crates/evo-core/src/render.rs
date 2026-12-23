@@ -1100,38 +1100,44 @@ fn help_model(core: &Core) -> Option<HelpModel> {
     })
 }
 
+/// 終わりの `depth + 1` 個の部品 (ファイル名と、親のフォルダ `depth` 個)。
+fn tail(parts: &[String], depth: usize) -> &[String] {
+    &parts[parts.len().saturating_sub(depth + 1)..]
+}
+
 /// タブの名前。同じファイル名が並ぶときは、違いが分かるところまで親のフォルダ名を足す (05 §2.5.3)。
 fn tab_titles(core: &Core, views: &[ViewId]) -> Vec<Option<String>> {
-    let paths: Vec<Option<std::path::PathBuf>> = views
+    // 部品に分けるのは1度だけにし、比べるのはファイル名が同じものだけにする (ADR-0092)
+    let parts: Vec<Option<Vec<String>>> = views
         .iter()
         .map(|v| {
-            core.views
+            let p = core
+                .views
                 .get(v)
                 .and_then(|v| core.docs.get(&v.doc))
-                .and_then(|d| d.path.clone())
+                .and_then(|d| d.path.as_ref())?;
+            let names = p.components().map(|c| c.as_os_str().to_string_lossy());
+            Some(names.map(|n| n.into_owned()).collect())
         })
         .collect();
-    let name_at = |p: &std::path::Path, depth: usize| -> String {
-        let comps: Vec<String> = p
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        let start = comps.len().saturating_sub(depth + 1);
-        comps[start..].join(std::path::MAIN_SEPARATOR_STR)
-    };
-    paths
+    let mut by_name: std::collections::HashMap<&str, Vec<&[String]>> =
+        std::collections::HashMap::new();
+    for p in parts.iter().flatten() {
+        if let Some(n) = p.last() {
+            by_name.entry(n).or_default().push(p);
+        }
+    }
+    parts
         .iter()
         .map(|p| {
             let p = p.as_ref()?;
+            let same = by_name.get(p.last()?.as_str())?;
             let mut depth = 0;
             loop {
-                let mine = name_at(p, depth);
-                let clash = paths
-                    .iter()
-                    .flatten()
-                    .any(|q| q != p && name_at(q, depth) == mine);
-                if !clash || depth >= p.components().count() {
-                    return Some(sanitize(&mine));
+                let mine = tail(p, depth);
+                let clash = same.iter().any(|q| *q != p && tail(q, depth) == mine);
+                if !clash || depth >= p.len() {
+                    return Some(sanitize(&mine.join(std::path::MAIN_SEPARATOR_STR)));
                 }
                 depth += 1;
             }

@@ -18,8 +18,10 @@ use evo_ui::{Message, Notice, ViewId};
 use crate::commands::Context;
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::document::{DocRole, ReadOnly};
+use crate::gitcmd::GitRemoteOp;
+use crate::gitops::GitAfter;
 use crate::jobs::{
-    DiffSource, DocId, GitChangeKind, GitError, GitInfo, GitMissing, GitRepo, JobId, JobKind,
+    DiffSource, DocId, GitChangeKind, GitCmd, GitInfo, GitMissing, GitRepo, JobId, JobKind,
     JobOutcome, LineMark,
 };
 use crate::paths::{relative, same, within};
@@ -44,23 +46,8 @@ pub(crate) enum GitJob {
     Base(DocId),
     /// 変更行を求める (文書)
     Marks(DocId),
-    /// ステージ、取り消し、コミット
-    Op(GitOp),
-    /// fetch と push (v0.5)
-    Remote(RemoteOp),
-    /// v0.6 の操作 (操作、終わった後の続き。04 §10.7)
+    /// 操作 (操作、終わった後の続き。04 §10.6.1)
     Run(Box<crate::jobs::GitCmd>, crate::gitops::GitAfter),
-}
-
-/// 遠くと通信する操作 (v0.5。04 §10.6)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RemoteOp {
-    /// fetch
-    Fetch,
-    /// push
-    Push,
-    /// pull (v0.6)
-    Pull,
 }
 
 /// git が使えるか (v0.5。05 §2.8)。
@@ -75,15 +62,6 @@ pub(crate) enum GitAvail {
     Missing(GitMissing),
     /// 信頼していないので動かさない
     Restricted,
-}
-
-/// Git の操作の続き。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum GitOp {
-    /// ステージか取り消し (ファイルかハンク)
-    Stage,
-    /// コミット (メッセージの文書)
-    Commit(DocId),
 }
 
 /// 変更の一覧の行の行き先 (パス、ステージした変更か)。見出しと空の行は `None`。
@@ -148,7 +126,7 @@ pub(crate) struct GitState {
     /// git が使えるか (v0.5)
     pub avail: GitAvail,
     /// 動いている fetch か push (v0.5)
-    pub(crate) remote: Option<(JobId, RemoteOp)>,
+    pub(crate) remote: Option<(JobId, GitRemoteOp)>,
     /// fetch と push の途中経過 (git の出力の最後の行)
     pub progress: Option<String>,
     /// 未保存の文書を保存し終えたら動かす操作 (v0.6。ADR-0075)
@@ -534,8 +512,6 @@ impl Core {
                     }
                 }
             }
-            (GitJob::Op(op), JobOutcome::GitDone(r)) => self.git_op_done(op, r),
-            (GitJob::Remote(op), JobOutcome::GitDone(r)) => self.git_remote_done(id, op, r),
             (GitJob::Marks(doc), JobOutcome::GitMarks(marks)) => {
                 let Some(d) = self.docs.get_mut(&doc) else {
                     return;
@@ -758,17 +734,18 @@ impl Core {
         }
         // 作業ツリーを書き換える操作が走っている間は、そのことを出す (ADR-0077)
         if self.git.remote.is_none()
-            && self.jobs.values().any(|p| {
-                matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if crate::gitops::rewrites_worktree(c))
-            })
+            && self
+                .jobs
+                .values()
+                .any(|p| matches!(p, JobPurpose::Git(GitJob::Run(c, _)) if c.traits().rewrites))
         {
             v.push(StatusItem::Job(Message::new("status-git-running")));
         }
         if let Some((_, op)) = self.git.remote {
             let id = match op {
-                RemoteOp::Fetch => "status-git-fetching",
-                RemoteOp::Push => "status-git-pushing",
-                RemoteOp::Pull => "status-git-pulling",
+                GitRemoteOp::Fetch => "status-git-fetching",
+                GitRemoteOp::Push => "status-git-pushing",
+                GitRemoteOp::Pull => "status-git-pulling",
             };
             let line = self.git.progress.clone().unwrap_or_default();
             v.push(StatusItem::Job(
@@ -835,7 +812,7 @@ impl TreeMarks {
 
 impl Core {
     /// Git のコマンド (`git.*`。05 §2.8)。
-    pub(crate) fn git_command(&mut self, id: &str, _args: &evo_ui::Value, env: &Env<'_>) {
+    pub(crate) fn git_command(&mut self, id: &str, env: &Env<'_>) {
         // リポジトリがなくても使える (v0.6.2。git がなければ下で知らせる)
         if !matches!(self.git.avail, GitAvail::Missing(_)) {
             if self.git_norepo_command(id) {
@@ -933,21 +910,10 @@ impl Core {
             "git.push" => self.git_push(false),
             "git.cancel" => self.git_cancel(),
             _ => {
-                self.git_v6_command(id, env);
+                if !self.git_v6_command(id, env) {
+                    self.no_handler(id);
+                }
             }
-        }
-    }
-
-    /// 前に出ている文書の Git の文脈 (変更の一覧、コミットのメッセージ)。
-    pub(crate) fn git_context(&self) -> Option<Context> {
-        if self.cur_view().source.is_some() {
-            return None;
-        }
-        match self.cur_doc().role {
-            DocRole::GitChanges(_) => Some(Context::Changes),
-            DocRole::CommitMessage => Some(Context::Commit),
-            DocRole::RebaseTodo(_) => Some(Context::RebaseTodo),
-            _ => None,
         }
     }
 
@@ -972,13 +938,8 @@ impl Core {
         d
     }
 
-    /// 変更の一覧のタブを開く (v0.6 の操作から)。
-    pub(crate) fn git_command_changes(&mut self) {
-        self.cmd_git_changes();
-    }
-
     /// `git.changes`。変更の一覧のタブを開き、状態を求め直す。
-    fn cmd_git_changes(&mut self) {
+    pub(crate) fn cmd_git_changes(&mut self) {
         let existing = self.git.changes_doc.filter(|d| {
             self.docs
                 .get(d)
@@ -1178,19 +1139,12 @@ impl Core {
             // 保存した内容をステージする (04 §10.3)
             self.notice_info(Message::new("notice-git-staged-saved"));
         }
-        let kind = if stage {
-            JobKind::GitStage {
-                workdir: repo.workdir,
-                path,
-            }
+        let cmd = if stage {
+            GitCmd::StageFile(path)
         } else {
-            JobKind::GitUnstage {
-                workdir: repo.workdir,
-                path,
-            }
+            GitCmd::UnstageFile(path)
         };
-        let doc = self.main_id();
-        self.start_job(doc, kind, JobPurpose::Git(GitJob::Op(GitOp::Stage)));
+        self.git_run(cmd, GitAfter::None);
     }
 
     /// `git.open_change`。今の行の変更の差分を開く。
@@ -1339,17 +1293,18 @@ impl Core {
         let (start, end, from) = crate::diffview::hunk_edit(&dtext, &lines, h, &index, stage, eol);
         index.remove(start..end);
         index.insert(start, &from);
-        let bom = bom && encoding.supports_bom();
-        self.start_job(
-            right,
-            JobKind::GitStageText {
-                workdir,
+        // 差分を開いた後に別のリポジトリへ移っていても、差分の側のリポジトリに書く
+        let git_dir = workdir.join(".git");
+        self.git_start(
+            workdir,
+            git_dir,
+            GitCmd::StageText {
                 path,
                 text: index,
                 encoding,
                 bom,
             },
-            JobPurpose::Git(GitJob::Op(GitOp::Stage)),
+            GitAfter::None,
         );
     }
 
@@ -1410,17 +1365,18 @@ impl Core {
             stage,
             eol,
         );
-        let bom = bom && encoding.supports_bom();
-        self.start_job(
-            right,
-            JobKind::GitStageText {
-                workdir,
+        // 差分を開いた後に別のリポジトリへ移っていても、差分の側のリポジトリに書く
+        let git_dir = workdir.join(".git");
+        self.git_start(
+            workdir,
+            git_dir,
+            GitCmd::StageText {
                 path,
                 text: evo_text::Text::from_str(&index),
                 encoding,
                 bom,
             },
-            JobPurpose::Git(GitJob::Op(GitOp::Stage)),
+            GitAfter::None,
         );
     }
 
@@ -1516,52 +1472,25 @@ impl Core {
             self.notice_info(Message::new("notice-git-unsaved"));
         }
         let message = format!("{message}\n");
-        self.start_job(
-            doc,
-            JobKind::GitCommit {
-                workdir: repo.workdir,
+        self.git_run(
+            GitCmd::Commit {
                 message,
                 verify,
                 amend,
             },
-            JobPurpose::Git(GitJob::Op(GitOp::Commit(doc))),
+            GitAfter::Commit(doc),
         );
     }
 
     /// `git.fetch` (v0.5。04 §10.6)。
     fn git_fetch(&mut self) {
-        self.git_remote(RemoteOp::Fetch, false);
+        let prune = self.settings.git_fetch_prune;
+        self.git_run(GitCmd::Fetch { prune }, GitAfter::None);
     }
 
     /// `git.push`。`set_upstream` なら `origin` に同じ名前で push して追跡を設定する。
     pub(crate) fn git_push(&mut self, set_upstream: bool) {
-        self.git_remote(RemoteOp::Push, set_upstream);
-    }
-
-    fn git_remote(&mut self, op: RemoteOp, set_upstream: bool) {
-        let Some(repo) = self.git.repo.clone() else {
-            return;
-        };
-        if self.git.remote.is_some() {
-            self.info("notice-git-remote-busy");
-            return;
-        }
-        let kind = match op {
-            RemoteOp::Fetch => JobKind::GitFetch {
-                workdir: repo.workdir,
-                prune: self.settings.git_fetch_prune,
-            },
-            RemoteOp::Push => JobKind::GitPush {
-                workdir: repo.workdir,
-                set_upstream,
-            },
-            RemoteOp::Pull => return,
-        };
-        let doc = self.main_id();
-        let id = self.start_job(doc, kind, JobPurpose::Git(GitJob::Remote(op)));
-        self.git.remote = Some((id, op));
-        self.git.progress = None;
-        self.redraw = true;
+        self.git_run(GitCmd::Push { set_upstream }, GitAfter::None);
     }
 
     /// `git.cancel`。動いている fetch か push を止める。
@@ -1583,92 +1512,6 @@ impl Core {
             self.git.progress = Some(line);
             self.redraw = true;
         }
-    }
-
-    /// fetch と push の結果。
-    fn git_remote_done(&mut self, id: JobId, op: RemoteOp, r: Result<Option<String>, GitError>) {
-        if self.git.remote.is_some_and(|(j, _)| j == id) {
-            self.git.remote = None;
-        }
-        self.git.progress = None;
-        self.redraw = true;
-        match r {
-            Ok(_) => self.info(match op {
-                RemoteOp::Fetch => "notice-git-fetched",
-                RemoteOp::Push | RemoteOp::Pull => "notice-git-pushed",
-            }),
-            Err(GitError::NoUpstream(branch)) => {
-                let mut c = crate::ui::ConfirmState::new(
-                    Message::new("confirm-git-set-upstream").arg("branch", sanitize(&branch)),
-                    vec![
-                        (
-                            "choice-git-set-upstream",
-                            crate::ui::ConfirmAction::GitPushUpstream,
-                        ),
-                        ("choice-cancel", crate::ui::ConfirmAction::Cancel),
-                    ],
-                );
-                c.doc = None;
-                self.push_confirm(c);
-            }
-            Err(GitError::NoBranch) => self.info("notice-git-no-branch"),
-            Err(GitError::Cancelled) => {}
-            Err(GitError::Other(s)) => self.notify(Notice::error(
-                Message::new(match op {
-                    RemoteOp::Fetch => "notice-git-fetch-failed",
-                    RemoteOp::Push | RemoteOp::Pull => "notice-git-push-failed",
-                })
-                .arg("reason", sanitize(&s)),
-            )),
-            Err(e) => self.git_op_done(GitOp::Stage, Err(e)),
-        }
-        self.git_refresh_status();
-    }
-
-    /// ステージ、取り消し、コミットの結果。
-    fn git_op_done(&mut self, op: GitOp, r: Result<Option<String>, GitError>) {
-        match r {
-            Ok(hash) => {
-                if let GitOp::Commit(doc) = op {
-                    let vids: Vec<ViewId> = self
-                        .views
-                        .values()
-                        .filter(|v| v.doc == doc)
-                        .map(|v| v.id)
-                        .collect();
-                    for v in vids {
-                        self.close_view(v);
-                    }
-                    self.notice_info(
-                        Message::new("notice-git-committed").arg("hash", hash.unwrap_or_default()),
-                    );
-                }
-            }
-            Err(e) => {
-                let m = match e {
-                    GitError::Locked => Message::new("notice-git-locked"),
-                    GitError::NoIdentity => Message::new("notice-git-no-identity"),
-                    GitError::NothingStaged => Message::new("notice-git-nothing-staged"),
-                    GitError::NoUpstream(_)
-                    | GitError::NoBranch
-                    | GitError::Cancelled
-                    | GitError::NoRemote => Message::new("notice-git-failed").arg("reason", ""),
-                    GitError::Unencodable => Message::new("notice-git-unencodable"),
-                    GitError::Other(s) => {
-                        Message::new("notice-git-failed").arg("reason", sanitize(&s))
-                    }
-                    GitError::LocalChanges => Message::new("notice-git-local-changes"),
-                    GitError::Conflicts => Message::new("notice-git-conflicts"),
-                    GitError::Diverged => Message::new("notice-git-diverged"),
-                    GitError::NotMerged => Message::new("notice-git-not-merged"),
-                    // v0.6.7 の操作の失敗は `git_more_failed` で知らせる
-                    e => Message::new("notice-git-failed").arg("reason", format!("{e:?}")),
-                };
-                self.notify(Notice::error(m));
-            }
-        }
-        // 成功しても失敗しても、状態と差分を読み直す (外で変わったかもしれない)
-        self.git_changed();
     }
 }
 

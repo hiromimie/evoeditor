@@ -254,24 +254,11 @@ pub fn read_session(
     if !fs.exists(&path) {
         return Ok(None);
     }
-    let mut h = fs
-        .open_read(&path)
-        .map_err(|_| Message::new("notice-session-unreadable"))?;
-    let mut buf = Vec::new();
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        let n = h
-            .read(&mut chunk)
-            .map_err(|_| Message::new("notice-session-unreadable"))?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if buf.len() > 4 * 1024 * 1024 {
-            return Err(Message::new("notice-session-unreadable"));
-        }
-    }
-    let src = String::from_utf8(buf).map_err(|_| Message::new("notice-session-unreadable"))?;
+    let src = evo_platform::read_file(fs, &path, 4 * 1024 * 1024)
+        .ok()
+        .flatten()
+        .and_then(|b| String::from_utf8(b).ok())
+        .ok_or_else(|| Message::new("notice-session-unreadable"))?;
     let mut s = parse_session(&src)?;
     if s.tree.as_ref().is_some_and(|(r, _)| !is_dir(fs, r)) {
         s.tree = None;

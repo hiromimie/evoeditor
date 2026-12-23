@@ -89,12 +89,6 @@ impl JobKind {
             Self::GitDiscover(_) => told(JobOutcome::GitRepo(Err(GitMissing::Broken(text)))),
             Self::GitStatus(_) => silent(JobOutcome::GitStatus(Err(text))),
             Self::GitBase { .. } => silent(JobOutcome::GitBase(Err(text))),
-            Self::GitStage { .. }
-            | Self::GitUnstage { .. }
-            | Self::GitStageText { .. }
-            | Self::GitCommit { .. }
-            | Self::GitFetch { .. }
-            | Self::GitPush { .. } => told(JobOutcome::GitDone(Err(GitError::Other(text)))),
             Self::GitRun { .. } => told(JobOutcome::GitRan(Err(GitError::Other(text)))),
             Self::UpdateCheck { .. } => told(JobOutcome::UpdateChecked(Err(message()))),
             Self::UpdateInstall { .. } => told(JobOutcome::UpdateInstalled(Err(message()))),

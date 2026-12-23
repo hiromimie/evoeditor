@@ -66,6 +66,8 @@ pub enum FsErrorKind {
     BadPath,
     /// 予約名 (`CON` など)
     ReservedName,
+    /// 普通のファイルでもフォルダでもない (名前つきパイプ、ソケット、デバイス)
+    NotRegular,
     /// 置き換え: 元のファイルを消せなかった (元のまま)
     ReplaceUnableToRemove,
     /// 置き換え: 一時ファイルを移せなかった (両方とも元の名前のまま)
@@ -102,7 +104,8 @@ impl FsError {
     /// io::Error から作る。
     pub fn from_io(e: &io::Error) -> Self {
         let code = e.raw_os_error();
-        let kind = match code {
+        // 番号の意味は OS ごとに違うので、表は Windows だけに使う (06 §9.2)
+        let kind = match code.filter(|_| cfg!(windows)) {
             Some(2 | 3 | 15 | 53 | 67) => FsErrorKind::NotFound,
             Some(5 | 19) => FsErrorKind::AccessDenied,
             Some(32 | 33) => FsErrorKind::Sharing,
@@ -115,10 +118,18 @@ impl FsError {
             Some(267) => FsErrorKind::IsDirectory,
             _ => match e.kind() {
                 io::ErrorKind::NotFound => FsErrorKind::NotFound,
-                io::ErrorKind::PermissionDenied => FsErrorKind::AccessDenied,
-                io::ErrorKind::AlreadyExists => FsErrorKind::Exists,
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                    FsErrorKind::AccessDenied
+                }
+                io::ErrorKind::ResourceBusy | io::ErrorKind::ExecutableFileBusy => {
+                    FsErrorKind::Sharing
+                }
+                io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
+                    FsErrorKind::Exists
+                }
                 io::ErrorKind::IsADirectory => FsErrorKind::IsDirectory,
-                io::ErrorKind::StorageFull => FsErrorKind::DiskFull,
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => FsErrorKind::DiskFull,
+                io::ErrorKind::InvalidFilename => FsErrorKind::BadPath,
                 _ => FsErrorKind::Other,
             },
         };
@@ -179,6 +190,13 @@ pub trait FileSystem: Send + Sync {
     fn open_write(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>>;
     /// 新しく作る。あれば失敗する。
     fn create_new(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>>;
+    /// 本人だけが読み書きできるファイルを新しく作る (Linux では初めから 0600。06 §9.2)。
+    /// ほかの利用者に見せない中身と、あとで元のファイルの権限を写す一時ファイルに使う。
+    fn create_private(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        let h = self.create_new(path)?;
+        self.make_private(path)?;
+        Ok(h)
+    }
     /// メタデータ (リンクをたどる)。
     fn metadata(&self, path: &Path) -> FsResult<Meta>;
     /// あるか。
@@ -254,6 +272,24 @@ pub trait FileSystem: Send + Sync {
     fn volume_label(&self, root: &Path) -> Option<String> {
         let _ = root;
         None
+    }
+}
+
+/// ファイルを丸ごと読む。`max` バイトを超えたら、読むのをやめて `Ok(None)`。
+/// 設定や規則のような小さいファイルに使う。本文は evo-app の `load` で読む。
+pub fn read_file(fs: &dyn FileSystem, path: &Path, max: usize) -> FsResult<Option<Vec<u8>>> {
+    let mut h = fs.open_read(path)?;
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = h.read(&mut buf)?;
+        if n == 0 {
+            return Ok(Some(out));
+        }
+        if out.len() + n > max {
+            return Ok(None);
+        }
+        out.extend_from_slice(&buf[..n]);
     }
 }
 
@@ -346,6 +382,16 @@ impl FileSystem for OsFs {
             use std::os::windows::fs::OpenOptionsExt;
             o.share_mode(7);
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // 名前つきパイプは、開くだけで相手を待つ。調べた後に入れ替わっても待たないよう、
+            // 待たない形で開く (普通のファイルでは何も変わらない)
+            if std::fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir()) {
+                return Err(FsError::new(FsErrorKind::NotRegular));
+            }
+            o.custom_flags(libc::O_NONBLOCK);
+        }
         let file = match o.open(path) {
             Ok(f) => f,
             // Windows はフォルダをファイルとして開くと「アクセスが拒否されました」を返す
@@ -358,8 +404,12 @@ impl FileSystem for OsFs {
                 return Err(e.into());
             }
         };
-        if file.metadata()?.is_dir() {
+        let m = file.metadata()?;
+        if m.is_dir() {
             return Err(FsError::new(FsErrorKind::IsDirectory));
+        }
+        if cfg!(unix) && !m.is_file() {
+            return Err(FsError::new(FsErrorKind::NotRegular));
         }
         Ok(Box::new(OsFile { file }))
     }
@@ -388,21 +438,35 @@ impl FileSystem for OsFs {
         Ok(Box::new(OsFile { file }))
     }
 
+    #[cfg(unix)]
+    fn create_private(&self, path: &Path) -> FsResult<Box<dyn WriteHandle>> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .read(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        Ok(Box::new(OsFile { file }))
+    }
+
     fn metadata(&self, path: &Path) -> FsResult<Meta> {
-        let mut o = std::fs::OpenOptions::new();
-        o.read(false).write(false);
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             // FILE_READ_ATTRIBUTES、フォルダも開けるよう FILE_FLAG_BACKUP_SEMANTICS
-            o.access_mode(0x80).share_mode(7).custom_flags(0x0200_0000);
+            let file = std::fs::OpenOptions::new()
+                .access_mode(0x80)
+                .share_mode(7)
+                .custom_flags(0x0200_0000)
+                .open(path)?;
+            file_meta(&file)
         }
         #[cfg(not(windows))]
         {
-            o.read(true);
+            // 開くと名前つきパイプで止まり、読む権限のないファイルでは失敗するので、開かずに調べる
+            Ok(meta_from(&std::fs::metadata(path)?))
         }
-        let file = o.open(path)?;
-        file_meta(&file)
     }
 
     fn replace(&self, target: &Path, replacement: &Path, backup: &Path) -> FsResult<()> {
@@ -421,7 +485,10 @@ impl FileSystem for OsFs {
             if std::fs::hard_link(target, backup).is_err() {
                 std::fs::copy(target, backup)?;
             }
-            std::fs::rename(replacement, target)?;
+            // 失敗したら元のファイルは元のまま。残した旧版は要らない
+            std::fs::rename(replacement, target).inspect_err(|_| {
+                let _ = std::fs::remove_file(backup);
+            })?;
             crate::unix_sys::sync_dir(target);
             Ok(())
         }
@@ -548,7 +615,19 @@ impl FileSystem for OsFs {
 
     fn set_readonly(&self, path: &Path, readonly: bool) -> FsResult<()> {
         let mut p = std::fs::metadata(path)?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // 外すときは所有者の書き込みだけを足す。標準の set_readonly(false) は、
+            // ほかの利用者の書き込みまで足す (06 §9.2)
+            let mode = p.mode();
+            p.set_mode(if readonly {
+                mode & !0o222
+            } else {
+                mode | 0o200
+            });
+        }
+        #[cfg(not(unix))]
         p.set_readonly(readonly);
         Ok(std::fs::set_permissions(path, p)?)
     }
@@ -641,18 +720,22 @@ fn file_meta(file: &std::fs::File) -> FsResult<Meta> {
     }
     #[cfg(not(windows))]
     {
-        use std::os::unix::fs::MetadataExt;
-        let m = file.metadata()?;
-        Ok(Meta {
-            size: m.len(),
-            modified: Some((m.mtime() as u64) * 10_000_000 + (m.mtime_nsec() as u64) / 100),
-            file_id: Some((m.dev(), u128::from(m.ino()))),
-            links: m.nlink() as u32,
-            readonly: m.permissions().readonly(),
-            is_dir: m.is_dir(),
-            encrypted: false,
-            coarse_time: false,
-        })
+        Ok(meta_from(&file.metadata()?))
+    }
+}
+
+#[cfg(not(windows))]
+fn meta_from(m: &std::fs::Metadata) -> Meta {
+    use std::os::unix::fs::MetadataExt;
+    Meta {
+        size: m.len(),
+        modified: Some((m.mtime() as u64) * 10_000_000 + (m.mtime_nsec() as u64) / 100),
+        file_id: Some((m.dev(), u128::from(m.ino()))),
+        links: m.nlink() as u32,
+        readonly: m.permissions().readonly(),
+        is_dir: m.is_dir(),
+        encrypted: false,
+        coarse_time: false,
     }
 }
 
@@ -664,8 +747,17 @@ const COPY_PART: u64 = 8 * 1024 * 1024;
 #[cfg(not(windows))]
 fn copy_in_parts(from: &Path, to: &Path, progress: &mut dyn FnMut(u64) -> bool) -> FsResult<()> {
     use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    if !std::fs::metadata(from)?.is_file() {
+        return Err(FsError::new(FsErrorKind::NotRegular));
+    }
     let src = std::fs::File::open(from)?;
-    let mut dst = std::fs::File::create_new(to)?;
+    // 写し終えるまで、中身をほかの利用者に見せない
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(to)?;
     let mut run = || -> FsResult<()> {
         let mut done = 0;
         loop {
@@ -719,6 +811,123 @@ mod tests {
         assert_eq!(e.kind, FsErrorKind::Cancelled);
         assert!(!b.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 試験ごとの作業フォルダ。終わりに消す。
+    #[cfg(unix)]
+    struct Dir(PathBuf);
+
+    #[cfg(unix)]
+    impl Dir {
+        fn new(name: &str) -> Self {
+            let d = std::env::var_os("EVO_TMP")
+                .map_or_else(std::env::temp_dir, PathBuf::from)
+                .join(format!("evo-fs-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            Self(d)
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(unix)]
+    fn mode(p: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    fn chmod(p: &Path, m: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    }
+
+    /// 読み取り専用を外しても、ほかの利用者に書き込みを広げない (ADR-0092)。
+    #[cfg(unix)]
+    #[test]
+    fn clearing_readonly_only_adds_the_owner() {
+        let d = Dir::new("readonly");
+        let f = d.0.join("a");
+        std::fs::write(&f, b"x").unwrap();
+        for (before, after) in [(0o444, 0o644), (0o400, 0o600), (0o555, 0o755)] {
+            chmod(&f, before);
+            OsFs.set_readonly(&f, false).unwrap();
+            assert_eq!(mode(&f), after, "{before:o}");
+            OsFs.set_readonly(&f, true).unwrap();
+            assert_eq!(mode(&f), before, "{before:o}");
+        }
+    }
+
+    /// 一時ファイルは本人だけが読め、置き換えると元のファイルの権限になる (ADR-0092)。
+    #[cfg(unix)]
+    #[test]
+    fn private_temp_takes_the_mode_on_replace() {
+        let d = Dir::new("private");
+        let (a, t, b) = (d.0.join("a"), d.0.join("t"), d.0.join("b"));
+        std::fs::write(&a, b"old").unwrap();
+        chmod(&a, 0o640);
+        let mut h = OsFs.create_private(&t).unwrap();
+        assert_eq!(mode(&t), 0o600);
+        h.write_all(b"new").unwrap();
+        drop(h);
+        OsFs.replace(&a, &t, &b).unwrap();
+        assert_eq!(mode(&a), 0o640);
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+    }
+
+    /// 名前つきパイプで止まらず、普通のファイルでないと返す (ADR-0092)。
+    #[cfg(unix)]
+    #[test]
+    fn named_pipe_is_refused_without_waiting() {
+        let d = Dir::new("fifo");
+        let p = d.0.join("pipe");
+        let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+        // SAFETY: c は NUL で終わる文字列で、呼び出しの間生きている。
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let to = d.0.join("copy");
+        std::thread::Builder::new()
+            .spawn(move || {
+                let meta = OsFs.metadata(&p).map(|m| m.is_dir);
+                let open = OsFs.open_read(&p).err().map(|e| e.kind);
+                let copy = OsFs.copy_with(&p, &to, &mut |_| true).err().map(|e| e.kind);
+                let _ = tx.send((meta, open, copy));
+            })
+            .unwrap();
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("戻る");
+        let not = Some(FsErrorKind::NotRegular);
+        assert_eq!(got, (Ok(false), not, not));
+    }
+
+    /// OS の番号を、その OS の意味で読む (ADR-0092)。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_errors_are_not_read_as_windows_ones() {
+        let kind = |n| FsError::from_io(&io::Error::from_raw_os_error(n)).kind;
+        for (n, want) in [
+            (libc::ENOENT, FsErrorKind::NotFound),
+            (libc::EIO, FsErrorKind::Other),
+            (libc::EACCES, FsErrorKind::AccessDenied),
+            (libc::EPERM, FsErrorKind::AccessDenied),
+            (libc::EROFS, FsErrorKind::AccessDenied),
+            (libc::ENOTEMPTY, FsErrorKind::Exists),
+            (libc::EEXIST, FsErrorKind::Exists),
+            (libc::ENOSPC, FsErrorKind::DiskFull),
+            (libc::EDQUOT, FsErrorKind::DiskFull),
+            (libc::ENAMETOOLONG, FsErrorKind::BadPath),
+            (libc::EISDIR, FsErrorKind::IsDirectory),
+            (libc::ETXTBSY, FsErrorKind::Sharing),
+            (libc::EPIPE, FsErrorKind::Other),
+        ] {
+            assert_eq!(kind(n), want, "{n}");
+        }
     }
 
     #[test]

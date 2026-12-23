@@ -54,6 +54,32 @@ fn generate(path: &Path, size: usize, lines: bool) {
     f.flush().expect("書ける");
 }
 
+/// 12 行に1つ `needle` の入る行を `size` バイトほど書く (100MB で一致が上限の 100,000 件)。
+fn generate_needles(path: &Path, size: usize) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() as usize >= size) {
+        return;
+    }
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("作れる"));
+    let line = "日本語のテキストと ASCII text が混ざった行です。0123456789 abcdefghij\n";
+    let (mut written, mut i) = (0, 0usize);
+    while written < size {
+        if i.is_multiple_of(12) {
+            f.write_all(b"needle ").expect("書ける");
+            written += 7;
+        }
+        f.write_all(line.as_bytes()).expect("書ける");
+        written += line.len();
+        i += 1;
+    }
+    f.flush().expect("書ける");
+}
+
+/// 引数が1つのコマンド。
+fn command_with(id: &str, name: &'static str, value: &str) -> Event {
+    let v = evo_app::ui::Value::from(value);
+    command(id, evo_app::ui::Value::object([(name, v)]))
+}
+
 /// 簡易の色付けの測定用に、Rust か JSON のそれらしい本文を `size` バイトほど書く。
 fn generate_code(path: &Path, size: usize, json: bool) {
     if std::fs::metadata(path).is_ok_and(|m| m.len() as usize >= size) {
@@ -692,6 +718,126 @@ fn scenario(name: &str) {
             );
         }
         "lsp-diags" => lsp_diags(&dir),
+        "search-100mb" => {
+            let p = dir.join("needle100.txt");
+            generate_needles(&p, 100 * MB);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let t = Instant::now();
+            let _ = r
+                .app
+                .handle(vec![command_with("search.find", "query", "needle")]);
+            r.until_idle();
+            let count = t.elapsed();
+            let _ = r
+                .app
+                .handle(vec![command("cursor.doc_end", evo_app::ui::Value::Null)]);
+            let t = Instant::now();
+            let _ = r
+                .app
+                .handle(vec![command("search.previous", evo_app::ui::Value::Null)]);
+            println!(
+                "| 100MB の検索 (一致 100,000 件) | 数え終わるまで {} / 終わりから前の一致へ {} | {} |",
+                ms(count),
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "swap-100mb" => {
+            let p = dir.join("100mb.txt");
+            generate(&p, 100 * MB, true);
+            // 大きい文書のスワップは間を空けて書く (既定は 30 秒)。待たずに書かせる
+            let mut r = Run::with(Settings {
+                swap_delay_ms: 10,
+                swap_large_interval_s: 0,
+                ..Settings::default()
+            });
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let before = mem();
+            let _ = r.app.handle(vec![key('x')]);
+            std::thread::sleep(Duration::from_millis(50));
+            let _ = r.app.handle(Vec::new());
+            let t = Instant::now();
+            r.app.swap_handle().wait_idle(Duration::from_secs(60));
+            println!(
+                "| 100MB のスワップ | 書き終わるまで {} | 書く前 {before} / 後 {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "finder-50k" => {
+            let root = dir.join("many50k");
+            for d in 0..200 {
+                let q = root.join(format!("module-{d:03}")).join("src");
+                if q.exists() {
+                    continue;
+                }
+                std::fs::create_dir_all(&q).expect("作れる");
+                for i in 0..250 {
+                    std::fs::write(q.join(format!("some_component_file_{i:03}.rs")), b"")
+                        .expect("書ける");
+                }
+            }
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![command_with(
+                "file.open_folder",
+                "path",
+                &root.to_string_lossy(),
+            )]);
+            r.until_idle();
+            let before = mem();
+            let t = Instant::now();
+            let _ = r
+                .app
+                .handle(vec![command("file.find", evo_app::ui::Value::Null)]);
+            r.until_idle();
+            r.frame();
+            let list = t.elapsed();
+            let t = Instant::now();
+            for _ in 0..5 {
+                r.frame();
+            }
+            let idle = t.elapsed() / 5;
+            let mut worst = Duration::ZERO;
+            for c in ['c', 'o', 'm'] {
+                let t = Instant::now();
+                let _ = r.app.handle(vec![key(c)]);
+                r.frame();
+                worst = worst.max(t.elapsed());
+            }
+            println!(
+                "| ファイル名で開く (5万件) | 集め終わるまで {} / 変化のない1画面 {} / 1文字から画面まで {} | 開く前 {before} / 後 {} |",
+                ms(list),
+                ms(idle),
+                ms(worst),
+                mem()
+            );
+        }
+        "tabs-200" => {
+            let root = dir.join("tabs");
+            let mut r = Run::new();
+            for i in 0..200 {
+                // 同じ名前のファイルが 20 のフォルダにある
+                let d = root.join(format!("d{:02}", i % 20));
+                std::fs::create_dir_all(&d).expect("作れる");
+                let p = d.join(format!("file{:02}.txt", i / 20));
+                std::fs::write(&p, "abc\n").expect("書ける");
+                let _ = r.app.handle(vec![open(&p)]);
+                r.until_loaded();
+            }
+            r.until_idle();
+            let (idle, typing) = frame_and_typing(&mut r, 20);
+            println!(
+                "| タブ 200 個 | 変化のない1画面 {} / 1文字から画面まで {} | {} |",
+                ms(idle),
+                ms(typing),
+                mem()
+            );
+        }
         other => panic!("知らない場面: {other}"),
     }
 }
@@ -715,6 +861,10 @@ fn main() {
         "frame-1mb",
         "multicursor-10k",
         "lsp-diags",
+        "search-100mb",
+        "swap-100mb",
+        "finder-50k",
+        "tabs-200",
         "lite-10mb-rs",
         "lite-10mb-rs-off",
         "lite-10mb-json",

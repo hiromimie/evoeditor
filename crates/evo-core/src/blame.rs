@@ -95,6 +95,7 @@ impl Core {
             path,
             text: d.text.clone(),
             encoding: d.encoding,
+            bom: d.bom,
             version: d.version,
         };
         self.git_run(cmd, GitAfter::None);

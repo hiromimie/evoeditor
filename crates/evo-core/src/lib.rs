@@ -32,6 +32,7 @@ pub mod fold;
 mod indent;
 pub use finder::split_goto;
 pub mod git;
+mod gitcmd;
 pub(crate) mod github;
 mod gitlog;
 mod gitmore;

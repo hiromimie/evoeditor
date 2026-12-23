@@ -26,8 +26,8 @@ pub struct JobEnv {
     pub fs: Arc<dyn FileSystem>,
     /// 「保存中」の印の場所
     pub markers: PathBuf,
-    /// スワップの場所
-    pub swaps: PathBuf,
+    /// 「開いている」印
+    pub marks: Arc<crate::swap::OpenMarks>,
     /// ローカルの履歴の場所 (v0.4.8。ADR-0065)
     pub history: PathBuf,
     /// 設定の場所 (信頼の一覧を書く。06 §6.6)
@@ -117,15 +117,7 @@ impl LoadProgress for Progress<'_> {
 /// ジョブのスレッドの名前の始まり。
 const THREAD_PREFIX: &str = "evo-job-";
 
-/// 今のスレッドがジョブのものか。ジョブが落ちても画面は続けるので、panic のフックは
-/// 端末を閉じるかをこれで決める (ADR-0090)。
-pub fn on_job_thread() -> bool {
-    std::thread::current()
-        .name()
-        .is_some_and(|n| n.starts_with(THREAD_PREFIX))
-}
-
-/// ジョブの中で手伝いのスレッドを起こすときの名前 (`on_job_thread` が真になる)。
+/// ジョブの中で手伝いのスレッドを起こすときの名前。
 pub(crate) fn helper_name(what: &str, n: usize) -> String {
     format!("{THREAD_PREFIX}{what}-{n}")
 }
@@ -192,7 +184,7 @@ fn editorconfig_for(fs: &dyn FileSystem, path: &Path) -> evo_core::editorconfig:
             continue;
         };
         let config = EditorConfig::parse(&src);
-        let Ok(rel) = path.strip_prefix(dir) else {
+        let Some(rel) = evo_core::paths::relative(path, dir) else {
             break;
         };
         let rel: Vec<_> = rel
@@ -215,18 +207,7 @@ fn read_editorconfig(fs: &dyn FileSystem, path: &Path) -> Option<String> {
     if meta.is_dir || meta.size > MAX_BYTES as u64 {
         return None;
     }
-    let mut h = fs.open_read(path).ok()?;
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        match h.read(&mut buf).ok()? {
-            0 => break,
-            n => out.extend_from_slice(&buf[..n]),
-        }
-        if out.len() > MAX_BYTES {
-            return None;
-        }
-    }
+    let out = evo_platform::read_file(fs, path, MAX_BYTES).ok()??;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
@@ -238,10 +219,9 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             let mut p = Progress { env, req };
             match load(fs, l, cancel, &mut p) {
                 Ok(mut loaded) => {
-                    loaded.other_process =
-                        crate::swap::open_elsewhere(fs, &env.swaps, &l.path, env.me);
+                    loaded.other_process = env.marks.elsewhere(fs, &l.path);
                     if l.reload_from.is_none() && !loaded.other_process {
-                        crate::swap::mark_open(fs, &env.swaps, &l.path, env.me);
+                        env.marks.mark(fs, req.doc, &l.path);
                     }
                     if l.reload_from.is_none()
                         && let Some(dir) = l.path.parent()
@@ -274,6 +254,8 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             });
             match crate::save::save(fs, s, &env.markers) {
                 Ok(mut saved) => {
+                    // 新しいファイルと、名前を付けて保存したファイル
+                    env.marks.mark(fs, req.doc, &s.path);
                     if let Some(Err(e)) = kept {
                         log::warn!("履歴に写せなかった: {e:?}");
                         saved
@@ -304,7 +286,11 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             query,
             cache_bytes,
         } => match query.compile(*cache_bytes) {
-            Ok(s) => JobOutcome::Matches(s.find_all_in(text, range.clone(), MATCH_CAP)),
+            Ok(s) => s
+                .find_all_until(text, range.clone(), MATCH_CAP, &|| {
+                    cancel.load(Ordering::Relaxed)
+                })
+                .map_or(JobOutcome::Cancelled, JobOutcome::Matches),
             Err(_) => JobOutcome::Matches(Matches::default()),
         },
         JobKind::ReplaceAll {
@@ -314,12 +300,16 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             replacement,
             eol,
             cache_bytes,
-        } => JobOutcome::ReplaceAll(match query.compile(*cache_bytes) {
+        } => match query.compile(*cache_bytes) {
             Ok(s) => s
-                .replace_all_in(text, range.clone(), replacement, *eol, MATCH_CAP)
-                .map_err(ReplaceAllError::TooMany),
-            Err(e) => Err(ReplaceAllError::Pattern(e.0)),
-        }),
+                .replace_all_until(text, range.clone(), replacement, *eol, MATCH_CAP, &|| {
+                    cancel.load(Ordering::Relaxed)
+                })
+                .map_or(JobOutcome::Cancelled, |r| {
+                    JobOutcome::ReplaceAll(r.map_err(ReplaceAllError::TooMany))
+                }),
+            Err(e) => JobOutcome::ReplaceAll(Err(ReplaceAllError::Pattern(e.0))),
+        },
         JobKind::CompletePath {
             dir,
             prefix,
@@ -439,47 +429,6 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::GitMarks { base, text } => {
             JobOutcome::GitMarks(evo_core::git::line_marks(base.as_ref(), text))
         }
-        JobKind::GitStage { workdir, path } => JobOutcome::GitDone(
-            git_or_fail(env).and_then(|g| crate::git::stage(g, workdir, path).map(|()| None)),
-        ),
-        JobKind::GitUnstage { workdir, path } => JobOutcome::GitDone(
-            git_or_fail(env).and_then(|g| crate::git::unstage(g, workdir, path).map(|()| None)),
-        ),
-        JobKind::GitStageText {
-            workdir,
-            path,
-            text,
-            encoding,
-            bom,
-        } => JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
-            crate::git::stage_text(g, workdir, path, text, *encoding, *bom).map(|()| None)
-        })),
-        JobKind::GitCommit {
-            workdir,
-            message,
-            verify,
-            amend,
-        } => JobOutcome::GitDone(
-            git_or_fail(env)
-                .and_then(|g| crate::git::commit(g, workdir, message, *verify, *amend).map(Some)),
-        ),
-        JobKind::GitFetch { workdir, prune } => {
-            let mut progress = remote_progress(env, req);
-            JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
-                let g = g.clone().with_remote_auth(env.github.git_auth());
-                crate::git::fetch(&g, workdir, *prune, &mut progress, cancel).map(Some)
-            }))
-        }
-        JobKind::GitPush {
-            workdir,
-            set_upstream,
-        } => {
-            let mut progress = remote_progress(env, req);
-            JobOutcome::GitDone(git_or_fail(env).and_then(|g| {
-                let g = g.clone().with_remote_auth(env.github.git_auth());
-                crate::git::push(&g, workdir, *set_upstream, &mut progress, cancel).map(Some)
-            }))
-        }
         JobKind::GitRun {
             workdir,
             git_dir,
@@ -488,7 +437,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             let mut progress = remote_progress(env, req);
             JobOutcome::GitRan(git_or_fail(env).and_then(|g| {
                 let mut g = crate::git::for_repo(g, workdir, || env.github.git_auth());
-                if crate::git::is_remote(cmd) {
+                if cmd.traits().remote.is_some() {
                     g = g.with_remote_auth(env.github.git_auth());
                 }
                 crate::git::run(env, &g, workdir, git_dir, cmd, &mut progress, cancel)

@@ -30,6 +30,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.10 | Unifying operations, reviewing focus and colors, switching themes (ADR-0089) | §6.10.5 | Confirmed |
 | v0.6.11 | Rework of background work and file operations, and renaming together (ADR-0090) | §6.10.6 | Confirmed |
 | v0.6.12 | Distributing deb and rpm packages for Linux (ADR-0091) | §6.10.7 | Confirmed |
+| v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -375,6 +376,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: make and distribute deb and rpm packages for Linux. When installed from a package, evoeditor does not replace itself but shows how to install the new version.
 
 **Done when**: the existing and added tests pass. In CI's package-linux, the deb and rpm install in containers of five distributions, start, and leave nothing behind after removal. The release draft has the deb and rpm, and they are listed in SHA256SUMS.
+
+### 6.10.8 Contents of v0.6.12 (fixes from the full review)
+
+**Confirmed** (the scope, the version number, and the details. Decided by the user on 2026-12-23. ADR-0092).
+
+- Contents: nine defects (permissions when saving on Linux, saving when the folder cannot be written, the in-use marker, the recycle bin, a language server that does not respond, what Git shows, and so on), four items for speed and memory (search, tab names, swap, opening by file name), and eight items of tidying duplication.
+
+**Done when**: each fixed defect has a test that fails before the fix (what can only be tried on a real machine is written in manual-checks). The existing tests pass as they are (tests of changed behavior are fixed). CI passes on Windows and Linux. Counting a search with 100,000 matches in a 100 MB file finishes within 1 second. One screen with 200 tabs fits in half of 16 ms. On a real machine (Windows), check that deleting something that does not fit in the recycle bin asks first.
 
 ### 6.11 Assignment after v0.6
 

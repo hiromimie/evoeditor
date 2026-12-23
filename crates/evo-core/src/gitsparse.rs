@@ -174,18 +174,13 @@ impl Core {
             "git.sparse_apply" => self.git_sparse_apply(),
             "git.sparse_disable" => self.git_sparse_disable(),
             "git.sparse_cancel" => {
-                if self.git_sparse_context().is_some() {
+                if self.role_context() == Some(Context::Sparse) {
                     self.git_sparse_close();
                 }
             }
             _ => return false,
         }
         true
-    }
-
-    pub(crate) fn git_sparse_context(&self) -> Option<Context> {
-        (self.cur_view().source.is_none() && matches!(self.cur_doc().role, DocRole::Sparse(_)))
-            .then_some(Context::Sparse)
     }
 
     fn git_sparse_doc(&self) -> Option<DocId> {
@@ -281,7 +276,7 @@ impl Core {
 
     /// カーソルの行のフォルダを変えて、作り直す。
     fn git_sparse_change(&mut self, f: impl FnOnce(&mut SparseList, &str)) {
-        if self.git_sparse_context().is_none() {
+        if self.role_context() != Some(Context::Sparse) {
             self.info("notice-git-pick-row");
             return;
         }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use evo_core::jobs::FileStamp;
-use evo_platform::{ContentHasher, FileSystem, FsResult, Meta};
+use evo_platform::{ContentHasher, FileSystem, FsResult, Meta, WriteHandle};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -22,6 +22,18 @@ pub fn random_hex() -> String {
     let local = 0u8;
     b.extend_from_slice(&(&raw const local as usize).to_le_bytes());
     format!("{:016x}", ContentHasher::hash(&b))
+}
+
+/// 長く動くスレッドの1回分の処理を行う。途中で panic しても、記録を残して `None` を返す。
+/// 1つの依頼の不具合で、残りの依頼をできなくしないため (06 §6.2、ADR-0092)。
+pub fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Option<T> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let r = catch_unwind(AssertUnwindSafe(f));
+    if r.is_err() {
+        // わけは panic のフックが記録する
+        log::error!("{what}の処理が途中で落ちた。次へ進む");
+    }
+    r.ok()
 }
 
 /// 一時ファイルかバックアップの名前 (`.<名前>.evoeditor-<乱数>.tmp`。04 §5.1)。
@@ -60,13 +72,29 @@ pub fn write_atomic(
     encrypt: bool,
     private: bool,
 ) -> FsResult<()> {
+    write_atomic_with(fs, path, encrypt, private, |h| h.write_all(bytes))
+}
+
+/// `write_atomic` の、中身を少しずつ書く形。
+pub fn write_atomic_with(
+    fs: &dyn FileSystem,
+    path: &Path,
+    encrypt: bool,
+    private: bool,
+    body: impl FnOnce(&mut dyn WriteHandle) -> FsResult<()>,
+) -> FsResult<()> {
+    // リンクなら、リンクではなく先のファイルを置き換える (設定をリンクで置く人のため)
+    let real = fs.final_path(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = real.as_path();
     let tmp = side_file(path, "tmp");
     let r = (|| {
-        let mut h = fs.create_new(&tmp)?;
-        if private {
-            fs.make_private(&tmp)?;
-        }
-        h.write_all(bytes)?;
+        // 今あるファイルの権限は、置き換えるときに写る
+        let mut h = if private || fs.exists(path) {
+            fs.create_private(&tmp)?
+        } else {
+            fs.create_new(&tmp)?
+        };
+        body(h.as_mut())?;
         h.flush()?;
         drop(h);
         if encrypt {
@@ -94,6 +122,19 @@ pub fn stamp(m: &Meta) -> FileStamp {
         size: m.size,
         file_id: m.file_id,
         coarse_time: m.coarse_time,
+    }
+}
+
+/// `from` の中身をすべて `to` に書く。
+pub fn copy_contents(fs: &dyn FileSystem, from: &Path, to: &mut dyn WriteHandle) -> FsResult<()> {
+    let mut h = fs.open_read(from)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = h.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        to.write_all(&buf[..n])?;
     }
 }
 

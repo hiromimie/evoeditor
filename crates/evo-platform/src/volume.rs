@@ -108,6 +108,29 @@ pub fn remove_all(path: &Path) -> FsResult<()> {
     Ok(())
 }
 
+/// 中身の合計 (フォルダなら下も含む) が `limit` バイトを超えるか。超えたら数えるのをやめる。
+/// リンクの先は数えない。
+#[cfg(any(windows, test))]
+pub(crate) fn larger_than(path: &Path, limit: u64) -> bool {
+    let mut left = limit;
+    let mut todo = vec![path.to_path_buf()];
+    while let Some(p) = todo.pop() {
+        let Ok(m) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if m.is_dir() {
+            let entries = std::fs::read_dir(&p).into_iter().flatten().flatten();
+            todo.extend(entries.map(|e| e.path()));
+        } else {
+            match left.checked_sub(m.len()) {
+                Some(n) => left = n,
+                None => return true,
+            }
+        }
+    }
+    false
+}
+
 /// あるパスか、その一番近い親。
 #[cfg(not(windows))]
 fn existing(path: &Path) -> Option<&Path> {
@@ -213,5 +236,24 @@ mod unix {
             assert_eq!(super::unescape(r"/media/a\040b"), "/media/a b");
             assert_eq!(super::unescape(r"/mnt/x\\y"), r"/mnt/x\\y");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_limit_counts_the_whole_folder() {
+        let dir = std::env::var_os("EVO_TMP")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(format!("evo-larger-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a"), [0; 600]).unwrap();
+        std::fs::write(dir.join("sub").join("b"), [0; 400]).unwrap();
+        assert!(!larger_than(&dir, 1000));
+        assert!(larger_than(&dir, 999));
+        assert!(!larger_than(&dir.join("a"), 600));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1407,6 +1407,31 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - Not chosen: cargo-deb and cargo-generate-rpm (the settings are split in two). Telling by whether it is in `/usr/bin/` (cannot be distinguished from a version placed by hand). evoeditor downloading the package and installing it with `sudo` (the editor would ask for administrator rights). Adding a GPG signature right now (needs managing a new secret key: either moving it to GitHub, or a procedure to rebuild on the PC).
 - To decide later: apt and dnf repositories, the GPG signature, aarch64.
 
+## ADR-0092 Fixing defects, slow places, and duplication found in a full review (v0.6.12)
+
+**Confirmed** (on 2026-12-23 the user decided to put the 21 items below into v0.6.12). The details below were decided during implementation, and confirmed by the user together with the version number on the same day after testing on a PC. For details see 04 §1.5, §5.2, §5.3, §5.5, §6, §7, §8.3, §10.6.1, §11.1, 05 §3.2.3, §3.5, 06 §5, §6.2, §6.7, §9.2, and 09 §4, §5.
+
+- **Reason**: a review of the whole code found a defect where saving on Linux widens permissions, a case where searching a large file becomes very slow, and places where the same processing exists in several copies and only one was fixed. It also showed that a large rebuild is not needed, so the places found are fixed one by one.
+- **Decision (scope, defects)**: fix these nine.
+  1. On Linux, saving after removing read-only makes the file writable by everyone. Other users can read the temporary file while saving.
+  2. On Linux, OS error numbers are read with the Windows table, and a wrong reason is reported.
+  3. On Linux, special files such as named pipes make the editor hang.
+  4. When the folder cannot be written, a file that can be written cannot be saved either.
+  5. With two or more tabs open, the "in use" marker of the file opened first disappears.
+  6. On Windows, something too large for the recycle bin may be deleted permanently without asking.
+  7. With a language server that does not respond, exiting does not return.
+  8. In Git, blame shows line 1 of a file with a BOM as "not committed". A commit does not appear in an open history. Change markers and blame do not appear for a path that differs only in case.
+  9. In the list for renaming together and in the commit message, Shift+F10 shows no actions.
+- **Decision (scope, speed and memory)**: four items: search, tab names, writing the swap, and opening by file name.
+- **Decision (scope, tidying)**: eight items: the base for tests, the old and new Git paths, turning the text into bytes, comparing paths, key contexts, how Git operations are classified, what happens when a long-running thread crashes, and small fixes.
+- **Decision (permissions of temporary files)**: when replacing an existing file, the temporary file and the backup are created with 0600 on Linux, and the original file's permissions are copied after the contents are written. A new file follows the user's umask as before.
+- **Decision (when the folder cannot be written)**: when the temporary file cannot be created because of "no permission" and the file itself can be written, move to the direct-write procedure (04 §5.2). The backup cannot be made in the same folder, so it is put in the per-PC location, readable only by the user.
+- **Decision (recycle bin)**: before sending, check the size limit of the recycle bin and the "delete without the recycle bin" setting. Something that does not fit is treated like a "place without a recycle bin", and the user is asked whether to delete it permanently.
+- **Decision (writing to language servers)**: writing is done on a dedicated thread, and the side that asks does not wait. When more than 64 MB is waiting for a language server that does not respond, that language server is stopped.
+- **Decision (when a thread crashes)**: a long-running thread continues with the next request even if handling one request crashes. The screen is not closed. Only the input thread, which cannot continue, restores the terminal and exits.
+- **Boundary**: the boundary types do not change. The contract version stays 0.8.
+- Rejected, or left for a later version: the memory of the diff view, large pastes, the speed of each character in the search field, how git is waited for, how special tabs are swapped, and how the palette keeps its state. All of them either fit the targets at today's sizes or need wide changes. Putting the backup in the OS temporary folder (not chosen, because that place is shared with other users).
+
 ## Open questions
 
 | Number | Subject | Related documents |

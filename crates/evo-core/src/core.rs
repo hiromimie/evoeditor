@@ -817,28 +817,15 @@ impl Core {
 
     /// キーを解決する文脈を、優先の順に返す (05 §3.5、ADR-0072)。文脈を足すときはここだけを直す。
     fn key_contexts(&self, ctx: Context, k: &evo_ui::KeyEvent) -> Vec<Context> {
-        let mut out = Vec::with_capacity(5);
+        let mut out = Vec::with_capacity(4);
         match ctx {
             Context::Editor => {
                 // 補完の一覧とホバー (v0.5。05 §2.9)
                 out.extend(self.popup_context());
-                // 差分のビュー (05 §3.5)
-                if self.cur_doc().is_diff() {
-                    out.push(Context::Diff);
-                }
-                // 結果のタブ (04 §7.2)
-                if self.cur_doc().is_results() {
-                    out.push(Context::Results);
-                }
-                // Git の変更の一覧とコミットの文書 (05 §2.8)
-                out.extend(self.git_context());
-                // ブランチ、stash、コミットの中身の一覧と、競合の印 (v0.6。05 §2.8.1)
-                out.extend(self.git_list_context());
+                // 文書の役目ごとの文脈 (差分、一覧、コミットのメッセージ)
+                out.extend(self.role_context());
+                // 競合の印がある文書 (v0.6。05 §2.8.1)
                 out.extend(self.conflict_context());
-                out.extend(self.git_todo_context());
-                out.extend(self.git_sparse_context());
-                out.extend(self.folder_compare_context());
-                out.extend(self.rename_list_context());
                 // どの一覧にも共通のキー (05 §3.6)
                 if self.in_list() {
                     out.push(Context::List);
@@ -870,18 +857,12 @@ impl Core {
                     k.code = evo_ui::KeyCode::Char(' ');
                 }
                 // 一覧のタブ (読み取り専用) の文字のキー (ADR-0077)
-                let list = if ctx == Context::Editor {
-                    self.git_context()
-                        .filter(|c| *c == Context::Changes)
-                        .or(self.git_list_context())
-                        .or(self.git_todo_context())
-                        .or(self.git_sparse_context())
-                } else {
-                    None
-                };
+                let list = (ctx == Context::Editor)
+                    .then(|| self.list_context())
+                    .flatten();
                 // rebase の予定の一覧では、Caps Lock の大文字も小文字のキーと同じにする (ADR-0083)
                 if ctx == Context::Editor
-                    && self.git_todo_context().is_some()
+                    && self.role_context() == Some(Context::RebaseTodo)
                     && !k.mods.ctrl
                     && !k.mods.alt
                     && let evo_ui::KeyCode::Char(c) = k.code
@@ -1098,29 +1079,13 @@ impl Core {
 
     fn type_char(&mut self, c: char, env: &Env<'_>) {
         match self.context() {
-            Context::Editor
-            | Context::List
-            | Context::Diff
-            | Context::Results
-            | Context::Changes
-            | Context::Commit
-            | Context::Completion
-            | Context::Hover
-            | Context::Branches
-            | Context::Stashes
-            | Context::CommitView
-            | Context::Log
-            | Context::Tags
-            | Context::Remotes
-            | Context::RebaseTodo
-            | Context::Reflog
-            | Context::Worktrees
-            | Context::Bisect
-            | Context::Lfs
-            | Context::Sparse
-            | Context::FolderCompare
-            | Context::RenameList
-            | Context::Conflict => {
+            Context::Input => self.input_insert(&c.to_string(), env),
+            Context::Palette => self.palette_insert(&c.to_string()),
+            Context::Confirm => self.confirm_hotkey(c, env),
+            // メニューの頭文字は割り当て (`menu` の文脈) で解決するので、ここには来ない
+            Context::Menu | Context::Tree => {}
+            // 編集の区画 (`context` は、その中の細かい文脈までは返さない)
+            _ => {
                 if self.cur_view().source.is_some() {
                     // 差分のビュー: 元の文書へ写して入れる (05 §2.6)
                     let s = c.to_string();
@@ -1134,11 +1099,6 @@ impl Core {
                     self.read_only_notice();
                 }
             }
-            Context::Input => self.input_insert(&c.to_string(), env),
-            Context::Palette => self.palette_insert(&c.to_string()),
-            Context::Confirm => self.confirm_hotkey(c, env),
-            Context::Menu => self.menu_hotkey(c, env),
-            Context::Tree => {}
         }
     }
 
@@ -1319,6 +1279,12 @@ impl Core {
         self.redraw = true;
     }
 
+    /// 名前空間をまとめて受ける関数に、このコマンドの行がない。登録簿に足して受け手を書き忘れた
+    /// ときだけ来る (試験 `every_builtin_command_is_handled` で見つける)。
+    pub(crate) fn no_handler(&mut self, id: &str) {
+        self.warn(Message::new("notice-unknown-command").arg("id", crate::sanitize::sanitize(id)));
+    }
+
     /// コマンドを実行する (05 §3.1)。キー、メニュー、外部からの操作は、すべてここを通る。
     pub(crate) fn command(&mut self, req: CommandRequest, env: &Env<'_>) {
         let id = req.id.as_str();
@@ -1375,17 +1341,10 @@ impl Core {
 
     /// Space で操作する一覧か (変更の一覧、sparse checkout のフォルダの一覧)。
     fn space_list(&self) -> bool {
-        self.git_context() == Some(Context::Changes) || self.git_sparse_context().is_some()
-    }
-
-    /// 文字のキーで操作する Git の一覧の文脈 (変更の一覧、一覧のタブ、rebase の予定)。
-    pub(crate) fn list_context(&self) -> Option<Context> {
-        self.git_context()
-            .filter(|c| *c == Context::Changes)
-            .or(self.git_list_context())
-            .or(self.git_todo_context())
-            .or(self.git_sparse_context())
-            .or(self.folder_compare_context())
+        matches!(
+            self.role_context(),
+            Some(Context::Changes | Context::Sparse)
+        )
     }
 
     /// 一覧で使わない文字を押した (日本語入力がオンのことが多い。v0.6.4)。

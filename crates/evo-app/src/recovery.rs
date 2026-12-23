@@ -3,29 +3,16 @@
 use std::path::Path;
 
 use evo_core::jobs::{FileRecord, MarkerState, RecoveryAction, RecoveryItem};
-use evo_platform::{FileSystem, ProcessIdentity, now_file_time};
+use evo_platform::{FileSystem, FsResult, ProcessIdentity, now_file_time, read_file};
 use evo_ui::{Message, Notice};
 
 use crate::load::load_simple;
 use crate::save::parse_marker;
 use crate::swap::{decode_swap, parse_swap_name};
-use crate::util::{hash_file, parse_side_file, side_file};
+use crate::util::{copy_contents, hash_file, parse_side_file, side_file};
 
 /// 1日 (`Meta::modified` の単位)。
 const DAY: u64 = 24 * 60 * 60 * 10_000_000;
-
-fn read_all(fs: &dyn FileSystem, path: &Path) -> Option<Vec<u8>> {
-    let mut h = fs.open_read(path).ok()?;
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = h.read(&mut buf).ok()?;
-        if n == 0 {
-            return Some(out);
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-}
 
 fn show(p: &Path) -> String {
     evo_core::sanitize::sanitize(&p.to_string_lossy())
@@ -34,11 +21,16 @@ fn show(p: &Path) -> String {
 /// 「保存中」の印を探す。
 pub fn scan_markers(fs: &dyn FileSystem, dir: &Path) -> Vec<RecoveryItem> {
     let mut out = Vec::new();
+    // 元のファイルのフォルダに書けないときのバックアップは、印と同じフォルダにある (04 §5.2)
+    let mut backups = Vec::new();
     for f in fs.list_files(dir).unwrap_or_default() {
         if f.extension().and_then(|e| e.to_str()) != Some("marker") {
+            if parse_side_file(&f).is_some_and(|(_, backup)| backup) {
+                backups.push(f);
+            }
             continue;
         }
-        let Some(body) = read_all(fs, &f) else {
+        let Ok(Some(body)) = read_file(fs, &f, 1 << 20) else {
             continue;
         };
         let Some((target, backup, _old, new)) = parse_marker(&String::from_utf8_lossy(&body))
@@ -58,6 +50,22 @@ pub fn scan_markers(fs: &dyn FileSystem, dir: &Path) -> Vec<RecoveryItem> {
             backup,
             state,
         });
+    }
+    // 印を書く前に落ちて残ったものは、だれも指していない。書いている途中のものを消さないよう、
+    // 1日たったものだけを片付ける
+    let now = now_file_time();
+    for b in backups {
+        let named = out
+            .iter()
+            .any(|i| matches!(i, RecoveryItem::Marker { backup, .. } if *backup == b));
+        let old = fs
+            .metadata(&b)
+            .ok()
+            .and_then(|m| m.modified)
+            .is_some_and(|t| now.saturating_sub(t) > DAY);
+        if !named && old {
+            let _ = fs.remove(&b);
+        }
     }
     out
 }
@@ -90,7 +98,11 @@ pub fn scan_swaps(
             }
             continue;
         }
-        let Some(swap) = read_all(fs, &f).and_then(|b| decode_swap(&b)) else {
+        let Some(swap) = read_file(fs, &f, usize::MAX)
+            .ok()
+            .flatten()
+            .and_then(|b| decode_swap(&b))
+        else {
             continue;
         };
         let (original_text, original_record): (_, Option<FileRecord>) = match &swap.meta.path {
@@ -175,14 +187,37 @@ pub fn execute(fs: &dyn FileSystem, action: &RecoveryAction) -> Option<Notice> {
     }
 }
 
-/// バックアップを対象へ戻す。対象があれば置き換え、なければ名前を移す。
+/// バックアップを対象へ戻す。対象があれば置き換え、なければ名前を移す。どちらもできなければ
+/// (フォルダに書けない、バックアップが別のボリュームにある)、中身を直接書く。
 fn restore(fs: &dyn FileSystem, backup: &Path, target: &Path) -> Result<(), ()> {
-    if fs.exists(target) {
+    let moved = if fs.exists(target) {
         let old = side_file(target, "bak");
-        fs.replace(target, backup, &old).map_err(|_| ())?;
+        let r = fs.replace(target, backup, &old);
+        // 失敗の途中で元のファイルが動いていたら、ここから先は触らない
+        if r.is_err() && (!fs.exists(target) || fs.exists(&old)) {
+            return Err(());
+        }
         let _ = fs.remove(&old);
-        Ok(())
+        r
     } else {
-        fs.rename(backup, target, false).map_err(|_| ())
+        fs.rename(backup, target, false)
+    };
+    if moved.is_ok() {
+        return Ok(());
     }
+    write_back(fs, backup, target).map_err(|_| ())?;
+    let _ = fs.remove(backup);
+    Ok(())
+}
+
+/// バックアップの中身を対象に書く。書き終えるまでバックアップは残す。
+fn write_back(fs: &dyn FileSystem, backup: &Path, target: &Path) -> FsResult<()> {
+    let mut to = if fs.exists(target) {
+        fs.open_write(target)?
+    } else {
+        fs.create_new(target)?
+    };
+    copy_contents(fs, backup, to.as_mut())?;
+    to.truncate_here()?;
+    to.flush()
 }

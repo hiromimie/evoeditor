@@ -3,148 +3,20 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use evo_core::commands::Keymap;
-use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
     ExternalState, FileChange, FileRecord, FileStamp, JobKind, JobOutcome, JobRequest, LoadError,
-    Loaded, SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
+    SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
 };
 use evo_core::settings::Settings;
-use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
-use evo_text::{Eol, EolCounts, Text};
+use evo_core::{CoreEffect, CoreEvent, Env};
+use evo_text::{Eol, Text};
 use evo_ui::{
-    Capabilities, ClipboardRequest, CommandRequest, Decoration, Effect, Event, ImeEvent, Invoker,
-    KeyCode, KeyEvent, Message, Modifiers, PasteSource, StatusItem, Value, ViewRequest,
+    ClipboardRequest, Decoration, Effect, Event, ImeEvent, KeyCode, KeyEvent, Message, Modifiers,
+    PasteSource, StatusItem, Value, ViewRequest,
 };
 
-struct H {
-    core: Core,
-    now: Instant,
-    layout: CellLayout,
-    effects: Vec<CoreEffect>,
-}
-
-impl H {
-    fn new() -> Self {
-        Self::with(Settings::default())
-    }
-
-    fn with(settings: Settings) -> Self {
-        Self {
-            core: Core::new(settings, Keymap::defaults(), Capabilities::default()),
-            now: Instant::now(),
-            layout: CellLayout::default(),
-            effects: Vec::new(),
-        }
-    }
-
-    fn send(&mut self, e: CoreEvent) -> Vec<CoreEffect> {
-        let env = Env {
-            layout: &self.layout,
-            now: self.now,
-        };
-        let out = self.core.handle(e, &env);
-        self.effects.extend(out.clone());
-        out
-    }
-
-    fn ui(&mut self, e: Event) -> Vec<CoreEffect> {
-        self.send(CoreEvent::Ui(e))
-    }
-
-    fn key(&mut self, code: KeyCode, mods: Modifiers) -> Vec<CoreEffect> {
-        self.ui(Event::Key(KeyEvent::new(code, mods)))
-    }
-
-    fn typ(&mut self, s: &str) {
-        for c in s.chars() {
-            self.key(KeyCode::Char(c), Modifiers::NONE);
-        }
-    }
-
-    fn cmd(&mut self, id: &str) -> Vec<CoreEffect> {
-        self.ui(Event::Command(CommandRequest::user(id, Invoker::Palette)))
-    }
-
-    fn cmd_args(&mut self, id: &str, args: Value) -> Vec<CoreEffect> {
-        self.ui(Event::Command(
-            CommandRequest::user(id, Invoker::External).with_args(args),
-        ))
-    }
-
-    fn text(&self) -> String {
-        let d = self.core.document(self.core.main_document()).unwrap();
-        d.text.to_string_lossless()
-    }
-
-    fn modified(&self) -> bool {
-        self.core
-            .document(self.core.main_document())
-            .unwrap()
-            .is_modified()
-    }
-
-    /// 出たジョブ。パスが決まるたびに出る `.editorconfig` の読み込みは除く (別に試す)。
-    fn jobs(out: &[CoreEffect]) -> Vec<JobRequest> {
-        Self::all_jobs(out)
-            .into_iter()
-            .filter(|j| !matches!(j.kind, JobKind::EditorConfig(_)))
-            .collect()
-    }
-
-    fn all_jobs(out: &[CoreEffect]) -> Vec<JobRequest> {
-        out.iter()
-            .filter_map(|e| match e {
-                CoreEffect::Service(ServiceEffect::Job(j)) => Some(j.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn done(&mut self, j: &JobRequest, outcome: JobOutcome) -> Vec<CoreEffect> {
-        self.send(CoreEvent::Service(ServiceEvent::JobDone {
-            id: j.id,
-            doc: j.doc,
-            version: j.version,
-            outcome,
-        }))
-    }
-
-    fn confirm_message(&self) -> Option<String> {
-        self.core.shell().confirm.map(|c| c.message.id)
-    }
-
-    fn choose(&mut self, index: i64) -> Vec<CoreEffect> {
-        self.cmd_args(
-            "confirm.accept",
-            Value::object([("index", Value::Int(index))]),
-        )
-    }
-}
-
-fn loaded(text: &str) -> JobOutcome {
-    let t = Text::from_str(text);
-    let mut eols = EolCounts::default();
-    let mut cr = false;
-    eols.scan(text.as_bytes(), &mut cr);
-    JobOutcome::Loaded(Box::new(Loaded {
-        text: t,
-        encoding: TextEncoding::Utf8,
-        bom: false,
-        eols,
-        record: FileRecord::default(),
-        low_confidence: false,
-        roundtrip_error: None,
-        other_process: false,
-        max_line_len: 10,
-        reload_changes: None,
-    }))
-}
-
-fn has_quit(out: &[CoreEffect]) -> bool {
-    out.iter()
-        .any(|e| matches!(e, CoreEffect::Ui(Effect::Quit)))
-}
+mod common;
+use common::{H, has_quit, job_of, loaded};
 
 #[test]
 fn typing_undo_redo_groups() {
@@ -1585,11 +1457,6 @@ fn gutter_marks(h: &H) -> Vec<Option<evo_ui::DiffKind>> {
         &env,
     );
     vm.lines.iter().map(|l| l.gutter.diff).collect()
-}
-
-/// 出たジョブのうち、条件に合う最後のもの。
-fn job_of(out: &[CoreEffect], f: impl Fn(&JobKind) -> bool) -> Option<JobRequest> {
-    H::jobs(out).into_iter().rev().find(|j| f(&j.kind))
 }
 
 /// 変更行のジョブを、本当に比べて返す。

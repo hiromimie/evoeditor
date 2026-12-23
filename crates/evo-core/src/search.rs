@@ -259,7 +259,10 @@ impl Searcher {
         text: &'a Text,
         range: Range<usize>,
     ) -> Input<regex_cursor::RopeyCursor<'a>> {
-        let mut input = Input::new(text.as_rope());
+        // 木をたどって範囲の頭の塊へ直接移る。`Input::new(rope)` は頭の塊から始まり、
+        // `set_range` が1つずつ進むので、後ろの一致ほど遅くなる (04 §7、ADR-0092)
+        let cursor = regex_cursor::RopeyCursor::at(text.as_rope().slice(..), range.start);
+        let mut input = Input::new(cursor);
         input.set_range(range);
         input
     }
@@ -380,10 +383,25 @@ impl Searcher {
 
     /// 範囲の中で一致を探す。
     pub fn find_all_in(&self, text: &Text, range: Range<usize>, cap: usize) -> Matches {
+        self.find_all_until(text, range, cap, &|| false)
+            .expect("やめない")
+    }
+
+    /// `find_all_in` の、途中でやめられる形。`stop` が真を返したら `None`。
+    pub fn find_all_until(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        cap: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Matches> {
         let mut cache = self.re.create_cache();
         let mut out = Matches::default();
         let mut pos = range.start;
         while let Some(r) = self.find_in(text, &mut cache, pos, range.end) {
+            if stop() {
+                return None;
+            }
             if out.ranges.len() >= cap {
                 out.capped = true;
                 break;
@@ -391,7 +409,7 @@ impl Searcher {
             pos = r.end;
             out.ranges.push(r);
         }
-        out
+        Some(out)
     }
 
     /// 1つの一致の置換後の文字列 (`$1`、`${name}`、`$$`。改行は文書の改行に合わせる)。
@@ -425,31 +443,28 @@ impl Searcher {
         eol: Eol,
         cap: usize,
     ) -> Result<(ChangeSet, usize), usize> {
-        let matches = self.find_all_in(text, range, cap);
-        if matches.capped {
-            return Err(cap);
-        }
-        let mut b = ChangeSetBuilder::new(Origin::User);
-        let mut pos = 0;
-        let mut caps = self.re.create_captures();
-        let mut cache = self.re.create_cache();
-        for m in &matches.ranges {
-            let mut input = self.input(text, m.start..text.len_bytes());
-            input.set_anchored(regex_cursor::regex_automata::Anchored::Yes);
-            self.re
-                .search_captures_with(&mut cache, &mut input, &mut caps);
-            let rep = expand_template(text, &caps, template, eol);
-            b.retain(m.start - pos);
-            b.delete(text.slice_to_string(m.clone()));
-            b.insert(rep);
-            pos = m.end;
-        }
-        b.retain(text.len_bytes() - pos);
-        Ok((b.finish(), matches.ranges.len()))
+        self.replace_all_until(text, range, template, eol, cap, &|| false)
+            .expect("やめない")
     }
-}
 
-impl Searcher {
+    /// `replace_all_in` の、途中でやめられる形。`stop` が真を返したら `None`。
+    pub fn replace_all_until(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        template: &str,
+        eol: Eol,
+        cap: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Result<(ChangeSet, usize), usize>> {
+        let matches = self.find_all_until(text, range, cap, stop)?;
+        if matches.capped {
+            return Some(Err(cap));
+        }
+        let cs = self.replace_ranges(text, &matches.ranges, template, eol, stop)?;
+        Some(Ok((cs, matches.ranges.len())))
+    }
+
     /// 選んだ行 (0 から、並び順) の一致だけを置換する変更セット (プロジェクト全体の置換。ADR-0065)。
     /// 選んだ行のどれかに一致がなければ、検索の後に変わったとみなして `None` を返す。
     pub fn replace_on_lines(
@@ -460,22 +475,42 @@ impl Searcher {
         lines: &[usize],
         cap: usize,
     ) -> Option<(ChangeSet, usize)> {
-        let matches = self.find_all(text, cap);
+        let mut matches = self.find_all(text, cap);
         if matches.capped {
             return None;
         }
         let mut seen = vec![false; lines.len()];
+        matches.ranges.retain(|m| {
+            let at = lines.binary_search(&text.line_of(m.start));
+            if let Ok(i) = at {
+                seen[i] = true;
+            }
+            at.is_ok()
+        });
+        if seen.iter().any(|s| !s) {
+            return None;
+        }
+        let cs = self.replace_ranges(text, &matches.ranges, template, eol, &|| false)?;
+        Some((cs, matches.ranges.len()))
+    }
+
+    /// 一致した範囲 (並び順) を置き換える変更セット。`stop` が真を返したら `None`。
+    fn replace_ranges(
+        &self,
+        text: &Text,
+        ranges: &[Range<usize>],
+        template: &str,
+        eol: Eol,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<ChangeSet> {
         let mut b = ChangeSetBuilder::new(Origin::User);
         let mut pos = 0;
-        let mut count = 0;
         let mut caps = self.re.create_captures();
         let mut cache = self.re.create_cache();
-        for m in &matches.ranges {
-            let line = text.line_of(m.start);
-            let Ok(i) = lines.binary_search(&line) else {
-                continue;
-            };
-            seen[i] = true;
+        for m in ranges {
+            if stop() {
+                return None;
+            }
             let mut input = self.input(text, m.start..text.len_bytes());
             input.set_anchored(regex_cursor::regex_automata::Anchored::Yes);
             self.re
@@ -485,13 +520,9 @@ impl Searcher {
             b.delete(text.slice_to_string(m.clone()));
             b.insert(rep);
             pos = m.end;
-            count += 1;
-        }
-        if seen.iter().any(|s| !s) {
-            return None;
         }
         b.retain(text.len_bytes() - pos);
-        Some((b.finish(), count))
+        Some(b.finish())
     }
 }
 
@@ -637,6 +668,54 @@ mod tests {
             q("a", false).replace_all(&t, "b", Eol::Lf, 10).err(),
             Some(10)
         );
+    }
+
+    /// 塊をいくつもまたぐ本文で、途中から探しても、文字列をそのまま探したのと同じ所が見つかる
+    /// (塊へ直接移る探し方。ADR-0092)。
+    #[test]
+    fn matches_across_chunks_are_the_same_as_in_a_string() {
+        let s: String = (0..20_000)
+            .map(|i| match i % 7 {
+                0 => "needle\r\n",
+                1 => "needle\n",
+                2 => "ね needle",
+                3 => "日本語 ",
+                _ => "abneedlex ",
+            })
+            .collect();
+        let t = Text::from_str(&s);
+        let want: Vec<_> = s
+            .match_indices("needle")
+            .map(|(i, m)| i..i + m.len())
+            .collect();
+        assert!(q("needle", false).find_all(&t, MATCH_CAP).ranges == want);
+        // 行の頭は、探し始めた位置の前の文字で決まる
+        let heads: Vec<_> = want
+            .iter()
+            .filter(|r| r.start == 0 || s[..r.start].ends_with('\n'))
+            .cloned()
+            .collect();
+        assert!(heads.len() > 100);
+        assert!(q("^needle", true).find_all(&t, MATCH_CAP).ranges == heads);
+        let mid = want[want.len() / 2].start;
+        let half = q("needle", false).find_all_in(&t, mid..s.len(), MATCH_CAP);
+        assert!(half.ranges == want[want.len() / 2..]);
+    }
+
+    #[test]
+    fn stops_when_asked() {
+        let t = Text::from_str(&"a ".repeat(100));
+        let n = std::cell::Cell::new(0);
+        let stop = || {
+            n.set(n.get() + 1);
+            n.get() > 10
+        };
+        let s = q("a", false);
+        assert_eq!(s.find_all_until(&t, 0..t.len_bytes(), 1000, &stop), None);
+        assert_eq!(n.get(), 11);
+        n.set(0);
+        let r = s.replace_all_until(&t, 0..t.len_bytes(), "b", Eol::Lf, 1000, &stop);
+        assert!(r.is_none());
     }
 
     #[test]

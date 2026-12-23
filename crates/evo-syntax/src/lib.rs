@@ -10,6 +10,7 @@ mod lite;
 
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -448,8 +449,21 @@ fn run(rx: &Receiver<SyntaxRequest>, deliver: &dyn Fn(SyntaxResult)) {
         };
         let flags: Vec<bool> = (0..batch.len()).map(last_of).collect();
         for (req, compute) in batch.into_iter().zip(flags) {
-            if let Some(res) = engine.process(req, compute) {
-                deliver(res);
+            let doc = match &req {
+                SyntaxRequest::Update { doc, .. } | SyntaxRequest::Close(doc) => Some(*doc),
+                _ => None,
+            };
+            // 1つの文書の色付けで落ちても、ほかの文書は続ける (06 §6.2、ADR-0092)
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                if let Some(res) = engine.process(req, compute) {
+                    deliver(res);
+                }
+            }));
+            if r.is_err() {
+                log::error!("構文の色付けが途中で落ちた。その文書の木を作り直す");
+                if let Some(doc) = doc {
+                    engine.process(SyntaxRequest::Close(doc), false);
+                }
             }
         }
     }

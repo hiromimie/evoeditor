@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
@@ -25,6 +25,8 @@ const CRASH_WINDOW: Duration = Duration::from_secs(180);
 const CRASH_LIMIT: usize = 3;
 /// 終えるときに待つ時間。
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
+/// エディタを終えるときに、係が終わるのを待つ時間。
+const HANDLE_WAIT: Duration = Duration::from_secs(2);
 
 /// 実行ファイルを探す関数 (名前か絶対パスから)。試験では差し替える。
 pub type Resolver = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
@@ -48,7 +50,8 @@ enum Msg {
 /// 係への窓口。捨てると言語サーバーを終える。
 pub struct LspHandle {
     tx: Sender<Msg>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    /// 係が終わると切れる
+    done: Receiver<()>,
 }
 
 impl std::fmt::Debug for LspHandle {
@@ -68,9 +71,11 @@ impl LspHandle {
     ) -> Self {
         let (tx, rx) = channel();
         let tx2 = tx.clone();
-        let thread = std::thread::Builder::new()
+        let (alive, done) = channel::<()>();
+        let r = std::thread::Builder::new()
             .name("evo-lsp".into())
             .spawn(move || {
+                let _alive = alive;
                 let mut m = Manager {
                     spawner,
                     resolve,
@@ -84,9 +89,11 @@ impl LspHandle {
                     pending: Vec::new(),
                 };
                 m.run(&rx);
-            })
-            .ok();
-        Self { tx, thread }
+            });
+        if let Err(e) = r {
+            log::error!("言語サーバーの係を起こせない: {e}");
+        }
+        Self { tx, done }
     }
 
     /// 依頼を渡す。
@@ -98,8 +105,9 @@ impl LspHandle {
 impl Drop for LspHandle {
     fn drop(&mut self) {
         let _ = self.tx.send(Msg::Req(LspRequest::Shutdown));
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        // 係が止まっていても、エディタの終了は待たせない (04 §11.1)
+        if self.done.recv_timeout(HANDLE_WAIT) == Err(RecvTimeoutError::Timeout) {
+            log::warn!("言語サーバーの係が終わらない");
         }
     }
 }
@@ -167,25 +175,28 @@ fn severity(s: Severity) -> DiagSeverity {
 impl Manager {
     fn run(&mut self, rx: &Receiver<Msg>) {
         while let Ok(m) = rx.recv() {
-            match m {
-                Msg::Req(LspRequest::Shutdown) => {
-                    self.shutdown_all();
-                    return;
-                }
-                Msg::Req(r) => self.request(r),
-                Msg::Incoming(id, generation, i) => {
-                    // 前に起こした回の知らせは捨てる (起こし直した後に届く `Exited` など)
-                    if self
-                        .servers
-                        .get(&id)
-                        .is_some_and(|s| s.generation == generation)
-                    {
-                        self.incoming(id, i);
-                    }
+            if matches!(m, Msg::Req(LspRequest::Shutdown)) {
+                break;
+            }
+            crate::util::guarded("言語サーバーの係", || self.message(m));
+        }
+        self.shutdown_all();
+    }
+
+    fn message(&mut self, m: Msg) {
+        match m {
+            Msg::Req(r) => self.request(r),
+            Msg::Incoming(id, generation, i) => {
+                // 前に起こした回の知らせは捨てる (起こし直した後に届く `Exited` など)
+                if self
+                    .servers
+                    .get(&id)
+                    .is_some_and(|s| s.generation == generation)
+                {
+                    self.incoming(id, i);
                 }
             }
         }
-        self.shutdown_all();
     }
 
     fn emit(&self, e: LspEvent) {

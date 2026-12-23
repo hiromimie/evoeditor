@@ -12,6 +12,7 @@ pub mod theme;
 
 use std::collections::BTreeMap;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -28,6 +29,24 @@ pub use i18n::{Lang, Translator};
 
 use draw::Layout;
 use screen::{Hit, Screen};
+
+/// 入力を読み、画面のスレッドへ渡す。読めなくなるか、渡す先がなくなると戻る。
+fn read_input(input: &mut dyn evo_platform::TermInput, tx: &std::sync::mpsc::Sender<Msg>) {
+    loop {
+        match input.read(Duration::from_millis(500)) {
+            Ok(evs) if evs.is_empty() => {}
+            Ok(evs) => {
+                if tx.send(Msg::Input(evs)).is_err() {
+                    return;
+                }
+            }
+            Err(e) => {
+                log::error!("入力を読めない: {e}");
+                return;
+            }
+        }
+    }
+}
 
 /// ループに届くもの。
 enum Msg {
@@ -704,21 +723,12 @@ impl Tui {
             std::thread::Builder::new()
                 .name("evo-input".into())
                 .spawn(move || {
-                    loop {
-                        match input.read(Duration::from_millis(500)) {
-                            Ok(evs) if evs.is_empty() => {}
-                            Ok(evs) => {
-                                if tx.send(Msg::Input(evs)).is_err() {
-                                    break;
-                                }
-                            }
-                            Err(e) => {
-                                log::error!("入力を読めない: {e}");
-                                let _ = tx.send(Msg::InputClosed);
-                                break;
-                            }
-                        }
+                    let read = AssertUnwindSafe(|| read_input(input.as_mut(), &tx));
+                    if catch_unwind(read).is_err() {
+                        log::error!("入力を読むスレッドが落ちた");
                     }
+                    // 入力がなければ操作できないので、端末を戻して終わる (06 §6.2)
+                    let _ = tx.send(Msg::InputClosed);
                 })?;
         }
         let mut pending: Vec<Event> = Vec::new();

@@ -510,7 +510,7 @@ impl Core {
             }
             "input.accept" => self.input_accept(false, env),
             "input.accept_previous" => self.input_accept(true, env),
-            _ => {}
+            _ => self.no_handler(id),
         }
         self.redraw = true;
     }
@@ -676,7 +676,7 @@ impl Core {
                 self.confirms.pop_front();
                 self.confirm_action_for(doc, a, env);
             }
-            _ => {}
+            _ => self.no_handler(id),
         }
         self.redraw = true;
     }
@@ -876,7 +876,12 @@ impl Core {
                     self.redraw = true;
                     return;
                 }
-                _ => {}
+                // 見出しの移動は、キーの案内では何もしない
+                "menu.left" | "menu.right" => {}
+                _ => {
+                    self.no_handler(id);
+                    return;
+                }
             }
             h.scroll = h.scroll.min(last);
             self.redraw = true;
@@ -918,14 +923,11 @@ impl Core {
                 self.redraw = true;
                 return;
             }
-            _ => {}
+            _ => self.no_handler(id),
         }
         self.menu = Some(m);
         self.redraw = true;
     }
-
-    /// メニューで文字を押したら、その文字で始まる見出しを開く。
-    pub(crate) fn menu_hotkey(&mut self, _c: char, _env: &Env<'_>) {}
 
     // ---- Esc ----
 

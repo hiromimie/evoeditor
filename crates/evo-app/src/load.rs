@@ -33,6 +33,7 @@ fn map_open_error(e: &evo_platform::FsError) -> LoadError {
         FsErrorKind::AccessDenied => LoadError::Denied(e.message.clone()),
         FsErrorKind::Sharing => LoadError::Locked,
         FsErrorKind::ReservedName => LoadError::ReservedName,
+        FsErrorKind::NotRegular => LoadError::NotRegular,
         _ => LoadError::Other(e.message.clone()),
     }
 }

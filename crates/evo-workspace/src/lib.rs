@@ -225,8 +225,8 @@ pub fn compare_folders(
                 stopped = true;
                 return false;
             }
-            if let Ok(rel) = p.strip_prefix(root) {
-                out.push(rel.to_path_buf());
+            if let Some(rel) = evo_core::paths::relative(p, root) {
+                out.push(rel);
             }
             true
         });
@@ -309,19 +309,7 @@ fn natural_path_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
 
 /// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
 fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
-    let mut h = fs.open_read(path).ok()?;
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = h.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-        if out.len() > 4 * 1024 * 1024 {
-            return None;
-        }
-    }
+    let out = evo_platform::read_file(fs, path, 4 * 1024 * 1024).ok()??;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
@@ -747,7 +735,7 @@ mod tests {
             walk_files(&fs, &r, &[".git".into()], rules, &mut |p| {
                 if filter.accepts(p) {
                     out.push(
-                        p.strip_prefix(&r)
+                        evo_core::paths::relative(p, &r)
                             .unwrap()
                             .to_string_lossy()
                             .replace('\\', "/"),
