@@ -440,6 +440,43 @@ fn many_completions_keep_the_matching_ones() {
     assert_eq!(answer(&r.rx, 2), LspAnswer::Dropped);
 }
 
+/// 言語サーバーが「中身が変わった」と断ったら、本文が同じなら送り直す (04 §11.2)。
+#[test]
+fn content_modified_is_asked_again() {
+    let hovers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = hovers.clone();
+    let server = FakeLanguageServer::standard(move |m| {
+        if m["method"] != "textDocument/hover" {
+            return Some(Vec::new());
+        }
+        let id = m["id"].clone();
+        let refuse = m["params"]["position"]["line"] == 1
+            || n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2;
+        Some(vec![if refuse {
+            json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32801, "message": "content modified"}})
+        } else {
+            json!({"jsonrpc": "2.0", "id": id, "result": {"contents": "ok"}})
+        }])
+    });
+    let r = rig(server, true);
+    r.h.send(LspRequest::Open(Box::new(open("fn\nfo\n"))));
+    next(&r.rx, |e| matches!(e, LspEvent::Triggers { .. }));
+    let ask = |id: u64, pos: usize| {
+        r.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos,
+            kind: LspQuery::Hover,
+        });
+        answer(&r.rx, id)
+    };
+    assert!(matches!(ask(1, 0), LspAnswer::Hover(Some(t)) if t.contains("ok")));
+    // 断られ続けたら、知らせる
+    assert!(matches!(ask(2, 4), LspAnswer::Failed(_)));
+}
+
 /// 本物の rust-analyzer (09 §4、04 §11.4)。入っていなければ飛ばす。
 /// リポジトリの rust-toolchain.toml の版のものを使う (`rustup which`)。
 fn real_rust_analyzer() -> Option<PathBuf> {
@@ -653,13 +690,17 @@ fn real_rust_analyzer_formats_fixes_and_lists_symbols() {
         range: at..at,
         only: None,
     };
-    let LspAnswer::CodeActions(actions) = r.ask(id, at, kind) else {
-        panic!("提案の答え");
+    // 標準ライブラリの読み込みが済むまでは、提案が空のことがある
+    let title = |a: &LspCodeAction| a.title.to_lowercase().contains("qualified path");
+    let LspAnswer::CodeActions(actions) = r.ask_until(
+        &mut id,
+        at,
+        kind,
+        |a| matches!(a, LspAnswer::CodeActions(l) if l.iter().any(title)),
+    ) else {
+        unreachable!()
     };
-    let a = actions
-        .iter()
-        .find(|a| a.title.to_lowercase().contains("qualified path"))
-        .unwrap_or_else(|| panic!("{actions:?}"));
+    let a = actions.iter().find(|a| title(a)).unwrap();
     id += 1;
     let LspAnswer::Action { files, .. } = r.ask(id, at, LspQuery::Action(a.raw.clone())) else {
         panic!("提案の中身");
@@ -677,13 +718,12 @@ fn real_rust_analyzer_formats_fixes_and_lists_symbols() {
     assert_eq!(names, [("add", 0), ("Point", 0), ("x", 1), ("main", 0)]);
     // プロジェクトのシンボル。関数も見つかる
     for name in ["Point", "add"] {
-        id += 1;
-        let LspAnswer::WorkspaceSymbols(list) =
-            r.ask(id, 0, LspQuery::WorkspaceSymbols(name.into()))
-        else {
-            panic!("シンボルの答え");
-        };
-        assert!(list.iter().any(|s| s.name == name), "{name}: {list:?}");
+        r.ask_until(
+            &mut id,
+            0,
+            LspQuery::WorkspaceSymbols(name.into()),
+            |a| matches!(a, LspAnswer::WorkspaceSymbols(l) if l.iter().any(|s| s.name == name)),
+        );
     }
     r.close();
 }

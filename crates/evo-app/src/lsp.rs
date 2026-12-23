@@ -149,11 +149,30 @@ struct DocEntry {
     raw_diags: Vec<Value>,
 }
 
+/// 言語サーバーの側の中身が変わって答えられないという誤り (LSP の `ContentModified`)。
+/// rust-analyzer はプロジェクトの読み込みの間によく返す。
+const CONTENT_MODIFIED: i64 = -32801;
+
+/// `ContentModified` のときに送り直す回数。
+const CONTENT_MODIFIED_TRIES: u8 = 5;
+
+/// 入力が続けば Core が求め直す問い合わせ。言語サーバーがやめても知らせない。
+fn asked_again(kind: &LspQuery) -> bool {
+    matches!(
+        kind,
+        LspQuery::Completion { .. } | LspQuery::Signature { .. } | LspQuery::WorkspaceSymbols(_)
+    )
+}
+
 /// 答えを待っている問い合わせ。
 struct Pending {
     server: u64,
     rpc: i64,
     query: u64,
+    doc: DocId,
+    /// 尋ねたときの本文の版
+    version: u64,
+    tries: u8,
     kind: LspQuery,
     /// 尋ねた位置
     pos: usize,
@@ -363,7 +382,7 @@ impl Manager {
                 version: _,
                 pos,
                 kind,
-            } => self.query(id, doc, pos, kind),
+            } => self.query(id, doc, pos, kind, 0),
             LspRequest::EditApplied { token, applied } => {
                 if let Some((server, rid)) = self.applying.remove(&token) {
                     self.respond_apply(server, rid, applied);
@@ -386,7 +405,8 @@ impl Manager {
     }
 
     /// 位置について尋ねる。
-    fn query(&mut self, id: u64, doc: DocId, pos: usize, kind: LspQuery) {
+    /// `tries` は、言語サーバーに断られて送り直した回数。
+    fn query(&mut self, id: u64, doc: DocId, pos: usize, kind: LspQuery, tries: u8) {
         let Some(e) = self.docs.get(&doc).filter(|e| e.opened) else {
             self.answer(id, LspAnswer::Unsupported);
             return;
@@ -544,6 +564,9 @@ impl Manager {
                 server: e.server,
                 rpc,
                 query: id,
+                doc,
+                version: e.version,
+                tries,
                 kind,
                 pos,
                 text: e.text.clone(),
@@ -1031,17 +1054,22 @@ impl Manager {
                     .position(|p| p.server == id && p.rpc == rid)
                 {
                     let p = self.pending.remove(i);
+                    if matches!(&result, Err(e) if e.code == CONTENT_MODIFIED)
+                        && p.tries < CONTENT_MODIFIED_TRIES
+                        && !asked_again(&p.kind)
+                        && !matches!(p.kind, LspQuery::Execute(_))
+                        && self
+                            .docs
+                            .get(&p.doc)
+                            .is_some_and(|e| e.version == p.version)
+                    {
+                        self.query(p.query, p.doc, p.pos, p.kind, p.tries + 1);
+                        return;
+                    }
                     let answer = match &result {
                         Ok(v) => self.convert(&p, v),
                         // 言語サーバーの側でやめた (取り消し、本文が変わった。ADR-0093)
-                        Err(e)
-                            if matches!(
-                                p.kind,
-                                LspQuery::Completion { .. }
-                                    | LspQuery::Signature { .. }
-                                    | LspQuery::WorkspaceSymbols(_)
-                            ) && (-32802..=-32800).contains(&e.code) =>
-                        {
+                        Err(e) if asked_again(&p.kind) && (-32802..=-32800).contains(&e.code) => {
                             LspAnswer::Dropped
                         }
                         // 取り消した問い合わせ

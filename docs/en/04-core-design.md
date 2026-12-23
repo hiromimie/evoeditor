@@ -976,6 +976,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - For position encoding, request UTF-8 with `positionEncodings`, and switch to UTF-16 if it is not accepted.
 - Text is sent incrementally (`didChange` with ranges). Documents whose encoding is not UTF-8 are also sent with the text converted to UTF-8. Documents over 10 MB and documents being loaded are not sent.
 - Responses that have become stale (the text changed after sending) are discarded. For hover, issuing a new request cancels the previous one (`$/cancelRequest`). Completion is the exception: while the same name is being typed, the request is not canceled, and the answer is mapped onto the current text and used (v0.6.13. §11.3, ADR-0093).
+- When the language server refuses with "content modified" (`ContentModified`), the request is sent again up to 5 times if the text is the same (v0.6.14. **Proposed**, ADR-0094), because this happens easily while a project is loading. Completion, function parameters and symbols of the project are requested again on typing, so they are not sent again. Commands of the language server are not sent again either.
 
 ### 11.3 Features
 
