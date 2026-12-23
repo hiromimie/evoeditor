@@ -1,0 +1,92 @@
+# Linux の deb と rpm の中身 (06 §9.4、ADR-0091)。作るのは build.sh。
+# 値の ${...} は build.sh が渡す環境変数。
+name: evoeditor
+arch: amd64
+platform: linux
+version: ${PKG_VERSION}
+release: "1"
+section: editors
+priority: optional
+maintainer: hiromimie <hiromimie@users.noreply.github.com>
+vendor: hiromimie
+homepage: https://github.com/hiromimie/evoeditor
+license: MIT OR Apache-2.0
+description: |-
+  Terminal text editor focused on editing Japanese text
+  evoeditor runs in the terminal. It handles Japanese encodings, line endings
+  and character widths, and has a file tree, project-wide search, a diff view,
+  Git support and language server (LSP) support.
+# 実行ファイルは静的なので、必須の依存はない。git は Git の機能で使う
+recommends:
+  - git
+contents:
+  # 消したときに空のフォルダを残さないよう、rpm ではフォルダも持ち物にする (dpkg は自分で消す)
+  - dst: /usr/share/evoeditor
+    type: dir
+    packager: rpm
+    file_info: { mode: 0755 }
+  - dst: /usr/share/doc/evoeditor
+    type: dir
+    packager: rpm
+    file_info: { mode: 0755 }
+  - dst: /usr/share/licenses/evoeditor
+    type: dir
+    packager: rpm
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/evoeditor
+    dst: /usr/bin/evoeditor
+    expand: true
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/README.md
+    dst: /usr/share/doc/evoeditor/README.md
+    expand: true
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/README.ja.md
+    dst: /usr/share/doc/evoeditor/README.ja.md
+    expand: true
+    file_info: { mode: 0644 }
+  # パッケージで入れたことの印 (06 §6.9)。evoeditor が自分を書き換えないようにする
+  - src: ${STAGE}/package-type.deb
+    dst: /usr/share/evoeditor/package-type
+    expand: true
+    packager: deb
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/package-type.rpm
+    dst: /usr/share/evoeditor/package-type
+    expand: true
+    packager: rpm
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/copyright
+    dst: /usr/share/doc/evoeditor/copyright
+    expand: true
+    packager: deb
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/THIRD-PARTY-NOTICES
+    dst: /usr/share/doc/evoeditor/THIRD-PARTY-NOTICES
+    expand: true
+    packager: deb
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/LICENSE-MIT
+    dst: /usr/share/licenses/evoeditor/LICENSE-MIT
+    expand: true
+    packager: rpm
+    type: license
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/LICENSE-APACHE
+    dst: /usr/share/licenses/evoeditor/LICENSE-APACHE
+    expand: true
+    packager: rpm
+    type: license
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/THIRD-PARTY-NOTICES
+    dst: /usr/share/licenses/evoeditor/THIRD-PARTY-NOTICES
+    expand: true
+    packager: rpm
+    type: license
+    file_info: { mode: 0644 }
+deb:
+  compression: xz
+rpm:
+  summary: Terminal text editor focused on editing Japanese text
+  group: Applications/Editors
+  compression: xz

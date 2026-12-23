@@ -350,6 +350,7 @@ What v0.6.11 adds (**Confirmed**. ADR-0090):
 - **Replacement (Linux)**: write the new file in the same folder, give it the same execute permission as the original, then replace by renaming.
 - **Cleanup**: at startup, delete `evoeditor.exe.old` and `.new` next to the exe (if they cannot be deleted, try again at the next start).
 - **When writing is not possible**: if the exe's folder cannot be written to, refuse before downloading and show the URL of the release page.
+- **When installed from a deb or rpm** (v0.6.12. **Proposed**, ADR-0091): if `../share/evoeditor/package-type`, seen from the executable, says `deb` or `rpm`, nothing is downloaded or replaced (also when running as root, where writing is possible). Instead, show the new version, the release page and the command to install it. The command is `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb` for deb and `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` for rpm (`sudo zypper install …` if `/usr/bin/zypper` exists). Because it is pasted into a shell, the file name is made from the version numbers, not from the release response. `--update` does not ask y/N; it writes this to standard output and exits.
 - **Opening the release page**: only `https://` URLs are passed to the default browser, with `ShellExecuteW` on Windows and `xdg-open` on Linux (evo-platform's `open_url`). If it cannot be opened, the URL is shown in a notice.
 - **Setting**: `update.check_on_start` (default false). When true, check in the background 5 seconds after startup, but not if 24 hours have not passed since the last check (the time is written in `update-checked` in the per-PC location). If there is a new version, only show "Update available (vX.Y.Z)" in the status bar.
 - **From the terminal** (`evoeditor --update`): do the same procedure without opening the screen, and ask y/N whether to proceed. Write the result to standard output and return success or failure with the exit code.
@@ -369,7 +370,7 @@ What v0.6.11 adds (**Confirmed**. ADR-0090):
 
 ## 7. Distribution
 
-For now, only the portable version (zip) is released. The installed version is on hold (ADR-0041).
+On Windows, only the portable version (zip) is released for now. The installed version is on hold (ADR-0041). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091).
 
 | Item | Content |
 |---|---|
@@ -379,7 +380,7 @@ For now, only the portable version (zip) is released. The installed version is o
 | Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
 | Code signing | Without an Authenticode signature, SmartScreen warns about the executable. v0.1 is not signed (ADR-0051). The warning and how to get past it are written in the README and on the download page |
 | Version number | SemVer. Tags are `vX.Y.Z` (ADR-0037). Releases are per minor version, and re-releases with fixes raise the patch number by one (ADR-0047). The same version number is used in the distribution's file names |
-| Package managers | winget and the like later |
+| Package managers | winget, apt and dnf repositories and the like later |
 | Updates | Only when the user checks with a command (`app.check_update`, `evoeditor --update`) (§6.9, ADR-0070). Checking at startup is off by default |
 
 ## 8. Tests
@@ -400,6 +401,7 @@ For now, only the portable version (zip) is released. The installed version is o
 |---|---|
 | Target | x86_64 Linux. Statically linked with `x86_64-unknown-linux-musl` into a single executable that works on any distribution. aarch64 later |
 | Distribution | tar.gz. The executable, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README. No empty `evoeditor-config/` (the default below is used). Included in SHA256SUMS |
+| deb and rpm | From v0.6.12 (§9.4) |
 | Settings location | If there is `evoeditor-config/` next to the executable, there (portable). Otherwise `$XDG_CONFIG_HOME/evoeditor/` (`~/.config/evoeditor/` if not set). Created if missing |
 | Per-PC location | Swap files, save-in-progress markers and logs in `$XDG_STATE_HOME/evoeditor/` (`~/.local/state/evoeditor/` if not set). Caches in `$XDG_CACHE_HOME/evoeditor/` (`~/.cache/evoeditor/` if not set) |
 | What decides locations | Only `Dirs`, as on Windows (§2) |
@@ -439,6 +441,23 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 - Clipboard: NSPasteboard, OSC 52 over SSH
 - Locations: the `~/Library` conventions, and how to handle the portable version (the rest of OQ-20)
 - Signals: writing the swap on SIGHUP and SIGTERM
+
+### 9.4 deb and rpm (v0.6.12)
+
+Distributing them is **confirmed**; the details are **proposed** (ADR-0091).
+
+| Item | Content |
+|---|---|
+| File names | `evoeditor_X.Y.Z-1_amd64.deb`, `evoeditor-X.Y.Z-1.x86_64.rpm` |
+| Executable | `/usr/bin/evoeditor`. The same as in the tar.gz (statically linked with musl and `strip`ped) |
+| Marker | `/usr/share/evoeditor/package-type` (`deb` or `rpm`), to change how updates are handled (§6.9) |
+| Documents | README.md and README.ja.md in `/usr/share/doc/evoeditor/`. The licenses and THIRD-PARTY-NOTICES are in the same folder for deb (the licenses combined into `copyright`), and in `/usr/share/licenses/evoeditor/` for rpm |
+| Dependencies | None required. git is recommended |
+| Processing on install and removal | None (no scripts are included). The user's settings, swap files and history are not deleted |
+| Compression | xz (so that older Debian and the RHEL 8 family can open them) |
+| How they are made | `.github/package/build.sh` makes both with nfpm and `nfpm.yaml`. The dates of the files inside are set to the commit date |
+| How they are checked | `.github/package/check.sh` tries installing, starting and removing without a network, in containers of Debian, Ubuntu 22.04, Fedora, AlmaLinux 8 and openSUSE (09 §4) |
+| Verification | Included in SHA256SUMS and verified with the minisign signature. There is no signature inside the packages |
 
 ## 10. Open questions
 

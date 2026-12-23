@@ -1,6 +1,6 @@
 # リリース (09 §4 の release、06 §7、ADR-0037、ADR-0047)。
 # タグ vX.Y.Z (数字だけ。v0.1.0-alpha.N などの印のタグでは動かない) で、
-# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、SHA256SUMS を作り、
+# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、deb と rpm (v0.6.12 から。06 §9.4)、SHA256SUMS を作り、
 # GitHub Releases に下書きを作る。
 # 公開は、手元で zip を確かめてから人が行う。v0.1 はコード署名をしない (ADR-0051)。
 name: release
@@ -18,7 +18,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Linux の静的なビルドと tar.gz (09 §4 の release-linux、06 §9.1)
+  # Linux の静的なビルドと tar.gz、deb、rpm (09 §4 の release-linux、06 §9.1、§9.4)
   release-linux:
     runs-on: ubuntu-latest
     steps:
@@ -49,10 +49,18 @@ jobs:
           strip "dist/$name/evoeditor"
           cp LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES README.md "dist/$name/"
           tar -C dist --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
+      - name: deb と rpm を作り、入れて確かめる
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          .github/package/build.sh target/x86_64-unknown-linux-musl/release/evoeditor THIRD-PARTY-NOTICES "$ver" dist
+          .github/package/check.sh dist "$ver"
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
           if-no-files-found: error
 
   release:
@@ -93,10 +101,10 @@ jobs:
           Set-Content -Path "$dir/evoeditor-config/.keep" -Value "" -NoNewline
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           Push-Location dist
-          # zip と tar.gz を1つの SHA256SUMS にまとめる (ADR-0054)。
+          # zip、tar.gz、deb、rpm を1つの SHA256SUMS にまとめる (ADR-0054、ADR-0091)。
           # 改行は LF にする (sha256sum -c で確かめられるように)
           $sums = ""
-          foreach ($f in (Get-ChildItem *.zip, *.tar.gz | Sort-Object Name)) {
+          foreach ($f in (Get-ChildItem *.zip, *.tar.gz, *.deb, *.rpm | Sort-Object Name)) {
             $h = (Get-FileHash -Algorithm SHA256 $f.Name).Hash.ToLower()
             $sums += "$h  $($f.Name)`n"
           }
@@ -109,4 +117,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" --draft --verify-tag `
             --title "evoeditor ${{ github.ref_name }}" --notes "(ノートを書く)" `
-            (Get-ChildItem dist/*.zip, dist/*.tar.gz).FullName dist/SHA256SUMS
+            (Get-ChildItem dist/*.zip, dist/*.tar.gz, dist/*.deb, dist/*.rpm).FullName dist/SHA256SUMS

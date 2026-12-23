@@ -89,6 +89,16 @@ cp evoeditor-v0.6.9-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
+deb and rpm packages are also available (v0.6.12). In the folder you downloaded to, install them as follows. Replace `X.Y.Z` with the version you downloaded.
+
+```sh
+sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb       # Debian, Ubuntu and others
+sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm      # Fedora, RHEL, AlmaLinux and others
+sudo zypper install ./evoeditor-X.Y.Z-1.x86_64.rpm   # openSUSE
+```
+
+The rpm has no GPG signature, so dnf shows a warning and zypper asks "Abort, retry, ignore?" (`i` continues). Check it first with `sha256sum` as above. To update, download the new version and install it with the same command (`evoeditor --update` only shows the new version and the command). Your settings stay in `~/.config/evoeditor/` after removal.
+
 ### About the Windows SmartScreen warning
 
 The executable is not code-signed, so the first time you run it you may see "Windows protected your PC". After checking the hash as shown above, choose "More info" and then "Run anyway" to start it. You can also reduce the warning by checking "Unblock" in the zip's properties before extracting it.

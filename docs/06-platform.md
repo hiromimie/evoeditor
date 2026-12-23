@@ -348,6 +348,7 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 - **入れ替え (Linux)**: 新しいファイルを同じフォルダに書き、実行の権限を元と同じにしてから、名前の変更で置き換える。
 - **後始末**: 起動したときに、exe の横の `evoeditor.exe.old` と `.new` を消す (消せなければ次の起動でもう一度)。
 - **書けないとき**: exe のフォルダに書けないときは、落とす前に断り、リリースのページの URL を示す。
+- **deb か rpm で入れたとき** (v0.6.12。**提案**、ADR-0091): 実行ファイルから見た `../share/evoeditor/package-type` に `deb` か `rpm` とあれば、落とさず、入れ替えない (root で書けるときも同じ)。代わりに、新しい版、リリースのページ、入れ直すコマンドを示す。コマンドは、deb は `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb`、rpm は `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` (`/usr/bin/zypper` があれば `sudo zypper install …`)。シェルに貼るものなので、ファイルの名前はリリースの応答ではなく版の数字から作る。`--update` は y/N を尋ねず、これを標準出力に出して終わる。
 - **リリースのページを開く**: `https://` の URL だけを、Windows は `ShellExecuteW`、Linux は `xdg-open` で既定のブラウザーに渡す (evo-platform の `open_url`)。開けなければ URL を知らせに出す。
 - **設定**: `update.check_on_start` (既定 false)。true のとき、起動から 5 秒後に裏で確かめ、前に確かめてから 24 時間たっていなければ確かめない (時刻は PC ごとの場所の `update-checked` に書く)。新しい版があれば、状態表示に「更新があります (vX.Y.Z)」と出すだけにする。
 - **端末から** (`evoeditor --update`): 画面を開かずに同じ手順を行い、確かめるかを y/N で尋ねる。結果を標準出力に書き、終了コードで成否を返す。
@@ -367,7 +368,7 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 
 ## 7. 配布
 
-当面はポータブル版 (zip) だけを出す。インストール版は保留 (ADR-0041)。
+Windows は、当面はポータブル版 (zip) だけを出す。インストール版は保留 (ADR-0041)。Linux は tar.gz と、v0.6.12 から deb と rpm を出す (§9.1、§9.4、ADR-0091)。
 
 | 項目 | 内容 |
 |---|---|
@@ -377,7 +378,7 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 | 検証 | 配布物に SHA256SUMS と、その署名を付ける (NFR-305) |
 | コード署名 | Authenticode の署名がないと、SmartScreen が実行ファイルに警告を出す。v0.1 は署名しない (ADR-0051)。警告が出ることと回避の手順を README とダウンロードのページに書く |
 | 版番号 | SemVer。タグは `vX.Y.Z` (ADR-0037)。リリースは minor 単位、修正の再リリースは patch を1ずつ上げる (ADR-0047)。配布物の名前にも同じ版番号を使う |
-| パッケージマネージャー | winget などは後から |
+| パッケージマネージャー | winget、apt と dnf のリポジトリなどは後から |
 | 更新 | 利用者がコマンド (`app.check_update`、`evoeditor --update`) で確かめたときだけ (§6.9、ADR-0070)。起動のときの確認は既定で切る |
 
 ## 8. 試験
@@ -398,6 +399,7 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 |---|---|
 | 対象 | x86_64 の Linux。`x86_64-unknown-linux-musl` で静的にリンクし、ディストリビューションを選ばない1つの実行ファイルにする。aarch64 は後から |
 | 配布物 | tar.gz。実行ファイル、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README。空の `evoeditor-config/` は入れない (下の既定を使う)。SHA256SUMS に含める |
+| deb と rpm | v0.6.12 から (§9.4) |
 | 設定の場所 | 実行ファイルの隣に `evoeditor-config/` があればそこ (ポータブル)。なければ `$XDG_CONFIG_HOME/evoeditor/` (未設定なら `~/.config/evoeditor/`)。なければ作る |
 | PC ごとの場所 | スワップ、保存中の印、ログは `$XDG_STATE_HOME/evoeditor/` (未設定なら `~/.local/state/evoeditor/`)。キャッシュは `$XDG_CACHE_HOME/evoeditor/` (未設定なら `~/.cache/evoeditor/`) |
 | 場所を決めるところ | Windows と同じく `Dirs` だけ (§2) |
@@ -437,6 +439,23 @@ v0.6.11 で足すこと (**確定**。ADR-0090):
 - クリップボード: NSPasteboard、SSH 越しの OSC 52
 - 置き場所: `~/Library` の規則と、ポータブル版の扱い (OQ-20 の残り)
 - シグナル: SIGHUP、SIGTERM でのスワップの書き込み
+
+### 9.4 deb と rpm (v0.6.12)
+
+配布することは**確定**、細部は**提案** (ADR-0091)。
+
+| 項目 | 内容 |
+|---|---|
+| ファイルの名前 | `evoeditor_X.Y.Z-1_amd64.deb`、`evoeditor-X.Y.Z-1.x86_64.rpm` |
+| 実行ファイル | `/usr/bin/evoeditor`。tar.gz と同じもの (musl で静的にリンクし、`strip` したもの) |
+| 印 | `/usr/share/evoeditor/package-type` (`deb` か `rpm`)。更新の扱いを変えるため (§6.9) |
+| 文書 | `/usr/share/doc/evoeditor/` に README.md と README.ja.md。ライセンスと THIRD-PARTY-NOTICES は、deb は同じフォルダ (ライセンスは `copyright` にまとめる)、rpm は `/usr/share/licenses/evoeditor/` |
+| 依存 | 必須はなし。推奨は git |
+| 入れるときと消すときの処理 | なし (スクリプトを入れない)。利用者の設定、スワップ、履歴は消さない |
+| 圧縮 | xz (古い Debian と RHEL 8 の系統でも開けるため) |
+| 作り方 | `.github/package/build.sh` が、nfpm と `nfpm.yaml` で両方を作る。中のファイルの日時はコミットの日時にそろえる |
+| 確かめ方 | `.github/package/check.sh` が、Debian、Ubuntu 22.04、Fedora、AlmaLinux 8、openSUSE のコンテナで、入れる、起動する、消す、を通信なしで試す (09 §4) |
+| 検証 | SHA256SUMS に含め、minisign の署名で確かめる。パッケージの中の署名はない |
 
 ## 10. 未決事項
 

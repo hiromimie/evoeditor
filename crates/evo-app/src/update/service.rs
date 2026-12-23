@@ -11,7 +11,7 @@ use evo_core::jobs::UpdateFound;
 use evo_platform::{HttpClient, UreqClient};
 use evo_ui::Message;
 
-use super::{CURRENT, PUBLIC_KEY, Release, UpdateError, check, install};
+use super::{CURRENT, PUBLIC_KEY, PackageKind, Release, UpdateError, check, install};
 
 /// 起動のときの確認の間隔 (06 §6.9)。
 const AUTO_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -104,10 +104,12 @@ impl UpdateService {
             return Ok(None);
         }
         let found = check(self.http(), &self.current).map_err(|e| message(&e, RELEASES_PAGE))?;
+        let package = self.exe.as_deref().and_then(PackageKind::of);
         let out = found.as_ref().map(|r| UpdateFound {
             tag: r.tag.clone(),
             notes: r.notes.clone(),
             page: r.page.clone(),
+            package_command: package.map(|k| k.command(r.version)),
         });
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = found;
         Ok(out)
@@ -169,6 +171,9 @@ pub fn message(e: &UpdateError, page: &str) -> Message {
         }
         UpdateError::NotWritable(p) => Message::new("notice-update-not-writable")
             .arg("path", reason(&p.to_string_lossy()))
+            .arg("url", page.to_string()),
+        UpdateError::Packaged(c) => Message::new("notice-update-packaged")
+            .arg("command", reason(c))
             .arg("url", page.to_string()),
         UpdateError::Replace(s) => {
             Message::new("notice-update-replace-failed").arg("reason", reason(s))

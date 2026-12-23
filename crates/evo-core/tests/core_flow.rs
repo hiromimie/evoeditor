@@ -1899,6 +1899,7 @@ fn update_check_asks_and_installs() {
             tag: "v9.0.0".into(),
             notes: format!("\n{notes}"),
             page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+            package_command: None,
         }))),
     );
     let c = h.core.shell().confirm.expect("確認");
@@ -1920,6 +1921,7 @@ fn update_check_asks_and_installs() {
             tag: "v9.0.0".into(),
             notes: String::new(),
             page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+            package_command: None,
         }))),
     );
     let out = h.choose(0);
@@ -1956,6 +1958,7 @@ fn update_check_asks_and_installs() {
             tag: "v9.0.0".into(),
             notes: String::new(),
             page: "https://github.com/hiromimie/evoeditor/releases".into(),
+            package_command: None,
         }))),
     );
     h.choose(0);
@@ -2050,6 +2053,34 @@ fn github_sign_in_shows_the_code_and_reports_the_account() {
 }
 
 #[test]
+fn update_of_a_package_shows_the_command_and_does_not_install() {
+    use evo_core::jobs::UpdateFound;
+    let mut h = H::new();
+    let out = h.cmd("app.check_update");
+    let j = job_of(&out, |k| matches!(k, JobKind::UpdateCheck { .. })).expect("調べる");
+    let command = "sudo apt install ./evoeditor_9.0.0-1_amd64.deb";
+    h.done(
+        &j,
+        JobOutcome::UpdateChecked(Ok(Some(UpdateFound {
+            tag: "v9.0.0".into(),
+            notes: "line 1\n".into(),
+            page: "https://github.com/hiromimie/evoeditor/releases/tag/v9.0.0".into(),
+            package_command: Some(command.into()),
+        }))),
+    );
+    let c = h.core.shell().confirm.expect("確認");
+    assert_eq!(c.message.id, "confirm-update-package");
+    assert_eq!(c.details, [command, "", "line 1"]);
+    // 「更新する」はなく、最初の選択はリリースのページを開く
+    let out = h.choose(0);
+    assert!(job_of(&out, |k| matches!(k, JobKind::UpdateInstall { .. })).is_none());
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::OpenUrl(u)) if u.ends_with("/v9.0.0")
+    )));
+}
+
+#[test]
 fn update_check_on_start_only_shows_status() {
     use evo_core::jobs::UpdateFound;
     let mut h = H::with(Settings {
@@ -2075,6 +2106,7 @@ fn update_check_on_start_only_shows_status() {
             tag: "v9.0.0".into(),
             notes: String::new(),
             page: "https://github.com/hiromimie/evoeditor/releases".into(),
+            package_command: None,
         }))),
     );
     assert_eq!(h.confirm_message(), None, "起動のときは確認の枠を出さない");

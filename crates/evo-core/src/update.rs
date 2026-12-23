@@ -153,31 +153,42 @@ impl Core {
 
     /// 新しい版を見つけたときの確認の枠 (05 §2.10)。
     fn ask_update(&mut self, f: UpdateFound) {
-        let tag = sanitize(&f.tag);
+        let mut choices = vec![
+            (
+                "choice-update-page",
+                ConfirmAction::UpdatePage(f.page.clone()),
+            ),
+            ("choice-cancel", ConfirmAction::Cancel),
+        ];
+        let message = match &f.package_command {
+            // パッケージで入れたときは、自分では入れ替えない (ADR-0091)
+            Some(_) => Message::new("confirm-update-package"),
+            None => {
+                choices.insert(
+                    0,
+                    (
+                        "choice-update-install",
+                        ConfirmAction::UpdateInstall(f.tag.clone()),
+                    ),
+                );
+                Message::new("confirm-update")
+            }
+        };
         let mut c = ConfirmState::new(
-            Message::new("confirm-update")
+            message
                 .arg("current", crate_version())
-                .arg("version", tag),
-            vec![
-                (
-                    "choice-update-install",
-                    ConfirmAction::UpdateInstall(f.tag.clone()),
-                ),
-                (
-                    "choice-update-page",
-                    ConfirmAction::UpdatePage(f.page.clone()),
-                ),
-                ("choice-cancel", ConfirmAction::Cancel),
-            ],
+                .arg("version", sanitize(&f.tag)),
+            choices,
         );
-        c.details = f
+        // コマンドは途中で折り返さないよう、ノートの前に1行で出す
+        let command = f.package_command.iter().flat_map(|c| [c.as_str(), ""]);
+        let notes = f
             .notes
             .lines()
             .map(|l| l.trim_end())
             .skip_while(|l| l.is_empty())
-            .take(NOTE_LINES)
-            .map(sanitize)
-            .collect();
+            .take(NOTE_LINES);
+        c.details = command.chain(notes).map(sanitize).collect();
         c.doc = None;
         self.push_confirm(c);
     }

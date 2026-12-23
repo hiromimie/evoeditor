@@ -341,3 +341,57 @@ fn embedded_public_key_is_valid() {
     let key = PUBLIC_KEY.expect("公開鍵が埋め込まれている");
     assert!(minisign_verify::PublicKey::from_base64(key).is_ok());
 }
+
+/// deb と rpm で入れたとき (v0.6.12。ADR-0091): 落とさず、書き換えず、コマンドを案内する。
+#[test]
+fn packaged_exe_is_not_replaced() {
+    let dir = tmp("package");
+    let bin = dir.join("bin");
+    let share = dir.join("share").join("evoeditor");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&share).unwrap();
+    let exe = bin.join(exe_name());
+    std::fs::write(&exe, b"old").unwrap();
+    // 印がない (tar.gz を置いた) とき
+    assert_eq!(PackageKind::of(&exe), None);
+    std::fs::write(share.join("package-type"), "rpm\n").unwrap();
+    assert_eq!(PackageKind::of(&exe), Some(PackageKind::Rpm));
+    std::fs::write(share.join("package-type"), "deb\n").unwrap();
+    assert_eq!(PackageKind::of(&exe), Some(PackageKind::Deb));
+
+    let http = std::sync::Arc::new(FakeHttp::default());
+    let key = publish(&http, "v9.0.0", b"new-exe", false);
+    let s = UpdateService::for_test(
+        http,
+        Some(exe.clone()),
+        dir.join("update-checked"),
+        Some(key),
+        "0.5.0",
+    );
+    let command = "sudo apt install ./evoeditor_9.0.0-1_amd64.deb";
+    let found = s
+        .run_check(false, std::time::SystemTime::now())
+        .unwrap()
+        .expect("新しい版");
+    assert_eq!(found.package_command.as_deref(), Some(command));
+    // root で動かしていて書ける場所でも、入れ替えない
+    let e = s
+        .run_install("v9.0.0", &mut |_, _| {}, &AtomicBool::new(false))
+        .unwrap_err();
+    assert_eq!(e.id, "notice-update-packaged");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn package_commands() {
+    let v = (0, 6, 12);
+    assert_eq!(
+        PackageKind::Rpm.command_with(v, false),
+        "sudo dnf install ./evoeditor-0.6.12-1.x86_64.rpm"
+    );
+    assert_eq!(
+        PackageKind::Rpm.command_with(v, true),
+        "sudo zypper install ./evoeditor-0.6.12-1.x86_64.rpm"
+    );
+}
