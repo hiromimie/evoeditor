@@ -6,9 +6,10 @@ use std::path::Path;
 
 use evo_text::{Edit, Text};
 use lsp_types::{
-    Documentation, GotoDefinitionResponse, Hover, HoverContents, InitializeResult,
-    InsertTextFormat, Location, MarkedString, OneOf, Position, PublishDiagnosticsParams, Range,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, WorkspaceEdit,
+    CodeActionProviderCapability, Documentation, GotoDefinitionResponse, Hover, HoverContents,
+    InitializeResult, InsertTextFormat, Location, MarkedString, OneOf, Position,
+    PublishDiagnosticsParams, Range, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
+    WorkspaceEdit,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -49,6 +50,22 @@ pub struct ServerCaps {
     pub references: bool,
     /// 名前の変更
     pub rename: bool,
+    /// 整形 (文書全体。v0.6.14)
+    pub format: bool,
+    /// 選んだ範囲の整形
+    pub format_range: bool,
+    /// コードアクション
+    pub code_action: bool,
+    /// コードアクションの中身を後から求められる
+    pub code_action_resolve: bool,
+    /// 引数の案内
+    pub signature: bool,
+    /// 引数の案内を求める文字 (出す文字と、出している間に求め直す文字)
+    pub signature_triggers: Vec<String>,
+    /// 文書のシンボル
+    pub document_symbols: bool,
+    /// プロジェクトのシンボル
+    pub workspace_symbols: bool,
 }
 
 /// `initialize` の中身。
@@ -80,12 +97,41 @@ pub fn initialize_params(root: &Path, init_options: Option<Value>) -> Value {
                 "definition": {"linkSupport": false},
                 "references": {},
                 "rename": {"prepareSupport": false},
-                "publishDiagnostics": {"relatedInformation": false, "versionSupport": true},
+                "formatting": {},
+                "rangeFormatting": {},
+                "codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
+                        "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
+                        "refactor.rewrite", "source", "source.organizeImports", "source.fixAll",
+                    ]}},
+                    "isPreferredSupport": true,
+                    "disabledSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": {"properties": ["edit", "command"]},
+                },
+                "signatureHelp": {
+                    "signatureInformation": {
+                        "documentationFormat": ["plaintext"],
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
+                    },
+                    "contextSupport": true,
+                },
+                "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
+                "publishDiagnostics": {
+                    "relatedInformation": false,
+                    "versionSupport": true,
+                    "codeDescriptionSupport": false,
+                    "dataSupport": true,
+                },
             },
             "workspace": {
                 "workspaceFolders": true,
                 "configuration": true,
                 "workspaceEdit": {"documentChanges": true, "resourceOperations": []},
+                "applyEdit": true,
+                "executeCommand": {},
+                "symbol": {},
             },
             "window": {"workDoneProgress": false},
         },
@@ -131,6 +177,27 @@ pub fn parse_capabilities(result: &Value) -> ServerCaps {
         definition: on(&c.definition_provider),
         references: on(&c.references_provider),
         rename: on(&c.rename_provider),
+        format: on(&c.document_formatting_provider),
+        format_range: on(&c.document_range_formatting_provider),
+        code_action: !matches!(
+            c.code_action_provider,
+            None | Some(CodeActionProviderCapability::Simple(false))
+        ),
+        code_action_resolve: matches!(
+            &c.code_action_provider,
+            Some(CodeActionProviderCapability::Options(o)) if o.resolve_provider == Some(true)
+        ),
+        signature: c.signature_help_provider.is_some(),
+        signature_triggers: c
+            .signature_help_provider
+            .map(|p| {
+                let mut v = p.trigger_characters.unwrap_or_default();
+                v.extend(p.retrigger_characters.unwrap_or_default());
+                v
+            })
+            .unwrap_or_default(),
+        document_symbols: on(&c.document_symbol_provider),
+        workspace_symbols: on(&c.workspace_symbol_provider),
     }
 }
 

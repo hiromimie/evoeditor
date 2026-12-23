@@ -224,6 +224,18 @@ pub fn fuzzy_match(query: &[char], target: &str) -> Option<(u32, Vec<usize>)> {
     Some((score, pos.into_iter().map(|i| map[i]).collect()))
 }
 
+/// 名前の列を `query` で絞り込み、よい順に、番号と一致した文字の番号を返す。
+/// `query` が空なら、もとの順のまますべて。
+pub fn rank<'a>(query: &str, names: impl Iterator<Item = &'a str>) -> Vec<(usize, Vec<usize>)> {
+    let q: Vec<char> = fold(query.trim()).chars().filter(|c| *c != ' ').collect();
+    let mut found: Vec<(u32, usize, Vec<usize>)> = names
+        .enumerate()
+        .filter_map(|(i, n)| fuzzy_match(&q, n).map(|(score, m)| (score, i, m)))
+        .collect();
+    found.sort_by_key(|(score, i, _)| (*score, *i));
+    found.into_iter().map(|(_, i, m)| (i, m)).collect()
+}
+
 #[cfg(test)]
 mod tests {
 

@@ -2,9 +2,10 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
-    DriveKind, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel, PaneId,
-    PaneModel, PopupKind, PopupModel, ScrollInfo, Segment, Severity, ShellModel, SplitDir,
-    SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    DriveKind, FoldMark, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel,
+    PaneId, PaneModel, PopupKind, PopupModel, ScrollInfo, Segment, Severity, ShellModel,
+    SignatureModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId,
+    ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -681,6 +682,19 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
     }
     let x = scr.put_str(x, y, mark, mstyle, gend);
     scr.fill(y, x, gend, row.unwrap_or_default());
+    // 折りたたみの印 (v0.6.14。05 §2.14)。本文の前の空き1桁に出す
+    if let Some(f) = line.gutter.fold
+        && x < gend
+    {
+        let m = match f {
+            FoldMark::Closed => ("▸", ">"),
+            FoldMark::Open => ("▾", "v"),
+        };
+        let st = ui(scr, "ui.gutter.fold", fg(Color::Cyan));
+        // 曖昧幅を全角で数える設定では、1列の文字に替える
+        let m = if scr.text_width(m.0) == 1 { m.0 } else { m.1 };
+        scr.put_str(gend - 1, y, m, st, gend);
+    }
     let max = gend + lay.text_width;
     let mut x = gend;
     for seg in &line.segments {
@@ -1787,8 +1801,11 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
         let key = item.key.clone().unwrap_or_default();
         let kw = scr.text_width(&key);
         let label_end = x1.saturating_sub(kw + 2);
-        // ファイル名で開く (05 §3.2.3) は、名前の後ろにフォルダを薄く出す
-        let file = item.category.id == "finder-folder";
+        // ファイル名で開く (05 §3.2.3) とシンボルは、名前の後ろに場所を薄く出す
+        let file = matches!(
+            item.category.id.as_str(),
+            "finder-folder" | "symbol-place" | "symbol-file"
+        );
         let cat = if file {
             String::new()
         } else {
@@ -1934,7 +1951,10 @@ pub fn draw(
                 scr.tint(y, rect.x, rect.x + rect.width, bg);
             }
         }
-        if focused && shell.popup.as_ref().is_some_and(|p| p.view == vm.view) {
+        if focused
+            && (shell.popup.as_ref().is_some_and(|p| p.view == vm.view)
+                || shell.signature.as_ref().is_some_and(|s| s.view == vm.view))
+        {
             popup_at = match scr.cursor {
                 CursorState::Bar(x, y) | CursorState::Block(x, y) => Some((rect.clone(), x, y)),
                 CursorState::Hidden => None,
@@ -1944,8 +1964,22 @@ pub fn draw(
             draw_tabs(scr, tr, rect, p, focused && !covered);
         }
     }
-    if let (Some(p), Some((rect, x, y))) = (&shell.popup, popup_at) {
-        draw_popup(scr, &rect, x, y, p);
+    if let Some((rect, x, y)) = popup_at {
+        // 引数の案内はカーソルの上の行。入らなければ下の行に出し、一覧をその下へ送る
+        let sig = shell.signature.as_ref().filter(|s| s.view == rect.view);
+        let below = sig.is_some() && y <= rect.y;
+        let used = shell
+            .popup
+            .as_ref()
+            .filter(|p| p.view == rect.view)
+            .and_then(|p| draw_popup(scr, &rect, x, y + u16::from(below), p));
+        if let Some(s) = sig {
+            let top = used.map_or(y, |u| u.min(y));
+            let row = if top > rect.y { top - 1 } else { y + 1 };
+            if row < rect.y + rect.rows {
+                draw_signature(scr, x, row, s);
+            }
+        }
     }
     if let (Some(t), Some((w, rows))) = (&shell.tree, lay.tree) {
         draw_tree(scr, tr, t, (w, rows), !covered);
@@ -1978,8 +2012,57 @@ pub fn draw(
     }
 }
 
+/// 引数の案内 (v0.6.14。05 §2.14)。1行で、今の引数を強調する。長ければ前を省く。
+fn draw_signature(scr: &mut Screen, cx: u16, y: u16, s: &SignatureModel) {
+    let base = ui(scr, "ui.popup", Style::reversed());
+    let detail = ui(scr, "ui.popup.detail", fg(Color::Gray));
+    let active = ui(
+        scr,
+        "ui.popup.active",
+        Style {
+            bold: true,
+            underline: true,
+            ..base
+        },
+    );
+    let r = s.active.clone().unwrap_or(0..0);
+    let (mut before, now, after) = (
+        s.label[..r.start].to_string(),
+        &s.label[r.clone()],
+        &s.label[r.end..],
+    );
+    let count = if s.count > 1 {
+        format!("{}/{} ", s.index + 1, s.count)
+    } else {
+        String::new()
+    };
+    let max = scr.width.saturating_sub(2).clamp(1, 100);
+    let fixed = 2 + scr.text_width(&count);
+    let avail = max.saturating_sub(fixed);
+    // 今の引数が入るまで、前を1文字ずつ省く
+    if scr.text_width(&before) + scr.text_width(now) > avail {
+        let need = avail.saturating_sub(scr.text_width(now) + scr.text_width("…"));
+        while !before.is_empty() && scr.text_width(&before) > need {
+            let n = before.graphemes(true).next().map_or(1, str::len);
+            before.drain(..n);
+        }
+        before.insert(0, '…');
+    }
+    let want = fixed + scr.text_width(&before) + scr.text_width(now) + scr.text_width(after);
+    let w = want.min(max);
+    let x0 = cx.min(scr.width.saturating_sub(w));
+    let end = x0 + w;
+    scr.fill(y, x0, end, base);
+    let limit = end.saturating_sub(1);
+    let mut x = scr.put_str(x0 + 1, y, &count, detail, limit);
+    for (t, st) in [(before.as_str(), base), (now, active), (after, base)] {
+        x = scr.put_str(x, y, t, st, limit);
+    }
+}
+
 /// 浮かぶ要素 (補完の一覧、ホバー。05 §2.9)。カーソルの下に、入らなければ上に出す。
-fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupModel) {
+/// 返すのは、出した一番上の行。
+fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupModel) -> Option<u16> {
     let base = ui(scr, "ui.popup", Style::reversed());
     let picked = ui(scr, "ui.popup.selected", Style::default());
     let detail = ui(scr, "ui.popup.detail", fg(Color::Gray));
@@ -2009,7 +2092,7 @@ fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupMode
             .collect(),
     };
     if rows.is_empty() {
-        return;
+        return None;
     }
     let max_w = match p.kind {
         PopupKind::List { .. } => 60,
@@ -2080,6 +2163,7 @@ fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupMode
             scr.put_str(x1 - 1, y, "▼", detail, x1);
         }
     }
+    Some(y0)
 }
 
 #[cfg(test)]

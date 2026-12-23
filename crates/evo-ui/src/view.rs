@@ -95,6 +95,18 @@ pub struct Gutter {
     pub diag: Option<DiagSeverity>,
     /// blame の欄の文字 (v0.6.1。05 §2.8.1)。`ViewModel::blame_width` が 0 でないときだけ
     pub blame: Option<String>,
+    /// 折りたたみの印 (0.9。v0.6.14。05 §2.14)
+    pub fold: Option<FoldMark>,
+}
+
+/// 折りたたみの印 (0.9)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum FoldMark {
+    /// 閉じている
+    Closed,
+    /// 開いている (閉じられる)
+    Open,
 }
 
 /// 診断の重さ (v0.5。05 §2.9)。

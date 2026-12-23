@@ -277,7 +277,9 @@ fn a_panic_does_not_stop_the_thread() {
             !first.swap(false, std::sync::atomic::Ordering::SeqCst),
             "試験の panic"
         );
-        let _ = tx.send(r.version);
+        if let ServiceEvent::Syntax(r) = r {
+            let _ = tx.send(r.version);
+        }
     }));
     let t = Text::from_str("fn a() {}");
     h.send(update(1, 1, "rust", &t, None));

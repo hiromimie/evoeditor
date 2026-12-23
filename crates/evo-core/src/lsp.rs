@@ -29,6 +29,8 @@ pub(crate) struct DocLsp {
     pub diags: Vec<Diag>,
     /// 補完を求める区切りの文字
     pub triggers: Vec<char>,
+    /// 引数の案内を求める文字 (v0.6.14)
+    pub signature_triggers: Vec<char>,
 }
 
 /// 言語サーバーの全体の状態。
@@ -111,6 +113,7 @@ impl Core {
                 state: LspServerState::Starting,
                 diags: Vec::new(),
                 triggers: Vec::new(),
+                signature_triggers: Vec::new(),
             }));
         }
         self.emit(ServiceEffect::Lsp(LspRequest::Open(Box::new(req))));
@@ -192,6 +195,7 @@ impl Core {
     /// 閉じた。
     pub(crate) fn lsp_closed(&mut self, d: &Document) {
         self.lsp_query_forget(d.id);
+        self.q.code.saves.remove(&d.id);
         if d.lsp.is_some() {
             self.emit(ServiceEffect::Lsp(LspRequest::Close(d.id)));
         }
@@ -258,10 +262,20 @@ impl Core {
                 self.redraw = true;
             }
             LspEvent::Answer { id, answer } => self.lsp_answer(id, answer, env),
-            LspEvent::Triggers { docs, chars } => {
+            LspEvent::ApplyEdit {
+                token,
+                query,
+                files,
+            } => self.apply_edit_asked(token, query, files, env),
+            LspEvent::Triggers {
+                docs,
+                chars,
+                signature,
+            } => {
                 for id in docs {
                     if let Some(l) = self.docs.get_mut(&id).and_then(|d| d.lsp.as_mut()) {
                         l.triggers = chars.clone();
+                        l.signature_triggers = signature.clone();
                     }
                 }
             }

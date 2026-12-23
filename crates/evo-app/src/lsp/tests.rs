@@ -285,7 +285,8 @@ fn queries_are_answered_in_byte_positions() {
         e,
         LspEvent::Triggers {
             docs: vec![DocId(1)],
-            chars: vec!['.']
+            chars: vec!['.'],
+            signature: Vec::new(),
         }
     );
     let ask = |id: u64, kind: LspQuery| {
@@ -439,6 +440,43 @@ fn many_completions_keep_the_matching_ones() {
     assert_eq!(answer(&r.rx, 2), LspAnswer::Dropped);
 }
 
+/// 言語サーバーが「中身が変わった」と断ったら、本文が同じなら送り直す (04 §11.2)。
+#[test]
+fn content_modified_is_asked_again() {
+    let hovers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = hovers.clone();
+    let server = FakeLanguageServer::standard(move |m| {
+        if m["method"] != "textDocument/hover" {
+            return Some(Vec::new());
+        }
+        let id = m["id"].clone();
+        let refuse = m["params"]["position"]["line"] == 1
+            || n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2;
+        Some(vec![if refuse {
+            json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32801, "message": "content modified"}})
+        } else {
+            json!({"jsonrpc": "2.0", "id": id, "result": {"contents": "ok"}})
+        }])
+    });
+    let r = rig(server, true);
+    r.h.send(LspRequest::Open(Box::new(open("fn\nfo\n"))));
+    next(&r.rx, |e| matches!(e, LspEvent::Triggers { .. }));
+    let ask = |id: u64, pos: usize| {
+        r.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos,
+            kind: LspQuery::Hover,
+        });
+        answer(&r.rx, id)
+    };
+    assert!(matches!(ask(1, 0), LspAnswer::Hover(Some(t)) if t.contains("ok")));
+    // 断られ続けたら、知らせる
+    assert!(matches!(ask(2, 4), LspAnswer::Failed(_)));
+}
+
 /// 本物の rust-analyzer (09 §4、04 §11.4)。入っていなければ飛ばす。
 /// リポジトリの rust-toolchain.toml の版のものを使う (`rustup which`)。
 fn real_rust_analyzer() -> Option<PathBuf> {
@@ -464,61 +502,118 @@ fn real_rust_analyzer() -> Option<PathBuf> {
         .map(|_| out)
 }
 
-#[test]
-fn real_rust_analyzer_diagnoses_finds_and_renames() {
-    let Some(ra) = real_rust_analyzer() else {
-        eprintln!("rust-analyzer がないので飛ばす");
-        return;
-    };
-    let base = std::env::var_os("EVO_TMP")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("evo-real-ra-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(base.join("src")).unwrap();
-    let base = std::path::absolute(&base).unwrap();
-    std::fs::write(
-        base.join("Cargo.toml"),
-        "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )
-    .unwrap();
-    let text = "fn helper() -> i32 {\n    1\n}\n\nfn main() {\n    let v = helper();\n    let _ = v;\n}\n\nfn broken() {\n    let = 1;\n}\n";
-    let main = base.join("src").join("main.rs");
-    std::fs::write(&main, text).unwrap();
-    let (tx, rx) = channel();
-    let resolve: Resolver = Arc::new(move |_: &str| Some(ra.clone()));
-    let h = LspHandle::spawn(
-        Arc::new(evo_platform::OsProcessSpawner::new()),
-        resolve,
-        Arc::new(evo_platform::OsFs::new()),
-        tx,
-        Arc::new(|| {}),
-    );
-    h.send(LspRequest::Open(Box::new(LspOpen {
-        doc: DocId(1),
-        path: main.clone(),
-        language: "rust",
-        folder: Some(base.clone()),
-        version: 1,
-        text: Text::from_str(text),
-        command: None,
-        init_options: Some(
-            json!({"checkOnSave": false, "cachePriming": {"enable": false}}).to_string(),
-        ),
-    })));
-    let wait = |f: &dyn Fn(&LspEvent) -> bool| -> Option<LspEvent> {
+/// 本物の rust-analyzer で開いた、小さなクレート。
+struct Real {
+    h: LspHandle,
+    rx: Receiver<ServiceEvent>,
+    base: PathBuf,
+    main: PathBuf,
+}
+
+impl Real {
+    /// `text` を main.rs にして開く。rust-analyzer がなければ `None`。
+    fn open(name: &str, text: &str) -> Option<Self> {
+        let Some(ra) = real_rust_analyzer() else {
+            eprintln!("rust-analyzer がないので飛ばす");
+            return None;
+        };
+        let base = std::env::var_os("EVO_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("evo-real-ra-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("src")).unwrap();
+        let base = std::path::absolute(&base).unwrap();
+        std::fs::write(
+            base.join("Cargo.toml"),
+            "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let main = base.join("src").join("main.rs");
+        std::fs::write(&main, text).unwrap();
+        let (tx, rx) = channel();
+        let resolve: Resolver = Arc::new(move |_: &str| Some(ra.clone()));
+        let h = LspHandle::spawn(
+            Arc::new(evo_platform::OsProcessSpawner::new()),
+            resolve,
+            Arc::new(evo_platform::OsFs::new()),
+            tx,
+            Arc::new(|| {}),
+        );
+        h.send(LspRequest::Open(Box::new(LspOpen {
+            doc: DocId(1),
+            path: main.clone(),
+            language: "rust",
+            folder: Some(base.clone()),
+            version: 1,
+            text: Text::from_str(text),
+            command: None,
+            init_options: Some(
+                json!({"checkOnSave": false, "cachePriming": {"enable": false}}).to_string(),
+            ),
+        })));
+        Some(Self { h, rx, base, main })
+    }
+
+    fn wait(&self, f: &dyn Fn(&LspEvent) -> bool) -> Option<LspEvent> {
         let end = Instant::now() + Duration::from_secs(120);
         while let Some(left) = end.checked_duration_since(Instant::now()) {
-            match rx.recv_timeout(left) {
+            match self.rx.recv_timeout(left) {
                 Ok(ServiceEvent::Lsp(e)) if f(&e) => return Some(e),
                 Ok(_) => {}
                 Err(_) => return None,
             }
         }
         None
+    }
+
+    fn ask(&self, id: u64, pos: usize, kind: LspQuery) -> LspAnswer {
+        self.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos,
+            kind,
+        });
+        match self.wait(&|e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id)) {
+            Some(LspEvent::Answer { answer, .. }) => answer,
+            _ => panic!("答えが届かない"),
+        }
+    }
+
+    /// 読み込みが済むまで尋ね直す。
+    fn ask_until(
+        &self,
+        id: &mut u64,
+        pos: usize,
+        kind: LspQuery,
+        ready: impl Fn(&LspAnswer) -> bool,
+    ) -> LspAnswer {
+        for _ in 0..60 {
+            *id += 1;
+            let a = self.ask(*id, pos, kind.clone());
+            if ready(&a) {
+                return a;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        panic!("読み込みが済まない: {kind:?}");
+    }
+
+    fn close(self) {
+        drop(self.h);
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+#[test]
+fn real_rust_analyzer_diagnoses_finds_and_renames() {
+    let text = "fn helper() -> i32 {\n    1\n}\n\nfn main() {\n    let v = helper();\n    let _ = v;\n}\n\nfn broken() {\n    let = 1;\n}\n";
+    let Some(r) = Real::open("main", text) else {
+        return;
     };
     // 構文の誤りの診断
-    let d = wait(&|e| matches!(e, LspEvent::Diagnostics { items, .. } if !items.is_empty()));
+    let d = r.wait(&|e| matches!(e, LspEvent::Diagnostics { items, .. } if !items.is_empty()));
     let Some(LspEvent::Diagnostics { items, .. }) = d else {
         panic!("診断が届かない");
     };
@@ -527,56 +622,284 @@ fn real_rust_analyzer_diagnoses_finds_and_renames() {
         items.iter().any(|x| line_of(x.range.start) == 10),
         "{items:?}"
     );
-    // 定義へ移動 (読み込みが済むまで尋ね直す)
-    let call = text.find("helper()").unwrap();
-    let call = text[call + 1..].find("helper()").unwrap() + call + 1;
+    // 定義へ移動
+    let call = text.rfind("helper()").unwrap() + 2;
     let mut id = 0;
-    let mut found = None;
-    for _ in 0..60 {
-        id += 1;
-        h.send(LspRequest::Query {
-            id,
-            doc: DocId(1),
-            version: 1,
-            pos: call + 2,
-            kind: LspQuery::Definition,
-        });
-        let a = wait(&|e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id));
-        if let Some(LspEvent::Answer {
-            answer: LspAnswer::Locations(list),
-            ..
-        }) = a
-            && !list.is_empty()
-        {
-            found = Some(list);
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    let list = found.expect("定義が見つかる");
+    let found = r.ask_until(
+        &mut id,
+        call,
+        LspQuery::Definition,
+        |a| matches!(a, LspAnswer::Locations(l) if !l.is_empty()),
+    );
+    let LspAnswer::Locations(list) = found else {
+        unreachable!()
+    };
     assert_eq!((list[0].line, list[0].column), (0, 3));
-    assert!(evo_core::paths::same(&list[0].path, &main), "{list:?}");
+    assert!(evo_core::paths::same(&list[0].path, &r.main), "{list:?}");
     // 名前の変更
-    id += 1;
-    h.send(LspRequest::Query {
-        id,
-        doc: DocId(1),
-        version: 1,
-        pos: call + 2,
-        kind: LspQuery::Rename("helper2".into()),
-    });
-    let Some(LspEvent::Answer {
-        answer: LspAnswer::Rename(files),
-        ..
-    }) = wait(&|e| matches!(e, LspEvent::Answer { id: i, .. } if *i == id))
-    else {
+    let LspAnswer::Rename(files) = r.ask(id + 1, call, LspQuery::Rename("helper2".into())) else {
         panic!("名前の変更の答え");
     };
     let edits: usize = files.iter().map(|f| f.edits.len()).sum();
     assert_eq!(edits, 2, "{files:?}");
     assert!(files[0].edits.iter().all(|e| e.old == "helper"));
-    drop(h);
-    let _ = std::fs::remove_dir_all(&base);
+    r.close();
+}
+
+/// 整形、コードアクション、引数の案内、シンボル (04 §11.3.1、ADR-0094)。
+#[test]
+fn real_rust_analyzer_formats_fixes_and_lists_symbols() {
+    let text = "fn add(left: i32, right: i32) -> i32 {\n  left+right\n}\n\nstruct Point {\n    x: i32,\n}\n\nfn main() {\n    let p = add(1, 2);\n    let q = std::collections::HashMap::<i32, i32>::new();\n}\n";
+    let Some(r) = Real::open("coding", text) else {
+        return;
+    };
+    let mut id = 0;
+    let call = text.find("(1, 2)").unwrap();
+    let sig = LspQuery::Signature {
+        trigger: None,
+        again: false,
+    };
+    let LspAnswer::Signature { list, index } = r.ask_until(
+        &mut id,
+        call + 4,
+        sig,
+        |a| matches!(a, LspAnswer::Signature { list, .. } if !list.is_empty()),
+    ) else {
+        unreachable!()
+    };
+    let s = &list[index];
+    assert_eq!(&s.label[s.active.clone().unwrap()], "right: i32");
+    id += 1;
+    let whole = LspQuery::Format {
+        range: None,
+        width: 4,
+        spaces: true,
+    };
+    let LspAnswer::Format(edits) = r.ask(id, 0, whole) else {
+        panic!("整形の答え");
+    };
+    let mut new = text.to_string();
+    for (range, t) in edits.iter().rev() {
+        new.replace_range(range.clone(), t);
+    }
+    assert!(new.contains("\n    left + right\n"), "{new}");
+    // `HashMap` を use にまとめる提案
+    id += 1;
+    let at = text.find("HashMap").unwrap() + 2;
+    let kind = LspQuery::CodeActions {
+        range: at..at,
+        only: None,
+    };
+    // 標準ライブラリの読み込みが済むまでは、提案が空のことがある
+    let title = |a: &LspCodeAction| a.title.to_lowercase().contains("qualified path");
+    let LspAnswer::CodeActions(actions) = r.ask_until(
+        &mut id,
+        at,
+        kind,
+        |a| matches!(a, LspAnswer::CodeActions(l) if l.iter().any(title)),
+    ) else {
+        unreachable!()
+    };
+    let a = actions.iter().find(|a| title(a)).unwrap();
+    id += 1;
+    let LspAnswer::Action { files, .. } = r.ask(id, at, LspQuery::Action(a.raw.clone())) else {
+        panic!("提案の中身");
+    };
+    assert_eq!(files.len(), 1);
+    assert!(
+        files[0].edits.iter().any(|e| e.text.contains("use std::")),
+        "{files:?}"
+    );
+    id += 1;
+    let LspAnswer::DocumentSymbols(list) = r.ask(id, 0, LspQuery::DocumentSymbols) else {
+        panic!("シンボルの答え");
+    };
+    let names: Vec<_> = list.iter().map(|s| (s.name.as_str(), s.depth)).collect();
+    assert_eq!(names, [("add", 0), ("Point", 0), ("x", 1), ("main", 0)]);
+    // プロジェクトのシンボル。関数も見つかる
+    for name in ["Point", "add"] {
+        r.ask_until(
+            &mut id,
+            0,
+            LspQuery::WorkspaceSymbols(name.into()),
+            |a| matches!(a, LspAnswer::WorkspaceSymbols(l) if l.iter().any(|s| s.name == name)),
+        );
+    }
+    r.close();
+}
+
+/// 整形、コードアクション、引数の案内、シンボルの送りと読み取り (04 §11.3.1、ADR-0094)。
+#[test]
+fn coding_queries_round_trip() {
+    let other = root().join("src").join("lib.rs");
+    let other_uri = evo_lsp::uri::path_to_uri(&other);
+    let main_uri = evo_lsp::uri::path_to_uri(&root().join("src").join("main.rs"));
+    let r = |l: u32, a: u32, b: u32| json!({"start": {"line": l, "character": a}, "end": {"line": l, "character": b}});
+    let server = FakeLanguageServer::new(Arc::new(move |m: &Value| {
+        let edit = |t: &str| json!({"changes": {main_uri.as_str(): [{"range": r(1, 1, 2), "newText": t}]}});
+        let result = match m.get("method").and_then(Value::as_str) {
+            Some("initialize") => json!({"capabilities": {
+                "textDocumentSync": 2,
+                "documentFormattingProvider": true,
+                "documentRangeFormattingProvider": {},
+                "codeActionProvider": {"resolveProvider": true},
+                "signatureHelpProvider": {"triggerCharacters": ["("], "retriggerCharacters": [","]},
+                "documentSymbolProvider": true,
+                "workspaceSymbolProvider": true}}),
+            Some("textDocument/formatting" | "textDocument/rangeFormatting") => {
+                json!([{"range": r(1, 0, 1), "newText": "  あ"}])
+            }
+            Some("textDocument/codeAction") => json!([
+                {"title": "fix", "kind": "quickfix", "data": 7},
+                {"title": "sort", "kind": "source.organizeImports", "edit": edit("s")},
+                {"title": "run", "command": "do.it", "arguments": [1]}]),
+            Some("codeAction/resolve") => {
+                let mut a = m["params"].clone();
+                a["edit"] = edit("z");
+                a
+            }
+            Some("workspace/executeCommand") => {
+                // 答える前に、2つの編集を求める (2つ目はファイルの作成なので受けない)
+                return Some(vec![
+                    json!({"jsonrpc": "2.0", "id": "e1", "method": "workspace/applyEdit",
+                        "params": {"edit": edit("w")}}),
+                    json!({"jsonrpc": "2.0", "id": "e2", "method": "workspace/applyEdit",
+                        "params": {"edit": {"documentChanges": [{"kind": "create", "uri": other_uri.clone()}]}}}),
+                ]);
+            }
+            Some("textDocument/signatureHelp") => json!({"signatures": [
+                {"label": "f(あ, b)", "parameters": [{"label": [2, 3]}, {"label": "b"}]}],
+                "activeParameter": 0}),
+            Some("textDocument/documentSymbol") => json!([
+                {"name": "a", "kind": 12, "range": r(0, 0, 2), "selectionRange": r(0, 1, 2)}]),
+            Some("workspace/symbol") => json!([
+                {"name": "b", "kind": 23, "location": {"uri": other_uri.clone(), "range": r(1, 1, 2)}}]),
+            _ => return Some(Vec::new()),
+        };
+        Some(vec![
+            json!({"jsonrpc": "2.0", "id": m["id"], "result": result}),
+        ])
+    }));
+    let g = rig(server, true);
+    g.fs.put(&other, "a\nあb\n".as_bytes());
+    g.h.send(LspRequest::Open(Box::new(open("fn\nあfo\n"))));
+    let LspEvent::Triggers { signature, .. } =
+        next(&g.rx, |e| matches!(e, LspEvent::Triggers { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(signature, ['(', ',']);
+    let send = |id: u64, kind: LspQuery| {
+        g.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos: 6,
+            kind,
+        });
+    };
+    let ask = |id: u64, kind: LspQuery| {
+        send(id, kind);
+        answer(&g.rx, id)
+    };
+    let format = |range| LspQuery::Format {
+        range,
+        width: 2,
+        spaces: true,
+    };
+    let want = LspAnswer::Format(vec![(3..6, "  あ".into())]);
+    assert_eq!(ask(1, format(None)), want);
+    assert_eq!(ask(2, format(Some(3..7))), want);
+    let sent = &g.server.received_method("textDocument/rangeFormatting")[0]["params"];
+    assert_eq!(
+        sent["range"],
+        json!({"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 2}})
+    );
+    assert_eq!(sent["options"]["tabSize"], 2);
+    assert_eq!(sent["options"]["insertSpaces"], true);
+    let actions = |only| LspQuery::CodeActions { range: 6..7, only };
+    let LspAnswer::CodeActions(list) = ask(3, actions(Some("source.organizeImports"))) else {
+        panic!("提案の答え");
+    };
+    assert_eq!(list.len(), 1);
+    let LspAnswer::CodeActions(list) = ask(4, actions(None)) else {
+        panic!("提案の答え");
+    };
+    let texts = |a: LspAnswer| match a {
+        LspAnswer::Action { files, command } => (
+            files
+                .iter()
+                .flat_map(|f| f.edits.iter().map(|e| e.text.clone()))
+                .collect::<Vec<_>>(),
+            command,
+        ),
+        a => panic!("{a:?}"),
+    };
+    // 中身のないものだけ、言語サーバーに尋ねる
+    let (edits, _) = texts(ask(5, LspQuery::Action(list[0].raw.clone())));
+    assert_eq!(edits, ["z"]);
+    let (edits, _) = texts(ask(6, LspQuery::Action(list[1].raw.clone())));
+    assert_eq!(edits, ["s"]);
+    let resolves = g.server.received_method("codeAction/resolve");
+    assert_eq!(resolves.len(), 1);
+    assert_eq!(resolves[0]["params"]["data"], 7);
+    let (edits, command) = texts(ask(7, LspQuery::Action(list[2].raw.clone())));
+    assert!(edits.is_empty());
+    send(8, LspQuery::Execute(command.expect("コマンド")));
+    let LspEvent::ApplyEdit {
+        token,
+        query,
+        files,
+    } = next(&g.rx, |e| matches!(e, LspEvent::ApplyEdit { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(query, 8);
+    assert_eq!(files[0].edits[0].range, 6..7);
+    g.h.send(LspRequest::EditApplied {
+        token,
+        applied: true,
+    });
+    let reply = |v: &[Value], id: &str| {
+        v.iter()
+            .find(|m| m["id"] == id && m.get("result").is_some())
+            .map(|m| m["result"]["applied"].clone())
+    };
+    assert!(
+        g.server
+            .wait_for(|v| reply(v, "e1").is_some() && reply(v, "e2").is_some())
+    );
+    let got = g.server.received();
+    assert_eq!(reply(&got, "e1"), Some(json!(true)));
+    assert_eq!(reply(&got, "e2"), Some(json!(false)));
+    let run = &g.server.received_method("workspace/executeCommand")[0]["params"];
+    assert_eq!(run["command"], "do.it");
+    assert_eq!(run["arguments"], json!([1]));
+    let sig = LspQuery::Signature {
+        trigger: Some('('),
+        again: false,
+    };
+    let LspAnswer::Signature { list, .. } = ask(9, sig) else {
+        panic!("引数の案内の答え");
+    };
+    assert_eq!(list[0].active, Some(2..5));
+    let LspAnswer::DocumentSymbols(list) = ask(10, LspQuery::DocumentSymbols) else {
+        panic!("シンボルの答え");
+    };
+    assert_eq!((list[0].pos, list[0].range.clone()), (1, 0..2));
+    let LspAnswer::WorkspaceSymbols(list) = ask(11, LspQuery::WorkspaceSymbols("b".into())) else {
+        panic!("シンボルの答え");
+    };
+    let s = &list[0];
+    let at = LspQuery::SymbolLocation {
+        path: s.path.clone(),
+        line: s.line,
+        character: s.character,
+    };
+    let LspAnswer::Locations(list) = ask(12, at) else {
+        panic!("位置の答え");
+    };
+    assert_eq!((list[0].line, list[0].column), (1, 3));
 }
 
 /// 言語サーバーが入力を読まなくなっても、係は依頼を受け続け、エディタの終了を待たせない (ADR-0092)。

@@ -477,7 +477,16 @@ impl Core {
             d.encoding = enc;
             d.bom = bom;
         }
-        self.cmd_save(None, env);
+        // 変えるのは文字コードと改行だけなので、保存のときの整形はしない
+        match self
+            .main()
+            .path
+            .clone()
+            .filter(|_| self.main().saving.is_none())
+        {
+            Some(path) => self.save_now(path, None, env),
+            None => self.cmd_save(None, env),
+        }
         self.target = old;
         Ok(())
     }

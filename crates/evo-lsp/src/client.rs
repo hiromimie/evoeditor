@@ -1,7 +1,8 @@
 //! 言語サーバーとのつながり (04 §11.2)。
 //!
 //! 子プロセスの標準入出力で JSON-RPC を行う。読むのも書くのも裏のスレッドで、届いたものは
-//! 渡された関数に渡す。サーバーからの要求 (設定の問い合わせなど) には、ここで決まった答えを返す。
+//! 渡された関数に渡す。サーバーからの要求 (設定の問い合わせなど) には、ここで決まった答えを返す
+//! (本文の書き換えの求めだけは渡す。ADR-0094)。
 //! サーバーが入力を読まなくなっても、送る側は待たない (ADR-0092)。
 
 use std::io::{self, BufReader, Write};
@@ -39,6 +40,13 @@ pub enum Incoming {
         method: String,
         /// 中身
         params: Value,
+    },
+    /// 本文の書き換えの求め (`workspace/applyEdit`)。`Connection::respond` で答える
+    ApplyEdit {
+        /// 要求の番号 (届いた形のまま返す)
+        id: Value,
+        /// 編集 (`WorkspaceEdit`)
+        edit: Value,
     },
     /// 出力が終わった (落ちたか、終えた)
     Exited,
@@ -178,6 +186,11 @@ impl Connection {
         self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
     }
 
+    /// サーバーからの要求に答える。
+    pub fn respond(&self, id: Value, result: Value) -> io::Result<()> {
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    }
+
     fn send(&self, v: &Value) -> io::Result<()> {
         let r = self.outbox.send(v);
         if matches!(&r, Err(e) if e.kind() == io::ErrorKind::WouldBlock) {
@@ -239,6 +252,11 @@ fn classify(w: &Outbox, v: Value) -> Option<Incoming> {
     let method = v.get("method").and_then(Value::as_str).map(str::to_string);
     let id = v.get("id").cloned();
     match (method, id) {
+        // 本文の書き換えは、受けてよい場面かを持ち主が決める (04 §11.3.1)
+        (Some(method), Some(id)) if method == "workspace/applyEdit" => Some(Incoming::ApplyEdit {
+            id,
+            edit: v.pointer("/params/edit").cloned().unwrap_or(Value::Null),
+        }),
         (Some(method), Some(id)) => {
             let reply = answer(&method, v.get("params").unwrap_or(&Value::Null));
             let msg = match reply {
@@ -294,8 +312,6 @@ fn answer(method: &str, params: &Value) -> Result<Value, i64> {
         | "workspace/inlayHint/refresh"
         | "workspace/codeLens/refresh"
         | "workspace/diagnostic/refresh" => Ok(Value::Null),
-        // 本文の書き換えは、利用者の操作なしには受けない
-        "workspace/applyEdit" => Ok(json!({"applied": false})),
         "workspace/workspaceFolders" => Ok(Value::Null),
         _ => Err(-32601),
     }

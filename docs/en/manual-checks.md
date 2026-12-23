@@ -24,6 +24,7 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: pressing and releasing the Alt key alone opens the menu, and F10 also opens it. Pressing Alt in combination does not open it (`alt_alone_and_f10_open_menu`).
 - [x] Auto: Ctrl+H and Backspace are distinguished. Ctrl+Shift+S opens "Save as" (`ctrl_h_and_backspace_differ_and_save_as_opens`).
 - [x] Auto: a mouse click moves the cursor, dragging selects, and the wheel scrolls (`mouse_click_drag_and_wheel`).
+- [ ] Manual: in Windows Terminal, dragging while holding Alt makes a column selection (v0.6.14). Reason: whether the terminal takes mouse operations with Alt first can only be seen in a real terminal.
 - [x] Auto: when the terminal size changes, the screen is redrawn without breaking (`resize_redraws`).
 - [ ] Manual: keep resizing the Windows Terminal window by its edge; there is no flicker or breakage. Reason: how it looks during fast continuous changes is judged by a person.
 - [x] Auto: when returning from another window (focus), external changes are found and the file can be reloaded (`focus_detects_external_change`).
@@ -36,6 +37,7 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [ ] Manual: open the same file in Windows Terminal and see that the tab title and the clipboard do not change. Reason: what happens on the Windows Terminal side can only be seen in a real terminal.
 - [x] Auto: on lines with wide characters, emoji and combining characters, the cursor position and the status bar columns do not drift (`cursor_stays_aligned_on_wide_and_combining`).
 - [ ] Manual: with `display.ambiguous_width = "wide"`, ambiguous-width characters (○, ※, and so on) are drawn in two columns. Reason: the width of ambiguous-width characters is decided by the terminal's font and settings, and the pseudo console treats them as one column. The app's width calculation is checked by evo-text unit tests.
+- [ ] Manual: the fold marks (`▸`, `▾`) and the `⋯` with the number of hidden lines are not cut off in the current font, and the columns do not shift (v0.6.14). Reason: the shape and width of symbols are decided by the font of the terminal.
 
 ## 3. File locations (06 §8, 09 §6)
 

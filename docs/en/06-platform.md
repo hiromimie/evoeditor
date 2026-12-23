@@ -102,6 +102,8 @@ A small gap remains between the check and the replacement. Changes another proce
 
 If a paste arrives as key input one character at a time, a 1 MB paste becomes about a million operations, and undo is split finely too. Receiving it as one `Paste` through bracketed paste is the assumption (ADR-0034).
 
+Even when the contents of a paste arrive as they are, the line endings alone can arrive as win32-input-mode key sequences for Enter (press and release) (found on a real machine in v0.6.14). Between the start and end marks of a paste, key sequences are turned into the character of the press, and releases are discarded.
+
 ### 4.4 Output
 
 | Item | Policy |
@@ -191,6 +193,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.editorconfig` | true | Read the indentation items of `.editorconfig` (v0.6.8. §6.5. Confirmed) |
 | `editor.trim_trailing_whitespace` | false | Remove spaces and tabs at the ends of lines on save (v0.6.9. 04 §2.1.2. ADR-0088. Confirmed) |
 | `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Confirmed) |
+| `editor.auto_close` | true | Typing a bracket or quote also inserts the closing one (v0.6.14. 04 §2.1.3. Confirmed) |
+| `editor.format_on_save` | false | Format with the language server on save (v0.6.14. 04 §11.3.1. Confirmed) |
 | `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
 | `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
@@ -230,6 +234,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
+| `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Confirmed) |
 | `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
 
 - The file is written only for the first template and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.
@@ -249,7 +254,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | 3 | Workspace | `.evoeditor\config.toml` in the opened folder (05 §2.7) | v0.4 (together with trust) |
 | 4 | Per language | `[language.<name>]` tables in the user and workspace settings | v0.3 |
 
-- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
+- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `editor.auto_close`, `editor.format_on_save` (v0.6.14), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
 - Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
 - Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
 - **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, or a file under `themes\` in the settings location, or `.evoeditor\config.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use evo_text::{Range, Selection, Text, WordClass, word_class};
 use evo_ui::{PointerButton, PointerEvent, PointerKind, ViewId};
 
+use crate::column::Corner;
 use crate::commands::Context;
 use crate::core::{Core, Env, TimerPurpose};
 
@@ -40,6 +41,8 @@ pub(crate) struct MouseState {
     overflow: i32,
     /// 送りのタイマーが動いている
     scrolling: bool,
+    /// Alt を押しながら引いている: 押した角 (v0.6.14。04 §2.3)
+    column: Option<Corner>,
 }
 
 /// 位置にある、同じ種類の文字の並び。改行の前なら、前の文字の並び。
@@ -88,14 +91,29 @@ impl Core {
             evo_text::prev_grapheme_boundary(&text, pos)
         };
         if p.kind == PointerKind::Press && p.mods.alt && !p.mods.shift && !p.mods.ctrl {
-            // Alt+クリック: カーソルを足す、外す (04 §2.2)
-            self.mouse = None;
+            // Alt+クリック: カーソルを足す、外す (04 §2.2)。そのまま引けば矩形選択
+            let corner = self.pointer_corner(&text, pos, p.col, env);
             self.toggle_cursor_at(pos, env);
+            self.mouse = self.column_ready().then(|| MouseState {
+                view: p.view,
+                pos,
+                at: env.now,
+                unit: Unit::Char,
+                origin: Range::point(pos),
+                head: pos,
+                overflow: 0,
+                scrolling: false,
+                column: Some(corner),
+            });
+            self.cur_view_mut().dragging = true;
             return;
         }
         match p.kind {
             PointerKind::Press => self.mouse_press(&text, pos, p.mods.shift, env),
-            PointerKind::Drag => self.mouse_drag(&text, pos, p.overflow, env),
+            PointerKind::Drag => {
+                let corner = self.pointer_corner(&text, pos, p.col, env);
+                self.mouse_drag(&text, pos, corner, p.overflow, env);
+            }
             PointerKind::Release => {
                 self.cur_view_mut().dragging = false;
                 if let Some(m) = self.mouse.as_mut() {
@@ -108,12 +126,24 @@ impl Core {
         self.redraw = true;
     }
 
+    /// ポインタの角。本文の右の外でも、桁はポインタのある所にする。
+    fn pointer_corner(&self, text: &Text, pos: usize, col: Option<u32>, env: &Env<'_>) -> Corner {
+        let at = self.corner_at(pos, env);
+        match col {
+            Some(c) if pos == text.line_end(at.0) => {
+                (at.0, at.1.max(self.cur_view().scroll_col + c))
+            }
+            _ => at,
+        }
+    }
+
     fn mouse_press(&mut self, text: &Text, pos: usize, shift: bool, env: &Env<'_>) {
         let view = self.active_view();
         // 続けて押した回数で、単位を文字、単語、行と変える
         let unit = match &self.mouse {
             Some(m)
                 if !shift
+                    && m.column.is_none()
                     && m.view == view
                     && m.pos == pos
                     && env.now.saturating_duration_since(m.at) < MULTI_CLICK =>
@@ -149,6 +179,7 @@ impl Core {
             head: pos,
             overflow: 0,
             scrolling,
+            column: None,
         });
         // 単語と行は、押した場所が見えているので送らない (行の選択の端は次の行の頭になる)
         if unit == Unit::Char {
@@ -156,7 +187,14 @@ impl Core {
         }
     }
 
-    fn mouse_drag(&mut self, text: &Text, pos: usize, overflow: i32, env: &Env<'_>) {
+    fn mouse_drag(
+        &mut self,
+        text: &Text,
+        pos: usize,
+        corner: Corner,
+        overflow: i32,
+        env: &Env<'_>,
+    ) {
         let view = self.active_view();
         if !self.cur_view().dragging {
             return;
@@ -167,7 +205,11 @@ impl Core {
         m.overflow = overflow;
         let start_timer = overflow != 0 && !m.scrolling;
         // 端を越えて送っている間は、タイマーが位置を進める
-        if overflow == 0 || start_timer {
+        if (overflow == 0 || start_timer)
+            && let Some(from) = m.column
+        {
+            self.column_select(from, corner, env);
+        } else if overflow == 0 || start_timer {
             m.head = pos;
             self.cur_view_mut().sticky_col = None;
             self.mouse_extend(text, env);
@@ -210,6 +252,21 @@ impl Core {
             return;
         }
         let (before, overflow) = (m.head, m.overflow);
+        if m.column.is_some() {
+            let what = if overflow < 0 { "up" } else { "down" };
+            let at = |c: &Self| c.column_state().map(|s| s.head.0);
+            let before = at(self);
+            for _ in 0..overflow.unsigned_abs().min(DRAG_SCROLL_MAX) {
+                self.column_move(what, env);
+            }
+            if before.is_some() && at(self) != before {
+                if let Some(m) = self.mouse.as_mut() {
+                    m.scrolling = true;
+                }
+                self.set_timer(TimerPurpose::DragScroll, env.now + DRAG_SCROLL);
+            }
+            return;
+        }
         let id = if overflow < 0 {
             "cursor.up"
         } else {

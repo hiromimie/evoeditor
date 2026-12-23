@@ -100,6 +100,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 
 貼り付けが1文字ずつのキー入力として届くと、1MB の貼り付けが約100万回の処理になり、undo も細かく分かれる。bracketed paste で1回の `Paste` として受け取ることを前提にする (ADR-0034)。
 
+貼り付けの中身がそのまま届いても、改行だけは win32-input-mode の Enter のキーの列 (押す、離す) で届くことがある (v0.6.14 で実機で見つかった)。貼り付けの始めと終わりの印の間では、キーの列を押したときの文字に直し、離した分は捨てる。
+
 ### 4.4 書き出し
 
 | 項目 | 方針 |
@@ -189,6 +191,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.editorconfig` | true | `.editorconfig` の字下げの項目を読む (v0.6.8。§6.5。確定) |
 | `editor.trim_trailing_whitespace` | false | 保存のときに行末の空白とタブを消す (v0.6.9。04 §2.1.2。ADR-0088。確定) |
 | `editor.insert_final_newline` | false | 保存のときに、最後が改行で終わっていなければ足す (v0.6.9。04 §2.1.2。確定) |
+| `editor.auto_close` | true | 括弧と引用符を打つと閉じる側も入れる (v0.6.14。04 §2.1.3。確定) |
+| `editor.format_on_save` | false | 保存のときに言語サーバーで整形する (v0.6.14。04 §11.3.1。確定) |
 | `display.current_line` | true | カーソルのある行を薄く示す (v0.6.9。05 §2.13。確定) |
 | `display.match_brackets` | true | カーソルの所の括弧と、対応する括弧を示す (v0.6.9。04 §2.1.2。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
@@ -228,6 +232,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |
 | `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5。ワークスペースの設定でも書ける) |
 | `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5。04 §11.3) |
+| `lsp.signature_help` | true | `(` や `,` を打つと関数の引数の案内を出す (v0.6.14。04 §11.3.1。確定) |
 | `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5。1日に1回まで。§6.9。ADR-0070) |
 
 - 書くのは初回の雛形と形式の移行のときだけ。移行でコメントを残すときは toml_edit を使う。書き方は §6.1 の「設定の書き方」に従う。
@@ -247,7 +252,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 3 | ワークスペース | 開いたフォルダ (05 §2.7) の `.evoeditor\config.toml` | v0.4 (信頼と一緒に) |
 | 4 | 言語ごと | ユーザーとワークスペースの設定の `[language.<名前>]` の表 | v0.3 |
 
-- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
+- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`editor.auto_close`、`editor.format_on_save` (v0.6.14)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
 - 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
 - ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る (§6.6)。
 - **動作中の読み直し** (v0.6.9。**確定**、ADR-0088): 設定の場所の `config.toml`、`keymap.toml`、`themes\` の下のファイルと、開いているフォルダの `.evoeditor\config.toml` を evoeditor の中で保存したら、読み直して反映する。外で書き換えたときは `settings.reload` (パレットの「設定を読み直す」) で読み直す。ファイルの監視では読み直さない。

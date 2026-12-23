@@ -4,7 +4,7 @@
 //! 幅が変わったり本文が変わったりして、その位置が表示行の始まりでなくなったら、
 //! その位置を含む表示行の始まりに直してから使う。
 
-use evo_text::wrap::{Row, WrapOptions, col_in_row, next_row, pos_in_row, row_of, step};
+use evo_text::wrap::{Row, WrapOptions, col_in_row, pos_in_row, row_of};
 use evo_ui::ViewId;
 
 use crate::core::{Core, Env};
@@ -49,8 +49,10 @@ impl Core {
         };
         let text = &doc.text;
         let line = view.scroll_line.min(text.len_lines().saturating_sub(1));
-        let start = text.line_start(line);
-        let pos = (start + view.scroll_off).min(text.line_end(line));
+        // 折りたたみで隠れた行なら、見出しの行から
+        let shown = self.hidden(view).shown(line);
+        let off = if shown == line { view.scroll_off } else { 0 };
+        let pos = (text.line_start(shown) + off).min(text.line_end(shown));
         let wo = self.wrap_options(view).unwrap_or(WrapOptions {
             width: u32::MAX,
             kinsoku: false,
@@ -73,6 +75,7 @@ impl Core {
         let head = view.selection.primary().head.min(text.len_bytes());
         let cur = row_of(&text, head, &opts, m, wo);
         let anchor = self.anchor_row(&view, env);
+        let hidden = self.hidden(&view);
         let set = |core: &mut Core, r: &Row| {
             let start = text.line_start(r.line);
             let v = core.cur_view_mut();
@@ -91,13 +94,13 @@ impl Core {
                 set(self, &anchor);
                 return;
             }
-            match next_row(&text, &r, &opts, m, wo) {
+            match hidden.next_row(&text, &r, &opts, m, wo) {
                 Some(n) => r = n,
                 None => break,
             }
         }
         // 見えていない: カーソルの表示行が一番下に来るように、上へ数える
-        let (top, _) = step(&text, &cur, -(rows as i64 - 1).max(0), &opts, m, wo);
+        let (top, _) = hidden.step_rows(&text, &cur, -(rows as i64 - 1).max(0), &opts, m, wo);
         set(self, &top);
     }
 
@@ -115,7 +118,9 @@ impl Core {
         let text = doc.text.clone();
         let opts = self.display_options_of(doc);
         let m = env.layout.measure();
-        let (r, _) = step(&text, &self.anchor_row(&v, env), n, &opts, m, &wo);
+        let (r, _) = self
+            .hidden(&v)
+            .step_rows(&text, &self.anchor_row(&v, env), n, &opts, m, &wo);
         if let Some(v) = self.views.get_mut(&view) {
             v.scroll_line = r.line;
             v.scroll_off = r.start - text.line_start(r.line);
@@ -137,10 +142,11 @@ impl Core {
         let text = &self.cur_doc().text;
         let r = row_of(text, head, &opts, m, wo);
         let col = sticky.unwrap_or_else(|| col_in_row(text, &r, head, &opts, m));
-        let (to, moved) = step(text, &r, delta as i64, &opts, m, wo);
+        let hidden = self.hidden(self.cur_view());
+        let (to, moved) = hidden.step_rows(text, &r, delta as i64, &opts, m, wo);
         if moved < delta.unsigned_abs() as u64 {
             // 文書の端を越えたら、先頭か末尾へ
-            return (if delta > 0 { text.len_bytes() } else { 0 }, col);
+            return (if delta > 0 { hidden.end(text) } else { 0 }, col);
         }
         (pos_in_row(text, &to, col, &opts, m), col)
     }

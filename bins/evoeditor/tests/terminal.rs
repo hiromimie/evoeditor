@@ -75,6 +75,22 @@ fn bracketed_paste_is_one_undo_and_crlf_aligns() {
     quit(&mut t);
 }
 
+/// Windows Terminal は、貼り付けの中の改行だけを Enter のキーの列で送ることがある (v0.6.14)。
+#[test]
+fn enter_keys_inside_a_paste_are_newlines() {
+    let sb = Sandbox::new("pastekeys");
+    std::fs::write(sb.work("a.txt"), "x\n").unwrap();
+    let mut t = sb.spawn(&["a.txt"]);
+    t.wait_for("LF");
+    let enter = w32_tap(0x0D, 0x1C, 0x0D, 0);
+    t.paste(&format!("一{enter}二{enter}三"));
+    t.wait_for("三x");
+    t.key(CTRL_S);
+    t.wait_for("保存しました");
+    assert_eq!(read(&sb.work("a.txt")), "一\n二\n三x\n".as_bytes());
+    quit(&mut t);
+}
+
 #[test]
 fn large_paste_does_not_hang() {
     let sb = Sandbox::new("bigpaste");
@@ -507,7 +523,7 @@ fn killed_process_is_recovered_from_swap() {
     let mut t = sb.spawn(&["a.txt"]);
     t.wait_for("base");
     t.type_text("unsaved ");
-    std::thread::sleep(Duration::from_millis(600));
+    sb.wait_swap("unsaved base");
     t.pty.kill();
     assert!(t.wait_exit().is_some());
     drop(t);
@@ -544,7 +560,7 @@ fn closing_the_window_finishes_the_swap() {
     let mut t = sb.spawn(&["a.txt"]);
     t.wait_for("base");
     t.type_text("typed ");
-    std::thread::sleep(Duration::from_millis(300));
+    t.wait_for("typed base");
     t.pty.close_console();
     assert!(
         t.pty.wait(Duration::from_secs(10)).is_some(),

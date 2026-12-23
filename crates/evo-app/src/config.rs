@@ -70,6 +70,8 @@ version = 1
 # editorconfig = true       # .editorconfig の字下げを読む / read the indentation from .editorconfig
 # trim_trailing_whitespace = false  # 保存で行末の空白を消す / remove trailing spaces on save
 # insert_final_newline = false      # 保存で最後に改行を足す / end the file with a newline on save
+# auto_close = true         # 括弧と引用符の閉じる側も入れる / insert the closing bracket or quote too
+# format_on_save = false    # 保存のときに言語サーバーで整形する / format with the language server on save
 
 [display]
 # ambiguous_width = "narrow"  # "narrow" | "wide"
@@ -133,6 +135,7 @@ version = 1
 
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
 # editor.auto_indent、editor.detect_indent、editor.trim_trailing_whitespace、editor.insert_final_newline、
+# editor.auto_close、editor.format_on_save、
 # display.wrap、display.kinsoku、display.show_whitespace だけ。
 # Per-language settings (only the keys above).
 # [language.rust]
@@ -315,6 +318,18 @@ const KEYS: &[KeyDef] = &[
         Place::Workspace,
         true,
         flag!(insert_final_newline),
+    ),
+    def(
+        "editor.auto_close",
+        Place::Workspace,
+        true,
+        flag!(auto_close),
+    ),
+    def(
+        "editor.format_on_save",
+        Place::Workspace,
+        true,
+        flag!(format_on_save),
     ),
     def(
         "display.current_line",
@@ -514,6 +529,12 @@ const KEYS: &[KeyDef] = &[
         flag!(lsp_auto_completion),
     ),
     def(
+        "lsp.signature_help",
+        Place::Trusted,
+        false,
+        flag!(lsp_signature_help),
+    ),
+    def(
         "update.check_on_start",
         Place::UserOnly,
         false,
@@ -632,6 +653,8 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                     cur.trim_trailing_whitespace =
                         l.trim_trailing_whitespace.or(cur.trim_trailing_whitespace);
                     cur.insert_final_newline = l.insert_final_newline.or(cur.insert_final_newline);
+                    cur.auto_close = l.auto_close.or(cur.auto_close);
+                    cur.format_on_save = l.format_on_save.or(cur.format_on_save);
                     cur.wrap = l.wrap.or(cur.wrap);
                     cur.kinsoku = l.kinsoku.or(cur.kinsoku);
                     cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
@@ -780,6 +803,8 @@ fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSett
                 "editor.insert_final_newline" => {
                     l.insert_final_newline = Some(tmp.insert_final_newline);
                 }
+                "editor.auto_close" => l.auto_close = Some(tmp.auto_close),
+                "editor.format_on_save" => l.format_on_save = Some(tmp.format_on_save),
                 "display.wrap" => l.wrap = Some(tmp.wrap),
                 "display.kinsoku" => l.kinsoku = Some(tmp.kinsoku),
                 _ => l.show_whitespace = Some(tmp.show_whitespace),
@@ -1467,8 +1492,8 @@ mod tests {
                 assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
             }
         }
-        // 言語ごとの表に書けるキーは10個 (06 §6.5)
-        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 10);
+        // 言語ごとの表に書けるキーは12個 (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 12);
         // 同じキーを2度書かない
         for (i, d) in KEYS.iter().enumerate() {
             assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);

@@ -147,6 +147,11 @@ struct LineCtx<'a> {
     current_line: Option<usize>,
     /// その行の装飾の名前。一覧のタブでは、選んでいる行として強く示す (v0.6.10。05 §5.5)
     current_name: &'static str,
+    /// 折りたたみで隠れている行 (v0.6.14)
+    hidden: crate::folding::Hidden,
+    core: &'a Core,
+    /// 折りたたみの印を出す、カーソルのある行
+    fold_line: Option<usize>,
 }
 
 /// 書記素の装飾を決めるもの。前の書記素と同じなら、装飾の列を作り直さない (ADR-0072)。
@@ -432,6 +437,20 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             );
         }
     }
+    // 閉じた折りたたみ: 隠した行の数を、行の後ろに出す (05 §2.14)
+    let closed = c.hidden.closed_at(r.line).filter(|_| r.last);
+    closed.hash(&mut hasher);
+    if let Some(n) = closed.filter(|_| seen_end >= end || from >= end) {
+        let s = format!(" ⋯ +{n}");
+        let w = m.width(&s);
+        let hidden = end..text.line_end(r.line + n);
+        b.push_virtual(
+            s,
+            w,
+            vec![Decoration::Named("fold.summary".to_owned())],
+            Some(hidden),
+        );
+    }
     b.flush();
     let line = r.line;
     let (mut line_decorations, mut gutter) = match c.doc.diff().map(|d| &d.lines) {
@@ -457,6 +476,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     diff: dk,
                     diag: None,
                     blame: None,
+                    fold: None,
                 },
             )
         }
@@ -490,9 +510,15 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     let prev = line.checked_sub(1).map(|l| c.doc.text.line_start(l));
                     core.blame_text(b, start, prev)
                 }),
+                fold: None,
             },
         ),
     };
+    if r.first && c.doc.diff().is_none() {
+        gutter.fold = c
+            .core
+            .fold_mark(c.doc, &c.hidden, line, c.fold_line == Some(line));
+    }
     if !r.first {
         // 折り返した続きの表示行には行番号を出さない
         gutter.number = None;
@@ -505,6 +531,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         line_decorations.insert(0, Decoration::Named(c.current_name.to_owned()));
     }
     line_decorations.hash(&mut hasher);
+    gutter.fold.map(|f| f as u8).hash(&mut hasher);
     // 括弧と範囲の、この行に重なる部分 (行の始まりからの位置)
     for x in c.brackets.iter().flatten().chain(&c.scope) {
         if x.start <= end && x.end >= from {
@@ -542,7 +569,8 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let opts = core.display_options_of(doc);
     let m = env.layout.measure();
     let total = text.len_lines();
-    let first = view.scroll_line.min(total.saturating_sub(1));
+    let hidden = core.hidden(view);
+    let first = hidden.shown(view.scroll_line.min(total.saturating_sub(1)));
     let rows = req.rows.max(1) as usize;
     let sel = &view.selection;
     let matches = if view.search_highlight {
@@ -573,7 +601,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                 first
             };
             let lo = text.line_start(top.min(total.saturating_sub(1)));
-            let hi = text.line_end((top + rows).min(total.saturating_sub(1)));
+            let hi = text.line_end(hidden.step(top, rows as isize, total).0);
             l.diags
                 .iter()
                 .filter(|x| x.range.start <= hi && x.range.end >= lo)
@@ -614,6 +642,10 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         } else {
             "list.current.inactive"
         },
+        core,
+        fold_line: (view.id == core.active_view())
+            .then(|| text.line_of(sel.primary().head.min(text.len_bytes()))),
+        hidden,
     };
 
     let mut lines = Vec::new();
@@ -688,7 +720,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                 ));
                 lines.len() < rows
             });
-            line += 1;
+            line = ctx.hidden.next(line);
             if line < total {
                 from = text.line_start(line);
             }
@@ -697,7 +729,8 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         let left = view.scroll_col;
         let right = left + core.pane_of(view.id).map_or(80, |p| p.width);
         let mut cols = doc.cols(&opts);
-        for line in first..(first + rows).min(total) {
+        let mut line = first;
+        while line < total && lines.len() < rows {
             let start = text.line_start(line);
             let end = text.line_end(line);
             // 長い行は、見えている桁の近くの目印から並べる (NFR-205)
@@ -717,6 +750,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                     side: None,
                 },
             ));
+            line = ctx.hidden.next(line);
         }
     }
     let first = if columns.is_empty() {
@@ -750,8 +784,13 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             CursorShape::Bar
         },
         scroll: ScrollInfo {
-            total_lines: total_rows as u64,
-            first_line: first as u64,
+            // 折りたたんでいれば、見えている行で数える
+            total_lines: if columns.is_empty() {
+                ctx.hidden.total(total) as u64
+            } else {
+                total_rows as u64
+            },
+            first_line: ctx.hidden.index_of(first) as u64,
         },
         // 言語サーバーが付いていれば、行番号の左に診断の印の1桁を取る
         gutter_digits: digits(total) + u32::from(doc.lsp.is_some()) + blame_width,
@@ -1209,6 +1248,7 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         help: help_model(core),
         tree: core.tree_model(),
         popup: core.lsp_popup(),
+        signature: core.signature_model(),
     }
 }
 

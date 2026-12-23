@@ -60,22 +60,25 @@ impl Core {
             }
             _ => {}
         }
-        let sel = self.cur_view().selection.clone();
-        let text = &self.cur_doc().text;
-        let parts: Vec<String> = sel
-            .ranges()
-            .iter()
-            .filter(|r| !r.is_empty())
-            .map(|r| text.slice_to_string(r.as_std()))
-            .collect();
-        if parts.is_empty() {
+        let copied = if self.column_state().is_some() {
+            self.column_copy()
+        } else {
+            let sel = self.cur_view().selection.clone();
+            let text = &self.cur_doc().text;
+            let parts: Vec<String> = sel
+                .ranges()
+                .iter()
+                .filter(|r| !r.is_empty())
+                .map(|r| text.slice_to_string(r.as_std()))
+                .collect();
+            self.column_clip = None;
+            (!parts.is_empty()).then(|| parts.join(self.main().eol.as_str()))
+        };
+        let Some(copied) = copied else {
             // 選択がないときは何もしない (05 §3.3)
             return;
-        }
-        let eol = self.main().eol;
-        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(
-            parts.join(eol.as_str()),
-        )));
+        };
+        self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(copied)));
         if cut {
             if self.cur_doc().is_editable() {
                 self.replace_selection("", GroupKind::Other, Origin::User, env);
@@ -99,6 +102,7 @@ impl Core {
         // 行の頭からカーソルまでの空白とタブを、次の行に引き継ぐ (04 §2.1.1)
         let sel = self.cur_view().selection.clone();
         let text = self.main().text.clone();
+        let unit = self.doc_settings(self.main()).indent_unit();
         let mut edits: Vec<Edit> = Vec::new();
         let mut after = Vec::new();
         let mut delta = 0isize;
@@ -110,7 +114,13 @@ impl Core {
             while end < start && matches!(text.byte(end), b' ' | b'\t') {
                 end += 1;
             }
-            let new = format!("{eol}{}", text.slice_to_string(head..end));
+            let mut new = format!("{eol}{}", text.slice_to_string(head..end));
+            // 括弧の組の間なら、間の行を1段深くし、閉じる側をその次の行へ送る (04 §2.1.3)
+            let mut tail = 0;
+            if r.is_empty() && self.between_brackets(self.main(), start) {
+                tail = new.len();
+                new = format!("{new}{unit}{new}");
+            }
             // 空白だけの行の終わりなら、空白を次の行へ移す (前のカーソルの編集とは重ねない)
             let blank = r.is_empty() && end == start && start == text.line_end(line);
             let from = if blank && edits.last().is_none_or(|e| e.range.end <= head) {
@@ -119,7 +129,7 @@ impl Core {
                 start
             };
             delta += new.len() as isize - (r.end() - from) as isize;
-            after.push(Range::point((r.end() as isize + delta) as usize));
+            after.push(Range::point((r.end() as isize + delta) as usize - tail));
             edits.push(Edit::new(from..r.end(), new));
         }
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
@@ -141,6 +151,11 @@ impl Core {
                 continue;
             }
             let h = r.head;
+            if !forward && !word && self.between_auto_pair(h) {
+                // 自動で入れた組の間では、両方を消す (04 §2.1.3)
+                edits.push(Edit::new(h - 1..h + 1, ""));
+                continue;
+            }
             let other = match (forward, word) {
                 (true, false) => evo_text::next_grapheme_boundary(&text, h),
                 (false, false) => evo_text::prev_grapheme_boundary(&text, h),
@@ -189,16 +204,14 @@ impl Core {
         let text = self.main().text.clone();
         let ds = self.doc_settings(self.main());
         let tab = ds.indent_width.max(1) as usize;
-        let unit: String = if ds.insert_spaces {
-            " ".repeat(tab)
-        } else {
-            "\t".into()
-        };
+        let unit = ds.indent_unit();
         let multi_line = sel
             .ranges()
             .iter()
             .any(|r| !r.is_empty() && text.line_of(r.start()) != text.line_of(r.end()));
-        if !outdent && !multi_line {
+        if outdent || multi_line {
+            self.open_selected_folds(env);
+        } else {
             // 選択が1行の中ならタブ (または次のタブ位置までの空白) を入れる。カーソルごとに桁を見る
             let texts: Vec<String> = if ds.insert_spaces {
                 let opts = self.display_options();
@@ -312,9 +325,13 @@ impl Core {
             Some((_, w)) => (false, w),
             None => return,
         };
+        if self.column_move(what, env) {
+            return;
+        }
         let text = self.cur_doc().text.clone();
         let opts = self.display_options();
         let m = env.layout.measure();
+        let hidden = self.hidden(self.cur_view());
         let rows = self.pane().rows.max(2) as usize - 1;
         let sel = self.cur_view().selection.clone();
         // 縦の移動で覚える桁は、カーソルが1つのときだけ使う (複数ならそれぞれの桁で動く)
@@ -354,18 +371,14 @@ impl Core {
                             *new_sticky = Some(col);
                             return pos;
                         }
-                        let line = text.line_of(h) as isize;
+                        let line = text.line_of(h);
                         let col = sticky.unwrap_or_else(|| cols.column_at(&text, h, &opts, m).col);
                         *new_sticky = Some(col);
-                        let target = line + delta;
-                        if target < 0 {
-                            return 0;
+                        let (target, moved) = hidden.step(line, delta, text.len_lines());
+                        if moved < delta.unsigned_abs() {
+                            return if delta < 0 { 0 } else { hidden.end(&text) };
                         }
-                        let last = text.len_lines().saturating_sub(1) as isize;
-                        if target > last {
-                            return len;
-                        }
-                        cols.pos_at_column(&text, target as usize, col, &opts, m)
+                        cols.pos_at_column(&text, target, col, &opts, m)
                     };
                 let head = match what {
                     "left" => evo_text::prev_grapheme_boundary(&text, h),
@@ -413,6 +426,17 @@ impl Core {
                         h
                     }
                 };
+                // 左右と単語ごとの移動は、閉じた折りたたみの向こう側へ移る (04 §2.4)
+                let head = match what {
+                    "left" | "right" | "word_left" | "word_right" => {
+                        match hidden.sides(&text, head) {
+                            Some((before, _)) if head < h => before,
+                            Some((_, after)) => after.unwrap_or(h),
+                            None => head,
+                        }
+                    }
+                    _ => head,
+                };
                 moved(snap(&text, head))
             })
             .collect();
@@ -437,13 +461,12 @@ impl Core {
             self.scroll_rows(view, n, env);
         } else if matches!(what, "page_up" | "page_down") {
             let v = self.cur_view_mut();
-            let delta = rows;
-            if what == "page_up" {
-                v.scroll_line = v.scroll_line.saturating_sub(delta);
+            let n = if what == "page_up" {
+                -(rows as isize)
             } else {
-                let last = text.len_lines().saturating_sub(1);
-                v.scroll_line = (v.scroll_line + delta).min(last);
-            }
+                rows as isize
+            };
+            v.scroll_line = hidden.step(v.scroll_line, n, text.len_lines()).0;
         }
         self.main_mut().history.seal();
         self.ensure_visible(env);

@@ -146,6 +146,24 @@ pub struct ShellModel {
     pub tree: Option<TreeModel>,
     /// 浮かぶ要素 (補完の一覧、ホバー。v0.5。05 §2.9)
     pub popup: Option<PopupModel>,
+    /// 引数の案内 (0.9。v0.6.14。05 §2.14)
+    pub signature: Option<SignatureModel>,
+}
+
+/// 引数の案内 (0.9)。ビューの主カーソルの行の上 (入らなければ下) に、1行で出す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SignatureModel {
+    /// 出すビュー
+    pub view: ViewId,
+    /// 関数の形 (1行)
+    pub label: String,
+    /// 強調する今の引数 (`label` のバイトの範囲)
+    pub active: Option<std::ops::Range<usize>>,
+    /// 今の形の番号 (0 から)
+    pub index: usize,
+    /// 形の数
+    pub count: usize,
 }
 
 /// 浮かぶ要素 (v0.5。05 §2.9)。ビューの主カーソルの下 (入らなければ上) に出す。

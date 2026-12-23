@@ -4,10 +4,12 @@
 //! 文字コード (evo-encoding) と行単位の差分 (evo-diff) は、切り出すまでここに置く (02 §1.2)。
 
 mod about;
+mod autoclose;
 mod blame;
 mod brackets;
 mod broken;
 pub mod chars;
+mod column;
 pub mod commands;
 mod complete;
 pub use complete::matching_names;
@@ -29,6 +31,7 @@ mod files;
 mod find;
 mod finder;
 pub mod fold;
+mod folding;
 mod indent;
 pub use finder::split_goto;
 pub mod git;
@@ -48,6 +51,7 @@ mod lineops;
 mod lists;
 mod localhistory;
 pub(crate) mod lsp;
+mod lspcode;
 mod lspquery;
 mod mouse;
 mod multicursor;
@@ -66,7 +70,9 @@ mod scroll;
 pub mod search;
 pub mod session;
 pub mod settings;
+mod signature;
 pub use trust::{is_trusted, set_trusted};
+mod symbols;
 pub(crate) mod syntax;
 mod tabs;
 pub mod themes;

@@ -306,6 +306,13 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.to_lowercase", Conditions::EDITABLE),
     ("edit.to_uppercase", Conditions::EDITABLE),
     ("edit.toggle_comment", Conditions::EDITABLE),
+    ("lsp.format", Conditions::EDITABLE),
+    (
+        "lsp.format_selection",
+        Conditions::EDITABLE.and(Conditions::HAS_SELECTION),
+    ),
+    ("lsp.code_action", Conditions::EDITABLE),
+    ("lsp.organize_imports", Conditions::EDITABLE),
     ("file.history", Conditions::HAS_PATH),
     ("file.reload", Conditions::HAS_PATH),
     ("file.reopen_with_encoding", Conditions::HAS_PATH),
@@ -561,6 +568,7 @@ const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","
 const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"},"line":{"type":"integer"},"column":{"type":"integer"}}}"#;
 const PROJECT_ARGS: &str =
     r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
+const FOLD_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":0},"view":{"type":"integer"}}}"#;
 const GOTO_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}}}"#;
 const CONVERT_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"eol":{"enum":["keep","crlf","lf","cr"]},"files":{"type":"string"}}}"#;
 const PATH_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"}}}"#;
@@ -630,6 +638,7 @@ const BUILTINS: &[Builtin] = &[
     // 複数カーソル (v0.5。04 §2.2)
     ("selection.add_next_match", Some(ME), None, true),
     ("selection.select_all_matches", Some(ME), None, true),
+    ("selection.toggle_column", Some(ME), None, true),
     ("cursor.add_above", Some(ME), None, true),
     ("cursor.add_below", Some(ME), None, true),
     ("edit.indent", Some(ME), None, true),
@@ -713,6 +722,9 @@ const BUILTINS: &[Builtin] = &[
     ("view.equalize_panes", Some(MV), None, true),
     ("view.set_split", None, Some(SPLIT_ARGS), false),
     ("view.toggle_wrap", Some(MV), None, true),
+    ("view.toggle_fold", Some(MV), Some(FOLD_ARGS), true),
+    ("view.fold_all", Some(MV), None, true),
+    ("view.unfold_all", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
     ("view.set_language", Some(MV), Some(LANGUAGE_ARGS), true),
     ("view.actions", None, None, true),
@@ -864,6 +876,14 @@ const BUILTINS: &[Builtin] = &[
     ("lsp.goto_definition", Some(MV), None, true),
     ("lsp.references", Some(MV), None, true),
     ("lsp.rename", Some(ME), None, true),
+    // 整形、コードアクション、引数の案内、シンボル (v0.6.14。04 §11.3.1、ADR-0094)
+    ("lsp.format", Some(ME), None, true),
+    ("lsp.format_selection", Some(ME), None, true),
+    ("lsp.code_action", Some(ME), None, true),
+    ("lsp.organize_imports", Some(ME), None, true),
+    ("lsp.signature_help", Some(MV), None, true),
+    ("lsp.document_symbols", Some(MV), None, true),
+    ("lsp.workspace_symbols", Some(MV), None, true),
     ("cursor.back", Some(MV), None, true),
     ("cursor.forward", Some(MV), None, true),
     // 補完の一覧とホバーの中の操作 (一覧には出さない)
@@ -1550,6 +1570,17 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+k pageup", "view.pane_taller"),
     (Context::Editor, "ctrl+k pagedown", "view.pane_shorter"),
     (Context::Editor, "ctrl+k =", "view.equalize_panes"),
+    // v0.6.14 (ADR-0094)
+    (Context::Editor, "ctrl+k e", "lsp.format"),
+    (Context::Editor, "ctrl+k v", "selection.toggle_column"),
+    (Context::Editor, "ctrl+k [", "view.toggle_fold"),
+    (Context::Editor, "ctrl+k 0", "view.fold_all"),
+    (Context::Editor, "ctrl+k 9", "view.unfold_all"),
+    (Context::Editor, "ctrl+k shift+e", "lsp.format_selection"),
+    (Context::Editor, "ctrl+k c", "lsp.code_action"),
+    (Context::Editor, "ctrl+k shift+i", "lsp.signature_help"),
+    (Context::Editor, "ctrl+k n", "lsp.document_symbols"),
+    (Context::Editor, "ctrl+k shift+n", "lsp.workspace_symbols"),
     (Context::Input, "ctrl+k s", "search.toggle_in_selection"),
     (Context::Conflict, "ctrl+k 1", "conflict.take_ours"),
     (Context::Conflict, "ctrl+k 2", "conflict.take_theirs"),

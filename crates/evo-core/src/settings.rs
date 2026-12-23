@@ -49,6 +49,10 @@ pub struct Settings {
     pub trim_trailing_whitespace: bool,
     /// `editor.insert_final_newline` (保存で最後に改行を足す。v0.6.9)
     pub insert_final_newline: bool,
+    /// `editor.auto_close` (括弧と引用符の閉じる側も入れる。v0.6.14、ADR-0094)
+    pub auto_close: bool,
+    /// `editor.format_on_save` (保存のときに言語サーバーで整形する。v0.6.14)
+    pub format_on_save: bool,
     /// `display.current_line` (カーソルのある行を示す。v0.6.9)
     pub current_line: bool,
     /// `display.match_brackets` (対応する括弧を示す。v0.6.9)
@@ -125,6 +129,8 @@ pub struct Settings {
     pub update_check_on_start: bool,
     /// `lsp.auto_completion` (v0.5。04 §11.3)
     pub lsp_auto_completion: bool,
+    /// `lsp.signature_help` (関数の引数の案内を自動で出す。v0.6.14。04 §11.3.1)
+    pub lsp_signature_help: bool,
     /// `[lsp.<言語>]` (v0.5。04 §11.1)
     pub lsp: BTreeMap<String, LspSettings>,
 }
@@ -159,6 +165,10 @@ pub struct LanguageSettings {
     pub trim_trailing_whitespace: Option<bool>,
     /// `editor.insert_final_newline` (v0.6.9)
     pub insert_final_newline: Option<bool>,
+    /// `editor.auto_close` (v0.6.14)
+    pub auto_close: Option<bool>,
+    /// `editor.format_on_save` (v0.6.14)
+    pub format_on_save: Option<bool>,
     /// `display.wrap`
     pub wrap: Option<bool>,
     /// `display.kinsoku`
@@ -186,12 +196,27 @@ pub struct DocSettings {
     pub trim_trailing_whitespace: bool,
     /// 保存で最後に改行を足す
     pub insert_final_newline: bool,
+    /// 括弧と引用符の閉じる側も入れる
+    pub auto_close: bool,
+    /// 保存のときに整形する
+    pub format_on_save: bool,
     /// 新しいビューで折り返すか
     pub wrap: bool,
     /// 禁則
     pub kinsoku: bool,
     /// 新しいビューで空白を見せるか
     pub show_whitespace: bool,
+}
+
+impl DocSettings {
+    /// 字下げの1段。
+    pub fn indent_unit(&self) -> String {
+        if self.insert_spaces {
+            " ".repeat(self.indent_width.max(1) as usize)
+        } else {
+            "\t".into()
+        }
+    }
 }
 
 impl Default for Settings {
@@ -207,6 +232,8 @@ impl Default for Settings {
             editorconfig: true,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
+            auto_close: true,
+            format_on_save: false,
             current_line: true,
             match_brackets: true,
             session_recent_files: 50,
@@ -241,6 +268,7 @@ impl Default for Settings {
             git_fetch_prune: false,
             update_check_on_start: false,
             lsp_auto_completion: true,
+            lsp_signature_help: true,
             lsp: BTreeMap::new(),
             tree_show_ignored: true,
             tree_show_hidden: true,
@@ -281,6 +309,8 @@ impl Settings {
             detect_indent: self.detect_indent,
             trim_trailing_whitespace: self.trim_trailing_whitespace,
             insert_final_newline: self.insert_final_newline,
+            auto_close: self.auto_close,
+            format_on_save: self.format_on_save,
             wrap: self.wrap,
             kinsoku: self.kinsoku,
             show_whitespace: self.show_whitespace,
@@ -299,6 +329,8 @@ impl Settings {
                 .trim_trailing_whitespace
                 .unwrap_or(base.trim_trailing_whitespace),
             insert_final_newline: l.insert_final_newline.unwrap_or(base.insert_final_newline),
+            auto_close: l.auto_close.unwrap_or(base.auto_close),
+            format_on_save: l.format_on_save.unwrap_or(base.format_on_save),
             wrap: l.wrap.unwrap_or(base.wrap),
             kinsoku: l.kinsoku.unwrap_or(base.kinsoku),
             show_whitespace: l.show_whitespace.unwrap_or(base.show_whitespace),

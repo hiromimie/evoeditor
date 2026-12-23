@@ -504,6 +504,12 @@ pub struct View {
     pub preedit: Option<(String, usize)>,
     /// マウスで選択中か
     pub dragging: bool,
+    /// 自動で入れた閉じる括弧と引用符の位置 (v0.6.14。04 §2.1.3)
+    pub(crate) closers: Vec<usize>,
+    /// 閉じている折りたたみ (v0.6.14。04 §2.4)
+    pub(crate) folds: crate::folding::Folds,
+    /// 矩形選択のモード (v0.6.14。04 §2.3)
+    pub(crate) column: Option<crate::column::ColumnState>,
     /// 差分のビューのとき、比べている元の文書 (保存などのコマンドはこちらへ向ける)
     pub source: Option<DocId>,
     /// 検索の一致を見せるか (検索欄を閉じて Esc を押すまで)
@@ -528,6 +534,9 @@ impl View {
             sticky_col: None,
             preedit: None,
             dragging: false,
+            closers: Vec::new(),
+            folds: Default::default(),
+            column: None,
             source: None,
             search_highlight: false,
             search_origin: None,

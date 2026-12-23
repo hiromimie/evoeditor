@@ -187,6 +187,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("selection.select_all_matches", |c, _, e| {
         c.select_all_matches(e)
     }),
+    ("selection.toggle_column", |c, _, e| c.cmd_toggle_column(e)),
     ("settings.open", |c, _, e| c.cmd_open_settings(e)),
     ("settings.open_keymap", |c, _, e| c.cmd_open_keymap(e)),
     ("settings.reload", |c, _, _| {
@@ -207,6 +208,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.equalize_panes", |c, _, e| c.equalize_panes(e)),
     ("view.focus_next", |c, _, _| c.focus_step(true)),
     ("view.focus_previous", |c, _, _| c.focus_step(false)),
+    ("view.fold_all", |c, _, e| c.cmd_fold_all(e)),
     ("view.notices", |c, _, _| c.pick_notices()),
     ("view.pane_narrower", |c, _, e| {
         c.resize_pane(evo_ui::SplitDir::Horizontal, false, e)
@@ -229,8 +231,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.split_right", |c, _, e| {
         c.split_view(evo_ui::SplitDir::Horizontal, e)
     }),
+    ("view.toggle_fold", |c, r, e| c.cmd_toggle_fold(&r.args, e)),
     ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
     ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
+    ("view.unfold_all", |c, _, e| c.cmd_unfold_all(e)),
     ("workspace.trust", |c, _, _| c.cmd_trust()),
     ("workspace.untrust", |c, _, _| c.cmd_untrust()),
 ];

@@ -4339,3 +4339,213 @@ fn a_panic_while_reading_input_ends_the_run() {
     let r = tui.run(&mut h.app, &mut Term, &mut Clip, App::next_deadline);
     assert!(r.is_err());
 }
+
+// ---- コードを書く基本 (v0.6.14。ADR-0094) ----
+
+#[test]
+fn folds_are_drawn_and_clicked() {
+    let mut h = Harness::new(Lang::Ja, 60, 10);
+    h.open("a.rs", "fn a() {\n    あ;\n}\nend\n");
+    // カーソルの行で閉じられるなら、行番号と本文の間に印を出す
+    assert!(h.row(0).contains("1 ▾fn a() {"), "{}", h.all());
+    h.chord(Key::Char('['), NO);
+    assert!(h.row(0).contains("1 ▸fn a() { ⋯ +1"), "{}", h.all());
+    assert!(h.row(1).contains("3  }"), "{}", h.all());
+    // 行の終わりのカーソルは、隠した行の数の前に出る
+    h.key(Key::End, NO);
+    let (x, _) = h.find(" ⋯");
+    assert_eq!(h.caret(), (x, 0));
+    // 印を押すと開き、もう一度押すと閉じる。カーソルは動かない
+    h.key(Key::Down, NO);
+    let caret = h.caret();
+    assert_eq!(caret.1, 1);
+    let (x, y) = h.find("▸");
+    click(&mut h, x, y);
+    h.pump();
+    assert!(h.row(1).contains("あ;"), "{}", h.all());
+    assert_eq!(h.caret().1, 2);
+    h.key(Key::Home, KeyMods::CTRL);
+    h.pump();
+    h.click_on("▾");
+    assert!(h.row(1).contains("3  }"), "{}", h.all());
+    h.chord(Key::Char('9'), NO);
+    assert!(h.row(1).contains("あ;"), "{}", h.all());
+    h.chord(Key::Char('0'), NO);
+    assert!(h.row(1).contains("3  }"), "{}", h.all());
+}
+
+#[test]
+fn column_selection_is_drawn_and_dragged() {
+    let mut h = Harness::new(Lang::Ja, 60, 10);
+    h.open("a.txt", "あいう\nabcdef\nx\n漢字だ\n");
+    let left = h.caret().0;
+    // 選んだ所。行の右の外の色と違う桁
+    let picked = |h: &Harness| -> Vec<String> {
+        let scr = h.fe.screen().unwrap();
+        let style = |y: u16, x: u16| scr.cell(left + x, y).unwrap().style;
+        (0..4)
+            .map(|y| {
+                (0..6)
+                    .map(|x| {
+                        let (s, plain) = (style(y, x), style(y, 9));
+                        let same = s.bg == plain.bg && s.reverse == plain.reverse;
+                        if same { '.' } else { '#' }
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    h.key(Key::Right, NO);
+    h.chord(Key::Char('v'), NO);
+    assert!(h.notice("矩形選択"), "{}", h.all());
+    h.key(Key::Right, NO);
+    for _ in 0..3 {
+        h.key(Key::Down, NO);
+    }
+    h.pump();
+    assert_eq!(
+        picked(&h),
+        // 主でないカーソルは、後ろの文字に出る (主の行は最後)
+        ["..####", "..###.", "......", "..##.."],
+        "{}",
+        h.all()
+    );
+    assert!(h.notice("3 か所"), "{}", h.all());
+    h.key(Key::Esc, NO);
+    h.pump();
+    assert!(!h.notice("か所"), "{}", h.all());
+    // Alt を押しながら引く。本文の右の外でも、桁はポインタの所になる
+    let alt = |kind, x, y| match mouse(kind, x, y) {
+        TermEvent::Mouse {
+            kind,
+            button,
+            col,
+            row,
+            ..
+        } => TermEvent::Mouse {
+            kind,
+            button,
+            mods: KeyMods { alt: true, ..NO },
+            col,
+            row,
+        },
+        e => e,
+    };
+    h.send(vec![alt(MouseKind::Press, left + 1, 1)]);
+    h.send(vec![alt(MouseKind::Drag, left + 4, 2)]);
+    h.send(vec![alt(MouseKind::Drag, left + 4, 3)]);
+    h.send(vec![alt(MouseKind::Release, left + 4, 3)]);
+    h.pump();
+    assert_eq!(picked(&h)[1], ".####.", "{}", h.all());
+    // 打つと、各行に入る。左の境目にかかった「漢」は入る
+    h.typ("-");
+    assert_eq!(h.text(), "あいう\na-ef\nx-\n-だ\n");
+}
+
+#[test]
+fn symbols_are_picked_from_headings() {
+    let mut h = Harness::new(Lang::Ja, 60, 14);
+    h.open("a.md", "# 概要\n\n## 使い方\n本文\n");
+    h.chord(Key::Char('n'), NO);
+    assert!(h.notice("概要") && h.notice("  使い方"), "{}", h.all());
+    h.typ("使い");
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.caret().1, 2);
+}
+
+/// 整形、修正の提案、引数の案内を、キーから画面まで通す。
+#[test]
+fn language_server_coding_features_are_drawn() {
+    use evo_app::ui::Value;
+    use serde_json::{Value as Json, json};
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-coding-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(dir.join("main.rs"), "\r\n\r\nx  =  1;\r\n").unwrap();
+    let mut h = Harness::os(&base, 60, 12);
+    let r = |l: u32, a: u32, b: u32| json!({"start": {"line": l, "character": a}, "end": {"line": l, "character": b}});
+    let server = evo_testkit::FakeLanguageServer::new(Arc::new(move |m: &Json| {
+        let result = match m.get("method").and_then(|v| v.as_str()) {
+            Some("initialize") => json!({"capabilities": {
+                "textDocumentSync": 2,
+                "documentFormattingProvider": true,
+                "codeActionProvider": true,
+                "signatureHelpProvider": {"triggerCharacters": ["("]}}}),
+            Some("textDocument/formatting") => json!([
+                {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}},
+                 "newText": "\n\nx = 1;\n"}]),
+            Some("textDocument/signatureHelp") => json!({"signatures": [
+                {"label": "add(左: i32, 右: i32)", "parameters": [{"label": "左: i32"}, {"label": "右: i32"}]}],
+                "activeParameter": 0}),
+            Some("textDocument/codeAction") => {
+                let uri = m["params"]["textDocument"]["uri"]
+                    .as_str()
+                    .unwrap_or_default();
+                json!([{"title": "x を y にする", "kind": "quickfix",
+                    "edit": {"changes": {uri: [{"range": r(2, 0, 1), "newText": "y"}]}}}])
+            }
+            _ => return Some(Vec::new()),
+        };
+        Some(vec![
+            json!({"jsonrpc": "2.0", "id": m["id"], "result": result}),
+        ])
+    }));
+    h.app.set_lsp_spawner(
+        Arc::new(server.clone()),
+        Arc::new(|name: &str| Some(std::path::PathBuf::from("/bin").join(name))),
+    );
+    h.command(
+        "file.open",
+        Value::object([(
+            "path",
+            Value::from(dir.join("main.rs").to_string_lossy().as_ref()),
+        )]),
+    );
+    let wait = |h: &mut Harness, f: &dyn Fn(&Harness) -> bool| {
+        for _ in 0..300 {
+            let _ = h.app.handle(Vec::new());
+            h.render();
+            if f(h) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("来ない:\n{}", h.all());
+    };
+    wait(&mut h, &|_| {
+        server
+            .received()
+            .iter()
+            .any(|m| m["method"] == "textDocument/didOpen")
+    });
+    // 整形しても、改行は文書のまま
+    h.chord(Key::Char('e'), NO);
+    wait(&mut h, &|h| h.text() == "\r\n\r\nx = 1;\r\n");
+    // 提案を選んで当てる
+    h.key(Key::Down, NO);
+    h.key(Key::Down, NO);
+    h.chord(Key::Char('c'), NO);
+    wait(&mut h, &|h| h.notice("x を y にする"));
+    h.key(Key::Enter, NO);
+    wait(&mut h, &|h| h.text() == "\r\n\r\ny = 1;\r\n");
+    // 引数の案内は、カーソルの上の行に出し、今の引数を目立たせる
+    h.key(Key::End, NO);
+    h.typ("(");
+    wait(&mut h, &|h| h.notice("add("));
+    assert!(h.row(1).contains("add(左: i32, 右: i32)"), "{}", h.all());
+    let (x, y) = h.find("左:");
+    let scr = h.fe.screen().unwrap();
+    let style = |x: u16| scr.cell(x, y).unwrap().style;
+    assert_ne!(style(x), style(x - 1));
+    h.key(Key::Esc, NO);
+    h.render();
+    assert!(!h.notice("add("), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}

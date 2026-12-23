@@ -442,6 +442,21 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
   - `view.set_split` {`path`、`index`、`permille`}: 根から `path` の順にたどった分割の、`index` 番目の境目を、`permille` (その分割の中での位置の千分率) へ動かす。キーでは `view.pane_wider` など。
   - `tree.set_width` {`width`}: ツリーの幅。キーでは `tree.wider`、`tree.narrower`。
 
+### 2.14 コードを書く基本の7機能の画面 (v0.6.14)
+
+**確定** (ADR-0094)。働きは 04 §2.1.3、§2.3、§2.4、§11.3.1。
+
+| 項目 | 内容 |
+|---|---|
+| 引数の案内 | カーソルの行の上に、枠なしの1行で関数の形を出す (上に入らなければ下)。今の引数を強調する (スタイル `ui.popup.active`)。形が複数なら頭に `1/3` を付ける。長くて入らないときは、今の引数が見えるようにずらす。補完の一覧が上に出ているときは、その上に出す |
+| コードアクション、シンボル | 選ぶ枠 (コマンドパレットと同じ。§3.2.2) に並べる。打った文字で絞り込み、Enter で選び、Esc で閉じる。シンボルは名前の後ろに種類と行の番号を、プロジェクト全体では種類とファイルを薄く出す |
+| 折りたたみの印 | 行番号と本文の間の1桁に、閉じた行は `▸`、カーソルの行で閉じられるなら `▾` を出す (スタイル `ui.gutter.fold`)。押すと開閉する。閉じた行の本文の後ろに、隠した行の数を ` ⋯ +12` の形で出す (スタイル `fold.summary`)。桁は増やさない (今まで空けていた桁を使う) |
+| 矩形選択 | 選んだ範囲は、今までの選択の色。始めたときに、広げ方と終わり方を知らせる。状態表示に「12 か所」の形で行の数を出す |
+
+- 境界の型に足すもの (契約 0.9。足すだけ): `Gutter::fold` (`FoldMark::{Closed, Open}`)、`ShellModel::signature` (`SignatureModel`。ビュー、1行の文、強調するバイトの範囲、今の形の番号と数)、`PointerEvent::col` (ポインタのある本文の表示の桁。見えている本文の左端から数え、行の終わりより右も数える。横のスクロールはコアが足す。折り返した行の続きでは `None`)。
+- 印を押したときのコマンドは、引数の付いた `view.toggle_fold` {`line` (0 から)、`view`}。キーでは引数なしの `view.toggle_fold` で、カーソルの行にかかる。
+- 折りたたんでいるビューの `ScrollInfo` は、見えている行で数える。
+
 ## 3. 入力 (Event)
 
 ### 3.1 フロントエンドからの入力 (evo-ui)
@@ -787,6 +802,13 @@ v0.6.10 で足すコマンドとキー、変えるキー (**確定**。ADR-0089�
 | 操作 | キー | コマンド ID | 補足 |
 |---|---|---|---|
 | 配色を選ぶ | Ctrl+K Y | `view.set_theme` | §5.6。引数は `theme` (名前)。なければ選ぶ枠を出す |
+| 整形、選んだ範囲の整形 | Ctrl+K E、Ctrl+K Shift+E | `lsp.format`、`lsp.format_selection` | v0.6.14 (ADR-0094。確定)。04 §11.3.1。この表の下の行も同じ |
+| 修正の提案 | Ctrl+K C | `lsp.code_action` | |
+| import の整理 | なし | `lsp.organize_imports` | メニューとパレットから |
+| 引数の案内 | Ctrl+K Shift+I | `lsp.signature_help` | もう一度で次の形 |
+| 文書のシンボル、プロジェクトのシンボル | Ctrl+K N、Ctrl+K Shift+N | `lsp.document_symbols`、`lsp.workspace_symbols` | |
+| 矩形選択 | Ctrl+K V | `selection.toggle_column` | 04 §2.3。マウスは Alt を押しながら引く |
+| 折りたたみ、すべて閉じる、すべて開く | Ctrl+K [、Ctrl+K 0、Ctrl+K 9 | `view.toggle_fold`、`view.fold_all`、`view.unfold_all` | 04 §2.4 |
 | この場所の操作の一覧 | Shift+F10。一覧とツリーでは ? も。一覧では Ctrl+K . も | `view.actions` | §3.6。ツリーでは `tree.context_menu` |
 | 一覧を更新 | F5 (文脈 `list`) | `list.refresh` | 求め直せない一覧では知らせる |
 | 一覧を閉じる | Esc (文脈 `list`) | `list.close` | §3.6 |
@@ -1132,7 +1154,7 @@ inherits = "default"
 | 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
 | スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-画面の部品のスタイルの名前は次のとおり (v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
+画面の部品のスタイルの名前は次のとおり (v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
 `terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
 

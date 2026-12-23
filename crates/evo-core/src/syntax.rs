@@ -151,8 +151,9 @@ impl Core {
                 continue;
             }
             let rows = (p.rows as usize).max(1);
-            let first = v.scroll_line.min(last);
-            let end = (first + rows).min(last);
+            let hidden = self.hidden(v);
+            let first = hidden.shown(v.scroll_line.min(last));
+            let end = hidden.step(first, rows as isize, last + 1).0;
             let n = text.line_start(first)..text.line_end_with_eol(end);
             let wf = first.saturating_sub(rows * MARGIN_SCREENS);
             let we = (end + rows * MARGIN_SCREENS).min(last);

@@ -554,8 +554,8 @@ impl App {
     fn syntax(&mut self, req: SyntaxRequest) {
         if !self.jobs_enabled {
             let e = self.syntax_inline.get_or_insert_with(Default::default);
-            if let Some(r) = e.handle(req) {
-                let _ = self.tx.send(ServiceEvent::Syntax(r));
+            if let Some(r) = e.answer(req) {
+                let _ = self.tx.send(r);
             }
             return;
         }
@@ -563,7 +563,7 @@ impl App {
             let tx = self.tx.clone();
             let w = self.waker.clone();
             evo_syntax::spawn(Box::new(move |r| {
-                if tx.send(ServiceEvent::Syntax(r)).is_ok() {
+                if tx.send(r).is_ok() {
                     w.wake();
                 }
             }))

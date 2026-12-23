@@ -50,25 +50,11 @@ impl VtParser {
 
     fn parse(&mut self, out: &mut Vec<TermEvent>, timeout: bool) {
         loop {
-            if let Some(p) = self.paste.as_mut() {
-                // 貼り付けの中は、終わりの印まで文字として集める
-                match self.buf.find(PASTE_END) {
-                    Some(i) => {
-                        p.push_str(&self.buf[..i]);
-                        self.buf.drain(..i + PASTE_END.len());
-                        let text = self.paste.take().unwrap_or_default();
-                        out.push(TermEvent::Paste(text));
-                        continue;
-                    }
-                    None => {
-                        // 終わりの印の途中かもしれない分は残す
-                        let keep = partial_suffix(&self.buf, PASTE_END);
-                        let take = self.buf.len() - keep;
-                        p.push_str(&self.buf[..take]);
-                        self.buf.drain(..take);
-                        return;
-                    }
+            if self.paste.is_some() {
+                if self.parse_paste(out) {
+                    continue;
                 }
+                return;
             }
             if self.buf.is_empty() {
                 return;
@@ -90,6 +76,73 @@ impl VtParser {
                     self.win32(w, out);
                 }
                 Parsed::Incomplete => return,
+            }
+        }
+    }
+
+    /// 貼り付けの中を、終わりの印まで文字として集める。終わったら `true`。
+    ///
+    /// 中身はそのまま届いても、改行だけ (場合によってはほかの文字も) が win32-input-mode の
+    /// キーの列で届く端末がある (Windows Terminal)。押したときの文字に直し、離した分は捨てる。
+    fn parse_paste(&mut self, out: &mut Vec<TermEvent>) -> bool {
+        let buf = std::mem::take(&mut self.buf);
+        let mut text = self.paste.take().unwrap_or_default();
+        let mut at = 0;
+        let mut done = false;
+        while at < buf.len() && !done {
+            let rest = &buf[at..];
+            // 終わりの印の `~` か、次の ESC の手前まで
+            let plain = match rest.find([ESC, '~']) {
+                Some(0) if rest.starts_with(ESC) => 0,
+                Some(i) => i + usize::from(rest[i..].starts_with('~')),
+                None => rest.len(),
+            };
+            if plain > 0 {
+                text.push_str(&rest[..plain]);
+                at += plain;
+            } else {
+                match paste_key(rest) {
+                    PasteKey::Key(w, n) => {
+                        at += n;
+                        if w.down
+                            && let Some(c) = self.join_surrogates(w.ch).filter(|c| *c != '\0')
+                        {
+                            text.extend(std::iter::repeat_n(c, usize::from(w.repeat)));
+                        }
+                    }
+                    PasteKey::Incomplete => break,
+                    PasteKey::Other => {
+                        text.push(ESC);
+                        at += ESC.len_utf8();
+                    }
+                }
+            }
+            done = text.ends_with(PASTE_END);
+        }
+        self.buf = buf[at..].to_string();
+        if done {
+            text.truncate(text.len() - PASTE_END.len());
+            out.push(TermEvent::Paste(text));
+        } else {
+            self.paste = Some(text);
+        }
+        done
+    }
+
+    /// UTF-16 の単位で届く文字をつなぐ (絵文字など)。組の途中と、半分だけのものは `None`。
+    fn join_surrogates(&mut self, ch: u32) -> Option<char> {
+        match ch {
+            0xD800..0xDC00 => {
+                self.high = Some(ch);
+                None
+            }
+            0xDC00..0xE000 => {
+                let hi = self.high.take()?;
+                char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (ch - 0xDC00))
+            }
+            _ => {
+                self.high = None;
+                char::from_u32(ch)
             }
         }
     }
@@ -124,17 +177,9 @@ impl VtParser {
         }
         // 文字は UTF-16 の単位で届くので、サロゲートの組をつなぐ (絵文字など)
         let mut w = w;
-        if (0xD800..0xDC00).contains(&w.ch) {
-            self.high = Some(w.ch);
-            return;
-        }
-        if (0xDC00..0xE000).contains(&w.ch) {
-            let Some(hi) = self.high.take() else {
-                return;
-            };
-            w.ch = 0x10000 + ((hi - 0xD800) << 10) + (w.ch - 0xDC00);
-        } else {
-            self.high = None;
+        match self.join_surrogates(w.ch) {
+            Some(c) => w.ch = u32::from(c),
+            None => return,
         }
         // 貼り付けの途中では、改行やタブのキーも中身の文字として集める
         if w.ch != 0 && self.inner.as_ref().is_some_and(|i| i.paste.is_some()) {
@@ -308,18 +353,7 @@ impl VtParser {
             return Parsed::PasteStart(total);
         }
         if fin == '_' {
-            let v: Vec<u32> = params.split(';').map(|p| p.parse().unwrap_or(0)).collect();
-            let get = |k: usize| v.get(k).copied().unwrap_or(0);
-            return Parsed::Win32(
-                Win32Key {
-                    vk: get(0) as u16,
-                    ch: get(2),
-                    down: get(3) != 0,
-                    state: get(4),
-                    repeat: get(5).max(1) as u16,
-                },
-                total,
-            );
+            return Parsed::Win32(win32_key(params), total);
         }
         if let Some(m) = params.strip_prefix('<') {
             return Parsed::Event(parse_sgr_mouse(m, fin), total);
@@ -492,14 +526,50 @@ fn parse_sgr_mouse(m: &str, fin: char) -> Option<TermEvent> {
     })
 }
 
-/// `s` の末尾が `pat` の先頭の一部と一致する長さ。
-fn partial_suffix(s: &str, pat: &str) -> usize {
-    for n in (1..pat.len()).rev() {
-        if s.len() >= n && s.is_char_boundary(s.len() - n) && pat.starts_with(&s[s.len() - n..]) {
-            return n;
-        }
+/// win32-input-mode のキーの列の中身 (`Vk;Sc;Uc;Kd;Cs;Rc`)。
+fn win32_key(params: &str) -> Win32Key {
+    let mut v = [0u32; 6];
+    for (v, p) in v.iter_mut().zip(params.split(';')) {
+        *v = p.parse().unwrap_or(0);
     }
-    0
+    Win32Key {
+        vk: v[0] as u16,
+        ch: v[2],
+        down: v[3] != 0,
+        state: v[4],
+        repeat: v[5].max(1) as u16,
+    }
+}
+
+/// 貼り付けの中の ESC で始まる所。
+enum PasteKey {
+    /// win32-input-mode のキーと、その長さ
+    Key(Win32Key, usize),
+    /// キーの列か終わりの印の途中かもしれない
+    Incomplete,
+    /// キーの列でない (中身の文字)
+    Other,
+}
+
+fn paste_key(s: &str) -> PasteKey {
+    let Some(body) = s.strip_prefix("\u{1b}[") else {
+        return if s.len() == 1 {
+            PasteKey::Incomplete
+        } else {
+            PasteKey::Other
+        };
+    };
+    let n = body
+        .find(|c: char| !c.is_ascii_digit() && c != ';')
+        .unwrap_or(body.len());
+    match body[n..].chars().next() {
+        // 6つの数字の列。長さは最大でも40文字ほど
+        None if n <= 40 => PasteKey::Incomplete,
+        Some('_') if body[..n].split(';').count() == 6 => {
+            PasteKey::Key(win32_key(&body[..n]), 2 + n + 1)
+        }
+        _ => PasteKey::Other,
+    }
 }
 
 #[cfg(test)]
@@ -669,6 +739,42 @@ mod tests {
         );
         // 後半だけなら捨てる
         assert_eq!(parse(&w32(0, 0xDE00)), vec![]);
+    }
+
+    #[test]
+    fn raw_paste_with_win32_keys_inside() {
+        // Windows Terminal は、貼り付けの文字をそのまま送り、改行だけをキーの列にすることがある。
+        // 貼り付けに使った Ctrl+V を離した分も混ざる
+        let input = "\u{1b}[200~りんご  \u{1b}[13;28;13;1;0;1_\u{1b}[13;28;13;0;0;1_~a\u{1b}[86;47;22;0;8;1_\u{1b}[17;29;0;0;0;1_\u{1b}[0;0;55357;1;0;1_\u{1b}[0;0;56832;1;0;1_\u{1b}[1;2_\u{1b}[201~y";
+        for split in 0..=input.len() {
+            if !input.is_char_boundary(split) {
+                continue;
+            }
+            let mut p = VtParser::new();
+            let mut out = Vec::new();
+            p.feed(&input[..split], &mut out);
+            p.flush(&mut out);
+            p.feed(&input[split..], &mut out);
+            p.flush(&mut out);
+            if split > 0 && split < 6 {
+                // 始めの印の途中で長く途切れたら、キーとして読む (今までどおり)
+                continue;
+            }
+            assert_eq!(
+                out,
+                vec![
+                    TermEvent::Paste("りんご  \r~a😀\u{1b}[1;2_".into()),
+                    key(Key::Char('y'))
+                ],
+                "split {split}"
+            );
+        }
+        // 終わりの印もキーの列で届くとき
+        let mut s = "\u{1b}[200~a".to_string();
+        for c in "\u{1b}[201~".chars() {
+            s += &w32(0, u32::from(c));
+        }
+        assert_eq!(parse(&s), vec![TermEvent::Paste("a".into())]);
     }
 
     #[test]

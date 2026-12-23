@@ -125,6 +125,20 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
   - The cleanup is one edit applied to the text before saving, and one undo reverts it. If there is nothing to change, nothing is done.
   - It is not done in read-only documents, special documents such as commit messages, and documents larger than `LARGE_FILE_BYTES`. When it is skipped because of the size, this is reported.
 
+### 2.1.3 Automatic closing of brackets and quotes (v0.6.14)
+
+**Confirmed** (ADR-0094, FR-115). The setting is `editor.auto_close` (true by default. It can also be written per language).
+
+- **Documents covered**: documents whose language is known (04 §9.1) and that can be edited. It does not work in documents without a language (prose and so on).
+- **Pairs**: `()`, `[]`, `{}`, `""`, `''`, `` `` ``. Brackets are pairs in every language. Quotes differ by language: `"` in all but Markdown (because it is prose). `'` in all but Rust (lifetimes), JSON and Markdown. `` ` `` only in Go, JavaScript, TypeScript, TSX, Bash and Markdown.
+- **When it is inserted**: when what is to the right of the cursor is the end of the line, a space, a closing bracket, `,`, `;`, `:` or `.`. A quote is also not inserted when what is to the left is a name character (letters, digits, `_`), the same quote, or a backslash, nor inside a string or comment (told from the syntax colors).
+- **With a selection**: typing one of these characters surrounds the selected text with the pair. The selection stays on the contents.
+- **Stepping over**: typing the same character in front of a closing one that was inserted automatically moves right without adding one. Only those inserted automatically are remembered, and they are forgotten when the cursor leaves the line.
+- **Deleting the pair**: pressing Backspace between a pair that was inserted automatically deletes both.
+- **A new line in between**: pressing Enter between `{`, `[` or `(` and its closing one sends the closing one to the line after next, and makes the line in between one level deeper. This also works for pairs that were not inserted automatically. It does not work when the setting `editor.auto_indent` is off.
+- With multiple cursors, the conditions are checked for each cursor. It does not work for pasting, IME commits, and `edit.insert_text`.
+- Undo takes back the opening and closing ones together.
+
 ### 2.2 Multiple cursors and multiple selections (v0.5)
 
 **Confirmed** (ADR-0068, FR-103). Selections are already held as a list of ranges and a primary selection (§2). v0.5 lets the user add to them.
@@ -141,6 +155,42 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Limit**: up to 10,000. Beyond that, do not add and report it.
 - **Screen**: non-primary cursors are drawn with the style `ui.cursor.secondary`. The status bar shows the number of cursors in the form "3 places" (when there are two or more). The terminal cursor is placed at the primary cursor.
 - **Tests**: before implementation, add property tests of Core editing (proptest: for any list of selections and edits, undo returns the original text and selections, ranges do not overlap, and the primary selection is in the list).
+
+### 2.3 Column selection (v0.6.14)
+
+**Confirmed** (ADR-0094, FR-116).
+
+- **Mode**: started with `selection.toggle_column` (Ctrl+K V). ↑↓←→, PageUp, PageDown, Home and End (the same with Shift) extend the rectangle. Home moves to the column of the start of the line, and End to the column of the end of the longest line in between. Esc ends it and leaves one cursor. Pressing Ctrl+K V again ends only the mode and keeps the selection. An edit such as typing or deleting ends the mode, and the cursors on each line remain as multiple cursors.
+- **Mouse**: drag while holding Alt. Pressing alone adds a cursor as before. When the pointer leaves the pane at the top or bottom, the rectangle extends while scrolling (05 §2.12).
+- **How it is held**: two corners of the rectangle are held as "line and display column". For each line between the corners, the range of columns becomes one selection (in the list of ranges of §2.2). The column of a corner can be to the right of the text of the line (up to the longest line in between).
+- **Full-width characters and tabs**: when an edge comes in the middle of a character, it is moved to the start of that character. A character on the left edge is included, and one on the right edge is not. Rectangles next to each other do not overlap and leave no gap.
+- **Short lines**: lines that do not reach the left edge are skipped. No spaces are added. Lines hidden by folding are also skipped.
+- **Copy and paste**: copying joins the parts of the lines with line endings (the same as §2.2). For lines skipped because they are short, an empty line is put in so that the order of lines is kept. When contents copied as a rectangle are pasted with one cursor, they go in one line at a time, downward from the column of the cursor. Spaces are added to lines that do not reach it, and in lines with text after it, the gap is filled with spaces up to the width of the rectangle so that the columns that follow stay aligned. If there are not enough lines, they are added. This is one undo. Whether the contents were copied as a rectangle is judged without the spaces and empty lines at the end (terminals can remove them when pasting). What was copied in another app, and after a copy that is not a rectangle, is pasted as before.
+- In views that wrap too, selection is by the columns of the logical line. The limit is 10,000 lines, the same as §2.2. Beyond that, the lines up to there are selected and this is reported.
+- It cannot be used in diff views and list tabs.
+- **Tests**: with text that includes full-width characters, tabs, short lines and folded lines, test that the selected ranges do not cut a character in the middle, the columns after pasting, and undo.
+
+### 2.4 Folding (v0.6.14)
+
+**Confirmed** (ADR-0094, FR-117).
+
+- **How ranges are decided**: if the next non-empty line after a line is indented deeper than it, that line is the heading, and the lines up to just before the next line with the same or shallower indentation can be folded. Empty lines in between are included, and empty lines at the end are not. The depth of indentation is counted with tabs as `editor.tab_width`. The line with the closing bracket stays visible.
+  - In Markdown, from the line of a `#` heading to just before the next heading of the same or a higher level. A `#` inside a code fence is not a heading. Lines that are not headings are decided by indentation.
+- **Operations**:
+
+| Command | Key | Description |
+|---|---|---|
+| `view.toggle_fold` | Ctrl+K [ | Close or open the range of the line with the cursor. On a line that is not a heading, close the innermost range that contains it |
+| `view.fold_all` | Ctrl+K 0 | Close all |
+| `view.unfold_all` | Ctrl+K 9 | Open all |
+
+- **How they are held**: each view holds the hidden ranges as bytes of the text (from the end of the heading line to the end of the last line). Edits map them with the change set. An edit that changes the inside of a range, or adds a line ending on the heading line, opens that range. They are not saved in the session.
+- **Cursor**: moving up and down skips hidden lines. When moving left, right or by word would enter a range, the cursor goes to the other side of it. When search, go to line, go to definition, moving to the end of the document, undo and so on land inside, that range is opened. A cursor that is inside when the range is closed moves to the end of the heading line.
+- **Line operations** (move, duplicate, delete, join, sort, comment, indent): the ranges on the target lines are opened first, so that hidden lines are not changed without being noticed.
+- **Copy**: copying a selection across a range includes the hidden lines.
+- **Scrolling**: moves by the number of visible lines, and the scroll bar is also drawn with the number of visible lines.
+- It cannot be used in diff views, list tabs, and documents larger than `LARGE_FILE_BYTES`.
+- **Tests**: test with and without wrapping, with CRLF, and with Markdown. Do folding, column selection, movement, edits and undo in random order, and check that no cursor stays on a hidden line.
 
 ## 3. Undo / redo
 
@@ -926,6 +976,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - For position encoding, request UTF-8 with `positionEncodings`, and switch to UTF-16 if it is not accepted.
 - Text is sent incrementally (`didChange` with ranges). Documents whose encoding is not UTF-8 are also sent with the text converted to UTF-8. Documents over 10 MB and documents being loaded are not sent.
 - Responses that have become stale (the text changed after sending) are discarded. For hover, issuing a new request cancels the previous one (`$/cancelRequest`). Completion is the exception: while the same name is being typed, the request is not canceled, and the answer is mapped onto the current text and used (v0.6.13. §11.3, ADR-0093).
+- When the language server refuses with "content modified" (`ContentModified`), the request is sent again up to 5 times if the text is the same (v0.6.14. **Confirmed**, ADR-0094), because this happens easily while a project is loading. Completion, function parameters and symbols of the project are requested again on typing, so they are not sent again. Commands of the language server are not sent again either.
 
 ### 11.3 Features
 
@@ -958,10 +1009,44 @@ The order of building is in 08 §6.6.2. Tests are as follows.
   - When a language server command is used in a document that is not connected, the reason is reported (not trusted, language server not found, language unknown, too large, disabled in settings, not a saved file, diff view). When not trusted, the trust prompt is shown if it has not yet been asked. `lsp.restart` also searches again for language servers that were not found.
   - For files not open, rename checks the original content of the ranges to be replaced before writing. If it has changed, the file is skipped and this is reported. Open documents are checked the same way.
 
+### 11.3.1 Formatting, code actions, function parameters, and symbols (v0.6.14)
+
+**Confirmed** (ADR-0094, FR-406 to FR-409). For the screen see 05 §2.14.
+
+| Feature | Description |
+|---|---|
+| Formatting | `lsp.format` (the whole document) uses `textDocument/formatting`, and `lsp.format_selection` (the selection) uses `textDocument/rangeFormatting`. The indentation width and whether to use tabs or spaces are passed as they are in effect for the document (§2.1.1) |
+| Formatting on save | The setting `editor.format_on_save` (false by default. It can also be written per language). Formatting is requested before saving, and the document is saved after the answer is applied |
+| Code actions | `lsp.code_action`. Requests `textDocument/codeAction` for the cursor position or the selection, and lists them in a picker |
+| Organizing imports | `lsp.organize_imports`. Requests only the kind `source.organizeImports` and applies the first one |
+| Function parameters | `textDocument/signatureHelp`. Shown automatically when a character decided by the language server (`(`, `,`) is typed (setting `lsp.signature_help`, true by default). `lsp.signature_help` also shows it by hand |
+| Symbols of the document | `lsp.document_symbols`. `textDocument/documentSymbol`. If there is none, the syntax tree; in Markdown, the headings |
+| Symbols of the project | `lsp.workspace_symbols`. Requests `workspace/symbol` with the text typed |
+
+- **How formatting is applied**:
+  - If the text has changed since the request, the answer is discarded and this is reported.
+  - The line endings of the new strings are changed to those of the document (the line ending newly inserted on save. §8.5). The text before and after is compared line by line, and only the changed lines become edits. Even if the language server returns an answer that replaces the whole document, the cursor, folds and diagnostics keep their positions, and the undo record is small.
+  - If nothing changes, "Already formatted. Nothing changed." is reported. It is one undo.
+  - The encoding and BOM do not change. If formatting puts in characters that cannot be represented, this is checked on save as before.
+- **Details of formatting on save**: the answer is waited for up to 2 seconds. If it does not come, fails, or the text has changed, the document is saved without formatting and this is reported. When the language server is not connected or does not support formatting, the document is saved without a report. It is not done for "Save as" and for the saves of the encoding and line ending conversion of a folder (ADR-0067). The cleanup on save (§2.1.2) is done after formatting.
+- **Details of code actions**:
+  - The request passes the diagnostics that overlap the range, in the form received from the language server.
+  - Those that cannot be used (`disabled`) are not listed. The preferred ones (`isPreferred`) come first. The rest are in the order received.
+  - For those without an edit, `codeAction/resolve` is requested when they are chosen.
+  - If the edit is only in the current document, it is applied at once (one undo). If it also covers other files, it is shown in the same list as rename (§11.3) and applied with Ctrl+Enter or Ctrl+D. Those that include creating, renaming or deleting files are refused.
+  - For those with a command, `workspace/executeCommand` is sent after the edit is applied. A `workspace/applyEdit` from the language server is accepted only while waiting for the answer to this command. An edit of only the current document is applied at once and answered as "applied". An edit that also covers other files is shown in the list for the user to check, so it is answered as "not applied". At other times it is refused. Commands run inside the language server; evoeditor never starts a program for them.
+- **Details of function parameters**: while shown, they are requested again on each input and cursor movement. Only one request waits at a time, and if the answer is old when it arrives, one more request is made. When the language server answers "none", they disappear. Esc also closes them. When the same name has several forms, the count is shown in the form "1/3", and pressing `lsp.signature_help` again shows the next form.
+- **Details of the symbols of the document**:
+  - The order of sources: in Markdown, the headings (lines with `#`, except inside code fences). Otherwise, the connected language server if it supports this. If not, the syntax tree (short rules for each language that evoeditor has: Bash, C, C++, C#, Go, Java, JavaScript, TypeScript, TSX, PHP, PowerShell, Python and Rust). If none is available, this is reported.
+  - They are in document order, with the depth shown by indentation. The one selected at first is the one that contains the cursor. Typing narrows them down (matching is the same as the command palette of §7).
+  - The limit is 10,000. They are made from the syntax tree only in documents that do not use simple highlighting (§9.5).
+- **Details of the symbols of the project**: requested when at least one character is typed. Only one request waits at a time, and if the input has changed when the answer arrives, it is requested again. Up to 200 are shown. The position in the text is worked out when one is chosen (so that all of the files that appear are not read for each list).
+
 ### 11.4 Tests
 
 - evo-lsp is tested with a fake language server (evo-testkit) that returns predetermined responses: startup, incremental sending, position conversion (UTF-8, UTF-16, surrogate pairs, combining characters), cancellation, and restarting after a crash.
 - In CI, diagnostics, go to definition and rename are tested once each with a real rust-analyzer (skipped in environments where it is not installed).
+- The features added in v0.6.14 are tested with the fake language server: how answers are read, how old answers are handled, how line endings are changed, the timeout of formatting on save, and the cases where `applyEdit` is refused. With a real rust-analyzer, formatting, code actions, function parameters and symbols are tested once each.
 
 ## 12. Open questions
 

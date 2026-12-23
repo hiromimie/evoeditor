@@ -54,6 +54,30 @@ impl Sandbox {
         self.root.join("local").join("evoeditor")
     }
 
+    /// `text` を含むスワップが書かれるまで待つ。遅い機械でも、決まった時間の待ちに頼らない。
+    pub fn wait_swap(&self, text: &str) {
+        let dir = self.local_dir().join("swap");
+        let written = || {
+            std::fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| {
+                    e.path().extension().is_some_and(|x| x == "swp")
+                        && std::fs::read(e.path())
+                            .is_ok_and(|b| b.windows(text.len()).any(|w| w == text.as_bytes()))
+                })
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !written() {
+            assert!(
+                Instant::now() < deadline,
+                "スワップに「{text}」が書かれない"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// 実行ファイルを起こす。
     pub fn spawn(&self, args: &[&str]) -> Term {
         self.spawn_size(args, 80, 24)
