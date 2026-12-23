@@ -17,7 +17,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Side-by-side diff, inline (in-line) diff, and moving between and reverting hunks (v0.2).
 - Search that ignores the difference between full-width and half-width, and between hiragana and katakana (v0.2).
 - Notifies you when another program changes an open file. If there are no unsaved changes, the file is reloaded automatically (v0.2).
-- Syntax highlighting (Rust, C, C++, C#, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3).
+- Syntax highlighting (Rust, C, C++, C#, Go, Java, PHP, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3). Go, Java, and PHP since v0.6.13.
 - File tree: open a folder to view, open, create and rename files (v0.3).
 - Runs in Linux (x86_64) terminals (v0.3).
 - In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
@@ -39,7 +39,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Folder trust prompt: the first time you open a folder, the editor asks whether you trust it. git and language servers run only in trusted folders (v0.5).
 - Git now uses the git installed on the PC (2.30 or later). Commit hooks run too (use `git.commit_no_verify` to skip them). If git is not installed, Git features show "not supported". Fetch and push are supported (git's own credentials are used as is) (v0.5).
 - Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows) (v0.5).
-- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K I), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, and so on). Configure them with `[lsp.<language>]` in the settings (v0.5).
+- Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K I), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, gopls for Go, jdtls for Java, intelephense or phpactor for PHP, and so on). The completion list appears from the first character (v0.6.13). Configure them with `[lsp.<language>]` in the settings (v0.5).
 - Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+K Shift+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
 - Updates: "Check for updates" in the "Help" menu, or `evoeditor --update`, downloads the new version and replaces the current one. The signature and hashes in `SHA256SUMS` are verified before replacing. The editor does not check on its own (set `check_on_start = true` under `[update]` in the settings to check once a day at startup) (v0.5).
 - Most Git operations can be done inside the editor: branches, pull, merge, resolving conflicts, stash (v0.6), history, blame, comparing revisions, staging by line (v0.6.1), tags, remotes, clone, submodules (v0.6.2), rebase, cherry-pick, revert, reset (v0.6.3), reflog, worktrees, bisect, patches, and Git LFS (v0.6.7).

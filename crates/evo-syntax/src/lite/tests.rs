@@ -35,6 +35,34 @@ fn name_at(lang: &'static str, src: &str, needle: &str) -> Option<&'static str> 
 /// 言語ごとの見本 (試験で使う)。
 const SAMPLES: &[(&str, &str)] = &[
     (
+        "go",
+        r##"package main // c
+type Foo struct { n int }
+func (f *Foo) Run() error { s := `raw
+"in" text`; x := "a\n" + s; return nil }
+"##,
+    ),
+    (
+        "java",
+        r##"/** doc */
+@Override public class Foo extends Bar { int n = 0x1F; String s = """
+  te\"xt "q"
+  """; void run() { call(null, 'a', MAX); } }
+@interface Mark {}
+"##,
+    ),
+    (
+        "php",
+        r##"<b>if</b> <?php /** doc */ namespace App;
+#[Attr(1)] class Foo extends Bar { public function run(int $n): ?string { return $this->class(TRUE); } }
+$s = "a\n $x
+more"; $t = 'it\'s \n'; // c ?> out <?= $u->name ?>
+<?php $h = <<<EOT
+body \t EOTX
+  EOT . 'z'; # c
+"##,
+    ),
+    (
         "json",
         r##"{
   "a": [1, -2.5e3, true, null],
@@ -231,6 +259,50 @@ fn samples_have_expected_names() {
         ("markdown", "# Title", "markup.heading"),
         ("markdown", "http://x", "markup.link"),
         ("markdown", "https://y", "markup.link"),
+        ("go", "// c", "comment"),
+        ("go", "Foo struct", "type"),
+        ("go", "int }", "type.builtin"),
+        ("go", "Run", "function"),
+        ("go", "`raw", "string"),
+        ("go", "\"in\"", "string"),
+        ("go", "\"a", "string"),
+        ("go", "\\n", "string.escape"),
+        ("go", "nil", "constant.builtin"),
+        ("java", "/** doc", "comment.doc"),
+        ("java", "@Override", "attribute"),
+        ("java", "Bar", "type"),
+        ("java", "0x1F", "number"),
+        ("java", "\"\"\"", "string"),
+        ("java", "\\\"xt", "string.escape"),
+        ("java", "\"q\"", "string"),
+        ("java", "void", "type.builtin"),
+        ("java", "call", "function"),
+        ("java", "null", "constant.builtin"),
+        ("java", "MAX", "constant"),
+        ("java", "@interface", "keyword"),
+        ("java", "Mark", "type"),
+        ("php", "<?php", "tag"),
+        ("php", "/** doc", "comment.doc"),
+        ("php", "namespace", "keyword"),
+        ("php", "#[Attr", "attribute"),
+        ("php", "Bar", "type"),
+        ("php", "run", "function"),
+        ("php", "int $n", "type.builtin"),
+        ("php", "class(TRUE", "function"),
+        ("php", "TRUE", "constant.builtin"),
+        ("php", "\\n $x", "string.escape"),
+        ("php", "more", "string"),
+        ("php", "\\'s", "string.escape"),
+        ("php", "\\n';", "string"),
+        ("php", "// c", "comment"),
+        ("php", "?> out", "tag"),
+        ("php", "<?= ", "tag"),
+        ("php", "EOT\n", "label"),
+        ("php", "EOTX", "string"),
+        ("php", "\\t", "string.escape"),
+        ("php", "EOT .", "label"),
+        ("php", "'z'", "string"),
+        ("php", "# c", "comment"),
         ("rust", "/// doc", "comment.doc"),
         ("rust", "#[derive", "attribute"),
         ("rust", "r#\"raw", "string"),
@@ -254,6 +326,9 @@ fn samples_have_expected_names() {
         ("rust", "x.len"),
         ("html", "hi"),
         ("bash", "-la"),
+        ("php", "if</b>"),
+        ("php", " out"),
+        ("php", "name ?>"),
     ];
     for (lang, needle) in none {
         let src = SAMPLES.iter().find(|(l, _)| l == lang).expect("見本").1;
@@ -261,7 +336,7 @@ fn samples_have_expected_names() {
     }
 }
 
-/// 16言語すべてに見本があり、どれにも色が付く。
+/// どの言語にも見本があり、どれにも色が付く。
 #[test]
 fn every_language_has_a_sample() {
     for lang in crate::LANGUAGES {
@@ -377,6 +452,10 @@ fn piece() -> impl Strategy<Value = String> {
         Just("\"\"\"".to_string()),
         Just("```\n".to_string()),
         Just("<<EOF\n".to_string()),
+        Just("<<<EOT\n".to_string()),
+        Just("\nEOT;\n".to_string()),
+        Just("<?php ".to_string()),
+        Just("?>".to_string()),
         Just("\nEOF\n".to_string()),
         Just("<#".to_string()),
         Just("#>".to_string()),
@@ -517,7 +596,7 @@ proptest! {
         lang in prop::sample::select(crate::LANGUAGES),
         parts in prop::collection::vec(
             prop::sample::select(&[
-                "<<", "<<-", "'", "\"", "`", "#", "@", "$", "${", "$(", "r#", "r\"", "R\"", "@\"",
+                "<?php", "<?=", "?>", "<<<", "<<<A", "#[", "->", "<<", "<<-", "'", "\"", "`", "#", "@", "$", "${", "$(", "r#", "r\"", "R\"", "@\"",
                 "$\"", "/", "*", "/*", "*/", "//", "\\", "-", "--", "<!--", "-->", "<?", "<![CDATA[",
                 "&", "&#", "```", "~~~", "<#", "#>", "@'", "'@", "\"\"\"", "'''", "|", ">", "[", "]",
                 "{", "}", "(", ")", ":", "=", "!", "\u{FFFD}", "é", "日", "😀", " ", "\t", "\n",

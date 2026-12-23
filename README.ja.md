@@ -17,7 +17,7 @@
 - 差分の左右並びの表示、行内の差分、ハンクごとの移動と取り消し (v0.2)。
 - 全角と半角、ひらがなとカタカナを区別しない検索 (v0.2)。
 - 開いているファイルがほかのプログラムで変更されたら知らせます。未保存の変更がなければ自動で読み直します (v0.2)。
-- 構文の色付け (Rust、C、C++、C#、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。
+- 構文の色付け (Rust、C、C++、C#、Go、Java、PHP、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。Go、Java、PHP は v0.6.13 から。
 - ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
 - Linux (x86_64) の端末で動きます (v0.3)。
 - ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
@@ -39,7 +39,7 @@
 - フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
 - Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
 - GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー) に置きます (v0.5)。
-- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K I)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer など) を使います。設定の `[lsp.<言語>]` で変えられます (v0.5)。
+- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K I)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer、Go は gopls、Java は jdtls、PHP は intelephense か phpactor など) を使います。補完の一覧は1文字目から出ます (v0.6.13)。設定の `[lsp.<言語>]` で変えられます (v0.5)。
 - 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+K Shift+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
 - 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
 - Git のほとんどの操作を画面の中で行えます: ブランチ、pull、マージ、競合を解く、stash (v0.6)、履歴、blame、版の比較、行単位のステージ (v0.6.1)、タグ、remote、clone、サブモジュール (v0.6.2)、rebase、cherry-pick、revert、reset (v0.6.3)、reflog、作業ツリー、bisect、パッチ、Git LFS (v0.6.7)。

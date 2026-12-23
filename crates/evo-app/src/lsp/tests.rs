@@ -357,6 +357,56 @@ fn queries_are_answered_in_byte_positions() {
     r.h.send(LspRequest::Cancel(9));
 }
 
+/// 候補が多すぎるときは、打った文字に合うものを残す。言語サーバーがやめた答えは `Dropped` にする
+/// (ADR-0093)。
+#[test]
+fn many_completions_keep_the_matching_ones() {
+    let server = FakeLanguageServer::standard(|m| {
+        if m["method"] != "textDocument/completion" {
+            return Some(Vec::new());
+        }
+        let id = m["id"].clone();
+        if m["params"]["position"]["character"] == 0 {
+            return Some(vec![json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32801, "message": "content modified"}})]);
+        }
+        let mut items: Vec<Value> = (0..1500)
+            .map(|i| json!({"label": format!("a{i}")}))
+            .collect();
+        items.push(json!({"label": "xfo", "documentation": {"kind": "markdown", "value": "x"}}));
+        items.push(json!({"label": "zfoo"}));
+        items.push(json!({"label": "zz"}));
+        items.push(json!({"label": "Foo", "textEdit": {"newText": "Foo",
+            "insert": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 2}},
+            "replace": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 3}}}}));
+        Some(vec![
+            json!({"jsonrpc": "2.0", "id": id, "result": {"items": items, "isIncomplete": false}}),
+        ])
+    });
+    let r = rig(server, true);
+    r.h.send(LspRequest::Open(Box::new(open("fn\nfo\n"))));
+    next(&r.rx, |e| matches!(e, LspEvent::Triggers { .. }));
+    let ask = |id: u64, pos: usize| {
+        r.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos,
+            kind: LspQuery::Completion { trigger: None },
+        });
+    };
+    ask(1, 5);
+    let LspAnswer::Completion { items, incomplete } = answer(&r.rx, 1) else {
+        panic!("補完の答え");
+    };
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["Foo", "xfo", "zfoo"]);
+    assert_eq!(items[0].range, 3..5);
+    assert!(incomplete, "減らしたら、続けて打ったときに尋ね直す");
+    ask(2, 3);
+    assert_eq!(answer(&r.rx, 2), LspAnswer::Dropped);
+}
+
 /// 本物の rust-analyzer (09 §4、04 §11.4)。入っていなければ飛ばす。
 /// リポジトリの rust-toolchain.toml の版のものを使う (`rustup which`)。
 fn real_rust_analyzer() -> Option<PathBuf> {

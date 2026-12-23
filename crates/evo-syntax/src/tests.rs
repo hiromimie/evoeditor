@@ -92,12 +92,36 @@ fn names_per_language() {
         ),
         ("css", "a { color: red; }\n", &[("color", "property")]),
         (
+            "go",
+            "package a // c\nfunc main() { s := `x`; n := 12 }\n",
+            &[
+                ("package", "keyword"),
+                ("// c", "comment"),
+                ("main", "function"),
+                ("`x`", "string"),
+                ("12", "number"),
+            ],
+        ),
+        (
             "html",
             "<p class=\"x\">hi</p><!-- c -->\n",
             &[
                 ("p ", "tag"),
                 ("class", "attribute"),
                 ("<!-- c -->", "comment"),
+            ],
+        ),
+        (
+            "java",
+            "@Override class A { int f() { return g(\"x\"); } } // c\n",
+            &[
+                ("Override", "attribute"),
+                ("class", "keyword"),
+                ("A ", "type"),
+                ("int", "type.builtin"),
+                ("g(", "function"),
+                ("\"x\"", "string"),
+                ("// c", "comment"),
             ],
         ),
         (
@@ -118,6 +142,18 @@ fn names_per_language() {
             "markdown",
             "# Title\n\ntext\n",
             &[("Title", "markup.heading")],
+        ),
+        (
+            "php",
+            "<p>if</p><?php function f(int $a) { return 'x'; } # c\n",
+            &[
+                ("<?php", "tag"),
+                ("function", "keyword"),
+                ("f(", "function"),
+                ("int", "type.builtin"),
+                ("'x'", "string"),
+                ("# c", "comment"),
+            ],
         ),
         (
             "powershell",

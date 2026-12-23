@@ -1,4 +1,5 @@
-//! C の仲間の簡易の色付け (04 §9.5): C、C++、C#、JavaScript、TypeScript、TSX、Rust、CSS。
+//! C の仲間の簡易の色付け (04 §9.5): C、C++、C#、JavaScript、TypeScript、TSX、Rust、CSS、
+//! Go、Java。
 //!
 //! コメントは `//` と `/* */`、文字列は引用符。言語ごとの違い (Rust の生の文字列、
 //! C# の逐語的文字列、JavaScript のテンプレート文字列と正規表現など) は [`Spec`] で切り替える。
@@ -27,6 +28,10 @@ const CS_RAW: u8 = 7;
 const TEMPLATE: u8 = 8;
 /// テンプレート文字列の `${ }` の中 (`n` は中の `{` の深さ)
 const TEMPLATE_EXPR: u8 = 9;
+/// Go の生の文字列の中 (`` `…` ``)
+const GO_RAW: u8 = 10;
+/// Java の複数行の文字列の中 (`"""…"""`)
+const JAVA_TEXT: u8 = 11;
 
 /// 言語ごとの決まり。
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +52,8 @@ pub(crate) struct Spec {
     csharp: bool,
     js: bool,
     css: bool,
+    go: bool,
+    java: bool,
     /// 行頭の `#` を前処理の指令にする
     preproc: bool,
 }
@@ -446,6 +453,108 @@ const RUST_TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32",
     "f64", "bool", "char", "str",
 ];
+const GO_KEYWORDS: &[&str] = &[
+    "break",
+    "case",
+    "chan",
+    "const",
+    "continue",
+    "default",
+    "defer",
+    "else",
+    "fallthrough",
+    "for",
+    "func",
+    "go",
+    "goto",
+    "if",
+    "import",
+    "interface",
+    "map",
+    "package",
+    "range",
+    "return",
+    "select",
+    "struct",
+    "switch",
+    "type",
+    "var",
+];
+const GO_TYPES: &[&str] = &[
+    "any",
+    "bool",
+    "byte",
+    "comparable",
+    "complex64",
+    "complex128",
+    "error",
+    "float32",
+    "float64",
+    "int",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "rune",
+    "string",
+    "uint",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "uintptr",
+];
+const JAVA_KEYWORDS: &[&str] = &[
+    "abstract",
+    "assert",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "else",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "interface",
+    "native",
+    "new",
+    "package",
+    "permits",
+    "private",
+    "protected",
+    "public",
+    "record",
+    "return",
+    "sealed",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "try",
+    "var",
+    "volatile",
+    "while",
+    "yield",
+];
+const JAVA_TYPES: &[&str] = &[
+    "boolean", "byte", "char", "double", "float", "int", "long", "short", "void",
+];
 
 static C: Spec = Spec {
     keywords: C_KEYWORDS,
@@ -460,6 +569,8 @@ static C: Spec = Spec {
     csharp: false,
     js: false,
     css: false,
+    go: false,
+    java: false,
     preproc: true,
 };
 static CPP: Spec = Spec {
@@ -475,6 +586,8 @@ static CPP: Spec = Spec {
     csharp: false,
     js: false,
     css: false,
+    go: false,
+    java: false,
     preproc: true,
 };
 static CSHARP: Spec = Spec {
@@ -497,6 +610,8 @@ static CSHARP: Spec = Spec {
     csharp: true,
     js: false,
     css: false,
+    go: false,
+    java: false,
     preproc: true,
 };
 static JAVASCRIPT: Spec = Spec {
@@ -512,6 +627,8 @@ static JAVASCRIPT: Spec = Spec {
     csharp: false,
     js: true,
     css: false,
+    go: false,
+    java: false,
     preproc: false,
 };
 static TYPESCRIPT: Spec = Spec {
@@ -535,6 +652,8 @@ static TYPESCRIPT: Spec = Spec {
     csharp: false,
     js: true,
     css: false,
+    go: false,
+    java: false,
     preproc: false,
 };
 static RUST: Spec = Spec {
@@ -550,6 +669,8 @@ static RUST: Spec = Spec {
     csharp: false,
     js: false,
     css: false,
+    go: false,
+    java: false,
     preproc: false,
 };
 static CSS: Spec = Spec {
@@ -565,6 +686,49 @@ static CSS: Spec = Spec {
     csharp: false,
     js: false,
     css: true,
+    go: false,
+    java: false,
+    preproc: false,
+};
+static GO: Spec = Spec {
+    keywords: GO_KEYWORDS,
+    types: GO_TYPES,
+    consts: &["true", "false", "nil", "iota"],
+    def_fn: &["func"],
+    def_type: &["type"],
+    cap_types: false,
+    doc_line: &[],
+    rust: false,
+    cpp: false,
+    csharp: false,
+    js: false,
+    css: false,
+    go: true,
+    java: false,
+    preproc: false,
+};
+static JAVA: Spec = Spec {
+    keywords: JAVA_KEYWORDS,
+    types: JAVA_TYPES,
+    consts: &["true", "false", "null"],
+    def_fn: &[],
+    def_type: &[
+        "class",
+        "interface",
+        "enum",
+        "record",
+        "extends",
+        "implements",
+    ],
+    cap_types: true,
+    doc_line: &[],
+    rust: false,
+    cpp: false,
+    csharp: false,
+    js: false,
+    css: false,
+    go: false,
+    java: true,
     preproc: false,
 };
 
@@ -578,6 +742,8 @@ pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
         "typescript" | "tsx" => &TYPESCRIPT,
         "rust" => &RUST,
         "css" => &CSS,
+        "go" => &GO,
+        "java" => &JAVA,
         _ => return None,
     })
 }
@@ -705,6 +871,11 @@ fn resume(s: &str, pos: usize, st: &State, out: &mut Out) -> Step {
             let close = "\"".repeat(st.n as usize);
             close_or_end(s, pos, &close, st, Style::String, out)
         }
+        GO_RAW => close_or_end(s, pos, "`", st, Style::String, out),
+        JAVA_TEXT => match java_text(s, pos, pos, out) {
+            Some(end) => Step::Next(end, State::new(NORMAL, 0)),
+            None => Step::End(st.clone()),
+        },
         TEMPLATE => {
             let mut i = pos;
             let mut esc = Out::default();
@@ -930,6 +1101,17 @@ fn normal(spec: &Spec, s: &str, pos: usize, st: &State, out: &mut Out) -> Step {
                         }
                     }
                 }
+                if spec.java && s[b..].starts_with("\"\"") {
+                    // Java の複数行の文字列 """…"""
+                    match java_text(s, a, b + 2, out) {
+                        Some(end) => {
+                            lex.bump(end - b);
+                            prev = Prev::Value;
+                            continue;
+                        }
+                        None => return Step::End(State::new(JAVA_TEXT, 0)),
+                    }
+                }
                 match string_from(spec, s, a, b, out) {
                     Ok(end) => {
                         lex.bump(end - b);
@@ -963,6 +1145,18 @@ fn normal(spec: &Spec, s: &str, pos: usize, st: &State, out: &mut Out) -> Step {
                     Step::End(ns) => return Step::End(ns),
                 }
             }
+            Tok::Bt if spec.go => match s[b..].find('`') {
+                Some(i) => {
+                    let end = b + i + 1;
+                    out.push(a..end, Style::String);
+                    lex.bump(end - b);
+                    prev = Prev::Value;
+                }
+                None => {
+                    out.push(a..s.len(), Style::String);
+                    return Step::End(State::new(GO_RAW, 0));
+                }
+            },
             Tok::Hash => {
                 if spec.preproc && line_start && pos == 0 {
                     // 前処理の指令 (#include、#define、#region など)
@@ -1022,8 +1216,14 @@ fn normal(spec: &Spec, s: &str, pos: usize, st: &State, out: &mut Out) -> Step {
                         }
                         Err(step) => return step,
                     }
-                } else if (spec.js || spec.css) && peek(s, b).is_some_and(is_ident) {
-                    // デコレーター (@Component) か CSS の @media など
+                } else if spec.java && ident_word(s, b) == "interface" {
+                    // 注釈の型の定義 (@interface)
+                    let e = b + "interface".len();
+                    out.push(a..e, Style::Keyword);
+                    lex.bump(e - b);
+                    prev = Prev::Keyword("interface");
+                } else if (spec.js || spec.css || spec.java) && peek(s, b).is_some_and(is_ident) {
+                    // デコレーター (@Component)、Java の注釈 (@Override)、CSS の @media など
                     let mut e = b;
                     while let Some(c) =
                         peek(s, e).filter(|c| is_ident(*c) || (spec.css && *c == '-'))
@@ -1101,6 +1301,21 @@ fn css_ident(s: &str, a: usize, e: usize, depth: u32, out: &mut Out) {
     } else if word == "important" && s[..a].ends_with('!') {
         out.push(a - 1..e, Style::Keyword);
     }
+}
+
+/// `at` から始まる識別子 (なければ空)。
+fn ident_word(s: &str, at: usize) -> &str {
+    let rest = &s[at..];
+    &rest[..rest.find(|c| !is_ident(c)).unwrap_or(rest.len())]
+}
+
+/// Java の複数行の文字列の中身を `from` から読み、`start` から色を付ける。閉じたら終わりの位置。
+fn java_text(s: &str, start: usize, from: usize, out: &mut Out) -> Option<usize> {
+    let mut esc = Out::default();
+    let r = scan_quoted(s, from, "\"\"\"", Some('\\'), false, &mut esc);
+    out.push(start..r.unwrap_or(s.len()), Style::String);
+    out.spans.append(&mut esc.spans);
+    r
 }
 
 /// 識別子の色。

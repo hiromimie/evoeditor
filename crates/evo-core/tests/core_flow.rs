@@ -2099,7 +2099,7 @@ fn language_server_gets_documents_and_shows_diagnostics() {
     )));
     let reqs = lsp_reqs(&out);
     assert!(
-        matches!(&reqs[..], [LspRequest::Change { doc: d, .. }] if *d == doc),
+        matches!(&reqs[..], [LspRequest::Change { doc: d, .. }, LspRequest::Query { .. }] if *d == doc),
         "{reqs:?}"
     );
     let version = h.core.document(doc).unwrap().version;
@@ -2337,7 +2337,7 @@ fn decorations_follow_ranges_across_rows() {
 
 #[test]
 fn completion_popup_filters_and_inserts_with_extra_edits() {
-    use evo_core::jobs::{CompletionItem, LspAnswer, LspQuery, LspRequest};
+    use evo_core::jobs::{CompletionItem, LspAnswer, LspQuery};
     use evo_ui::PopupKind;
     let mut h = H::new();
     let _doc = lsp_doc(&mut h, "c.rs", "fn main() {\n    s.\n}\n");
@@ -2410,14 +2410,11 @@ fn completion_popup_filters_and_inserts_with_extra_edits() {
         h.core.shell().notice.map(|n| n.message.id).as_deref(),
         Some("notice-lsp-no-completion")
     );
-    // 名前の途中の入力は 150ms 待ってから求める。Esc で閉じる
+    // 名前の途中の入力では、待たずに求める (ADR-0093)。Esc で閉じる
     let out = h.ui(Event::Key(KeyEvent::new(
         KeyCode::Char('i'),
         Modifiers::NONE,
     )));
-    assert!(last_query(&out).is_none());
-    let t = *timers(&out).last().expect("タイマー");
-    let out = h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
     let (id, _, _) = last_query(&out).expect("補完を求める");
     lsp_answer(
         &mut h,
@@ -2430,22 +2427,180 @@ fn completion_popup_filters_and_inserts_with_extra_edits() {
     assert!(h.core.shell().popup.is_some());
     h.key(KeyCode::Esc, Modifiers::NONE);
     assert!(h.core.shell().popup.is_none());
-    // 古い答えは捨てる
-    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
-    let (id, _, _) = last_query(&out).expect("補完を求める");
-    h.typ("n");
-    lsp_answer(
+}
+
+/// 補完の候補 (範囲は `range`、入れる文字列は見出しと同じ)。
+fn comp(label: &str, range: std::ops::Range<usize>) -> evo_core::jobs::CompletionItem {
+    evo_core::jobs::CompletionItem {
+        label: label.into(),
+        detail: None,
+        filter: label.into(),
+        range,
+        insert: label.into(),
+        extra: Vec::new(),
+    }
+}
+
+/// 出ている一覧の見出し (出ていなければ空)。
+fn comp_labels(h: &H) -> Vec<String> {
+    match h.core.shell().popup.map(|p| p.kind) {
+        Some(evo_ui::PopupKind::List { items, .. }) => items.into_iter().map(|i| i.label).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn comp_answer(
+    h: &mut H,
+    id: u64,
+    items: Vec<evo_core::jobs::CompletionItem>,
+    incomplete: bool,
+) -> Vec<CoreEffect> {
+    use evo_core::jobs::LspAnswer;
+    lsp_answer(h, id, LspAnswer::Completion { items, incomplete })
+}
+
+fn char_key(h: &mut H, c: char) -> Vec<CoreEffect> {
+    h.ui(Event::Key(KeyEvent::new(KeyCode::Char(c), Modifiers::NONE)))
+}
+
+/// 答えを待つ間に続けて打っても取り消さず、届いた答えを今の本文に写して使う (ADR-0093)。
+#[test]
+fn completion_survives_typing_while_waiting() {
+    use evo_core::jobs::LspRequest;
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "w.rs", "\n");
+    let out = char_key(&mut h, 'l');
+    let (id, pos, _) = last_query(&out).expect("1文字目で求める");
+    assert_eq!(pos, 1);
+    for c in ['i', 'n'] {
+        let out = char_key(&mut h, c);
+        assert!(
+            lsp_reqs(&out)
+                .iter()
+                .all(|r| matches!(r, LspRequest::Change { .. })),
+            "取り消しも尋ね直しもしない"
+        );
+    }
+    let out = comp_answer(
         &mut h,
         id,
-        LspAnswer::Completion {
-            items: vec![item("lines", Vec::new())],
-            incomplete: false,
-        },
+        vec![comp("len", 0..1), comp("lines", 0..1), comp("link", 0..1)],
+        false,
     );
-    let reqs = lsp_reqs(&h.effects);
+    assert!(last_query(&out).is_none(), "一覧が全部なら尋ね直さない");
+    assert_eq!(comp_labels(&h), ["lines", "link"]);
+    // 打った分も置き換える
+    h.key(KeyCode::Tab, Modifiers::NONE);
+    assert_eq!(h.text(), "lines\n");
+}
+
+/// 途中の一覧の古い答えは、すぐ出したうえで尋ね直す。選んだ候補は新しい答えでも選んだまま。
+#[test]
+fn incomplete_completion_is_shown_and_asked_again() {
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "i.rs", "\n");
+    let (id, ..) = last_query(&char_key(&mut h, 'l')).expect("求める");
+    char_key(&mut h, 'i');
+    let out = comp_answer(
+        &mut h,
+        id,
+        vec![comp("lines", 0..1), comp("link", 0..1)],
+        true,
+    );
+    assert_eq!(comp_labels(&h), ["lines", "link"]);
+    let (id, pos, _) = last_query(&out).expect("尋ね直す");
+    assert_eq!(pos, 2);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    let out = comp_answer(
+        &mut h,
+        id,
+        vec![comp("lima", 0..2), comp("lines", 0..2), comp("link", 0..2)],
+        true,
+    );
+    assert!(last_query(&out).is_none(), "本文が同じなら尋ね直さない");
+    let Some(evo_ui::PopupKind::List { selected, .. }) = h.core.shell().popup.map(|p| p.kind)
+    else {
+        panic!("一覧が出る")
+    };
+    assert_eq!(selected, 2);
+    // 途中の一覧は、続けて打つと尋ね直す
+    assert!(last_query(&char_key(&mut h, 'n')).is_some());
+}
+
+/// 言語サーバーが途中でやめたら、本文が変わっているときだけ尋ね直す。名前の外に出たら取り消す。
+#[test]
+fn dropped_completion_is_asked_again_only_after_a_change() {
+    use evo_core::jobs::{LspAnswer, LspRequest};
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "d.rs", "\n");
+    let (id, ..) = last_query(&char_key(&mut h, 'l')).expect("求める");
+    char_key(&mut h, 'i');
+    let out = lsp_answer(&mut h, id, LspAnswer::Dropped);
+    let (id, pos, _) = last_query(&out).expect("尋ね直す");
+    assert_eq!(pos, 2);
+    let out = lsp_answer(&mut h, id, LspAnswer::Dropped);
+    assert!(last_query(&out).is_none(), "同じ本文では繰り返さない");
+    let (id, ..) = last_query(&char_key(&mut h, 'n')).expect("次の文字で求める");
+    let out = char_key(&mut h, ' ');
     assert!(
-        reqs.iter().any(|r| matches!(r, LspRequest::Cancel(_))) || h.core.shell().popup.is_none()
+        lsp_reqs(&out)
+            .iter()
+            .any(|r| matches!(r, LspRequest::Cancel(i) if *i == id))
     );
+    // 自動で求めた分の失敗は知らせない
+    let (id, ..) = last_query(&char_key(&mut h, 'x')).expect("求める");
+    lsp_answer(&mut h, id, LspAnswer::Failed("no".into()));
+    assert!(h.core.shell().notice.is_none());
+}
+
+/// Esc で閉じたら、その名前の続きでは自動で出さない。次の名前では出す。
+#[test]
+fn escape_keeps_completion_closed_for_the_word() {
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "e.rs", "\n");
+    let (id, ..) = last_query(&char_key(&mut h, 'l')).expect("求める");
+    comp_answer(&mut h, id, vec![comp("lines", 0..1)], false);
+    assert_eq!(comp_labels(&h), ["lines"]);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(last_query(&char_key(&mut h, 'i')).is_none());
+    // Ctrl+Space では出す
+    let out = h.key(KeyCode::Char(' '), Modifiers::CTRL);
+    assert!(last_query(&out).is_some());
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    char_key(&mut h, ' ');
+    assert!(last_query(&char_key(&mut h, 'a')).is_some());
+}
+
+/// 打った文字と同じ候補は先頭に置き、それを選んでいる間の Enter は改行にする。
+#[test]
+fn enter_is_a_newline_when_the_word_is_already_typed() {
+    let mut h = H::new();
+    let _doc = lsp_doc(&mut h, "n.rs", "\n");
+    let (id, ..) = last_query(&char_key(&mut h, 'l')).expect("求める");
+    char_key(&mut h, 'e');
+    char_key(&mut h, 'n');
+    comp_answer(
+        &mut h,
+        id,
+        vec![comp("len_utf8", 0..1), comp("len", 0..1)],
+        false,
+    );
+    assert_eq!(comp_labels(&h), ["len", "len_utf8"]);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(h.text().starts_with("len\n") || h.text().starts_with("len\r\n"));
+    assert!(h.core.shell().popup.is_none());
+    // 選び直した候補は Enter で入る
+    let (id, ..) = last_query(&char_key(&mut h, 'l')).expect("求める");
+    let at = h.text().rfind('l').expect("打った文字");
+    comp_answer(
+        &mut h,
+        id,
+        vec![comp("l", at..at + 1), comp("len_utf8", at..at + 1)],
+        false,
+    );
+    h.key(KeyCode::Down, Modifiers::NONE);
+    h.key(KeyCode::Enter, Modifiers::NONE);
+    assert!(h.text().contains("len_utf8"));
 }
 
 #[test]

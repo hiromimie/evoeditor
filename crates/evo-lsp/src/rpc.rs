@@ -10,8 +10,10 @@ const MAX_HEADER_LINE: u64 = 8 * 1024;
 
 /// 1つ書く。
 pub fn write_message(w: &mut dyn Write, body: &[u8]) -> io::Result<()> {
-    write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
-    w.write_all(body)?;
+    // 見出しと本文を1回で書く (管への細かな書き込みを増やさない)
+    let mut buf = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    buf.extend_from_slice(body);
+    w.write_all(&buf)?;
     w.flush()
 }
 

@@ -24,10 +24,13 @@ pub const LANGUAGES: &[&str] = &[
     "cpp",
     "csharp",
     "css",
+    "go",
     "html",
+    "java",
     "javascript",
     "json",
     "markdown",
+    "php",
     "powershell",
     "python",
     "rust",
@@ -68,9 +71,17 @@ fn source(id: &str) -> Option<(Language, String)> {
             tree_sitter_css::LANGUAGE.into(),
             &[tree_sitter_css::HIGHLIGHTS_QUERY],
         ),
+        "go" => (
+            tree_sitter_go::LANGUAGE.into(),
+            &[tree_sitter_go::HIGHLIGHTS_QUERY],
+        ),
         "html" => (
             tree_sitter_html::LANGUAGE.into(),
             &[tree_sitter_html::HIGHLIGHTS_QUERY],
+        ),
+        "java" => (
+            tree_sitter_java::LANGUAGE.into(),
+            &[tree_sitter_java::HIGHLIGHTS_QUERY],
         ),
         "javascript" => (
             tree_sitter_javascript::LANGUAGE.into(),
@@ -86,6 +97,10 @@ fn source(id: &str) -> Option<(Language, String)> {
         "markdown" => (
             tree_sitter_md::LANGUAGE.into(),
             &[tree_sitter_md::HIGHLIGHT_QUERY_BLOCK],
+        ),
+        "php" => (
+            tree_sitter_php::LANGUAGE_PHP.into(),
+            &[tree_sitter_php::HIGHLIGHTS_QUERY],
         ),
         "powershell" => (
             tree_sitter_powershell::LANGUAGE.into(),

@@ -241,6 +241,8 @@ pub enum LspAnswer {
         /// 一覧が途中か
         incomplete: bool,
     },
+    /// 補完に答えなかった (尋ねた後に本文が変わったなど。ADR-0093)
+    Dropped,
     /// ホバーの文 (なければ `None`)
     Hover(Option<String>),
     /// 行き先

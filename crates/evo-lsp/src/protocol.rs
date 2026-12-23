@@ -6,11 +6,11 @@ use std::path::Path;
 
 use evo_text::{Edit, Text};
 use lsp_types::{
-    CompletionItem, CompletionResponse, CompletionTextEdit, Documentation, GotoDefinitionResponse,
-    Hover, HoverContents, InitializeResult, InsertTextFormat, Location, MarkedString, OneOf,
-    Position, PublishDiagnosticsParams, Range, TextDocumentSyncCapability, TextDocumentSyncKind,
-    WorkspaceEdit,
+    Documentation, GotoDefinitionResponse, Hover, HoverContents, InitializeResult,
+    InsertTextFormat, Location, MarkedString, OneOf, Position, PublishDiagnosticsParams, Range,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, WorkspaceEdit,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::pos::{PosEncoding, to_lsp};
@@ -71,6 +71,8 @@ pub fn initialize_params(root: &Path, init_options: Option<Value>) -> Value {
                     "completionItem": {
                         "snippetSupport": false,
                         "documentationFormat": ["plaintext", "markdown"],
+                        // 説明は一覧に出さないので、後から尋ねる形にして送らせない (ADR-0093)
+                        "resolveSupport": {"properties": ["documentation"]},
                     },
                     "contextSupport": true,
                 },
@@ -267,31 +269,52 @@ pub struct CompletionEntry {
     pub additional: Vec<(Range, String)>,
 }
 
-/// 補完の一覧の上限。
-pub const MAX_COMPLETIONS: usize = 1_000;
+/// 補完の答えの1件。使う項目だけを読む (説明などは写さない。ADR-0093)。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    label: String,
+    detail: Option<String>,
+    filter_text: Option<String>,
+    sort_text: Option<String>,
+    insert_text: Option<String>,
+    insert_text_format: Option<InsertTextFormat>,
+    text_edit: Option<ItemEdit>,
+    additional_text_edits: Option<Vec<TextEdit>>,
+}
 
-/// 補完の答えを読む (候補、一覧が途中か)。
+/// `TextEdit` か `InsertReplaceEdit`。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemEdit {
+    range: Option<Range>,
+    insert: Option<Range>,
+    new_text: String,
+}
+
+/// 補完の答えを読む (候補、一覧が途中か)。候補は `sortText` の順で、数は減らさない。
 pub fn parse_completion(result: &Value) -> (Vec<CompletionEntry>, bool) {
-    let Ok(r) = serde_json::from_value::<Option<CompletionResponse>>(result.clone()) else {
+    let (items, incomplete) = match result.get("items") {
+        Some(items) => {
+            let inc = result.get("isIncomplete").and_then(Value::as_bool);
+            (items, inc.unwrap_or(false))
+        }
+        None => (result, false),
+    };
+    let Ok(items) = Option::<Vec<Item>>::deserialize(items) else {
+        log::warn!("補完の答えが読めない");
         return (Vec::new(), false);
     };
-    let (items, incomplete) = match r {
-        None => (Vec::new(), false),
-        Some(CompletionResponse::Array(a)) => (a, false),
-        Some(CompletionResponse::List(l)) => (l.items, l.is_incomplete),
-    };
-    let mut out: Vec<CompletionEntry> = items.into_iter().map(entry).collect();
+    let mut out: Vec<CompletionEntry> = items.unwrap_or_default().into_iter().map(entry).collect();
     out.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.label.cmp(&b.label)));
-    out.truncate(MAX_COMPLETIONS);
     (out, incomplete)
 }
 
-fn entry(i: CompletionItem) -> CompletionEntry {
+fn entry(i: Item) -> CompletionEntry {
     let snippet = i.insert_text_format == Some(InsertTextFormat::SNIPPET);
     let fix = |s: String| if snippet { strip_snippet(&s) } else { s };
     let edit = match i.text_edit {
-        Some(CompletionTextEdit::Edit(e)) => (Some(e.range), fix(e.new_text)),
-        Some(CompletionTextEdit::InsertAndReplace(e)) => (Some(e.insert), fix(e.new_text)),
+        Some(e) => (e.range.or(e.insert), fix(e.new_text)),
         None => (None, fix(i.insert_text.unwrap_or_else(|| i.label.clone()))),
     };
     CompletionEntry {

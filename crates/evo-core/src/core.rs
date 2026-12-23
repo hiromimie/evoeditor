@@ -177,8 +177,6 @@ pub(crate) enum TimerPurpose {
     TreeChanged,
     /// 起動のときに更新を調べる (v0.5。06 §6.9)
     UpdateCheck,
-    /// 名前の途中の入力の後に補完を求める (v0.5。04 §11.3)
-    LspComplete,
     /// 区画の端を越えて選んでいる間の送り (v0.6.8。05 §2.12)
     DragScroll,
 }
@@ -821,7 +819,13 @@ impl Core {
         match ctx {
             Context::Editor => {
                 // 補完の一覧とホバー (v0.5。05 §2.9)
-                out.extend(self.popup_context());
+                // 選んでいる候補が打った文字と同じなら、Enter は改行にする (ADR-0093)
+                let plain_enter = k.code == evo_ui::KeyCode::Enter
+                    && self.popup_context() == Some(Context::Completion)
+                    && self.lsp_completion_is_typed();
+                if !plain_enter {
+                    out.extend(self.popup_context());
+                }
                 // 文書の役目ごとの文脈 (差分、一覧、コミットのメッセージ)
                 out.extend(self.role_context());
                 // 競合の印がある文書 (v0.6。05 §2.8.1)
@@ -1092,7 +1096,7 @@ impl Core {
                     self.diff_edit(env, false, |c| c.insert_typed(&s, env));
                 } else if self.cur_doc().is_editable() {
                     self.insert_typed(&c.to_string(), env);
-                    self.lsp_typed(c, env);
+                    self.lsp_typed(c);
                 } else if self.list_context().is_some() {
                     self.list_key_notice(c);
                 } else {
@@ -1630,7 +1634,6 @@ impl Core {
             TimerPurpose::GitChanged => self.git_changed(),
             TimerPurpose::TreeChanged => self.tree_reread(env.now),
             TimerPurpose::UpdateCheck => self.update_check(true),
-            TimerPurpose::LspComplete => self.lsp_auto_timer(),
             TimerPurpose::DragScroll => self.drag_scroll(env),
         }
     }

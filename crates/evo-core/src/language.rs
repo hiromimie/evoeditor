@@ -60,11 +60,25 @@ pub const LANGUAGES: &[Language] = &[
         interpreters: &[],
     },
     Language {
+        id: "go",
+        label: "Go",
+        extensions: &["go"],
+        file_names: &[],
+        interpreters: &[],
+    },
+    Language {
         id: "html",
         label: "HTML",
         extensions: &["html", "htm", "xhtml"],
         file_names: &[],
         interpreters: &[],
+    },
+    Language {
+        id: "java",
+        label: "Java",
+        extensions: &["java"],
+        file_names: &[],
+        interpreters: &["java"],
     },
     Language {
         id: "javascript",
@@ -86,6 +100,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["md", "markdown", "mdown", "mkd"],
         file_names: &[],
         interpreters: &[],
+    },
+    Language {
+        id: "php",
+        label: "PHP",
+        extensions: &[
+            "php", "phtml", "php3", "php4", "php5", "php7", "php8", "phps",
+        ],
+        file_names: &[],
+        interpreters: &["php"],
     },
     Language {
         id: "powershell",
@@ -203,6 +226,9 @@ mod tests {
         assert_eq!(id("main.rs", None), Some("rust"));
         assert_eq!(id("A.CS", None), Some("csharp"));
         assert_eq!(id("app.tsx", None), Some("tsx"));
+        assert_eq!(id("main.go", None), Some("go"));
+        assert_eq!(id("Main.java", None), Some("java"));
+        assert_eq!(id("index.phtml", None), Some("php"));
         assert_eq!(id("x.csproj", None), Some("xml"));
         assert_eq!(id("Cargo.lock", None), Some("toml"));
         assert_eq!(id(".bashrc", None), Some("bash"));
@@ -218,6 +244,7 @@ mod tests {
             id("run", Some("#!/usr/bin/env -S deno run")),
             Some("typescript")
         );
+        assert_eq!(id("artisan", Some("#!/usr/bin/env php")), Some("php"));
         assert_eq!(id("run", Some("#!/usr/bin/python3.12")), Some("python"));
         assert_eq!(
             id("run", Some("# vim: ft=rust")),
