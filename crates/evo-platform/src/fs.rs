@@ -166,6 +166,8 @@ pub type FsResult<T> = Result<T, FsError>;
 pub trait ReadHandle: Send {
     /// 読む。0 なら終わり。
     fn read(&mut self, buf: &mut [u8]) -> FsResult<usize>;
+    /// 次に読む位置を、先頭からのバイト数で決める (末尾を追う。04 §5.7)。
+    fn seek(&mut self, pos: u64) -> FsResult<()>;
     /// ハンドル経由のメタデータ。
     fn meta(&self) -> FsResult<Meta>;
 }
@@ -337,6 +339,12 @@ impl ReadHandle for OsFile {
                 Err(e) => return Err(e.into()),
             }
         }
+    }
+
+    fn seek(&mut self, pos: u64) -> FsResult<()> {
+        use std::io::Seek;
+        self.file.seek(io::SeekFrom::Start(pos))?;
+        Ok(())
     }
 
     fn meta(&self) -> FsResult<Meta> {

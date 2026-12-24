@@ -90,6 +90,18 @@ pub fn save(fs: &dyn FileSystem, req: &SaveRequest, markers: &Path) -> SaveResul
     if cfg!(windows) && evo_platform::fs::is_reserved_name(&req.path) {
         return Err(plain("save-failed-reserved", true));
     }
+    // フォルダの設定の置き場所は、なければ作る (`tasks.toml` を初めて保存するとき。04 §12.1)
+    if req.record.is_none()
+        && let Some(dir) = req.path.parent()
+        && dir
+            .file_name()
+            .is_some_and(|n| n == evo_core::WORKSPACE_DIR)
+        && dir.parent().is_some_and(|p| fs.exists(p))
+        && !fs.exists(dir)
+        && let Err(e) = fs.create_dir_all(dir, false)
+    {
+        return Err(untouched(&e));
+    }
     // 実体のパスに書く (シンボリックリンク、ジャンクション)
     let target: PathBuf = match fs.metadata(&req.path) {
         Ok(_) => fs

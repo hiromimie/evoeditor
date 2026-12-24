@@ -68,6 +68,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.duplicate_lines_up", |c, _, e| {
         c.duplicate_lines(true, e)
     }),
+    ("edit.filter_command", |c, r, _| c.cmd_filter(&r.args)),
     ("edit.indent", |c, _, e| c.indent(false, e)),
     ("edit.insert_text", insert_text),
     ("edit.join_lines", |c, _, e| c.join_lines(e)),
@@ -207,6 +208,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("tab.next", |c, _, _| c.tab_step(true)),
     ("tab.previous", |c, _, _| c.tab_step(false)),
     ("tab.reopen_closed", |c, _, e| c.reopen_closed(e)),
+    ("task.edit", |c, _, e| c.cmd_task_edit(e)),
+    ("task.next_result", |c, _, e| c.cmd_task_step(true, e)),
+    ("task.open_result", |c, _, e| c.cmd_task_open(e)),
+    ("task.previous_result", |c, _, e| c.cmd_task_step(false, e)),
+    ("task.rerun", |c, _, _| c.cmd_task_rerun()),
+    ("task.run", |c, r, _| c.cmd_task_run(&r.args)),
+    ("task.run_command", |c, r, _| c.cmd_task_command(&r.args)),
+    ("task.show_output", |c, _, _| c.cmd_task_show()),
+    ("task.stop", |c, _, _| c.cmd_task_stop()),
     ("view.actions", |c, _, _| c.show_actions()),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
     ("view.char_info", |c, _, e| c.char_info(e)),
@@ -241,6 +251,7 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.split_view(evo_ui::SplitDir::Horizontal, e)
     }),
     ("view.toggle_fold", |c, r, e| c.cmd_toggle_fold(&r.args, e)),
+    ("view.toggle_follow", |c, _, e| c.cmd_toggle_follow(e)),
     ("view.toggle_table", |c, r, e| {
         c.cmd_toggle_table(&r.args, e)
     }),

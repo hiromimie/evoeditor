@@ -31,10 +31,12 @@ mod events;
 pub mod extract;
 mod field;
 mod files;
+pub mod filter;
 mod find;
 mod finder;
 pub mod fold;
 mod folding;
+pub mod follow;
 mod indent;
 pub use finder::split_goto;
 pub mod git;
@@ -53,12 +55,14 @@ pub mod language;
 mod lineops;
 mod lists;
 mod localhistory;
+pub mod locate;
 pub(crate) mod lsp;
 mod lspcode;
 mod lspquery;
 mod mouse;
 mod multicursor;
 mod nav;
+pub mod output;
 mod palette;
 pub mod paths;
 mod picks;
@@ -74,11 +78,13 @@ pub mod search;
 pub mod session;
 pub mod settings;
 mod signature;
+mod stdin;
 pub use trust::{is_trusted, set_trusted};
 mod symbols;
 pub(crate) mod syntax;
 mod table;
 mod tabs;
+pub mod tasks;
 pub mod themes;
 mod tidy;
 mod tree;
@@ -96,3 +102,6 @@ pub use render::line_col;
 
 /// 上限を超えたファイルの大きさ (UTF-8 にした後。ADR-0033。M1 で見直す)。
 pub const LARGE_FILE_BYTES: usize = 10 * 1024 * 1024;
+
+/// フォルダごとの設定を置くフォルダの名前 (06 §6.5)。
+pub const WORKSPACE_DIR: &str = ".evoeditor";

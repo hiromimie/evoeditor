@@ -72,6 +72,8 @@ pub enum Context {
     Table,
     /// 文字の点検の一覧のタブ (`editor` の中の文脈。v0.6.15)
     CharCheck,
+    /// タスクの出力のタブ (`editor` の中の文脈。v0.6.16)
+    TaskOutput,
 }
 
 impl Context {
@@ -108,6 +110,7 @@ impl Context {
             "list" => Some(Context::List),
             "table" => Some(Context::Table),
             "char_check" => Some(Context::CharCheck),
+            "task_output" => Some(Context::TaskOutput),
             _ => None,
         }
     }
@@ -145,6 +148,7 @@ impl Context {
             Context::List => "list",
             Context::Table => "table",
             Context::CharCheck => "char_check",
+            Context::TaskOutput => "task_output",
         }
     }
 }
@@ -164,18 +168,21 @@ pub enum MenuGroupId {
     Git,
     /// ツリー (v0.6.5。ADR-0084)
     Tree,
+    /// 実行 (v0.6.16。ADR-0096)
+    Run,
     /// ヘルプ
     Help,
 }
 
 impl MenuGroupId {
     /// 並び順。
-    pub const ALL: [MenuGroupId; 7] = [
+    pub const ALL: [MenuGroupId; 8] = [
         MenuGroupId::File,
         MenuGroupId::Edit,
         MenuGroupId::Search,
         MenuGroupId::View,
         MenuGroupId::Tree,
+        MenuGroupId::Run,
         MenuGroupId::Git,
         MenuGroupId::Help,
     ];
@@ -189,6 +196,7 @@ impl MenuGroupId {
             MenuGroupId::View => "menu-view",
             MenuGroupId::Git => "menu-git",
             MenuGroupId::Tree => "menu-tree",
+            MenuGroupId::Run => "menu-run",
             MenuGroupId::Help => "menu-help",
         }
     }
@@ -297,6 +305,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.delete_word_forward", Conditions::EDITABLE),
     ("edit.duplicate_lines_down", Conditions::EDITABLE),
     ("edit.duplicate_lines_up", Conditions::EDITABLE),
+    ("edit.filter_command", Conditions::EDITABLE),
     ("edit.indent", Conditions::EDITABLE),
     ("edit.join_lines", Conditions::EDITABLE),
     ("edit.move_lines_down", Conditions::EDITABLE),
@@ -329,6 +338,9 @@ const WHEN: &[(&str, Conditions)] = &[
         "search.replace_all",
         Conditions::EDITABLE.and(Conditions::SEARCHING),
     ),
+    ("task.run", Conditions::HAS_ROOT),
+    ("task.edit", Conditions::HAS_ROOT),
+    ("view.toggle_follow", Conditions::HAS_PATH),
     ("view.close_diff", Conditions::IN_DIFF),
     ("view.close_pane", Conditions::HAS_SPLIT),
     ("view.pane_wider", Conditions::HAS_SPLIT),
@@ -574,7 +586,7 @@ const ENCODING_ARGS: &str =
     r#"{"type":"object","properties":{"encoding":{"type":"string"}},"required":["encoding"]}"#;
 const SAVE_ENCODING_ARGS: &str = r#"{"type":"object","properties":{"encoding":{"type":"string"},"bom":{"type":"boolean"}},"required":["encoding"]}"#;
 const EOL_ARGS: &str = r#"{"type":"object","properties":{"eol":{"enum":["crlf","lf","cr"]},"align":{"type":"boolean"}}}"#;
-const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"},"line":{"type":"integer"},"column":{"type":"integer"}}}"#;
+const OPEN_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"string"},"encoding":{"type":"string"},"background":{"type":"boolean"},"line":{"type":"integer"},"column":{"type":"integer"},"follow":{"type":"boolean"}}}"#;
 const PROJECT_ARGS: &str =
     r#"{"type":"object","properties":{"query":{"type":"string"},"files":{"type":"string"}}}"#;
 const FOLD_ARGS: &str = r#"{"type":"object","properties":{"line":{"type":"integer","minimum":0},"view":{"type":"integer"}}}"#;
@@ -592,10 +604,12 @@ const TAB_ARGS: &str =
 const WIDTH_ARGS: &str =
     r#"{"type":"object","properties":{"width":{"type":"integer"}},"required":["width"]}"#;
 const SPLIT_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"array","items":{"type":"integer"}},"index":{"type":"integer"},"permille":{"type":"integer"}},"required":["path","index","permille"]}"#;
+const TASK_ARGS: &str = r#"{"type":"object","properties":{"name":{"type":"string"}}}"#;
+const COMMAND_ARGS: &str = r#"{"type":"object","properties":{"command":{"type":"string"}}}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
 use MenuGroupId::{
-    Edit as ME, File as MF, Git as MG, Help as MH, Search as MS, Tree as MT, View as MV,
+    Edit as ME, File as MF, Git as MG, Help as MH, Run as MR, Search as MS, Tree as MT, View as MV,
 };
 
 /// v0.1 のコマンド (05 §3.3)。並び順がメニューとヘルプの順になる。
@@ -670,6 +684,7 @@ const BUILTINS: &[Builtin] = &[
     ("edit.to_fullwidth_katakana", Some(ME), None, true),
     ("edit.to_katakana", Some(ME), None, true),
     ("edit.to_hiragana", Some(ME), None, true),
+    ("edit.filter_command", Some(ME), Some(COMMAND_ARGS), true),
     ("edit.newline", None, None, true),
     ("edit.delete_backward", None, None, true),
     ("edit.delete_forward", None, None, true),
@@ -750,6 +765,7 @@ const BUILTINS: &[Builtin] = &[
     ("view.fold_all", Some(MV), None, true),
     ("view.unfold_all", Some(MV), None, true),
     ("view.toggle_whitespace", Some(MV), None, true),
+    ("view.toggle_follow", Some(MV), None, true),
     ("view.set_language", Some(MV), Some(LANGUAGE_ARGS), true),
     ("view.actions", None, None, true),
     ("list.refresh", None, None, false),
@@ -995,6 +1011,16 @@ const BUILTINS: &[Builtin] = &[
     ("tree.home", None, None, false),
     ("tree.end", None, None, false),
     ("tree.leave", None, None, false),
+    // 実行 (v0.6.16。05 §7.1.1、ADR-0096)
+    ("task.run", Some(MR), Some(TASK_ARGS), true),
+    ("task.run_command", Some(MR), Some(COMMAND_ARGS), true),
+    ("task.rerun", Some(MR), None, true),
+    ("task.stop", Some(MR), None, true),
+    ("task.show_output", Some(MR), None, true),
+    ("task.next_result", Some(MR), None, true),
+    ("task.previous_result", Some(MR), None, true),
+    ("task.edit", Some(MR), None, true),
+    ("task.open_result", None, None, true),
     ("palette.open", Some(MV), None, true),
     ("palette.accept", None, None, false),
     ("palette.cancel", None, None, false),
@@ -1030,6 +1056,7 @@ const BUILTINS: &[Builtin] = &[
     ("menu.open_view", None, None, true),
     ("menu.open_git", None, None, true),
     ("menu.open_tree", None, None, true),
+    ("menu.open_run", None, None, true),
     ("menu.open_help", None, None, true),
     // カーソルと選択
     ("cursor.left", None, None, true),
@@ -1156,6 +1183,8 @@ pub(crate) const MENU_SEPARATORS: &[&str] = &[
     "git.stash",
     "git.continue",
     "git.more",
+    "task.show_output",
+    "task.edit",
 ];
 
 /// 既定のキー割り当て (05 §3.3。ADR-0036、ADR-0046)。
@@ -1621,6 +1650,18 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Table, "ctrl+k enter", "table.insert_row"),
     (Context::Table, "f7", "table.next_irregular"),
     (Context::Table, "shift+f7", "table.previous_irregular"),
+    // 端末で動く強み (v0.6.16。ADR-0096)
+    (Context::Editor, "ctrl+k shift+r", "task.run"),
+    (Context::Editor, "ctrl+k shift+a", "task.rerun"),
+    (Context::Editor, "ctrl+k shift+o", "task.show_output"),
+    (Context::Editor, "ctrl+k shift+q", "task.stop"),
+    (Context::Editor, "ctrl+k shift+p", "edit.filter_command"),
+    (Context::Editor, "ctrl+k shift+l", "view.toggle_follow"),
+    (Context::Editor, "f4", "task.next_result"),
+    (Context::Editor, "shift+f4", "task.previous_result"),
+    (Context::TaskOutput, "enter", "task.open_result"),
+    (Context::TaskOutput, "f4", "task.next_result"),
+    (Context::TaskOutput, "shift+f4", "task.previous_result"),
     (Context::CharCheck, "space", "chars.toggle"),
     (Context::CharCheck, "enter", "chars.open"),
     (Context::CharCheck, "ctrl+d", "chars.apply"),
@@ -1722,6 +1763,7 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Menu, "v", "menu.open_view"),
     (Context::Menu, "g", "menu.open_git"),
     (Context::Menu, "t", "menu.open_tree"),
+    (Context::Menu, "r", "menu.open_run"),
     (Context::Menu, "h", "menu.open_help"),
 ];
 

@@ -42,6 +42,10 @@ pub struct JobEnv {
     pub github: Arc<crate::github::GithubService>,
     /// evoeditor 自身の実行ファイル (v0.6.3)
     pub self_exe: Option<PathBuf>,
+    /// タスクと外部コマンドを起こす手段 (v0.6.16)
+    pub runner: Arc<dyn evo_platform::ProcessSpawner>,
+    /// 標準入力 (v0.6.16)
+    pub stdin: crate::stdin::StdinSlot,
     /// このプロセス
     pub me: ProcessIdentity,
     /// 結果の送り先
@@ -246,6 +250,35 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                     JobOutcome::LoadFailed(e)
                 }
             }
+        }
+        JobKind::ReadStdin { encoding } => {
+            let mut p = Progress { env, req };
+            JobOutcome::Stdin(Box::new(crate::stdin::read(
+                &env.stdin, *encoding, cancel, &mut p,
+            )))
+        }
+        JobKind::Follow { path, reader, cap } => {
+            let mut r = reader.lock().unwrap_or_else(|e| e.into_inner());
+            JobOutcome::Follow(crate::tail::poll(fs, path, &mut r, *cap))
+        }
+        JobKind::Filter(r) => match crate::runner::filter(env.runner.as_ref(), r, cancel) {
+            Some(r) => JobOutcome::Filtered(r),
+            None => JobOutcome::Cancelled,
+        },
+        JobKind::ListTasks { root } => {
+            let (list, warnings) = crate::tasklist::list(fs, root, &env.config);
+            JobOutcome::TaskList(list, warnings)
+        }
+        JobKind::RunTask(spec) => {
+            let send = |chunk| {
+                let _ = env.tx.send(ServiceEvent::Partial {
+                    id: req.id,
+                    outcome: JobOutcome::TaskOutput(chunk),
+                });
+                (env.wake)();
+            };
+            let end = crate::runner::run_task(fs, env.runner.as_ref(), spec, cancel, &send);
+            JobOutcome::TaskEnded(end)
         }
         JobKind::Save(s) => {
             // 置き換える前のファイルを履歴に写す。写せなくても保存は続ける (ADR-0065)

@@ -252,6 +252,9 @@ impl Core {
         if let DocRole::Results(r) = &d.role {
             return Some(r.root.clone()).filter(|p| !p.as_os_str().is_empty());
         }
+        if let DocRole::Task(t) = &d.role {
+            return Some(t.root.clone());
+        }
         d.path
             .as_ref()
             .and_then(|p| p.parent())

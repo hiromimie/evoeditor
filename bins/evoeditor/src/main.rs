@@ -3,7 +3,7 @@
 mod about;
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -20,6 +20,10 @@ const PRODUCT: &str = "evoeditor";
 #[derive(Debug, Default)]
 struct Args {
     files: Vec<PathBuf>,
+    /// 標準入力 (`-`) を開く位置。これより前に渡したファイルの数 (04 §8.9)
+    stdin: Option<usize>,
+    /// ファイルの末尾を追う (04 §5.7)
+    follow: bool,
     encoding: Option<String>,
     version: bool,
     help: bool,
@@ -44,6 +48,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             Long("log") => a.log = true,
             Long("update") => a.update = true,
             Long("keys") => a.keys = true,
+            Long("follow") => a.follow = true,
             Long("git-credential") => {
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.git_credential = Some(v.to_string_lossy().into_owned());
@@ -56,6 +61,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
                 let v = p.value().map_err(|e| e.to_string())?;
                 a.encoding = Some(v.to_string_lossy().into_owned());
             }
+            Value(v) if v == "-" => a.stdin = a.stdin.or(Some(a.files.len())),
             Value(v) => a.files.push(PathBuf::from(v)),
             other => return Err(other.unexpected().to_string()),
         }
@@ -103,16 +109,20 @@ fn ui_lang(setting: &UiLanguage) -> Lang {
 fn usage(tr_ja: bool, config: &str) -> String {
     if tr_ja {
         format!(
-            "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル[:行[:桁]]]...\n\n\
+            "evoeditor {ver}\n\n使い方: evoeditor [オプション] [ファイル[:行[:桁]] | -]...\n\n\
+             -                    標準入力を開く (例: git log | evoeditor -)\n\n\
              オプション:\n  --encoding <名前>  判定をせず、この文字コードで開く (shift_jis、euc-jp、utf-16le など)\n  \
+             --follow           ファイルの末尾を追う (ログなど)\n  \
              --log              PC ごとの場所にログを書く\n  --update           新しい版を確かめて更新する\n  --keys             今効いているキーの割り当てを出す\n  --version          版と設定の場所を出す\n  \
              --help             この説明を出す\n\n設定の場所: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
         )
     } else {
         format!(
-            "evoeditor {ver}\n\nUsage: evoeditor [options] [file[:line[:column]]]...\n\n\
+            "evoeditor {ver}\n\nUsage: evoeditor [options] [file[:line[:column]] | -]...\n\n\
+             -                    Open standard input (for example: git log | evoeditor -)\n\n\
              Options:\n  --encoding <name>  Open with this encoding without detection (shift_jis, euc-jp, utf-16le, ...)\n  \
+             --follow           Follow the end of the files (logs and so on)\n  \
              --log              Write a log to the per-PC folder\n  --update           Check for a new version and update\n  --keys             Print the key bindings in effect\n  --version          Print the version and the settings folder\n  \
              --help             Print this help\n\nSettings folder: {config}\n",
             ver = env!("CARGO_PKG_VERSION")
@@ -180,6 +190,18 @@ fn main() -> ExitCode {
             eprintln!("evoeditor: 知らない文字コードです: {name}");
         } else {
             eprintln!("evoeditor: unknown encoding: {name}");
+        }
+        return ExitCode::from(2);
+    }
+    if args.stdin.is_some() && std::io::stdin().is_terminal() {
+        if ja {
+            eprintln!(
+                "evoeditor: `-` は標準入力を開きますが、何もつながっていません。\n例: git log | evoeditor -"
+            );
+        } else {
+            eprintln!(
+                "evoeditor: `-` opens standard input, but nothing is connected to it.\nFor example: git log | evoeditor -"
+            );
         }
         return ExitCode::from(2);
     }
@@ -406,7 +428,7 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
     };
     let expire = settings.swap_expire_days;
-    let restore = settings.session_restore && args.files.is_empty();
+    let restore = settings.session_restore && args.files.is_empty() && args.stdin.is_none();
     // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
     let colors = color_depth();
     let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
@@ -489,14 +511,24 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
 
     // 7. 引数のファイル
     // すべてをタブで開き、最初のファイルを前に出す (04 §8.1、05 §2.5.3)
+    let encoding = args.encoding.as_deref();
     let mut first_events = Vec::new();
     for (i, a) in files.iter().enumerate() {
-        first_events.push(App::open_event(
-            &a.path,
-            args.encoding.as_deref(),
-            i > 0,
-            a.goto,
-        ));
+        if args.stdin == Some(i) {
+            first_events.push(App::stdin_event(encoding, i > 0));
+        }
+        let background = !first_events.is_empty();
+        first_events.push(if args.follow && !a.path.is_dir() {
+            App::follow_event(&a.path, encoding, background)
+        } else {
+            App::open_event(&a.path, encoding, background, a.goto)
+        });
+    }
+    if args.stdin == Some(files.len()) {
+        first_events.push(App::stdin_event(encoding, !files.is_empty()));
+    }
+    if args.stdin.is_some() {
+        app.set_stdin(Box::new(std::io::stdin()));
     }
     let _ = app.handle(first_events);
 
@@ -605,6 +637,12 @@ mod tests {
         assert!(parse(&["--encoding"]).is_err());
         assert!(parse(&["--version"]).unwrap().version);
         assert!(parse(&["--keys"]).unwrap().keys);
+        assert!(parse(&["--follow", "a.log"]).unwrap().follow);
+        // 標準入力は最初の1つだけ。渡した順を保つ
+        let a = parse(&["a", "-", "b", "-"]).unwrap();
+        assert_eq!((a.stdin, a.files.len()), (Some(1), 2));
+        let a = parse(&["./-"]).unwrap();
+        assert_eq!((a.stdin, a.files.len()), (None, 1));
         assert_eq!(
             parse(&["--git-credential", "get"])
                 .unwrap()

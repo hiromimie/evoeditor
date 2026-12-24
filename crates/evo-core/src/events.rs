@@ -116,6 +116,8 @@ impl Core {
             self.cancel_job(j);
         }
         self.table_closed(&d);
+        self.follow_closed(&d);
+        self.task_doc_closed(&d);
         self.lsp_closed(&d);
         if d.syntax.is_sent() {
             self.emit(ServiceEffect::Syntax(SyntaxRequest::Close(doc)));

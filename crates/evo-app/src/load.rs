@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use evo_core::encoding::{DETECT_HEAD_BYTES, StreamDecoder, TextEncoding, detect};
-use evo_core::jobs::{FileRecord, LoadError, LoadRequest, Loaded};
+use evo_core::jobs::{FileRecord, FileStamp, LoadError, LoadRequest, Loaded};
 use evo_platform::{ContentHasher, FileSystem, FsErrorKind, ReadHandle};
 use evo_text::{EolCounts, Origin, Text, TextBuilder};
 
@@ -52,6 +52,89 @@ fn read_full(h: &mut dyn ReadHandle, buf: &mut [u8]) -> Result<usize, LoadError>
     Ok(n)
 }
 
+/// 届いた塊を順に本文へ直す (04 §4.1)。ファイルと標準入力 (04 §8.9) で同じものを使う。
+#[derive(Debug)]
+pub(crate) struct Decoding {
+    encoding: TextEncoding,
+    bom: bool,
+    hasher: ContentHasher,
+    decoder: StreamDecoder,
+    builder: TextBuilder,
+    eols: EolCounts,
+    pending_cr: bool,
+    max_line: usize,
+    cur_line: usize,
+    /// まだ読み飛ばしていない BOM のバイト数
+    skip: usize,
+    /// 直前の塊の本文
+    decoded: String,
+}
+
+impl Decoding {
+    /// 作る。`bom` なら、先頭の BOM を本文に入れない。
+    pub(crate) fn new(encoding: TextEncoding, bom: bool) -> Self {
+        Self {
+            encoding,
+            bom,
+            hasher: ContentHasher::new(),
+            decoder: StreamDecoder::new(encoding),
+            builder: TextBuilder::new(),
+            eols: EolCounts::default(),
+            pending_cr: false,
+            max_line: 0,
+            cur_line: 0,
+            skip: if bom { encoding.bom_bytes().len() } else { 0 },
+            decoded: String::new(),
+        }
+    }
+
+    /// 塊を足し、その塊の本文を返す。`last` は最後の塊か。
+    pub(crate) fn feed(&mut self, chunk: &[u8], last: bool) -> &str {
+        self.hasher.update(chunk);
+        self.decoded.clear();
+        self.decoder.feed(
+            &chunk[self.skip.min(chunk.len())..],
+            last,
+            &mut self.decoded,
+        );
+        self.skip = self.skip.saturating_sub(chunk.len());
+        self.eols
+            .scan(self.decoded.as_bytes(), &mut self.pending_cr);
+        for b in self.decoded.bytes() {
+            if b == b'\n' || b == b'\r' {
+                self.max_line = self.max_line.max(self.cur_line);
+                self.cur_line = 0;
+            } else {
+                self.cur_line += 1;
+            }
+        }
+        self.builder.append(&self.decoded);
+        &self.decoded
+    }
+
+    /// 読み終えた本文にする。`stamp` はファイルの記録 (標準入力では空)。
+    pub(crate) fn finish(mut self, stamp: FileStamp, low_confidence: bool) -> Loaded {
+        if self.pending_cr {
+            self.eols.cr += 1;
+        }
+        Loaded {
+            text: self.builder.finish(),
+            encoding: self.encoding,
+            bom: self.bom,
+            eols: self.eols,
+            record: FileRecord {
+                stamp,
+                hash: self.hasher.finish(),
+            },
+            low_confidence,
+            roundtrip_error: self.decoder.first_error(),
+            other_process: false,
+            max_line_len: self.max_line.max(self.cur_line),
+            reload_changes: None,
+        }
+    }
+}
+
 /// ファイルを読む。`other_process` は呼び出し側が決める。
 pub fn load(
     fs: &dyn FileSystem,
@@ -89,39 +172,13 @@ pub fn load(
         }
     };
 
-    let mut hasher = ContentHasher::new();
-    let mut decoder = StreamDecoder::new(encoding);
-    let mut builder = TextBuilder::new();
-    let mut eols = EolCounts::default();
-    let mut pending_cr = false;
-    let mut max_line = 0usize;
-    let mut cur_line = 0usize;
+    let mut decoding = Decoding::new(encoding, bom);
     let mut done = 0u64;
-    let mut decoded = String::new();
     let mut chunk_len = first;
-    let mut skip = if bom { encoding.bom_bytes().len() } else { 0 };
     let mut sent_preview = false;
     loop {
-        let chunk = &buf[..chunk_len];
-        hasher.update(chunk);
         done += chunk_len as u64;
-        decoded.clear();
-        decoder.feed(
-            &chunk[skip.min(chunk.len())..],
-            chunk_len == 0,
-            &mut decoded,
-        );
-        skip = skip.saturating_sub(chunk.len());
-        eols.scan(decoded.as_bytes(), &mut pending_cr);
-        for b in decoded.bytes() {
-            if b == b'\n' || b == b'\r' {
-                max_line = max_line.max(cur_line);
-                cur_line = 0;
-            } else {
-                cur_line += 1;
-            }
-        }
-        builder.append(&decoded);
+        let decoded = decoding.feed(&buf[..chunk_len], chunk_len == 0);
         if chunk_len == 0 {
             break;
         }
@@ -135,7 +192,7 @@ pub fn load(
         }
         let preview = if !sent_preview && done < total {
             sent_preview = true;
-            Some(Text::from_str(&decoded))
+            Some(Text::from_str(decoded))
         } else {
             None
         };
@@ -147,30 +204,12 @@ pub fn load(
     if m.size != meta0.size || m.modified != meta0.modified || done != total {
         return Err(Some(LoadError::ChangedDuringLoad));
     }
-    if pending_cr {
-        eols.cr += 1;
-    }
-    max_line = max_line.max(cur_line);
-    let text = builder.finish();
-    let reload_changes = req.reload_from.as_ref().map(|before| {
-        let hunks = evo_core::diff::diff_lines(before, &text);
-        evo_core::diff::changeset_from_hunks(before, &text, &hunks, Origin::External)
+    let mut loaded = decoding.finish(stamp(&meta0), low_confidence);
+    loaded.reload_changes = req.reload_from.as_ref().map(|before| {
+        let hunks = evo_core::diff::diff_lines(before, &loaded.text);
+        evo_core::diff::changeset_from_hunks(before, &loaded.text, &hunks, Origin::External)
     });
-    Ok(Loaded {
-        text,
-        encoding,
-        bom,
-        eols,
-        record: FileRecord {
-            stamp: stamp(&meta0),
-            hash: hasher.finish(),
-        },
-        low_confidence,
-        roundtrip_error: decoder.first_error(),
-        other_process: false,
-        max_line_len: max_line,
-        reload_changes,
-    })
+    Ok(loaded)
 }
 
 /// 試験や差分のための、まとめて読む版。

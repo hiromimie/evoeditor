@@ -86,6 +86,18 @@ pub(crate) enum JobPurpose {
     Open,
     /// 別の文字コードで開き直す
     Reopen,
+    /// 標準入力を読む (v0.6.16。04 §8.9)
+    Stdin,
+    /// 末尾を追っていて、書き足しを確かめた (v0.6.16。04 §5.7)
+    Follow,
+    /// 末尾を追うのをやめて、読み直した
+    FollowEnd(crate::follow::FollowMark),
+    /// 選んだ範囲を外部コマンドに通す (文書と、通した範囲。v0.6.16。04 §2.6)
+    Filter(DocId, Vec<std::ops::Range<usize>>),
+    /// タスクの一覧を集める (v0.6.16。04 §12.1)
+    ListTasks,
+    /// タスクを動かす (v0.6.16。04 §12.2)
+    Task,
     /// 読み直す。`auto` は監視による自動の読み直し (04 §5.6)
     Reload { auto: bool },
     /// 保存。`then` は成功したときの続き
@@ -157,6 +169,8 @@ pub(crate) enum AfterSave {
     All,
     /// 待っている Git の操作を動かす (v0.6。ADR-0075)
     GitPending,
+    /// 待っているタスクを動かす (v0.6.16。04 §12.2)
+    TaskPending,
 }
 
 /// 知らせの履歴に残す数 (05 §2.12)。
@@ -171,6 +185,8 @@ pub(crate) enum TimerPurpose {
     Recount(DocId),
     /// 監視の通知をまとめてから外部の変更を確かめる (04 §5.6)
     Watch(DocId),
+    /// 末尾を追っている文書の書き足しを確かめる (v0.6.16。04 §5.7)
+    Follow(DocId),
     /// 差分のビューを比べ直す (05 §2.6。v0.4)
     DiffRefresh(ViewId),
     /// Git の変更行を比べ直す (04 §10.2)
@@ -312,6 +328,8 @@ pub struct Core {
     pub(crate) lsp: crate::lsp::LspCoreState,
     /// 言語サーバーへの問い合わせ (v0.5)
     pub(crate) q: crate::lspquery::QueryState,
+    /// タスクと外部コマンド (v0.6.16。04 §12、§2.6)
+    pub(crate) tasks: crate::tasks::TaskState,
 }
 
 impl Core {
@@ -361,6 +379,7 @@ impl Core {
             github: Default::default(),
             lsp: Default::default(),
             q: Default::default(),
+            tasks: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -1618,7 +1637,7 @@ impl Core {
     }
 
     pub(crate) fn swap_allowed(&self, doc: &Document) -> bool {
-        if doc.is_loading() || !doc.is_normal() {
+        if doc.is_loading() || !doc.is_normal() || doc.follow.is_some() {
             return false;
         }
         if matches!(
@@ -1683,7 +1702,11 @@ impl Core {
                     self.with_doc(doc, Self::recount);
                 }
             }
+            TimerPurpose::Watch(doc) if self.docs.get(&doc).is_some_and(|d| d.follow.is_some()) => {
+                self.follow_poll(doc, env);
+            }
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
+            TimerPurpose::Follow(doc) => self.follow_poll(doc, env),
             TimerPurpose::Table(doc) => self.table_rebuild(doc, env),
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
@@ -1775,8 +1798,40 @@ impl Core {
                     }
                     return;
                 }
+                if let JobPurpose::ListTasks = purpose {
+                    if let crate::jobs::JobOutcome::TaskList(list, warnings) = outcome {
+                        self.tasks_listed(id, list, warnings);
+                    }
+                    return;
+                }
+                if let JobPurpose::Task = purpose {
+                    if let crate::jobs::JobOutcome::TaskEnded(end) = outcome {
+                        self.task_ended(id, &end, env);
+                    }
+                    return;
+                }
+                if let JobPurpose::Filter(doc, parts) = purpose {
+                    self.tasks.filter = None;
+                    self.redraw = true;
+                    match outcome {
+                        crate::jobs::JobOutcome::Filtered(r) if self.docs.contains_key(&doc) => {
+                            self.with_doc(doc, |c| c.filter_done(version, &parts, r, env));
+                        }
+                        crate::jobs::JobOutcome::Cancelled => self.info("notice-filter-stopped"),
+                        _ => {}
+                    }
+                    self.task_quit_check(env);
+                    return;
+                }
                 if !self.docs.contains_key(&doc) {
                     return; // 閉じた文書
+                }
+                if let JobPurpose::Follow = purpose {
+                    // 変わっていないときは、描き直さない
+                    if let crate::jobs::JobOutcome::Follow(step) = outcome {
+                        self.follow_stepped(id, doc, step, env);
+                    }
+                    return;
                 }
                 self.with_doc(doc, |c| c.job_done(id, doc, version, purpose, outcome, env));
                 self.redraw = true;
@@ -1784,6 +1839,11 @@ impl Core {
             ServiceEvent::Partial { id, outcome } => match self.jobs.get(&id) {
                 Some(JobPurpose::Project) => self.project_outcome(id, outcome),
                 Some(JobPurpose::Finder) => self.finder_outcome(id, outcome),
+                Some(JobPurpose::Task) => {
+                    if let crate::jobs::JobOutcome::TaskOutput(chunk) = outcome {
+                        self.task_output(id, chunk, env);
+                    }
+                }
                 Some(JobPurpose::Git(_)) => {
                     if let crate::jobs::JobOutcome::GitProgress(line) = outcome {
                         self.git_progress(id, line);
@@ -1852,6 +1912,10 @@ impl Core {
         self.target = None;
         // ファイルの操作の途中なら、先にどうするかを決める (ADR-0090)
         if self.ask_quit_during_ops() {
+            return;
+        }
+        // タスクと外部コマンドは、止まるのを待ってから終わる (子プロセスを残さない)
+        if self.ask_quit_during_task() {
             return;
         }
         // 読み込み中は保存できないので、取り消して終わる

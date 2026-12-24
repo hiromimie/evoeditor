@@ -1638,9 +1638,17 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     let mut x = 1;
     let mut open_x = 1;
     // 狭い画面では、見出しの間を詰める (見出しが7つになった。v0.6.5)
-    let labels: Vec<String> = m.groups.iter().map(|g| tr.tr(&g.label)).collect();
+    let mut labels: Vec<String> = m.groups.iter().map(|g| tr.tr(&g.label)).collect();
     let full: u16 = labels.iter().map(|l| scr.text_width(l) + 2).sum();
     let tight = full + 1 > w;
+    // それでも入らなければ、頭文字のキーの案内 `(F)` を省く (見出しが8つになった。v0.6.16)
+    if full.saturating_sub(labels.len() as u16) + 1 > w {
+        for l in &mut labels {
+            if let Some(i) = l.rfind('(') {
+                l.truncate(l[..i].trim_end().len());
+            }
+        }
+    }
     for (i, label) in labels.iter().enumerate() {
         let text = if tight {
             format!("{label} ")

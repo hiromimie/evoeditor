@@ -24,7 +24,7 @@ pub(crate) struct Scope {
 }
 
 /// 語を履歴の先頭に入れる。同じ語は1つにまとめる。
-fn remember(list: &mut Vec<String>, s: &str) {
+pub(crate) fn remember(list: &mut Vec<String>, s: &str) {
     if s.is_empty() {
         return;
     }
@@ -142,6 +142,7 @@ impl Core {
                 | InputPurpose::ExtractLines,
                 0,
             ) => &self.search.finds,
+            (InputPurpose::FilterCommand | InputPurpose::TaskCommand, 0) => &self.tasks.commands,
             (InputPurpose::Replace, 1) | (InputPurpose::ProjectReplace, 0) => &self.search.replaces,
             _ => return false,
         };

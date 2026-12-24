@@ -1148,7 +1148,7 @@ impl ThemeChain {
 
 /// ワークスペースの設定の置き場所 (`<フォルダ>/.evoeditor/config.toml`。06 §6.5)。
 pub fn workspace_config_path(root: &Path) -> std::path::PathBuf {
-    root.join(".evoeditor").join(CONFIG_FILE)
+    root.join(evo_core::WORKSPACE_DIR).join(CONFIG_FILE)
 }
 
 /// ワークスペースの設定を `base` に重ねる (06 §6.5)。ファイルがなければそのまま返す。

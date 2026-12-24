@@ -856,7 +856,16 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         name: main.eol.name().to_string(),
         mixed: main.eol_mixed,
     });
-    if let DocState::Loading { done, total, .. } = main.state {
+    if let DocState::Loading { done, .. } = main.state
+        && core.stdin_job(main.id).is_some()
+    {
+        // 終わりが分からないので、割合ではなく読んだ量を出す (04 §8.9)
+        items.push(StatusItem::Job(
+            Message::new("status-stdin-reading")
+                .arg("size", crate::localhistory::size_text(done))
+                .arg("key", core.first_key("task.stop")),
+        ));
+    } else if let DocState::Loading { done, total, .. } = main.state {
         items.push(StatusItem::Loading { done, total });
     } else if let Some(r) = &main.read_only {
         items.push(StatusItem::ReadOnly(r.message()));
@@ -878,6 +887,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     }
     items.extend(core.ops_status_items());
     items.extend(core.git_status_items());
+    items.extend(core.task_status_items());
     // blame の欄: カーソルの行のコミットの件名 (v0.6.1。05 §2.8.1)
     if let Some(c) = core.blame_cursor_commit() {
         let short: String = c.hash.chars().take(7).collect();
@@ -1102,6 +1112,11 @@ fn menu_model(core: &Core) -> Option<MenuModel> {
 }
 
 impl Core {
+    /// 案内の文に出すキー。割り当てがなければ空。
+    pub(crate) fn first_key(&self, id: &str) -> String {
+        self.display_keys(id).into_iter().next().unwrap_or_default()
+    }
+
     /// メニュー、パレット、ヘルプに出すキー (どこでも届くキーを先に)。メニューの見出しを開く
     /// コマンドは、メニューを開くキーの後に押す頭文字を `F10 → G` の形で出す (ADR-0080)。
     pub(crate) fn display_keys(&self, id: &str) -> Vec<String> {

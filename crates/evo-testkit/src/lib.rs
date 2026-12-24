@@ -406,6 +406,11 @@ impl ReadHandle for FakeHandle {
         Ok(len)
     }
 
+    fn seek(&mut self, pos: u64) -> FsResult<()> {
+        self.pos = usize::try_from(pos).unwrap_or(usize::MAX);
+        Ok(())
+    }
+
     fn meta(&self) -> FsResult<Meta> {
         let s = self.fs.lock();
         let n = s

@@ -635,6 +635,11 @@ impl Core {
                 ("chars.open", "Go to"),
                 ("chars.apply", "Fix marked"),
             ],
+            Context::TaskOutput => &[
+                ("task.open_result", "Open"),
+                ("task.next_result", "Next place"),
+                ("task.previous_result", "Previous place"),
+            ],
             Context::Table => &[
                 ("table.next_cell", "Next cell"),
                 ("table.previous_cell", "Previous cell"),
@@ -778,6 +783,9 @@ impl Core {
             "chars.toggle",
             "chars.open",
             "chars.apply",
+            "task.open_result",
+            "task.next_result",
+            "task.previous_result",
             "view.actions",
             "list.refresh",
             "list.close",
@@ -790,6 +798,9 @@ impl Core {
             "char-check-marked",
             "char-check-empty",
             "char-check-delete",
+            "task-output-exit",
+            "task-output-stopped",
+            "task-output-failed",
         ] {
             ids.push(id.into());
         }

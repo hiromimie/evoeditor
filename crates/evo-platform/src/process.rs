@@ -24,6 +24,14 @@ pub struct ProcessCommand {
     pub cwd: Option<PathBuf>,
     /// 足す環境変数 (同じ名前なら置き換える)
     pub env: Vec<(OsString, OsString)>,
+    /// Windows で、引用符を付け直さずに `args` の後ろへそのまま足す文字列 (06 §6.3.1)。
+    /// ほかの OS では使わない
+    pub raw_args: Option<OsString>,
+    /// 標準エラー出力を、標準出力と同じ管につなぐ (出た順に読める。`take_stderr` は `None`)
+    pub merge_output: bool,
+    /// 孫までまとめて止められるようにする。[`ChildProcess::kill`] は、子が終わった後でも、
+    /// 残っている孫を止める
+    pub tree: bool,
 }
 
 impl ProcessCommand {
@@ -147,10 +155,15 @@ impl ProcessSpawner for OsProcessSpawner {
             ));
         }
         let mut c = Command::new(&cmd.program);
-        c.args(&cmd.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        c.args(&cmd.args).stdin(Stdio::piped());
+        let merged = if cmd.merge_output {
+            let (r, w) = io::pipe()?;
+            c.stdout(w.try_clone()?).stderr(w);
+            Some(r)
+        } else {
+            c.stdout(Stdio::piped()).stderr(Stdio::piped());
+            None
+        };
         if let Some(d) = &cmd.cwd {
             c.current_dir(d);
         }
@@ -162,6 +175,9 @@ impl ProcessSpawner for OsProcessSpawner {
             use std::os::windows::process::CommandExt;
             // コンソールの窓を出さない
             c.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+            if let Some(raw) = &cmd.raw_args {
+                c.raw_arg(raw);
+            }
         }
         #[cfg(unix)]
         {
@@ -170,8 +186,18 @@ impl ProcessSpawner for OsProcessSpawner {
             c.process_group(0);
         }
         let child = c.spawn()?;
+        // 管の書く側を持ち続けると、読む側に終わりが届かない
+        drop(c);
         #[cfg(windows)]
-        {
+        let own = if cmd.tree {
+            use std::os::windows::io::AsRawHandle;
+            // 子だけのジョブオブジェクト。閉じると、孫も止まる
+            crate::win::job::Job::kill_on_close().filter(|j| j.assign(child.as_raw_handle()))
+        } else {
+            None
+        };
+        #[cfg(windows)]
+        if own.is_none() {
             use std::os::windows::io::AsRawHandle;
             let job = self.job.get_or_init(crate::win::job::Job::kill_on_close);
             match job {
@@ -183,13 +209,28 @@ impl ProcessSpawner for OsProcessSpawner {
                 None => log::warn!("ジョブオブジェクトを作れない"),
             }
         }
-        Ok(Box::new(OsChild { child }))
+        Ok(Box::new(OsChild {
+            child,
+            merged,
+            #[cfg(unix)]
+            tree: cmd.tree,
+            #[cfg(windows)]
+            own,
+        }))
     }
 }
 
 #[derive(Debug)]
 struct OsChild {
     child: Child,
+    /// 標準出力と標準エラー出力をまとめた管
+    merged: Option<io::PipeReader>,
+    /// 子が終わった後でも、残っている孫を止める
+    #[cfg(unix)]
+    tree: bool,
+    /// この子と孫だけのジョブオブジェクト
+    #[cfg(windows)]
+    own: Option<crate::win::job::Job>,
 }
 
 impl ChildProcess for OsChild {
@@ -201,6 +242,9 @@ impl ChildProcess for OsChild {
     }
 
     fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> {
+        if let Some(r) = self.merged.take() {
+            return Some(Box::new(r));
+        }
         self.child
             .stdout
             .take()
@@ -227,6 +271,15 @@ impl ChildProcess for OsChild {
     }
 
     fn kill(&mut self) -> io::Result<()> {
+        // ジョブオブジェクトを閉じると、子と孫がまとめて止まる
+        #[cfg(windows)]
+        drop(self.own.take());
+        #[cfg(unix)]
+        if std::mem::take(&mut self.tree) {
+            // 子が先に終わっていても、孫が残っていればグループは残っている。番号は子のもの
+            // なので、使い回されていないうちに1回だけ送る
+            crate::unix_sys::kill_group(self.child.id());
+        }
         if self.child.try_wait()?.is_some() {
             return Ok(());
         }
@@ -287,6 +340,56 @@ mod tests {
         child.kill().expect("止められる");
         child.wait().expect("待てる");
         assert!(child.try_wait().expect("問い合わせ").is_some());
+    }
+
+    /// シェルで1行を動かすコマンド。
+    fn shell(line: &str) -> ProcessCommand {
+        let path = std::env::var_os("PATH");
+        if cfg!(windows) {
+            let cmd = find_program(OsStr::new("cmd"), path.as_deref()).expect("cmd がある");
+            ProcessCommand {
+                raw_args: Some(format!("/d /s /c \"{line}\"").into()),
+                ..ProcessCommand::new(cmd)
+            }
+        } else {
+            ProcessCommand::new("/bin/sh").arg("-c").arg(line)
+        }
+    }
+
+    /// 標準出力と標準エラー出力が、出た順に1つの管へ届く (06 §6.3.1)。
+    #[test]
+    fn merged_output_keeps_the_order() {
+        let sp = OsProcessSpawner::new();
+        let mut cmd = shell("echo \"a b\"&& echo two 1>&2&& echo three");
+        cmd.merge_output = true;
+        let mut child = sp.spawn(&cmd).expect("起動できる");
+        assert!(child.take_stderr().is_none());
+        let mut s = String::new();
+        let mut out = child.take_stdout().expect("出力");
+        out.read_to_string(&mut s).expect("読める");
+        let lines: Vec<&str> = s.lines().map(str::trim_end).collect();
+        // cmd の echo は引用符も出す
+        let first = if cfg!(windows) { "\"a b\"" } else { "a b" };
+        assert_eq!(lines, [first, "two", "three"]);
+        assert_eq!(child.wait().expect("待てる"), Some(0));
+    }
+
+    /// 子が終わった後に残った孫も止まる。止まれば、孫の持つ管が閉じて読み終わる。
+    #[cfg(unix)]
+    #[test]
+    fn a_grandchild_left_behind_is_killed() {
+        let sp = OsProcessSpawner::new();
+        let mut cmd = shell("sleep 60 & echo started");
+        cmd.tree = true;
+        let mut child = sp.spawn(&cmd).expect("起動できる");
+        let mut out = child.take_stdout().expect("出力");
+        assert_eq!(child.wait().expect("待てる"), Some(0));
+        child.kill().expect("止められる");
+        let t = std::time::Instant::now();
+        let mut s = String::new();
+        out.read_to_string(&mut s).expect("読める");
+        assert_eq!(s, "started\n");
+        assert!(t.elapsed() < std::time::Duration::from_secs(30));
     }
 
     #[test]

@@ -553,7 +553,7 @@ fn menu_and_help_are_generated_from_registry() {
     h.key(KeyCode::F(10), Modifiers::NONE);
     let shell = h.core.shell();
     let menu = shell.menu.expect("メニュー");
-    assert_eq!(menu.groups.len(), 7);
+    assert_eq!(menu.groups.len(), 8);
     let save = menu.groups[0]
         .items
         .iter()
@@ -626,7 +626,7 @@ fn key_prefix_and_portable_keys() {
     let menu = h.core.shell().menu.expect("メニュー");
     assert_eq!(menu.open, 0);
     h.key(KeyCode::Char('g'), Modifiers::NONE);
-    assert_eq!(h.core.shell().menu.unwrap().open, 5);
+    assert_eq!(h.core.shell().menu.unwrap().open, 6);
     // 頭文字 T でツリーの見出しへ (v0.6.5)
     h.key(KeyCode::Char('t'), Modifiers::NONE);
     assert_eq!(h.core.shell().menu.unwrap().open, 4);
