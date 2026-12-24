@@ -183,7 +183,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 
 #### 6.3.1 Running commands with the shell (v0.6.16)
 
-**Proposed** (ADR-0096). Used by tasks (04 §12) and passing through an external command (04 §2.6).
+**Confirmed** (ADR-0096). Used by tasks (04 §12) and passing through an external command (04 §2.6).
 
 | Item | Windows | Linux |
 |---|---|---|
@@ -326,7 +326,7 @@ Added in v0.5 (**Confirmed**. ADR-0068):
 - **Checked in one place**: the trust check before starting a child process is done in one function in the Core (06 §6.3, "put in one place on the Core side that asks for the start").
 - **Folders opened from startup arguments**: the screen is shown first, then the user is asked. git and language servers are not run before asking.
 
-Added in v0.6.16 (**Proposed**. ADR-0096):
+Added in v0.6.16 (**Confirmed**. ADR-0096):
 
 - **Tasks and external commands**: run only in trusted folders. The folder asked about is the opened folder, or else the folder of the current document, or else the folder where evoeditor was started. Because the user started the operation, it asks again even if "Do not trust" was chosen in the same session.
 - Removing the trust stops the running task and external command.

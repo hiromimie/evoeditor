@@ -107,7 +107,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
 | [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
-| [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed (details proposed) | 2026-12-24 |
+| [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed | 2026-12-24 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1492,7 +1492,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0096 Strengths in the terminal (v0.6.16)
 
-**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the four items below into v0.6.16). The details under "Decision" below are **proposed**. For details see 01 FR-120 to FR-122 and FR-410, 04 §2.6, §5.7, §8.9 and §12, 05 §2.16, and 06 §6.3.1 and §6.4.
+**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the four items below into v0.6.16). The details under "Decision" below are also **confirmed** (the user tried them on a PC and approved them on 2026-12-24). For details see 01 FR-120 to FR-122 and FR-410, 04 §2.6, §5.7, §8.9 and §12, 05 §2.16, and 06 §6.3.1 and §6.4.
 
 - **Reason**: people who use an editor in the terminal build, test, `grep`, `sort` and check logs in the same terminal. This removes the need to close the editor or move to another tab each time, and connects it with the other tools in the terminal. It also fills the largest gap from a typical IDE: going from the result of a build to the place to fix.
 - **Decision (tasks)**: commands written in `.evoeditor\tasks.toml` of the folder and in `tasks.toml` at the settings location are chosen from a frame and run. Even when nothing is written, the usual commands are offered, based on `Cargo.toml`, `package.json` and so on. The output goes to a dedicated tab, and among forms such as `path:line:column`, only those whose file actually exists are treated as lines to go to. One task runs at a time.

@@ -238,7 +238,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 
 ### 2.6 Passing through an external command (v0.6.16)
 
-**Proposed** (ADR-0096, FR-120). `edit.filter_command` (Ctrl+K Shift+P).
+**Confirmed** (ADR-0096, FR-120). `edit.filter_command` (Ctrl+K Shift+P).
 
 - A field asks for a one-line command. The selection is passed to standard input and replaced with standard output. With no selection, the whole document is passed. Several selections (including a column selection) are passed one by one in order, and one undo takes them all back. Up to 100 selections.
 - The text is passed as UTF-8, with line endings to match the OS (CRLF on Windows, LF elsewhere). Output that is valid UTF-8 is used as is; otherwise it is read in the encoding found by detection (§4.2). Line endings are aligned to the document. Color sequences starting with ESC are removed.
@@ -296,7 +296,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 | 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8) |
 | 4 | chardetng | Detect from the first part. If it returns an encoding other than the Japanese ones (Shift_JIS, EUC-JP, ISO-2022-JP), check whether it is a short Shift_JIS text (see the list below), and if not, ask the user whether to open with that encoding |
 
-- **Short Shift_JIS** (**proposed**. v0.6.16, ADR-0096): with only a few Japanese characters, chardetng may return an encoding for a European or other language (Shift_JIS with only "みかん" and "りんご" becomes windows-1252). When a non-Japanese encoding is returned and both of the following hold, the text is taken as Shift_JIS and opened without asking. If there are few non-ASCII bytes, the warning under "When confidence is low" below is shown.
+- **Short Shift_JIS** (**confirmed**. v0.6.16, ADR-0096): with only a few Japanese characters, chardetng may return an encoding for a European or other language (Shift_JIS with only "みかん" and "りんご" becomes windows-1252). When a non-Japanese encoding is returned and both of the following hold, the text is taken as Shift_JIS and opened without asking. If there are few non-ASCII bytes, the warning under "When confidence is low" below is shown.
   - All the bytes used for detection are valid as Shift_JIS.
   - At least half of the non-ASCII characters are kana (one or more hiragana, or two or more katakana), or are full-width characters (symbols, kana, JIS level 1 kanji) with two or more in a row somewhere. When chardetng returned IBM866, which overlaps with uppercase Russian, only a text with kana in a row counts.
   - A document with a single kanji ("10時" and so on), only half-width katakana, or short EUC-JP cannot be told apart from European languages, Chinese or Korean, so it asks as before.
@@ -517,7 +517,7 @@ How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
 
 ### 5.7 Following the end (v0.6.16)
 
-**Proposed** (ADR-0096, FR-122). `view.toggle_follow` (Ctrl+K Shift+L). It can also be started with the argument `--follow`.
+**Confirmed** (ADR-0096, FR-122). `view.toggle_follow` (Ctrl+K Shift+L). It can also be started with the argument `--follow`.
 
 | Item | Details |
 |---|---|
@@ -659,8 +659,8 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | (none) | Start with a new empty document |
 | `<file>` | Open that file. v0.1 has no tabs, so if several are passed, only the first is opened and the user is told the rest were not opened. v0.2 opens all of them in tabs (05 §2.5.3. ADR-0053) |
 | `<file>:<line>`, `<file>:<line>:<column>` | Open that file and go to the line and column (both counted from 1; columns in graphemes). If a file with exactly that name exists, it is treated as a file name, not a line (v0.6.8. ADR-0087. Confirmed) |
-| `-` | Read standard input into a document without a name (v0.6.16. §8.9. ADR-0096. Proposed) |
-| `--follow` | Follow the end of the given files (v0.6.16. §5.7. Proposed). Has no effect on `-` and folders |
+| `-` | Read standard input into a document without a name (v0.6.16. §8.9. ADR-0096. Confirmed) |
+| `--follow` | Follow the end of the given files (v0.6.16. §5.7. Confirmed). Has no effect on `-` and folders |
 | `--encoding <name>` | Open with that encoding without detection (stage 0 of §4.2). The name is accepted as an encoding_rs label (`shift_jis`, `euc-jp`, `utf-16le`, and so on). For an unknown name, show the reason and do not start (proposal) |
 | `--version` | Print the version and the settings location, then exit (ADR-0041) |
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
@@ -730,7 +730,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | "Don't save" | Ask the swap thread to delete that document's swap, then exit (§6) |
 | "Cancel" | Cancel the exit |
 | During a file operation (v0.6.11. **Confirmed**, ADR-0090) | Before asking about unsaved documents, let the user choose "Wait, then quit", "Stop it and quit", or "Go back" (05 §2.7.1). Either way of ending leaves no half-written file. If, after waiting, something failed or could not go to the trash, do not exit, and say so |
-| A task or an external command is running (v0.6.16. Proposed. ADR-0096) | Before asking about unsaved documents, let the user choose "Stop and quit" or "Go back" (§12.2) |
+| A task or an external command is running (v0.6.16. Confirmed. ADR-0096) | Before asking about unsaved documents, let the user choose "Stop and quit" or "Go back" (§12.2) |
 | There are documents being loaded | They cannot be saved (§4.4), so cancel loading and exit. Documents being loaded are read-only (ADR-0046, ADR-0051) |
 | Console close, logoff, shutdown | No confirmation is possible, so leave it to the swap (§6, 06 §6.2) |
 
@@ -770,7 +770,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 
 ### 8.9 Opening from standard input (v0.6.16)
 
-**Proposed** (ADR-0096, FR-121). `evoeditor -`.
+**Confirmed** (ADR-0096, FR-121). `evoeditor -`.
 
 - With the argument `-`, standard input is read to the end into a document without a name. It can be given together with other files. A second `-` is ignored. A file named `-` is opened with `./-`.
 - The encoding, BOM and line endings are detected as for files (§4.2). `--encoding` also works. Even if it is judged not to be text, it is opened without asking and this is reported, because it cannot be read again. If some bytes cannot be restored to the original, the position is reported. It can be edited.
@@ -1196,7 +1196,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ## 12. Tasks (v0.6.16)
 
-**Proposed** (ADR-0096, FR-410). The screen is in 05 §2.16, and how commands are run is in 06 §6.3.1.
+**Confirmed** (ADR-0096, FR-410). The screen is in 05 §2.16, and how commands are run is in 06 §6.3.1.
 
 ### 12.1 The list of tasks
 

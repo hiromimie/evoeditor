@@ -475,7 +475,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.16 Screens for the strengths in the terminal (v0.6.16)
 
-**Proposed** (ADR-0096). How they work is in 04 §2.6, §5.7, §8.9 and §12.
+**Confirmed** (ADR-0096). How they work is in 04 §2.6, §5.7, §8.9 and §12.
 
 | Item | Details |
 |---|---|
@@ -850,7 +850,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Add a row to the table | Ctrl+K Enter (context `table`) | `table.insert_row` | |
 | To a row with a different number of columns | F7, Shift+F7 (context `table`) | `table.next_irregular`, `table.previous_irregular` | |
 | Mark, go to, and fix in the character check list | Space, Enter, Ctrl+D or Ctrl+Enter (context `char_check`) | `chars.toggle`, `chars.open`, `chars.apply` | §3.6 |
-| Run a task, run it again | Ctrl+K Shift+R, Ctrl+K Shift+A | `task.run`, `task.rerun` | v0.6.16 (ADR-0096. **Proposed**). 04 §12. The next 8 rows in this table are the same. The argument of `task.run` is `name`. Without it, the frame is shown |
+| Run a task, run it again | Ctrl+K Shift+R, Ctrl+K Shift+A | `task.run`, `task.rerun` | v0.6.16 (ADR-0096. **Confirmed**). 04 §12. The next 8 rows in this table are the same. The argument of `task.run` is `name`. Without it, the frame is shown |
 | Type a command to run, open `tasks.toml` | None | `task.run_command`, `task.edit` | From the menu, the palette and the task frame. The argument of `task.run_command` is `command` |
 | Show the output of the task | Ctrl+K Shift+O | `task.show_output` | |
 | Stop the task and the external command | Ctrl+K Shift+Q | `task.stop` | Also ends reading standard input at what has arrived |
@@ -1331,7 +1331,7 @@ Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, 
 Added in v0.6.5 (ADR-0084): a heading "Tree(T)" to the right of "View" (seven headings; T moves to it after the menu is opened). Its items, in order: Show/Hide Tree, Reveal Current File / New File, New Folder, Rename, Move to Recycle Bin, Move…, Duplicate, Copy Path / Open Folder, Parent, Set Selected Folder as Root, Drive List / Show Ignored Files, Show Hidden Files, Collapse All, Reload / Other Tree Commands… (the palette filtered by `Tree:`). Marks, undo, information, sort, back and forward, favorites, and compare are also placed here. The tree items in "File" and "View" move here. "Open Folder" and "Convert Encoding and Line Endings of Folder" also stay in "File".
 
 What v0.6.11 adds (ADR-0090. **Confirmed**): in "Tree", "Rename Several" after "Rename", and "Stop File Operation" after "Undo".
-Added in v0.6.16 (ADR-0096. Proposed): a heading "Run (R)" to the left of "Git" (eight headings; R moves to it after the menu is opened). On a narrow screen the gaps between headings are closed, and if they still do not fit, the letters such as `(F)` are left out. Its items, in order: Run Task, Run a Command, Run Again, Stop / Task Output, Next Place, Previous Place / Open `tasks.toml`. "Filter Through a Command" is added to "Edit", and "Follow the End" to "View".
+Added in v0.6.16 (ADR-0096. Confirmed): a heading "Run (R)" to the left of "Git" (eight headings; R moves to it after the menu is opened). On a narrow screen the gaps between headings are closed, and if they still do not fit, the letters such as `(F)` are left out. Its items, in order: Run Task, Run a Command, Run Again, Stop / Task Output, Next Place, Previous Place / Open `tasks.toml`. "Filter Through a Command" is added to "Edit", and "Follow the End" to "View".
 
 ### 7.2 Generic elements
 
@@ -1361,7 +1361,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 | Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
-| Running | The task or external command that is running (§2.16. ADR-0096. Proposed) | v0.6.16 |
+| Running | The task or external command that is running (§2.16. ADR-0096. Confirmed) | v0.6.16 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 
