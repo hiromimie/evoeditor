@@ -80,9 +80,8 @@ fn assert_clean(out: &str) {
     }
 }
 
-/// 端末のフロントエンドとアプリをつないで、バイト列を操作の列として流す。
-/// panic しないこと、端末への出力に制御文字が出ないこと、undo をすべてすると空に戻ることを確かめる。
-pub fn edit_ops(data: &[u8]) {
+/// 空の文書を開いたアプリ。
+fn new_app() -> App {
     let fs = Arc::new(FakeFs::new());
     fs.mkdir("C:/app/evoeditor-config");
     fs.mkdir("C:/local");
@@ -99,6 +98,55 @@ pub fn edit_ops(data: &[u8]) {
         clock: Box::new(Instant::now),
     });
     app.disable_job_threads();
+    app
+}
+
+/// とても小さい端末で、既定のキーの画面 (入力欄、パレット、メニューなど) をどれも開き、全角の
+/// 文字を入れる。panic しないことを確かめる。
+pub fn small_screens() {
+    let none = KeyMods::default();
+    let shift = KeyMods {
+        shift: true,
+        ..none
+    };
+    let mut keys: Vec<Vec<(Key, KeyMods)>> = Vec::new();
+    for c in 'a'..='z' {
+        // Ctrl+Q は終わるので除く
+        if c != 'q' {
+            keys.push(vec![(Key::Char(c), KeyMods::CTRL)]);
+        }
+        for (c, m) in [(c, none), (c.to_ascii_uppercase(), shift)] {
+            keys.push(vec![(Key::Char('k'), KeyMods::CTRL), (Key::Char(c), m)]);
+        }
+    }
+    keys.extend((1..=12).map(|n| vec![(Key::F(n), none)]));
+    for h in 1..=3 {
+        for w in [5, 60] {
+            for seq in &keys {
+                let mut app = new_app();
+                let mut fe = Frontend::new(Lang::Ja, CellMeasure::default(), w, h);
+                assert_clean(&fe.render(&mut app));
+                let mut evs: Vec<TermEvent> = seq
+                    .iter()
+                    .map(|(k, m)| TermEvent::Key(k.clone(), *m))
+                    .collect();
+                evs.push(TermEvent::Paste("日本語の文字".into()));
+                evs.push(TermEvent::Key(Key::Down, none));
+                evs.push(TermEvent::Key(Key::Enter, none));
+                for e in evs {
+                    let out = fe.map_input(e);
+                    let _ = app.handle(out);
+                    assert_clean(&fe.render(&mut app));
+                }
+            }
+        }
+    }
+}
+
+/// 端末のフロントエンドとアプリをつないで、バイト列を操作の列として流す。
+/// panic しないこと、端末への出力に制御文字が出ないこと、undo をすべてすると空に戻ることを確かめる。
+pub fn edit_ops(data: &[u8]) {
+    let mut app = new_app();
     let mut fe = Frontend::new(Lang::Ja, CellMeasure::default(), 40, 12);
     let (mut w, mut h) = (40u16, 12u16);
     let none = KeyMods::default();

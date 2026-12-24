@@ -419,7 +419,7 @@ impl Screen {
             self.put_cell(x, y, &g, style);
             if w == 2 {
                 let i = y as usize * self.width as usize + x as usize + 1;
-                if x + 1 < self.width {
+                if y < self.height && x + 1 < self.width {
                     if x + 2 < self.width && self.cells[i + 1].text.is_empty() {
                         self.cells[i + 1].text = " ".to_owned();
                     }
@@ -565,6 +565,16 @@ mod tests {
             Color::Rgb(128, 128, 128).sgr(false, ColorDepth::Ansi256),
             "38;5;244"
         );
+    }
+
+    /// 画面の外の行に書いても落ちず、画面も変わらない。返す位置は、画面の中と同じ。
+    #[test]
+    fn put_str_outside_is_ignored() {
+        let mut s = Screen::new(6, 2, CellMeasure::default());
+        for y in [2, 3, u16::MAX] {
+            assert_eq!(s.put_str(0, y, "a日本語", Style::default(), 6), 6);
+        }
+        assert!((0..2).all(|y| s.row_text(y).trim().is_empty()));
     }
 
     #[test]

@@ -1723,7 +1723,10 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
         };
         scr.fill(y, x0, x0 + box_w, st);
         scr.put_str(x0 + 1, y, label, st, x0 + box_w);
-        scr.put_str(x0 + box_w - kw - 1, y, key, st, x0 + box_w);
+        // とても狭い画面では、キーの案内を省く
+        if let Some(dx) = box_w.checked_sub(kw + 1) {
+            scr.put_str(x0 + dx, y, key, st, x0 + box_w);
+        }
     }
     let shown = lines.len().min(max_rows);
     scroll_marks(
