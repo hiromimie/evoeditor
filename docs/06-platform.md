@@ -193,6 +193,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `editor.insert_final_newline` | false | 保存のときに、最後が改行で終わっていなければ足す (v0.6.9。04 §2.1.2。確定) |
 | `editor.auto_close` | true | 括弧と引用符を打つと閉じる側も入れる (v0.6.14。04 §2.1.3。確定) |
 | `editor.format_on_save` | false | 保存のときに言語サーバーで整形する (v0.6.14。04 §11.3.1。確定) |
+| `table.auto` | true | `.csv`、`.tsv`、`.tab` を開いたら、列をそろえた表で見せる (v0.6.15。04 §2.5。ADR-0095。提案) |
+| `table.max_column_width` | 40 | 表の1つの列の幅の上限 (桁。8〜200)。超えたセルははみ出す (v0.6.15。04 §2.5。提案) |
 | `display.current_line` | true | カーソルのある行を薄く示す (v0.6.9。05 §2.13。確定) |
 | `display.match_brackets` | true | カーソルの所の括弧と、対応する括弧を示す (v0.6.9。04 §2.1.2。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |

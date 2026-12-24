@@ -17,6 +17,9 @@ pub(crate) type Handler = fn(&mut Core, &CommandRequest, &Env<'_>);
 const HANDLERS: &[(&str, Handler)] = &[
     ("app.check_update", |c, _, _| c.update_check(false)),
     ("app.quit", |c, _, e| c.quit(e)),
+    ("chars.apply", |c, _, e| c.char_apply(e)),
+    ("chars.open", |c, _, e| c.char_open(e)),
+    ("chars.toggle", |c, _, _| c.char_toggle()),
     ("cursor.add_above", |c, _, e| {
         c.add_cursor_vertical(false, e)
     }),
@@ -76,6 +79,9 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.emit_ui(Effect::Clipboard(ClipboardRequest::Read))
     }),
     ("edit.redo", |c, _, e| c.redo(e)),
+    ("edit.remove_duplicate_lines", |c, _, e| {
+        c.remove_duplicate_lines(e)
+    }),
     ("edit.select_all", select_all),
     ("edit.sort_lines_ascending", |c, _, e| {
         c.sort_lines(false, e)
@@ -145,6 +151,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("list.refresh", |c, _, _| c.list_refresh()),
     ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
+    ("search.extract_lines", |c, _, _| c.cmd_extract_lines()),
     ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
     ("search.in_project", |c, r, _| {
         c.cmd_search_in_project(&r.args)
@@ -171,6 +178,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.toggle_include_ignored", |c, _, _| {
         c.toggle_include_ignored()
     }),
+    ("search.toggle_invert", |c, _, _| c.toggle_invert()),
     ("search.toggle_regex", |c, _, e| {
         c.toggle_search(|q| q.regex ^= true, e)
     }),
@@ -202,6 +210,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("view.actions", |c, _, _| c.show_actions()),
     ("view.cancel", |c, _, e| c.view_cancel(e)),
     ("view.char_info", |c, _, e| c.char_info(e)),
+    ("view.check_characters", |c, _, _| c.check_characters()),
     ("view.close_diff", |c, _, e| c.close_diff(e)),
     ("view.close_pane", |c, _, e| c.close_pane(None, e)),
     ("view.count_characters", |c, _, _| c.count_characters()),
@@ -232,6 +241,9 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.split_view(evo_ui::SplitDir::Horizontal, e)
     }),
     ("view.toggle_fold", |c, r, e| c.cmd_toggle_fold(&r.args, e)),
+    ("view.toggle_table", |c, r, e| {
+        c.cmd_toggle_table(&r.args, e)
+    }),
     ("view.toggle_whitespace", |c, _, _| c.toggle_whitespace()),
     ("view.toggle_wrap", |c, _, e| c.toggle_wrap(e)),
     ("view.unfold_all", |c, _, e| c.cmd_unfold_all(e)),
@@ -250,6 +262,14 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("menu.", |c, r, e| c.menu_command(&r.id, &r.args, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, &r.args, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
+    ("table.cell_below", |c, _, e| c.table_below(e)),
+    ("table.insert_row", |c, _, e| c.table_insert_row(e)),
+    ("table.next_cell", |c, _, e| c.table_step(true, e)),
+    ("table.next_irregular", |c, _, e| c.table_irregular(true, e)),
+    ("table.previous_cell", |c, _, e| c.table_step(false, e)),
+    ("table.previous_irregular", |c, _, e| {
+        c.table_irregular(false, e)
+    }),
     ("tree.", |c, r, e| c.tree_command(&r.id, &r.args, e)),
 ];
 

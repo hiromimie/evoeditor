@@ -53,6 +53,10 @@ pub struct Settings {
     pub auto_close: bool,
     /// `editor.format_on_save` (保存のときに言語サーバーで整形する。v0.6.14)
     pub format_on_save: bool,
+    /// `table.auto` (CSV と TSV を開いたら、列をそろえた表で見せる。v0.6.15、ADR-0095)
+    pub table_auto: bool,
+    /// `table.max_column_width` (表の1つの列の幅の上限)
+    pub table_max_column_width: u32,
     /// `display.current_line` (カーソルのある行を示す。v0.6.9)
     pub current_line: bool,
     /// `display.match_brackets` (対応する括弧を示す。v0.6.9)
@@ -234,6 +238,8 @@ impl Default for Settings {
             insert_final_newline: false,
             auto_close: true,
             format_on_save: false,
+            table_auto: true,
+            table_max_column_width: 40,
             current_line: true,
             match_brackets: true,
             session_recent_files: 50,
@@ -349,6 +355,7 @@ impl Settings {
             ambiguous_wide: self.ambiguous_width == AmbiguousWidth::Wide,
             show_bidi_controls: self.show_bidi_controls,
             show_zero_width: self.show_zero_width,
+            table: None,
         }
     }
 

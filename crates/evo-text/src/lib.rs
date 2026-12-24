@@ -12,6 +12,7 @@ mod eol;
 mod grapheme;
 pub mod layout;
 mod selection;
+pub mod table;
 mod text;
 pub mod wrap;
 

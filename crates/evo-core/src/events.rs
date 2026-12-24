@@ -14,6 +14,7 @@ impl Core {
     /// 読み終えた (開く、別の文字コードで開き直す)。`long` は長い行の目印を前もって作るか。
     pub(crate) fn on_doc_loaded(&mut self, doc: DocId, long: bool, env: &Env<'_>) {
         self.remember_recent(doc);
+        self.table_loaded(doc, env);
         // Git の変更行 (04 §10.2)。変更の一覧から開いたら index との差分も開く
         self.git_refresh_doc(doc);
         // 競合の印 (v0.6。ADR-0076)
@@ -75,6 +76,7 @@ impl Core {
 
     /// 本文が変わった (入力、undo、読み直しなど。選択はもう写してある)。
     pub(crate) fn on_doc_changed(&mut self, doc: DocId, cs: &ChangeSet, env: &Env<'_>) {
+        self.table_changed(doc, cs, env);
         self.map_matches(cs, env);
         self.schedule_diff_refresh(doc, env);
         self.git_after_change(doc, cs, env);
@@ -85,8 +87,11 @@ impl Core {
     }
 
     /// 保存した。`renamed` は名前を付けて保存して、パスが変わったか。
-    pub(crate) fn on_doc_saved(&mut self, doc: DocId, version: u64, renamed: bool) {
+    pub(crate) fn on_doc_saved(&mut self, doc: DocId, version: u64, renamed: bool, env: &Env<'_>) {
         if renamed {
+            if self.docs[&doc].table.is_none() {
+                self.table_loaded(doc, env);
+            }
             self.remember_recent(doc);
             self.detect_language(doc);
             // 名前を付けて保存したら、古いスワップを消す
@@ -110,6 +115,7 @@ impl Core {
         if let Some(j) = d.count_job {
             self.cancel_job(j);
         }
+        self.table_closed(&d);
         self.lsp_closed(&d);
         if d.syntax.is_sent() {
             self.emit(ServiceEffect::Syntax(SyntaxRequest::Close(doc)));

@@ -13,8 +13,9 @@ use crate::document::View;
 impl Core {
     /// ビューの折り返しの設定。折り返さないなら `None`。
     pub(crate) fn wrap_options(&self, view: &View) -> Option<WrapOptions> {
-        // 差分のビューでは折り返さない (05 §2.6)
-        if !view.wrap || self.docs.get(&view.doc).is_some_and(|d| d.is_diff()) {
+        // 差分のビューと表の表示では折り返さない (05 §2.6、04 §2.5)
+        let flat = |d: &crate::document::Document| d.is_diff() || d.table.is_some();
+        if !view.wrap || self.docs.get(&view.doc).is_some_and(flat) {
             return None;
         }
         let width = self.pane_of(view.id).map_or(80, |p| p.width).max(1);
@@ -160,6 +161,10 @@ impl Core {
 
     /// `view.toggle_wrap`: 前に出ているビューの折り返しを切り替える。
     pub(crate) fn toggle_wrap(&mut self, env: &Env<'_>) {
+        if self.in_table() {
+            self.info("notice-table-no-wrap");
+            return;
+        }
         let v = self.cur_view_mut();
         v.wrap = !v.wrap;
         v.scroll_off = 0;

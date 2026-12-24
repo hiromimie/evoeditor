@@ -139,6 +139,18 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - With multiple cursors, the conditions are checked for each cursor. It does not work for pasting, IME commits, and `edit.insert_text`.
 - Undo takes back the opening and closing ones together.
 
+### 2.1.4 Removing duplicate lines (v0.6.15)
+
+**Proposed** (ADR-0095, FR-118). `edit.remove_duplicate_lines` (Ctrl+K Shift+X).
+
+- **Range**: the selected lines if there is a selection (each range of lines a selection touches), otherwise the whole document.
+- **Comparison**: lines are duplicates when their contents, without the line ending, are the same in bytes. They do not have to be next to each other. The first is kept and the later ones are removed. Upper and lower case and trailing spaces are told apart.
+- Empty lines are not removed, because they are often breaks between paragraphs.
+- If the last line has no line ending, the last line has none after removal either. The kind of line ending of the remaining lines does not change.
+- The number of removed lines is reported. If there are no duplicates, that is reported and nothing is done. One undo takes it back.
+- In table view (§2.5), it works on records.
+- **Tests**: CRLF, a last line without a line ending, duplicates apart from each other, empty lines, several selections, undo.
+
 ### 2.2 Multiple cursors and multiple selections (v0.5)
 
 **Confirmed** (ADR-0068, FR-103). Selections are already held as a list of ranges and a primary selection (§2). v0.5 lets the user add to them.
@@ -191,6 +203,38 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Scrolling**: moves by the number of visible lines, and the scroll bar is also drawn with the number of visible lines.
 - It cannot be used in diff views, list tabs, and documents larger than `LARGE_FILE_BYTES`.
 - **Tests**: test with and without wrapping, with CRLF, and with Markdown. Do folding, column selection, movement, edits and undo in random order, and check that no cursor stays on a hidden line.
+
+### 2.5 Table view of CSV and TSV (v0.6.15)
+
+**Proposed** (ADR-0095, FR-119).
+
+- **Idea**: the text is not changed. The columns are aligned only by drawing each delimiter as "spaces up to the start of the next column, and a vertical line". Editing, search, replace, undo, multiple cursors and saving work with the same mechanisms as ordinary documents. So parts that were not touched are saved as they were, including the encoding, BOM, line endings and whether there are quotes.
+- **How it starts**: documents with the extension `.csv`, `.tsv` or `.tab` are shown as a table once they are loaded (setting `table.auto`, true by default). An empty document is not made a table. `view.toggle_table` (Ctrl+K Shift+V) switches it. It is held by the document, and applies to every view of it.
+- **Delimiter**: a tab for `.tsv` and `.tab`. For others, the first 64 KB is read with `,`, tab, `;` and `|`, and the one with the most even number of columns is used. In a tie, `,` comes first. If it cannot be decided for `.csv`, it is `,`. If it cannot be decided for other files, this is reported and no table is made. It can also be given with the argument `delimiter` (one ASCII character or `\t`).
+- **Parsing**: follows RFC 4180. A quote `"` starts a quoted cell only at the start of a cell. `""` inside quotes is one `"`. A line ending inside quotes continues the cell. If there is no closing `"` within 64 KB, it is not taken as a quoted cell but read as plain characters (so that a half-typed `"` does not break the table after it). If there is a cell that starts with an unclosed `"`, the reading may change when something after it is edited.
+- **Column width**: for each column, the largest display width of its cells plus one column of space. A column is at most `table.max_column_width` (40 by default) wide. A cell beyond that is not cut but sticks out, and only that row catches up in later columns. For a cell with a line ending inside its quotes, only the part on the first line is counted. The continuation lines are drawn from the left end. A tab inside a cell is fixed at `editor.tab_width` columns.
+- **Measuring again**: up to 256 KB, it is measured again on every edit. Beyond that it is measured by a background job, and the previous widths are used in the meantime. When a document is opened, it is first shown with the widths of the first 256 KB.
+- **Heading row**: the first row is taken as the heading, and stays at the top when scrolling down. The status bar shows the number of the cursor's column and its heading, in the form "Col 3/12 Price".
+- **Documents that cannot use it**: documents beyond `LARGE_FILE_BYTES`, special tabs such as lists, and diff views. Lines are not wrapped in table view.
+- **Operations** (context `table`):
+
+| Command | Key | Description |
+|---|---|---|
+| `table.next_cell`, `table.previous_cell` | Tab, Shift+Tab | Move to the next or previous cell and select its contents. At the end of a row, go to the next or previous row. Empty lines are skipped |
+| `table.cell_below` | Enter | Move to the same column of the row below and select its contents |
+| `table.insert_row` | Ctrl+K Enter | Add an empty row with the same number of columns below |
+| `table.next_irregular`, `table.previous_irregular` | F7, Shift+F7 | Move to a row whose number of columns differs from the first row. At the end, continue from the other end |
+
+- **Typing**: typing a delimiter first surrounds the cell with `"`. `"` is inserted as `""` inside the surrounded cell. If it is already surrounded, the text is just inserted inside. When the cursor is outside the surrounding `"`, the text goes inside. IME commits and pasting are the same.
+  - Pasting text with line endings inserts rows at the start of a line, and a value in the middle of a cell. Pasting onto an empty line inserts a row even without a line ending.
+  - Enter moves to the cell below, so a line ending inside a cell is inserted with `edit.newline` (command palette) or by pasting.
+  - When the selection covers two or more cells, the selected part is replaced as plain text.
+- **Deleting**: without a selection, Backspace and Delete work only inside the cell (delimiters, the surrounding `"`, and the ends of rows are not deleted). `""` is deleted as a pair.
+- **Copying**: when only the inside of one quoted cell is selected, `""` is turned back into `"`.
+- Column selection (§2.3) selects by the columns of the table. In table view, pasting a rectangle does not add spaces.
+- Removing trailing spaces on save (§2.1.2) is not done in table view (because empty cells at the end of TSV rows would disappear).
+- The number of rows with a different number of columns is shown when the table view is turned on, and in the status bar. Empty lines are not counted.
+- **Tests**: after random edits, widths measured again and widths carried over by mapping split the cells in the same way (property test). Quotes, line endings inside quotes, CRLF, tabs, full-width characters, unclosed quotes, empty columns, BOM. When one cell is edited and saved, no other bytes change (Shift_JIS, CRLF). Random typing does not change the values of other cells, the number of columns, or the number of rows (property test).
 
 ## 3. Undo / redo
 
@@ -517,6 +561,55 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 - Searching in parallel (v0.6.11. **Confirmed**, ADR-0090): first collect the list of files, then read and search them with as many threads as there are CPUs (up to 8). Results are shown in the order of the file list. The limit on their number is also counted in that order, so the results are the same as when searching with one thread. When stopped, every thread ends at the file it is reading. Whether a file is an open document is decided with the path comparison (§1.5).
 - When opened from results (added in v0.4.8, addendum to ADR-0065. **Confirmed**, decided by the user on 2026-12-19): the match at that position is selected (cursor at its end), and the other matches in the file are highlighted and counted, the same as in-file search (the start of §7). Esc clears the highlights. F3 and Shift+F3 move to the next and previous match.
 - When no folder is open (v0.6.9. **Confirmed**, ADR-0088): search under the folder of the current file. If the current document has no location (new), report that a folder should be opened.
+
+### 7.3 Extracting lines (v0.6.15)
+
+**Proposed** (ADR-0095, FR-205). `search.extract_lines` (Ctrl+K Shift+F).
+
+- The condition is asked for in the same field as search. The toggles for case, whole words, regular expressions, and full and half width, and the terms used before, are also the same. However, the "replace all" key does not work in this field. In addition, "Not matching" (`search.toggle_invert`, Ctrl+K N in the field) can be switched. The term filled in at first is also the same as in search.
+- On Enter, the matching lines are collected in order and shown in a new tab without a name. The original document does not change. When a match spans several lines, all of them are included.
+- The encoding, BOM and line endings of the new document follow the original. The contents of the lines do not change.
+- If two or more lines are selected, only those lines are searched.
+- The lines are collected by a background job, which is dropped when the original document is closed. If no line matches, this is reported without making a tab. Otherwise the number of lines is reported.
+- In table view (§2.5), it works on records, and the heading (the first record) always comes first. The new document is also shown as a table with the same delimiter.
+- **Tests**: combinations of the toggles, inversion, CRLF, a last line without a line ending, carrying over Shift_JIS, records with line endings inside quotes.
+
+### 7.4 Character check (v0.6.15)
+
+**Proposed** (ADR-0095, FR-305). `view.check_characters` (Ctrl+K Shift+C).
+
+- The whole document, or the selection if there is one, is checked by a background job, and the results are shown in a list tab. The original document does not change until the user decides to fix it.
+- **Kinds** (when a character falls under two or more, the one higher in the table is used):
+
+| Kind | Contents | Fixed form | Marked at first |
+|---|---|---|---|
+| Cannot be saved | Characters that the current encoding cannot represent, and those that become another character when saved and opened again (`¥` and `‾` in Shift_JIS, and so on) | A character of the same appearance that can be represented, if any (〜 → ～, − → －, — → ―, and so on) | If there is a fixed form |
+| Separated voicing marks | Kana + a combining voiced or semi-voiced mark (U+3099, U+309A) | The single character (`が`) | Yes |
+| Half-width katakana | A run of half-width katakana and punctuation. A run is one item | Full width (`ｶﾞ` → `ガ`) | Yes |
+| Vendor-specific characters | NEC and IBM extensions, enclosed characters and squared words that are not in JIS X 0208 (① ㈱ ㍉ № 髙 and so on) | A settled way of writing, if any (`(1)`, `(株)`, `ミリ`, `No.`). None for kanji | No |
+| Look-alike characters | The table below | The table below | No |
+
+- Rules for **look-alike characters**:
+
+| What is found | Fixed form |
+|---|---|
+| `―`, `—`, `–`, `−`, `‐`, `-`, `─`, `－` after katakana. Not when followed by a half-width letter, digit or space, or when the same symbol repeats | `ー` |
+| `ー`, `―`, `—`, `─` between digits | `-` |
+| The kanji `力`, `夕`, `工`, `二`, `口`, `八`, `卜`, `一`, `才`, `千`, `三` between katakana | `カ`, `タ`, `エ`, `ニ`, `ロ`, `ハ`, `ト`, `ー`, `オ`, `チ`, `ミ` |
+| The katakana `カ`, `タ`, `エ`, `ニ`, `ロ` after kanji and not followed by katakana. Not the `カ` of counting words such as 「三カ月」 and 「数カ国」 | `力`, `夕`, `工`, `二`, `口` |
+| `ヘ`, `ベ`, `ペ` not next to katakana | Hiragana |
+| Cyrillic and Greek letters of the same shape mixed into a word in Latin letters | Latin letters |
+| Spaces other than ordinary ones, such as the no-break space (U+00A0) | A half-width space |
+| Zero-width spaces (U+200B, U+2060, U+FEFF not at the start of the document, U+00AD) | Removed |
+| Symbols of the same shape mixed in one document (`〜` and `～`, `―` and `—`, `−` and `－`, `‖` and `∥`) | The more frequent one. In a tie, `～`, `―`, `－`, `∥` |
+
+- These are only hints that look at the characters before and after, and correct uses can be among them. That is why they are not marked at first.
+- **List**: for each kind there is a heading row (mark, name, count), and below it rows with "mark, line:column, current character and code → fixed form and code, surrounding text". Items without a fixed form are shown with `[!]` and cannot be marked.
+- **Operations** (context `char_check`): Space toggles the mark (on a heading row, all of that kind), Enter goes to that position in the document, Ctrl+D (Ctrl+Enter) fixes the marked ones, F5 checks again, and Esc closes. Using `view.check_characters` again while still at the position opened with Enter returns to the list with the marks kept.
+- The fix is one edit, and one undo takes it back. After the fix, the document is checked again and what remains is shown. If the document changed after the check, nothing is fixed; it is checked again and this is reported. If the document was closed, this is reported.
+- The limit is 10,000 items. Beyond that, the items up to the limit are shown and this is reported. The rest appears in the check after a fix.
+- Read-only documents can also be checked (but not fixed).
+- **Tests**: a table of what is and is not found for each kind, Shift_JIS and UTF-8, a selected range, the text after a fix, undo, an outdated list, the limit.
 
 ## 8. Startup, opening, exit
 

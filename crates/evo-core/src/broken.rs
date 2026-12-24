@@ -83,6 +83,9 @@ impl JobKind {
             | Self::ListHistory(_)
             | Self::FindUnencodable { .. }
             | Self::CountChars { .. }
+            | Self::ExtractLines(_)
+            | Self::CheckCharacters(_)
+            | Self::Table { .. }
             | Self::EditorConfig(_)
             | Self::GitMarks { .. } => silent(JobOutcome::Cancelled),
             Self::GitProbe(_) => silent(JobOutcome::GitProbe(false)),

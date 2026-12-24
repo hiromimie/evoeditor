@@ -570,7 +570,7 @@ impl Core {
             d.path = Some(p);
         }
         let id = d.id;
-        self.on_doc_saved(id, version, renamed);
+        self.on_doc_saved(id, version, renamed, env);
         for n in s.notes {
             self.notify(n);
         }
@@ -985,7 +985,7 @@ impl Core {
             doc,
             JobKind::Marks {
                 text,
-                opts,
+                opts: opts.clone(),
                 measure,
             },
             JobPurpose::Marks(doc, opts),
@@ -1429,6 +1429,13 @@ impl Core {
                 self.unencodable_found(view, ver, at, env);
             }
             (JobPurpose::CountChars, JobOutcome::CharCounts(c)) => self.counted_chars(*c),
+            (JobPurpose::ExtractLines(delim), JobOutcome::Extracted(r)) => {
+                self.extracted(doc, delim, *r, env);
+            }
+            (JobPurpose::CharCheck(d, ranges), JobOutcome::CharCheck(found)) => {
+                self.char_checked(d, version, ranges, *found);
+            }
+            (JobPurpose::Table(d), JobOutcome::Table(t)) => self.table_done(d, id, version, *t),
             (JobPurpose::EditorConfig(path), JobOutcome::EditorConfig(rules)) => {
                 self.editorconfig_done(doc, &path, rules);
             }

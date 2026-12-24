@@ -457,6 +457,20 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 - 印を押したときのコマンドは、引数の付いた `view.toggle_fold` {`line` (0 から)、`view`}。キーでは引数なしの `view.toggle_fold` で、カーソルの行にかかる。
 - 折りたたんでいるビューの `ScrollInfo` は、見えている行で数える。
 
+### 2.15 日本語と文字コードの3つの画面 (v0.6.15)
+
+**提案** (ADR-0095)。働きは 04 §2.1.4、§2.5、§7.3、§7.4。
+
+| 項目 | 内容 |
+|---|---|
+| 表の表示 | 区切りの文字を、次の列までの空白と縦の線 `│` で描く (装飾 `table.separator`)。区間の元の範囲は区切りの文字のままなので、選択とクリックは今までどおり働く。線の上や空白を押すと、カーソルは左のセルの終わりに入る |
+| 見出しの行 | 下へスクロールすると、表示モデルの最初の行に見出しの行を入れ、その分だけ下の行を減らす。表示モデルの行は、続いた番号とは限らない (折りたたみと同じ)。区画が4行より少ないときは残さない |
+| 状態表示 | 「列 3/12 単価」。列の数が違う行があれば「(合わない行 2)」を付ける。汎用の項目 (`Job`) で出す |
+| 行の抜き出しの欄 | 検索の欄と同じ形。題は「行の抜き出し」。切り替えの先頭に「合わない行」を足す (結果が反対になるので、幅の狭い画面でも見える所に置く) |
+| 文字の点検 | 一覧のタブ。1行目にキーの案内 (§3.6)。見出しの行は「[x] 半角カナ (12)」。一部だけなら `[-]` |
+
+- 境界の型は変えない (契約 0.9)。
+
 ## 3. 入力 (Event)
 
 ### 3.1 フロントエンドからの入力 (evo-ui)
@@ -809,6 +823,15 @@ v0.6.10 で足すコマンドとキー、変えるキー (**確定**。ADR-0089�
 | 文書のシンボル、プロジェクトのシンボル | Ctrl+K N、Ctrl+K Shift+N | `lsp.document_symbols`、`lsp.workspace_symbols` | |
 | 矩形選択 | Ctrl+K V | `selection.toggle_column` | 04 §2.3。マウスは Alt を押しながら引く |
 | 折りたたみ、すべて閉じる、すべて開く | Ctrl+K [、Ctrl+K 0、Ctrl+K 9 | `view.toggle_fold`、`view.fold_all`、`view.unfold_all` | 04 §2.4 |
+| 文字の点検 | Ctrl+K Shift+C | `view.check_characters` | v0.6.15 (ADR-0095。**提案**)。04 §7.4。この表の下の8行も同じ |
+| 表の表示 | Ctrl+K Shift+V | `view.toggle_table` | 04 §2.5。引数は `delimiter` (1文字) |
+| 重複した行を消す | Ctrl+K Shift+X | `edit.remove_duplicate_lines` | 04 §2.1.4 |
+| 行の抜き出し | Ctrl+K Shift+F | `search.extract_lines` | 04 §7.3 |
+| 合わない行を抜き出す | Ctrl+K N (文脈 `input`) | `search.toggle_invert` | 行の抜き出しの欄だけ |
+| 次のセル、前のセル、下のセル | Tab、Shift+Tab、Enter (文脈 `table`) | `table.next_cell`、`table.previous_cell`、`table.cell_below` | |
+| 表に行を足す | Ctrl+K Enter (文脈 `table`) | `table.insert_row` | |
+| 列の数が違う行へ | F7、Shift+F7 (文脈 `table`) | `table.next_irregular`、`table.previous_irregular` | |
+| 点検の一覧の印、移る、直す | Space、Enter、Ctrl+D か Ctrl+Enter (文脈 `char_check`) | `chars.toggle`、`chars.open`、`chars.apply` | §3.6 |
 | この場所の操作の一覧 | Shift+F10。一覧とツリーでは ? も。一覧では Ctrl+K . も | `view.actions` | §3.6。ツリーでは `tree.context_menu` |
 | 一覧を更新 | F5 (文脈 `list`) | `list.refresh` | 求め直せない一覧では知らせる |
 | 一覧を閉じる | Esc (文脈 `list`) | `list.close` | §3.6 |
@@ -962,7 +985,7 @@ os = ["linux", "macos"]
 | ? | この場所の操作の一覧 | どの一覧でも、ツリー |
 | Ctrl+D (Ctrl+Enter も) | 書いた内容で実行する | コミット、置換、一括変換、rebase の予定 |
 
-- **一覧**とは、検索の結果、Git の一覧 (変更、ブランチ、stash、履歴、コミットの中身、タグ、remote、reflog、作業ツリー、二分探索、LFS、取り出すフォルダ)、フォルダの比較のタブ。
+- **一覧**とは、検索の結果、Git の一覧 (変更、ブランチ、stash、履歴、コミットの中身、タグ、remote、reflog、作業ツリー、二分探索、LFS、取り出すフォルダ)、フォルダの比較、文字の点検 (v0.6.15) のタブ。
 - 一覧の1行目の案内は、先頭に `? 操作`、最後に F5 と Esc を足す。幅が足りないと右が切れるので、`?` を先に置く。
 - `list.close` (Esc) は、動いている検索や比較があれば止める。次に、選択と一致の強調があれば消す。どちらもなければタブを閉じる。予定の一覧 (rebase) と取り出すフォルダの一覧は、それぞれの「やめる」が先に効く。
 - `list.refresh` (F5) は、検索と比較なら同じ条件でやり直し、Git の一覧なら読み直す。コミットの中身のように変わらないものは、そのことを知らせる。
@@ -1154,7 +1177,7 @@ inherits = "default"
 | 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
 | スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-画面の部品のスタイルの名前は次のとおり (v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
+画面の部品のスタイルの名前は次のとおり (v0.6.15 で足したのは、装飾の `table.separator`。v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
 `terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
 
@@ -1309,6 +1332,7 @@ v0.6.11 で足すこと (ADR-0090。**確定**): 「ツリー」の「名前の�
 | カーソルの数 | 2つ以上のとき「3 か所」(04 §2.2) | v0.5 |
 | 診断の数 | `E2 W5` の形 (§2.9) | v0.5 |
 | blame の行のコミット | blame の欄を出しているとき、カーソルの行の短いハッシュと件名 (§2.8.1。ADR-0079。確定) | v0.6.1 |
+| 表の列 | 表の表示の間、列の番号と見出し、列の数が違う行の数 (§2.15。ADR-0095。提案) | v0.6.15 |
 
 状態表示 (ADR-0046) には、上の項目を次の形で出す: ファイル名 (名前がなければ「新規」)、変更あり、文字コードと BOM、改行、読み取り専用または読み込み中、文字コードの推定の確度が低いときの警告 (04 §4.2)、カーソルの位置。
 

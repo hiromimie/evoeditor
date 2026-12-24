@@ -459,6 +459,7 @@ impl Palette {
             ("search.current", Some(p.on_hit), Some(p.hit), BOLD),
             fg("whitespace", p.ghost),
             fg("fold.summary", p.dim),
+            fg("table.separator", p.faint),
             fg("control", p.kind),
             ("control.bidi", Some(p.ground), Some(p.red), BOLD),
             (

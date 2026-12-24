@@ -195,6 +195,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Confirmed) |
 | `editor.auto_close` | true | Typing a bracket or quote also inserts the closing one (v0.6.14. 04 §2.1.3. Confirmed) |
 | `editor.format_on_save` | false | Format with the language server on save (v0.6.14. 04 §11.3.1. Confirmed) |
+| `table.auto` | true | Show `.csv`, `.tsv` and `.tab` files as a table with aligned columns when opened (v0.6.15. 04 §2.5. ADR-0095. Proposed) |
+| `table.max_column_width` | 40 | The limit on the width of one table column (columns. 8 to 200). Cells beyond it stick out (v0.6.15. 04 §2.5. Proposed) |
 | `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
 | `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |

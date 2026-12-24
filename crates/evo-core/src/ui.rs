@@ -83,6 +83,8 @@ pub(crate) enum InputPurpose {
     GitPatchChanges(crate::jobs::GitPatchSource),
     /// 当てるパッチのファイル (v0.6.7)
     GitPatchApply,
+    /// 行の抜き出しの条件 (v0.6.15)
+    ExtractLines,
     /// LFS で扱うファイルの形 (v0.6.7)
     GitLfsTrack,
 }
@@ -131,6 +133,7 @@ impl InputPurpose {
             // 名前の入力欄を使わない目的 (見出しは入力欄の種類で決まる)
             Self::Find
             | Self::Replace
+            | Self::ExtractLines
             | Self::Open
             | Self::SaveAs(_)
             | Self::DiffFile
@@ -184,7 +187,10 @@ impl InputState {
 
     /// 改行を入れてよいか (検索の文字列だけ)。
     pub fn allows_newline(&self) -> bool {
-        matches!(self.purpose, InputPurpose::Find | InputPurpose::Replace)
+        matches!(
+            self.purpose,
+            InputPurpose::Find | InputPurpose::Replace | InputPurpose::ExtractLines
+        )
     }
 
     pub fn field(&mut self) -> &mut Field {
@@ -539,6 +545,7 @@ impl Core {
                     self.find_step(!previous, env);
                 }
             }
+            InputPurpose::ExtractLines => self.extract_accept(text),
             InputPurpose::Open => {
                 if text.trim().is_empty() {
                     return;

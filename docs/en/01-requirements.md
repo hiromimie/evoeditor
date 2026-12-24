@@ -42,6 +42,8 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-115 | Typing a bracket or quote also inserts the closing one. Typing the closing one steps over it, and Backspace deletes the pair (v0.6.14. ADR-0094, 04 §2.1.3) | Free | Confirmed |
 | FR-116 | Select a rectangle by display columns (column selection). It follows the width of full-width characters, and can be pasted as a rectangle (v0.6.14. ADR-0094, 04 §2.3) | Free | Confirmed |
 | FR-117 | Fold by indentation and by Markdown headings (v0.6.14. ADR-0094, 04 §2.4) | Free | Confirmed |
+| FR-118 | Remove duplicate lines. The first one is kept (v0.6.15. ADR-0095, 04 §2.1.4) | Free | Proposed |
+| FR-119 | View and edit CSV and TSV as a table with aligned columns. Parts that were not touched are saved with their original bytes (v0.6.15. ADR-0095, 04 §2.5) | Free | Proposed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -51,6 +53,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-202 | Regular-expression search and replace. Replacement can use `$1`, `${name}` and `$$`. `^` and `$` match at any line ending (CR, LF or CRLF), and multi-line matches and `\n` are allowed (ADR-0013, ADR-0046, 04 §7) | Free | Confirmed |
 | FR-203 | A search option that ignores the difference between full-width and half-width, and between hiragana and katakana (ADR-0052, 04 §7) | Free | Confirmed |
 | FR-204 | Project-wide search. Respects `.gitignore` | Free | Proposed |
+| FR-205 | Extract the lines that match a condition (or do not match) into a new tab (v0.6.15. ADR-0095, 04 §7.3) | Free | Proposed |
 
 ### 2.3 Encodings and Japanese (FR-3xx)
 
@@ -60,6 +63,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-302 | Detect the encoding automatically, and let the user specify it again | Free | Proposed |
 | FR-303 | Compute character width per grapheme, and let the East Asian ambiguous width be switched in the settings | Free | Proposed |
 | FR-304 | Show the IME's uncommitted text in place at the cursor (in the TUI, this is met by the terminal's own display. 06 §4.2) | Free | Confirmed |
+| FR-305 | Character check. List characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters and look-alike characters, and fix the chosen ones (v0.6.15. ADR-0095, 04 §7.4) | Free | Proposed |
 
 ### 2.4 Development support (FR-4xx)
 

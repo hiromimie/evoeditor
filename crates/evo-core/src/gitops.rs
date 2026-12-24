@@ -630,6 +630,19 @@ impl Core {
                 ("tree.compare_open", "Open"),
                 ("tree.compare_toggle_same", "Show same"),
             ],
+            Context::CharCheck => &[
+                ("chars.toggle", "Toggle"),
+                ("chars.open", "Go to"),
+                ("chars.apply", "Fix marked"),
+            ],
+            Context::Table => &[
+                ("table.next_cell", "Next cell"),
+                ("table.previous_cell", "Previous cell"),
+                ("table.cell_below", "Cell below"),
+                ("table.insert_row", "Add row"),
+                ("table.next_irregular", "Next uneven row"),
+                ("table.previous_irregular", "Previous uneven row"),
+            ],
             Context::Stashes => &[
                 ("git.stash_show", "Show"),
                 ("git.stash_apply", "Apply"),
@@ -762,6 +775,9 @@ impl Core {
         for c in [
             "tree.compare_open",
             "tree.compare_toggle_same",
+            "chars.toggle",
+            "chars.open",
+            "chars.apply",
             "view.actions",
             "list.refresh",
             "list.close",
@@ -769,6 +785,15 @@ impl Core {
             ids.push(format!("hint-{}", c.replace(['.', '_'], "-")));
         }
         ids.push("hint-git-ime".into());
+        for id in [
+            "char-check-found",
+            "char-check-marked",
+            "char-check-empty",
+            "char-check-delete",
+        ] {
+            ids.push(id.into());
+        }
+        ids.extend(crate::charcheck::CharKind::ALL.map(|k| k.label().0.to_owned()));
         ids
     }
 

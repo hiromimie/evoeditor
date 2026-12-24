@@ -80,6 +80,8 @@ pub enum ReadOnly {
     FolderCompare,
     /// バージョン情報のタブ (v0.6.6)
     About,
+    /// 文字の点検の一覧のタブ (v0.6.15)
+    CharCheck,
 }
 
 impl ReadOnly {
@@ -98,6 +100,7 @@ impl ReadOnly {
             ReadOnly::GitList => Message::new("status-readonly-git-list"),
             ReadOnly::FolderCompare => Message::new("status-readonly-folder-compare"),
             ReadOnly::About => Message::new("status-readonly-about"),
+            ReadOnly::CharCheck => Message::new("status-readonly-char-check"),
         }
     }
 
@@ -144,6 +147,8 @@ pub(crate) enum DocRole {
     RenameList(Box<crate::tree::RenameList>),
     /// バージョン情報 (v0.6.6)
     About,
+    /// 文字の点検の一覧 (v0.6.15)
+    CharCheck(Box<crate::charlist::CharList>),
 }
 
 /// 差分のビューのデータ。
@@ -255,6 +260,8 @@ pub struct Document {
     pub(crate) deferred: Option<Box<crate::session::DeferredOpen>>,
     /// 言語サーバーに渡している (v0.5。04 §11)。渡していなければ `None`
     pub(crate) lsp: Option<Box<crate::lsp::DocLsp>>,
+    /// 表の表示 (v0.6.15。04 §2.5)。表にしていなければ `None`
+    pub(crate) table: Option<Box<crate::table::TableState>>,
 }
 
 impl Document {
@@ -310,6 +317,7 @@ impl Document {
             pending_top: None,
             deferred: None,
             lsp: None,
+            table: None,
         }
     }
 
@@ -353,6 +361,7 @@ impl Document {
                 | DocRole::GitList(_)
                 | DocRole::RebaseTodo(_)
                 | DocRole::Sparse(_)
+                | DocRole::CharCheck(_)
                 | DocRole::FolderCompare(_)
         )
     }
@@ -376,6 +385,7 @@ impl Document {
                 | DocRole::GitIndex
                 | DocRole::RebaseTodo(_)
                 | DocRole::Sparse(_)
+                | DocRole::CharCheck(_)
                 | DocRole::RenameList(_)
         ) && self.saved_state != Some(self.history.state_id())
     }
@@ -451,7 +461,7 @@ impl Document {
                 None => st.cache.clear(),
             }
         }
-        st.opts = Some(*opts);
+        st.opts = Some(opts.clone());
         st.epoch = self.text_epoch;
         st.version = self.version;
         std::cell::RefMut::map(st, |s| &mut s.cache)

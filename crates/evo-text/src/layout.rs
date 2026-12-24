@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::text::Text;
 
 /// 表示の設定 (06 §6.4)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DisplayOptions {
     /// タブの幅
     pub tab_width: u32,
@@ -20,6 +20,8 @@ pub struct DisplayOptions {
     pub show_bidi_controls: bool,
     /// 単独のゼロ幅の文字を `<U+200B>` の形で見せるか
     pub show_zero_width: bool,
+    /// CSV と TSV の列のそろえ方 (表の表示の間だけ。04 §2.5)
+    pub table: Option<std::sync::Arc<crate::table::Grid>>,
 }
 
 impl Default for DisplayOptions {
@@ -29,6 +31,7 @@ impl Default for DisplayOptions {
             ambiguous_wide: false,
             show_bidi_controls: true,
             show_zero_width: true,
+            table: None,
         }
     }
 }
@@ -56,6 +59,8 @@ pub enum Glyph {
     Text,
     /// タブ (次のタブ位置までの空き)
     Tab,
+    /// 表の区切り (次の列までの空きと、縦の線。04 §2.5)
+    Separator,
     /// 改行 (描かない。幅 0)
     Eol,
     /// 仮想の文字で示す (`^[`、`<U+202E>`、点線の丸を補った文字)
@@ -259,6 +264,8 @@ pub fn glyph_width(
             let unit = m.tab_unit(opts.tab_width);
             unit - (col % unit)
         }
+        // 幅は列の始まりで決まる ([`crate::table::Grid::place`])
+        Glyph::Separator => 1,
         Glyph::Eol | Glyph::Hidden => 0,
         Glyph::Control { repr, .. } => m.width(repr),
     }
@@ -280,6 +287,18 @@ pub fn layout_range(
     // 本文を 64KB ほどの文字列に区切って書記素に分ける。区切りで書記素が切れないように、
     // 最後の書記素は次の区切りで数え直す (ロープを書記素ごとにたどるより速い)
     let mut buf = String::new();
+    let grid = opts.table.as_deref();
+    let mut walker = grid.map(|t| t.walker_at(text, range.start));
+    let mut place = |g: &str, start: usize, col: u32| {
+        if let (Some(t), Some(w)) = (grid, walker.as_mut())
+            && let Some(p) = t.place(w, g, start, col, opts, m)
+        {
+            return p;
+        }
+        let glyph = classify(g, opts);
+        let width = glyph_width(g, &glyph, col, opts, m);
+        (glyph, width)
+    };
     while pos < range.end {
         let mut bend = (pos + BLOCK).min(range.end);
         while bend < range.end && !text.is_char_boundary(bend) {
@@ -296,8 +315,7 @@ pub fn layout_range(
             if !last_block && iter.peek().is_none() {
                 break;
             }
-            let glyph = classify(g, opts);
-            let width = glyph_width(g, &glyph, col, opts, m);
+            let (glyph, width) = place(g, pos + i, col);
             let placed = PlacedGlyph {
                 start: pos + i,
                 len: g.len(),
@@ -318,8 +336,7 @@ pub fn layout_range(
                 break;
             }
             let g = text.slice_to_string(pos..next);
-            let glyph = classify(&g, opts);
-            let width = glyph_width(&g, &glyph, col, opts, m);
+            let (glyph, width) = place(&g, pos, col);
             let placed = PlacedGlyph {
                 start: pos,
                 len: next - pos,
@@ -414,7 +431,7 @@ mod tests {
         let hidden = DisplayOptions {
             show_bidi_controls: false,
             show_zero_width: false,
-            ..o
+            ..o.clone()
         };
         assert_eq!(classify("\u{202E}", &hidden), Glyph::Hidden);
         assert_eq!(classify("\u{200B}", &hidden), Glyph::Hidden);
