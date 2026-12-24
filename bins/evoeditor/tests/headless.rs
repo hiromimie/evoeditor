@@ -188,6 +188,22 @@ fn control_chars_are_not_written_raw() {
     assert!(h.row(0).contains('a'), "{}", h.row(0));
 }
 
+/// コアが求める文言 (コマンドの名前と分類など) は、どれも日本語と英語にある。
+#[test]
+fn every_label_is_translated() {
+    for lang in [Lang::Ja, Lang::En] {
+        let h = Harness::new(lang, 40, 8);
+        let tr = evo_tui::Translator::new(lang);
+        let missing: Vec<_> = h
+            .app
+            .label_ids()
+            .into_iter()
+            .filter(|id| tr.id(id) == *id)
+            .collect();
+        assert!(missing.is_empty(), "{lang:?}: {missing:?}");
+    }
+}
+
 #[test]
 fn menu_and_help_are_drawn_from_registry() {
     let mut h = Harness::new(Lang::Ja, 60, 20);
