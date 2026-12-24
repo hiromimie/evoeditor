@@ -388,7 +388,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 **Confirmed** (ADR-0068, ADR-0070, ADR-0071).
 
-- **Trust confirmation**: a confirmation frame in the middle of the screen (`confirm.*`). The heading is "Do you trust this folder?". The body shows the folder path and "If you trust it, git and language servers will run in this folder". The choices are "Trust this folder", "Trust the parent folder (<path>)", "Trust only this time" and "Do not trust". Esc means "Do not trust". When it is shown is in 06 §6.6.
+- **Trust confirmation**: a confirmation frame in the middle of the screen (`confirm.*`). The heading is "Do you trust this folder?". The body shows the folder path and "If you trust it, git, language servers, tasks and external commands will run in this folder" (tasks and external commands since v0.6.16). The choices are "Trust this folder", "Trust the parent folder (<path>)", "Trust only this time" and "Do not trust". Esc means "Do not trust". When it is shown is in 06 §6.6.
 - **Update**: `app.check_update` shows progress in the status display while checking. If there is a new version, the confirmation frame shows the current version, the new version, the first 10 lines of the release notes (as plain text; control characters are shown by the rules of §4), and "Update", "Open the release page" and "Cancel". While downloading it shows progress, and Esc stops it. When done it reports "vX.Y.Z will be used from the next start". If there is no new version, it reports "Up to date (vX.Y.Z)". When installed from a deb or rpm, "Update" is not shown, and the command to install the new package is shown on one line before the release notes (v0.6.12. Confirmed, ADR-0091).
 - **Sign-in**: `github.sign_in` shows the code (8 characters) and `https://github.com/login/device` in the confirmation frame. The code is also copied to the clipboard. It waits until authorized; Esc cancels. When done it reports "Signed in as <login>". `github.status` shows the current login.
 
@@ -470,6 +470,22 @@ Selecting and copying work as in other read-only documents.
 | Status bar | "Col 3/12 Price". If there are rows with a different number of columns, "(2 irregular)" is added. Shown with the general item (`Job`) |
 | Field for extracting lines | The same form as the search field. The title is "Extract Lines". "Not matching" is added as the first toggle (it reverses the result, so it is placed where it can be seen even on a narrow screen) |
 | Character check | A list tab. Key hints on the first line (§3.6). A heading row looks like "[x] Half-width katakana (12)". If only some are marked, `[-]` |
+
+- The boundary types do not change (contract 0.9).
+
+### 2.16 Screens for the strengths in the terminal (v0.6.16)
+
+**Proposed** (ADR-0096). How they work is in 04 §2.6, §5.7, §8.9 and §12.
+
+| Item | Details |
+|---|---|
+| Frame for choosing a task | The same frame as the command palette. After the name, the command and its source (`tasks.toml`, `Cargo.toml` and so on) are shown dim. Typing narrows the list, and Enter runs |
+| Output tab | One of the list tabs (context `task_output`). Enter opens the place, F5 runs again, and Esc stops. If nothing is running, Esc closes it (§3.6) |
+| Status display | "Running: cargo test" while running. The same form while passing through an external command. It uses the generic item (`Job`) and is visible from every tab |
+| When it ends | If the output tab is not in front, the exit code is reported. If it is not 0, it is a warning |
+| External command field | The same form as the name field, titled "Filter Through a Command". The field is named "Command" |
+| Following the end | "Following the end" in the read-only place of the status display. If the beginning was omitted, that is shown too |
+| Standard input | While reading, the status display shows the amount read and the key that stops it |
 
 - The boundary types do not change (contract 0.9).
 
@@ -834,6 +850,15 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Add a row to the table | Ctrl+K Enter (context `table`) | `table.insert_row` | |
 | To a row with a different number of columns | F7, Shift+F7 (context `table`) | `table.next_irregular`, `table.previous_irregular` | |
 | Mark, go to, and fix in the character check list | Space, Enter, Ctrl+D or Ctrl+Enter (context `char_check`) | `chars.toggle`, `chars.open`, `chars.apply` | §3.6 |
+| Run a task, run it again | Ctrl+K Shift+R, Ctrl+K Shift+A | `task.run`, `task.rerun` | v0.6.16 (ADR-0096. **Proposed**). 04 §12. The next 8 rows in this table are the same. The argument of `task.run` is `name`. Without it, the frame is shown |
+| Type a command to run, open `tasks.toml` | None | `task.run_command`, `task.edit` | From the menu, the palette and the task frame. The argument of `task.run_command` is `command` |
+| Show the output of the task | Ctrl+K Shift+O | `task.show_output` | |
+| Stop the task and the external command | Ctrl+K Shift+Q | `task.stop` | Also ends reading standard input at what has arrived |
+| Next place, previous place in the output | F4, Shift+F4 | `task.next_result`, `task.previous_result` | From any tab |
+| Open the place on a line of the output | Enter (context `task_output`) | `task.open_result` | |
+| Pass through an external command | Ctrl+K Shift+P | `edit.filter_command` | 04 §2.6. The argument is `command`. Without it, the field is shown |
+| Follow the end | Ctrl+K Shift+L | `view.toggle_follow` | 04 §5.7 |
+| "Run" in the menu | R (after opening the menu) | `menu.open_run` | §7.1.1 |
 | Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
 | Fold, close all, open all | Ctrl+K [, Ctrl+K 0, Ctrl+K 9 | `view.toggle_fold`, `view.fold_all`, `view.unfold_all` | 04 §2.4 |
 | Close the list | Esc (context `list`) | `list.close` | §3.6 |
@@ -987,7 +1012,7 @@ os = ["linux", "macos"]
 | ? | List of operations for this place | Every list, the tree |
 | Ctrl+D (Ctrl+Enter too) | Run with what was written | Commit, replace, batch conversion, rebase plan |
 
-- A **list** is search results, a Git list (changes, branches, stashes, history, commit contents, tags, remotes, reflog, working trees, bisect, LFS, folders to check out), a folder comparison, or the character check (v0.6.15) tab.
+- A **list** is search results, a Git list (changes, branches, stashes, history, commit contents, tags, remotes, reflog, working trees, bisect, LFS, folders to check out), a folder comparison, the character check (v0.6.15), or the output of a task (v0.6.16) tab.
 - The guide on the first line of a list adds `? Actions` at the start and F5 and Esc at the end. When the width is not enough, the right side is cut off, so `?` is put first.
 - `list.close` (Esc) stops a running search or comparison if there is one. Next, it clears the selection and match highlighting if there is any. If there is neither, it closes the tab. In the plan list (rebase) and the list of folders to check out, their own "Cancel" takes effect first.
 - `list.refresh` (F5) runs search and comparison again with the same conditions, and rereads a Git list. For something that does not change, such as commit contents, it reports that.
@@ -1306,6 +1331,7 @@ Added in v0.6.0 (ADR-0078. Confirmed): After the menu is opened (F10, Ctrl+K M, 
 Added in v0.6.5 (ADR-0084): a heading "Tree(T)" to the right of "View" (seven headings; T moves to it after the menu is opened). Its items, in order: Show/Hide Tree, Reveal Current File / New File, New Folder, Rename, Move to Recycle Bin, Move…, Duplicate, Copy Path / Open Folder, Parent, Set Selected Folder as Root, Drive List / Show Ignored Files, Show Hidden Files, Collapse All, Reload / Other Tree Commands… (the palette filtered by `Tree:`). Marks, undo, information, sort, back and forward, favorites, and compare are also placed here. The tree items in "File" and "View" move here. "Open Folder" and "Convert Encoding and Line Endings of Folder" also stay in "File".
 
 What v0.6.11 adds (ADR-0090. **Confirmed**): in "Tree", "Rename Several" after "Rename", and "Stop File Operation" after "Undo".
+Added in v0.6.16 (ADR-0096. Proposed): a heading "Run (R)" to the left of "Git" (eight headings; R moves to it after the menu is opened). On a narrow screen the gaps between headings are closed, and if they still do not fit, the letters such as `(F)` are left out. Its items, in order: Run Task, Run a Command, Run Again, Stop / Task Output, Next Place, Previous Place / Open `tasks.toml`. "Filter Through a Command" is added to "Edit", and "Follow the End" to "View".
 
 ### 7.2 Generic elements
 
@@ -1335,6 +1361,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 | Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
+| Running | The task or external command that is running (§2.16. ADR-0096. Proposed) | v0.6.16 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

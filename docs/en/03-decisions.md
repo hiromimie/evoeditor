@@ -107,6 +107,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
 | [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
+| [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed (details proposed) | 2026-12-24 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1488,6 +1489,22 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (still contract 0.9). The line between columns is the named decoration `table.separator`, and the column name is shown with the general status item.
 - **Not included**: filtering, sorting and totals in tables, adding and removing columns, and checking the characters of a whole folder. These are considered in later versions.
 - Options not taken: a screen only for tables (search, replace, undo and multiple cursors would have to be made again, and it would be hard to keep the original way of writing when saving). Reading into cells and writing them again when saving (quotes and line endings would change). Adding a column when a delimiter is typed (just typing `1,000` would shift the columns). Marking vendor-specific characters from the start as well (some must not be changed, such as "髙" and "﨑" in names). Applying Unicode normalization (NFKC) to the document (even things whose meaning changes would change at once, such as "①" becoming "1"). Counting every ambiguous-width character as two columns by default (box-drawing lines and arrows would get extra space, making tables and code hard to read).
+
+## ADR-0096 Strengths in the terminal (v0.6.16)
+
+**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the four items below into v0.6.16). The details under "Decision" below are **proposed**. For details see 01 FR-120 to FR-122 and FR-410, 04 §2.6, §5.7, §8.9 and §12, 05 §2.16, and 06 §6.3.1 and §6.4.
+
+- **Reason**: people who use an editor in the terminal build, test, `grep`, `sort` and check logs in the same terminal. This removes the need to close the editor or move to another tab each time, and connects it with the other tools in the terminal. It also fills the largest gap from a typical IDE: going from the result of a build to the place to fix.
+- **Decision (tasks)**: commands written in `.evoeditor\tasks.toml` of the folder and in `tasks.toml` at the settings location are chosen from a frame and run. Even when nothing is written, the usual commands are offered, based on `Cargo.toml`, `package.json` and so on. The output goes to a dedicated tab, and among forms such as `path:line:column`, only those whose file actually exists are treated as lines to go to. One task runs at a time.
+- **Decision (passing through an external command)**: the selection (or the whole document if there is none) is passed to standard input as UTF-8 and replaced with standard output. If the exit code is not 0, nothing is changed and the reason is reported.
+- **Decision (standard input)**: opened with the argument `-`. It becomes an unsaved document without a name. Because the contents cannot be read again, closing it asks, and it is written to swap as well.
+- **Decision (following the end)**: switched per document. While following, the document is read-only and only what was added is read. It does not rely on watch notifications alone but also checks at a short interval (no notification may come for a file that is kept open while written). The text held is limited to 10 MB, and the oldest lines are dropped beyond that.
+- **Decision (shell)**: a command is taken as one line of text and run with `cmd.exe` on Windows and `/bin/sh` on Linux. Other shells can be called inside the command (`powershell -c "…"`).
+- **Decision (trust)**: both tasks and external commands run only in trusted folders (NFR-302). The same goes for commands the user typed, because many tools read settings and scripts in the folder. Even if "Do not trust" was chosen for a folder before, using these asks again.
+- **Decision (keys)**: Shift and a letter after Ctrl+K (ADR-0080). Shift+R runs a task, Shift+A runs it again, Shift+O shows the output, Shift+Q stops, Shift+P passes through an external command, and Shift+L follows the end. The next and previous results are F4 and Shift+F4. A heading "Run (R)" is added to the menu.
+- **Boundary**: the boundary types do not change (contract 0.9 as before). The output is an ordinary display model, and progress uses the generic status items.
+- **Not included**: an integrated terminal (running programs that take keys inside the screen), a debugger, a screen listing tests, ordering between tasks, running several tasks at once, and colors in the output. They are considered for later versions. Distribution with winget is not in this version either (still on hold).
+- Alternatives not taken: coloring the output (it needs a part that reads color sequences, and they do not match the theme colors; the color sequences are dropped). Replacing even when the exit code is not 0 (a mistyped command would erase the text). Treating the standard input document as saved (once closed, it can never be read again). Allowing edits while following (the order of additions and edits cannot be decided). Writing tasks in `config.toml` (workspace settings are read at startup, so a new task could not be run right after writing it).
 
 ## Open questions
 

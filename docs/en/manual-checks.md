@@ -25,6 +25,9 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: Ctrl+H and Backspace are distinguished. Ctrl+Shift+S opens "Save as" (`ctrl_h_and_backspace_differ_and_save_as_opens`).
 - [x] Auto: a mouse click moves the cursor, dragging selects, and the wheel scrolls (`mouse_click_drag_and_wheel`).
 - [ ] Manual: in Windows Terminal, dragging while holding Alt makes a column selection (v0.6.14). Reason: whether the terminal takes mouse operations with Alt first can only be seen in a real terminal.
+- [x] Auto: when standard input is a pipe (`type a.txt | evoeditor -`), its contents open and key input still arrives from the terminal (`piped_stdin_is_opened_and_keys_still_work`).
+- [ ] Manual: in `cmd` in Windows Terminal, run `git log | evoeditor -`; key input, the IME and the mouse work as usual (v0.6.16). Reason: how a real terminal behaves when standard input is a pipe cannot be settled only by tests on the pseudo console.
+- [ ] Manual: run `cargo build` as a task; no console window opens. When stopped partway, no `cargo` or `rustc` remains in Task Manager (v0.6.16). Reason: whether a window appears is judged by looking at the screen.
 - [x] Auto: when the terminal size changes, the screen is redrawn without breaking (`resize_redraws`).
 - [ ] Manual: keep resizing the Windows Terminal window by its edge; there is no flicker or breakage. Reason: how it looks during fast continuous changes is judged by a person.
 - [x] Auto: when returning from another window (focus), external changes are found and the file can be reloaded (`focus_detects_external_change`).

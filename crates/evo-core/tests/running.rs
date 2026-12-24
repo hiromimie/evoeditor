@@ -386,6 +386,22 @@ fn a_second_task_waits_until_the_first_has_stopped() {
     assert_eq!(task_job(&out).expect("次を動かす").1.name, "make");
 }
 
+/// 出力のタブの Esc は、動いていれば止め、終わっていれば閉じる。F5 はもう一度動かす。
+#[test]
+fn escape_and_f5_work_in_the_output() {
+    let mut h = trusted("x\n");
+    let j = run(&mut h, "make");
+    let out = h.key(KeyCode::Esc, NONE);
+    assert!(cancels(&out, &j));
+    h.done(&j, stopped());
+    assert_eq!(h.doc().read_only, Some(ReadOnly::TaskOutput));
+    let out = h.key(KeyCode::F(5), NONE);
+    let (j, _) = task_job(&out).expect("もう一度");
+    h.done(&j, ended(0));
+    h.key(KeyCode::Esc, NONE);
+    assert_eq!(h.text(), "x\n");
+}
+
 #[test]
 fn unsaved_files_are_saved_before_running() {
     let mut h = trusted("x\n");

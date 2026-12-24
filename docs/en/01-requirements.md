@@ -44,6 +44,9 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-117 | Fold by indentation and by Markdown headings (v0.6.14. ADR-0094, 04 §2.4) | Free | Confirmed |
 | FR-118 | Remove duplicate lines. The first one is kept (v0.6.15. ADR-0095, 04 §2.1.4) | Free | Confirmed |
 | FR-119 | View and edit CSV and TSV as a table with aligned columns. Parts that were not touched are saved with their original bytes (v0.6.15. ADR-0095, 04 §2.5) | Free | Confirmed |
+| FR-120 | Pass the selection through an external command and replace it with the output. One undo takes it back. Runs only in trusted folders (v0.6.16. ADR-0096, 04 §2.6) | Free | Confirmed |
+| FR-121 | Open from standard input (`git log \| evoeditor -`). The encoding and line endings are detected as for files (v0.6.16. ADR-0096, 04 §8.9) | Free | Confirmed |
+| FR-122 | Follow the end of a log. Only what was added is read, in the encoding of the file (v0.6.16. ADR-0096, 04 §5.7) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -78,6 +81,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-407 | Code actions (suggested fixes, organizing imports) (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
 | FR-408 | Show the parameters of a function (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
 | FR-409 | List and search symbols, in the current document and in the whole project. In Markdown, headings (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
+| FR-410 | Run a task (build, test and so on), stream its output into a tab, and go to the files and lines that appear in it. Runs only in trusted folders (v0.6.16. ADR-0096, 04 §12) | Free | Confirmed |
 
 ### 2.5 diff (FR-5xx, ADR-0011)
 

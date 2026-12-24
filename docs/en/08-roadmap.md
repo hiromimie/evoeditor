@@ -34,6 +34,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
 | v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed |
 | v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Confirmed |
+| v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed (details proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -412,6 +413,15 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Distribution with winget is not in this version either (on hold).
 
 **Done when**: each of the three features has core tests and screen tests. Every operation can be reached with keys and menus alone. When one cell of a CSV file in Shift_JIS and CRLF is edited and saved, no other bytes change. With a 10 MB CSV file open, typed characters appear without waiting. The existing tests pass as they are. CI passes on Windows and Linux.
+
+### 6.10.12 Contents of v0.6.16 (strengths in the terminal)
+
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-24. ADR-0096). The details are **proposed**. For details see 04 §2.6, §5.7, §8.9 and §12, 05 §2.16, and 06 §6.3.1.
+
+- Contents: running tasks and going from the results, passing the selection through an external command, opening from standard input, and following the end of a log.
+- Distribution with winget is not in this version either (on hold).
+
+**Done when**: each of the four features has core tests and screen tests. Every operation can be reached with keys and menus alone. No command runs in an untrusted folder. Following a log in Shift_JIS shows no broken characters. Even with a command whose output never stops, key input is not delayed and the command can be stopped. After stopping and after quitting, no child process remains. The existing tests all pass unchanged. CI passes on Windows and Linux.
 
 ### 6.11 Assignment after v0.6
 
