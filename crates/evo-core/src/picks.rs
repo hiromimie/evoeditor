@@ -24,6 +24,8 @@ pub(crate) enum Pick {
     Symbols,
     /// プロジェクトのシンボル (v0.6.14)
     WorkspaceSymbols,
+    /// タスク (v0.6.16。04 §12.1)
+    Tasks,
 }
 
 impl Core {
@@ -129,6 +131,7 @@ impl Core {
             Pick::Actions => self.action_items(query),
             Pick::Symbols => self.symbol_items(query),
             Pick::WorkspaceSymbols => self.workspace_symbol_items(query),
+            Pick::Tasks => self.task_items(query),
             Pick::Notices => self
                 .notices
                 .iter()
@@ -167,6 +170,7 @@ impl Core {
             Some(Pick::Actions) => self.action_accept(&p.query.text, p.selected),
             Some(Pick::Symbols) => self.symbol_accept(&p.query.text, p.selected, env),
             Some(Pick::WorkspaceSymbols) => self.workspace_symbol_accept(p.selected),
+            Some(Pick::Tasks) => self.task_accept(&p.query.text, p.selected),
             Some(Pick::Notices) => {
                 let last = self.notices.len().saturating_sub(1);
                 let n = self.notices.iter().rev().nth(p.selected.min(last));

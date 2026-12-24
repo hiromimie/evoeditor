@@ -181,9 +181,23 @@ For now, only the portable version is released (ADR-0041). The installed version
 | Tests | evo-testkit holds a fake (records the commands started and the input to the child, and returns predetermined output) |
 | Trust check | Not done in the entry point. It is put in one place on the Core side that asks for the start (v0.5) |
 
+#### 6.3.1 Running commands with the shell (v0.6.16)
+
+**Confirmed** (ADR-0096). Used by tasks (04 §12) and passing through an external command (04 §2.6).
+
+| Item | Windows | Linux |
+|---|---|---|
+| Shell | Passed with `/d /s /c` to `%SystemRoot%\System32\cmd.exe` (absolute path) | `/bin/sh -c` |
+| Encoding | `chcp 65001` runs first and sets the console of the child to UTF-8, and then a second `cmd.exe` is started in that console to run the command (`cmd.exe` writes the output of `echo` and so on in the code page that was set when it started). Some tools still write in CP932, so the reading side detects the encoding | Left as the environment has it |
+| Executables in the working folder | The environment variable `NoDefaultCurrentDirectoryInExePath` is set, so that a command given only by name is not looked for in the working folder (NFR-307). Those in the working folder are called with `.\` | Left to the rules of the shell (not looked for) |
+
+- The text of the command is passed to the shell without rewriting. On Windows, the assembled line is passed as is so that quotes are not doubled (`raw_args`, added to `ProcessCommand`). The command is put in the environment variable `EVO_COMMAND` and passed by the first `cmd.exe` with delayed expansion (`!EVO_COMMAND!`), so symbols are never interpreted twice.
+- When standard output and standard error are joined, the same pipe is connected to both (`merge_output`). The order does not change.
+- Stopping stops the child and its descendants (§6.3). If a descendant keeps the pipe open after the shell has ended, reading stops after 0.5 seconds and the descendant is stopped too.
+
 ### 6.4 Settings file keys
 
-**Confirmed** (ADR-0046). The settings file is `evoeditor-config\config.toml`, and key bindings are in `keymap.toml` in the same folder (05 §3.5).
+**Confirmed** (ADR-0046). The settings file is `evoeditor-config\config.toml`, key bindings are in `keymap.toml` in the same folder (05 §3.5), and tasks are in `tasks.toml` in the same folder (v0.6.16. 04 §12.1).
 
 | Key | Default | Description |
 |---|---|---|
@@ -311,6 +325,11 @@ Added in v0.5 (**Confirmed**. ADR-0068):
 - **Parent folder**: the folder one level up. The user's home folder and the top of a drive (`/` on Linux) are not offered (too broad).
 - **Checked in one place**: the trust check before starting a child process is done in one function in the Core (06 §6.3, "put in one place on the Core side that asks for the start").
 - **Folders opened from startup arguments**: the screen is shown first, then the user is asked. git and language servers are not run before asking.
+
+Added in v0.6.16 (**Confirmed**. ADR-0096):
+
+- **Tasks and external commands**: run only in trusted folders. The folder asked about is the opened folder, or else the folder of the current document, or else the folder where evoeditor was started. Because the user started the operation, it asks again even if "Do not trust" was chosen in the same session.
+- Removing the trust stops the running task and external command.
 
 What v0.6.11 adds (**Confirmed**. ADR-0090):
 

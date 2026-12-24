@@ -138,3 +138,78 @@ fn file_operations_stop_between_items() {
     }
     assert_eq!(fs.trashed(), vec![w.join("a")]);
 }
+
+/// 動いているタスクを止めると、シェルの下で動いているものも含めて止まり、次を動かせる (04 §12.2)。
+#[test]
+fn a_running_task_is_stopped() {
+    let dir = std::env::var_os("EVO_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-jobs-task-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["w", "config", "local"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    let dir = std::path::absolute(&dir).unwrap();
+    std::fs::write(
+        dir.join("config").join(evo_app::config::TRUST_FILE),
+        evo_app::config::trust_toml(std::slice::from_ref(&dir)),
+    )
+    .unwrap();
+    let mut a = App::new(AppOptions {
+        fs: Arc::new(evo_platform::OsFs::new()),
+        dirs: Dirs::at(dir.join("config"), dir.join("local")),
+        settings: Settings::default(),
+        binds: Vec::new(),
+        warnings: Vec::new(),
+        capabilities: Capabilities::default(),
+        clock: Box::new(Instant::now),
+    });
+    let send = |a: &mut App, id: &str, key: &str, v: &str| {
+        let args = evo_app::ui::Value::object([(key, evo_app::ui::Value::from(v))]);
+        let c = CommandRequest::user(id, Invoker::External).with_args(args);
+        let _ = a.handle(vec![Event::Command(c)]);
+    };
+    let text = |a: &App| {
+        let d = a.core().main_document();
+        a.core().document(d).unwrap().text.to_string_lossless()
+    };
+    let wait = |a: &mut App, what: &str, done: &dyn Fn(&App) -> bool| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done(a) {
+            assert!(Instant::now() < end, "{what}: {}", text(a));
+            let _ = a.handle(Vec::new());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    send(
+        &mut a,
+        "file.open_folder",
+        "path",
+        &dir.join("w").to_string_lossy(),
+    );
+    settle(&mut a);
+    let command = if cfg!(windows) {
+        "echo start&& ping -n 60 127.0.0.1 >nul&& echo end"
+    } else {
+        "echo start&& sleep 60&& echo end"
+    };
+    send(&mut a, "task.run_command", "command", command);
+    wait(&mut a, "始まる", &|a| {
+        text(a)
+            .lines()
+            .nth(2)
+            .is_some_and(|l| l.starts_with("start"))
+    });
+    assert_eq!(a.running_jobs(), 1);
+    let began = Instant::now();
+    send(&mut a, "task.stop", "", "");
+    wait(&mut a, "止まる", &|a| text(a).contains("[Stopped"));
+    assert!(began.elapsed() < Duration::from_secs(10));
+    send(&mut a, "task.run_command", "command", "echo again");
+    wait(&mut a, "次を動かす", &|a| {
+        text(a).contains("[Exit code 0")
+    });
+    assert!(text(&a).contains("\nagain"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

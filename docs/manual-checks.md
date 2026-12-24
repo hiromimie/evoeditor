@@ -23,6 +23,9 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 - [x] 自動: Ctrl+H と Backspace が区別される。Ctrl+Shift+S で「名前を付けて保存」が開く (`ctrl_h_and_backspace_differ_and_save_as_opens`)。
 - [x] 自動: マウスのクリックでカーソルが動き、ドラッグで選択でき、ホイールでスクロールする (`mouse_click_drag_and_wheel`)。
 - [ ] 手: Windows Terminal で、Alt を押しながら引くと矩形選択になる (v0.6.14)。理由: Alt を付けたマウスの操作を端末が先に使うかどうかは、本物の端末でしか分からない。
+- [x] 自動: 標準入力が管のとき (`type a.txt | evoeditor -`) も中身が開き、キーの入力が端末から届く (`piped_stdin_is_opened_and_keys_still_work`)。
+- [ ] 手: Windows Terminal の `cmd` で `git log | evoeditor -` を動かし、キーの入力、IME、マウスが普段どおり効く (v0.6.16)。理由: 標準入力が管のときの本物の端末の動きは、疑似コンソールの試験だけでは決められない。
+- [ ] 手: タスクで `cargo build` を動かし、コンソールの窓が開かない。途中で止めると、タスクマネージャーに `cargo` と `rustc` が残らない (v0.6.16)。理由: 窓が出るかどうかは画面を見て判断する。
 - [x] 自動: 端末の大きさを変えると、描き直されて崩れない (`resize_redraws`)。
 - [ ] 手: Windows Terminal のウィンドウの端をつかんで大きさを変え続けても、ちらつかず崩れない。理由: 速く続けて変えたときの見え方は、人が見て判断する。
 - [x] 自動: ほかのウィンドウから戻ったとき (フォーカス)、外部での変更が見つかり、読み直せる (`focus_detects_external_change`)。

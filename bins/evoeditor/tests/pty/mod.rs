@@ -84,10 +84,23 @@ impl Sandbox {
     }
 
     pub fn spawn_size(&self, args: &[&str], cols: u16, rows: u16) -> Term {
+        self.spawn_program(&self.exe, args, cols, rows)
+    }
+
+    /// `src` の中身を標準入力の管につないで起こす (`type src | evoeditor args`)。
+    pub fn spawn_piped(&self, src: &str, args: &str) -> Term {
+        let line = format!("@type {src}| \"{}\" {args}\r\n", self.exe.display());
+        std::fs::write(self.work("run.cmd"), line).expect("バッチファイルを書ける");
+        let root = std::env::var_os("SystemRoot").expect("Windows の場所");
+        let cmd = Path::new(&root).join("System32").join("cmd.exe");
+        self.spawn_program(&cmd, &["/d", "/c", ".\\run.cmd"], 80, 24)
+    }
+
+    fn spawn_program(&self, program: &Path, args: &[&str], cols: u16, rows: u16) -> Term {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let local = self.root.join("local");
         let pty = Pty::spawn(
-            &self.exe,
+            program,
             &args,
             Some(&self.root.join("work")),
             &[("LOCALAPPDATA", local.as_os_str())],

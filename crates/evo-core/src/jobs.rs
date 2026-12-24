@@ -680,6 +680,29 @@ pub struct JobRequest {
 pub enum JobKind {
     /// 読み込み (04 §4)
     Load(LoadRequest),
+    /// 標準入力を終わりまで読む (v0.6.16。04 §8.9)。取り消したら、そこまでの分を返す
+    ReadStdin {
+        /// 文字コード (`None` なら判定する)
+        encoding: Option<TextEncoding>,
+    },
+    /// 末尾を追っているファイルの、書き足された分を読む (v0.6.16。04 §5.7)
+    Follow {
+        /// パス
+        path: PathBuf,
+        /// 読んでいる途中の状態
+        reader: std::sync::Arc<std::sync::Mutex<crate::follow::FollowReader>>,
+        /// 読み始めるときの上限 (大きければ、最後のこの分だけを読む)
+        cap: u64,
+    },
+    /// 選んだ範囲を外部コマンドに通す (v0.6.16。04 §2.6)
+    Filter(Box<crate::filter::FilterRequest>),
+    /// 動かせるタスクを集める (v0.6.16。04 §12.1)
+    ListTasks {
+        /// 開いているフォルダ
+        root: PathBuf,
+    },
+    /// タスクを動かす (v0.6.16。04 §12.2)。出力は途中の結果で送る
+    RunTask(Box<crate::tasks::TaskSpec>),
     /// 保存 (04 §5)
     Save(SaveRequest),
     /// 長い行の表示桁の目印を前もって作る (ADR-0033)
@@ -2576,6 +2599,18 @@ pub enum JobOutcome {
     Loaded(Box<Loaded>),
     /// 読み込めなかった
     LoadFailed(LoadError),
+    /// 標準入力を読んだ (v0.6.16)
+    Stdin(Box<StdinRead>),
+    /// 末尾を追うファイルを確かめた (v0.6.16)
+    Follow(crate::follow::FollowStep),
+    /// 外部コマンドに通した、範囲ごとの結果 (v0.6.16)
+    Filtered(Result<Vec<String>, crate::filter::FilterFailure>),
+    /// タスクの一覧と、読めなかったものの知らせ (v0.6.16)
+    TaskList(Vec<crate::tasks::TaskItem>, Vec<Message>),
+    /// タスクの出力の一部 (v0.6.16)
+    TaskOutput(crate::tasks::TaskChunk),
+    /// タスクが終わった (v0.6.16)
+    TaskEnded(crate::tasks::TaskEnd),
     /// 保存できた
     Saved(Saved),
     /// 保存できなかった
@@ -2728,6 +2763,45 @@ pub struct Loaded {
     pub max_line_len: usize,
     /// 読み直しのときの、最小の差分の変更セット
     pub reload_changes: Option<ChangeSet>,
+}
+
+/// 標準入力を読んだ結果 (v0.6.16。04 §8.9)。
+#[derive(Debug, Clone)]
+pub struct StdinRead {
+    /// 本文 (記録は空)
+    pub loaded: Loaded,
+    /// テキストでないと判断した
+    pub binary: bool,
+    /// 途中で止めた
+    pub stopped: bool,
+    /// 上限を超えたので、残りを捨てた
+    pub too_large: bool,
+    /// 途中で読めなくなったわけ (OS の文)
+    pub error: Option<String>,
+}
+
+impl StdinRead {
+    /// 何も読めなかった。
+    pub fn failed(reason: String) -> Self {
+        Self {
+            loaded: Loaded {
+                text: Text::new(),
+                encoding: TextEncoding::Utf8,
+                bom: false,
+                eols: EolCounts::default(),
+                record: FileRecord::default(),
+                low_confidence: false,
+                roundtrip_error: None,
+                other_process: false,
+                max_line_len: 0,
+                reload_changes: None,
+            },
+            binary: false,
+            stopped: false,
+            too_large: false,
+            error: Some(reason),
+        }
+    }
 }
 
 /// 読み込めなかった理由。

@@ -9,6 +9,7 @@ use evo_ui::{Message, Notice};
 use crate::jobs::{
     ExternalState, FileOpError, GitError, GitMissing, JobKind, JobOutcome, LoadError,
     ProjectSummary, ReplaceAllError, ReplaceSummary, SaveFailKind, SaveFailure, ScanSummary,
+    StdinRead,
 };
 use crate::sanitize::sanitize;
 use crate::search::Matches;
@@ -37,6 +38,20 @@ impl JobKind {
         };
         match self {
             Self::Load(_) => told(JobOutcome::LoadFailed(LoadError::Other(text))),
+            Self::ReadStdin { .. } => told(JobOutcome::Stdin(Box::new(StdinRead::failed(text)))),
+            Self::Follow { .. } => {
+                told(JobOutcome::Follow(crate::follow::FollowStep::Failed(text)))
+            }
+            Self::Filter(_) => told(JobOutcome::Filtered(Err(
+                crate::filter::FilterFailure::Start(text),
+            ))),
+            Self::ListTasks { .. } => told(JobOutcome::TaskList(Vec::new(), vec![message()])),
+            Self::RunTask(_) => told(JobOutcome::TaskEnded(crate::tasks::TaskEnd {
+                code: None,
+                stopped: false,
+                error: Some(text),
+                elapsed: std::time::Duration::ZERO,
+            })),
             Self::Save(_) => told(JobOutcome::SaveFailed(SaveFailure {
                 kind: SaveFailKind::Plain {
                     suggest_save_as: true,

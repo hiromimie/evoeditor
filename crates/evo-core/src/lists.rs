@@ -59,6 +59,7 @@ impl Core {
             DocRole::FolderCompare(_) => Some(Context::FolderCompare),
             DocRole::RenameList(_) => Some(Context::RenameList),
             DocRole::CharCheck(_) => Some(Context::CharCheck),
+            DocRole::Task(_) => Some(Context::TaskOutput),
         }
     }
 
@@ -131,10 +132,13 @@ impl Core {
         let busy = match &self.cur_doc().role {
             DocRole::Results(r) => self.project.job.is_some() || r.is_review(),
             DocRole::FolderCompare(l) => l.job.is_some(),
+            DocRole::Task(_) => self.task_running(),
             _ => false,
         };
         if busy {
-            if self.cur_doc().is_results() {
+            if matches!(self.cur_doc().role, DocRole::Task(_)) {
+                self.task_stop_running();
+            } else if self.cur_doc().is_results() {
                 self.cancel_project();
             } else {
                 self.folder_compare_stop();
@@ -167,6 +171,7 @@ impl Core {
             },
             DocRole::FolderCompare(_) => self.folder_compare_refresh(),
             DocRole::CharCheck(_) => self.char_check_refresh(),
+            DocRole::Task(_) => self.cmd_task_rerun(),
             DocRole::Results(r) if r.can_refresh() => self.project_search_again(),
             // 印や並びを付け替えている途中のものは、消さないように求め直さない
             _ => self.info("notice-list-no-refresh"),

@@ -82,6 +82,13 @@ pub enum ReadOnly {
     About,
     /// 文字の点検の一覧のタブ (v0.6.15)
     CharCheck,
+    /// タスクの出力のタブ (v0.6.16)
+    TaskOutput,
+    /// 末尾を追っている (v0.6.16。04 §5.7)
+    Following {
+        /// 前の部分を省いているか
+        partial: bool,
+    },
 }
 
 impl ReadOnly {
@@ -101,6 +108,11 @@ impl ReadOnly {
             ReadOnly::FolderCompare => Message::new("status-readonly-folder-compare"),
             ReadOnly::About => Message::new("status-readonly-about"),
             ReadOnly::CharCheck => Message::new("status-readonly-char-check"),
+            ReadOnly::TaskOutput => Message::new("status-readonly-task-output"),
+            ReadOnly::Following { partial: false } => Message::new("status-readonly-following"),
+            ReadOnly::Following { partial: true } => {
+                Message::new("status-readonly-following-partial")
+            }
         }
     }
 
@@ -149,6 +161,8 @@ pub(crate) enum DocRole {
     About,
     /// 文字の点検の一覧 (v0.6.15)
     CharCheck(Box<crate::charlist::CharList>),
+    /// タスクの出力 (v0.6.16)
+    Task(Box<crate::tasks::TaskOutput>),
 }
 
 /// 差分のビューのデータ。
@@ -250,6 +264,8 @@ pub struct Document {
     pub(crate) conflicts: Option<Vec<crate::conflict::Block>>,
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
+    /// 開いたファイルがなかったときに入れておく本文 (v0.6.16)
+    pub(crate) template: Option<&'static str>,
     /// 読み終えたら、この版と比べる (ファイルの履歴から。v0.6.1)
     pub(crate) pending_revision: Option<String>,
     /// blame の欄 (v0.6.1)
@@ -262,6 +278,8 @@ pub struct Document {
     pub(crate) lsp: Option<Box<crate::lsp::DocLsp>>,
     /// 表の表示 (v0.6.15。04 §2.5)。表にしていなければ `None`
     pub(crate) table: Option<Box<crate::table::TableState>>,
+    /// 末尾を追っている (v0.6.16。04 §5.7)。追っていなければ `None`
+    pub(crate) follow: Option<Box<crate::follow::FollowState>>,
 }
 
 impl Document {
@@ -312,12 +330,14 @@ impl Document {
             git: None,
             conflicts: None,
             pending_git_diff: false,
+            template: None,
             pending_revision: None,
             blame: None,
             pending_top: None,
             deferred: None,
             lsp: None,
             table: None,
+            follow: None,
         }
     }
 
@@ -362,6 +382,7 @@ impl Document {
                 | DocRole::RebaseTodo(_)
                 | DocRole::Sparse(_)
                 | DocRole::CharCheck(_)
+                | DocRole::Task(_)
                 | DocRole::FolderCompare(_)
         )
     }
@@ -386,6 +407,7 @@ impl Document {
                 | DocRole::RebaseTodo(_)
                 | DocRole::Sparse(_)
                 | DocRole::CharCheck(_)
+                | DocRole::Task(_)
                 | DocRole::RenameList(_)
         ) && self.saved_state != Some(self.history.state_id())
     }

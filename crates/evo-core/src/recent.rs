@@ -228,6 +228,7 @@ impl Core {
         self.tree_unfocus();
         self.open_request(
             OpenRequest {
+                mode: Default::default(),
                 path: t.path.clone(),
                 encoding: t.encoding.as_deref().and_then(TextEncoding::from_label),
                 background: false,

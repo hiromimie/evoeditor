@@ -31,6 +31,10 @@ pub(crate) enum TrustWait {
     Git(PathBuf),
     /// 言語サーバーにつなぐ (信頼したら開いている文書をすべて渡すので、ここでは何もしない)
     Lsp,
+    /// タスクを動かす (v0.6.16。04 §12.2)
+    Task(Box<crate::tasks::TaskSpec>),
+    /// 外部コマンドに通す (文書とコマンド。v0.6.16。04 §2.6)
+    Filter(crate::jobs::DocId, String),
 }
 
 /// 信頼の確認画面の状態 (v0.5。06 §6.6)。
@@ -168,7 +172,10 @@ impl Core {
             self.labels
                 .get("confirm-trust-detail")
                 .cloned()
-                .unwrap_or_else(|| "git and language servers will run in this folder.".into()),
+                .unwrap_or_else(|| {
+                    "git, language servers, tasks and external commands will run in this folder."
+                        .into()
+                }),
         ];
         self.push_confirm(c);
     }
@@ -221,6 +228,12 @@ impl Core {
         match w {
             TrustWait::Git(dir) => self.git_discover_trusted(dir),
             TrustWait::Lsp => {}
+            TrustWait::Task(spec) => self.task_trusted(*spec),
+            TrustWait::Filter(doc, command) => {
+                if self.docs.contains_key(&doc) {
+                    self.with_doc(doc, |c| c.filter_start(&command));
+                }
+            }
         }
     }
 
@@ -268,6 +281,7 @@ impl Core {
         // 信頼しなくなったので git と言語サーバーを止める (v0.5。ADR-0068、ADR-0069)
         self.git_restrict();
         self.lsp_untrusted(&root);
+        self.tasks_untrusted();
     }
 
     /// 一覧を変え、`trust.toml` にも同じ変更を当てるジョブを出す。変わらなければ偽。

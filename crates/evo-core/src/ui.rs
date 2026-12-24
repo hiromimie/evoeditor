@@ -87,6 +87,10 @@ pub(crate) enum InputPurpose {
     ExtractLines,
     /// LFS で扱うファイルの形 (v0.6.7)
     GitLfsTrack,
+    /// 選んだ範囲を通す外部コマンド (v0.6.16。04 §2.6)
+    FilterCommand,
+    /// 打って動かすコマンド (v0.6.16。04 §12.1)
+    TaskCommand,
 }
 
 impl InputPurpose {
@@ -130,6 +134,8 @@ impl InputPurpose {
             Self::GitPatchChanges(_) => "cmd-git-patch-from-changes",
             Self::GitPatchApply => "cmd-git-patch-apply",
             Self::GitLfsTrack => "cmd-git-lfs-track",
+            Self::FilterCommand => "cmd-edit-filter-command",
+            Self::TaskCommand => "cmd-task-run-command",
             // 名前の入力欄を使わない目的 (見出しは入力欄の種類で決まる)
             Self::Find
             | Self::Replace
@@ -302,6 +308,8 @@ pub(crate) enum ConfirmAction {
     GithubStop,
     /// Git の操作 (v0.6。ADR-0075)
     Git(Box<crate::gitops::GitConfirm>),
+    /// タスク (v0.6.16。04 §12.2)
+    Task(Box<crate::tasks::TaskConfirm>),
 }
 
 /// 確認の状態。
@@ -546,6 +554,8 @@ impl Core {
                 }
             }
             InputPurpose::ExtractLines => self.extract_accept(text),
+            InputPurpose::FilterCommand => self.filter_accept(&text),
+            InputPurpose::TaskCommand => self.task_command_accept(&text),
             InputPurpose::Open => {
                 if text.trim().is_empty() {
                     return;
@@ -723,6 +733,7 @@ impl Core {
                         | ConfirmAction::GithubOpen(_)
                         | ConfirmAction::GithubStop
                         | ConfirmAction::Git(_)
+                        | ConfirmAction::Task(_)
                 ) {
                     self.confirm_action(a, env);
                 }
@@ -744,6 +755,7 @@ impl Core {
             ConfirmAction::GithubOpen(url) => self.github_open(url),
             ConfirmAction::GithubStop => self.github_stop(),
             ConfirmAction::Git(c) => self.git_confirmed(*c, env),
+            ConfirmAction::Task(c) => self.task_confirmed(*c, env),
             ConfirmAction::SaveThen(p) => {
                 let then = match p {
                     Pending::Quit => AfterSave::Quit,

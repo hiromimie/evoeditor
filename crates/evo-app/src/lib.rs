@@ -15,9 +15,13 @@ pub mod lsp;
 pub mod project;
 pub mod recent;
 pub mod recovery;
+mod runner;
 pub mod save;
 pub mod session;
+pub mod stdin;
 pub mod swap;
+pub mod tail;
+mod tasklist;
 pub mod update;
 pub mod util;
 
@@ -131,6 +135,10 @@ pub struct App {
     /// 言語サーバーを起こす手段と、実行ファイルを探す関数 (試験では差し替える)
     lsp_spawner: Arc<dyn evo_platform::ProcessSpawner>,
     lsp_resolve: lsp::Resolver,
+    /// タスクと外部コマンドを起こす手段 (v0.6.16)
+    runner: Arc<dyn evo_platform::ProcessSpawner>,
+    /// 標準入力 (v0.6.16。起動の引数に `-` があるときだけ)
+    stdin: stdin::StdinSlot,
     /// 試験でブラウザーで開こうとした URL
     opened_urls: Vec<String>,
     /// 設定を読み直したときに呼ぶ (v0.6.9。06 §6.5)
@@ -228,6 +236,8 @@ impl App {
             lsp: None,
             lsp_spawner: Arc::new(evo_platform::OsProcessSpawner::new()),
             lsp_resolve: lsp::path_resolver(),
+            runner: Arc::new(evo_platform::OsProcessSpawner::new()),
+            stdin: Default::default(),
             opened_urls: Vec::new(),
             on_settings: None,
             on_theme: None,
@@ -424,6 +434,42 @@ impl App {
         )
     }
 
+    /// 標準入力を渡す。[`App::stdin_event`] で開いたときに、1回だけ読む (04 §8.9)。
+    pub fn set_stdin(&self, input: Box<dyn std::io::Read + Send>) {
+        *self.stdin.lock().unwrap_or_else(|e| e.into_inner()) = Some(input);
+    }
+
+    /// 標準入力を開く要求を作る (04 §8.9)。
+    pub fn stdin_event(encoding: Option<&str>, background: bool) -> Event {
+        let mut args = vec![("stdin", Value::Bool(true))];
+        if let Some(e) = encoding {
+            args.push(("encoding", Value::String(e.to_owned())));
+        }
+        if background {
+            args.push(("background", Value::Bool(true)));
+        }
+        Event::Command(
+            CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),
+        )
+    }
+
+    /// ファイルの末尾を追う要求を作る (04 §5.7)。
+    pub fn follow_event(path: &Path, encoding: Option<&str>, background: bool) -> Event {
+        let mut args = vec![
+            ("path", Value::String(path.to_string_lossy().into_owned())),
+            ("follow", Value::Bool(true)),
+        ];
+        if let Some(e) = encoding {
+            args.push(("encoding", Value::String(e.to_owned())));
+        }
+        if background {
+            args.push(("background", Value::Bool(true)));
+        }
+        Event::Command(
+            CommandRequest::user("file.open", Invoker::External).with_args(Value::object(args)),
+        )
+    }
+
     /// 知らせを入れる (起動時の警告など)。
     pub fn notify(&self, notice: Notice) {
         let _ = self.tx.send(ServiceEvent::Notice(notice));
@@ -490,6 +536,8 @@ impl App {
             update: self.update.clone(),
             github: self.github.clone(),
             self_exe: self.self_exe.clone(),
+            runner: self.runner.clone(),
+            stdin: self.stdin.clone(),
             me: self.me,
             tx: self.tx.clone(),
             wake: Arc::new(move || w.wake()),

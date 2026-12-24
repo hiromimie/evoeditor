@@ -236,6 +236,19 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - The number of rows with a different number of columns is shown when the table view is turned on, and in the status bar. Empty lines are not counted.
 - **Tests**: after random edits, widths measured again and widths carried over by mapping split the cells in the same way (property test). Quotes, line endings inside quotes, CRLF, tabs, full-width characters, unclosed quotes, empty columns, BOM. When one cell is edited and saved, no other bytes change (Shift_JIS, CRLF). Random typing does not change the values of other cells, the number of columns, or the number of rows (property test).
 
+### 2.6 Passing through an external command (v0.6.16)
+
+**Confirmed** (ADR-0096, FR-120). `edit.filter_command` (Ctrl+K Shift+P).
+
+- A field asks for a one-line command. The selection is passed to standard input and replaced with standard output. With no selection, the whole document is passed. Several selections (including a column selection) are passed one by one in order, and one undo takes them all back. Up to 100 selections.
+- The text is passed as UTF-8, with line endings to match the OS (CRLF on Windows, LF elsewhere). Output that is valid UTF-8 is used as is; otherwise it is read in the encoding found by detection (§4.2). Line endings are aligned to the document. Color sequences starting with ESC are removed.
+- The final newline follows the range that was passed. If the range does not end with a newline, one final newline is removed from the output. If the range ends with a newline and the output is not empty, a final newline is added.
+- If the exit code is not 0, the text is not changed, and the exit code and the first line of standard error are reported. The text is not changed either when the output exceeds 10 MB. After replacing, the replaced parts stay selected (so another command can follow). When the whole document was passed, the cursor stays on the same line. Characters that the encoding of the document cannot represent are replaced all the same, and are reported on save as before (§5.3).
+- If the document changes while the command runs, nothing is replaced and this is reported. `task.stop` (Ctrl+K Shift+Q) stops it. There is no time limit.
+- The command runs in the opened folder, or else the folder of the document, or else the folder where evoeditor was started. The path of the document is put in the environment variable `EVO_FILE` (not set for a document without a name). How it is run is in 06 §6.3.1.
+- In the field, ↑ and ↓ bring back commands typed before. They are not kept across starts (they may contain secrets).
+- **Tests**: with and without a selection, several selections, the final newline, CRLF, output in Shift_JIS, failure and cancellation, editing partway, and a single undo.
+
 ## 3. Undo / redo
 
 | Item | Design |
@@ -281,8 +294,12 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 | 1 | BOM | If there is a UTF-8, UTF-16LE or UTF-16BE BOM, use that |
 | 2 | UTF-16 without BOM | Guess from the pattern of NULs. Looking in 2-byte units, if NULs are concentrated at either even or odd positions (proposal: 20% or more NULs at one position and less than 1% at the other. Review at M1), it is UTF-16, and the side of the concentration decides LE or BE |
 | 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8) |
-| 4 | chardetng | Detect from the first part. If it returns an encoding other than the Japanese ones (Shift_JIS, EUC-JP, ISO-2022-JP), ask the user whether to open with that encoding |
+| 4 | chardetng | Detect from the first part. If it returns an encoding other than the Japanese ones (Shift_JIS, EUC-JP, ISO-2022-JP), check whether it is a short Shift_JIS text (see the list below), and if not, ask the user whether to open with that encoding |
 
+- **Short Shift_JIS** (**confirmed**. v0.6.16, ADR-0096): with only a few Japanese characters, chardetng may return an encoding for a European or other language (Shift_JIS with only "みかん" and "りんご" becomes windows-1252). When a non-Japanese encoding is returned and both of the following hold, the text is taken as Shift_JIS and opened without asking. If there are few non-ASCII bytes, the warning under "When confidence is low" below is shown.
+  - All the bytes used for detection are valid as Shift_JIS.
+  - At least half of the non-ASCII characters are kana (one or more hiragana, or two or more katakana), or are full-width characters (symbols, kana, JIS level 1 kanji) with two or more in a row somewhere. When chardetng returned IBM866, which overlaps with uppercase Russian, only a text with kana in a row counts.
+  - A document with a single kanji ("10時" and so on), only half-width katakana, or short EUC-JP cannot be told apart from European languages, Chinese or Korean, so it asks as before.
 - A character cut off at the end of the first 64 KB is not considered invalid in the UTF-8 check.
 - If the beginning is valid UTF-8 but invalid bytes appear in a later chunk, they are detected by the round-trip check and the file is opened read-only (step 4 of §4.1). In this case, "Reopen with another encoding" is suggested.
 - **When confidence is low**, a warning is shown in the status bar after opening, guiding the user to "Reopen with another encoding". Confidence is low in three cases: chardetng returned no confidence, chardetng returned a non-Japanese encoding and the user chose to open it, or stage 2 guessed UTF-16. chardetng does not return a degree of confidence, so v0.1 treats "guessed a Japanese encoding, but fewer than 32 non-ASCII bytes in the bytes used for detection" as "no confidence" (proposal; check with local files and review).
@@ -498,6 +515,26 @@ How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
 - Documents being loaded ignore watch notifications and are checked once after loading finishes (ADR-0032's "cancel on external change" stays as is).
 - Folders in the tree (v0.6.11. **Confirmed**, ADR-0090): do not reread on every notification; collect the folders that changed. Read them together 100 ms after the first notification, and while notifications continue, leave 500 ms after the previous read. It does not wait for notifications to stop, so the list does not stay old even when they continue for a long time, as in a build.
 
+### 5.7 Following the end (v0.6.16)
+
+**Confirmed** (ADR-0096, FR-122). `view.toggle_follow` (Ctrl+K Shift+L). It can also be started with the argument `--follow`.
+
+| Item | Details |
+|---|---|
+| Starting | Only for a document that has a location and no unsaved changes. The cursor moves to the end. The undo history is dropped |
+| While following | Read-only. The confirmation for external changes (§5.6) is not shown. No swap is written |
+| When it checks | Every 0.5 seconds, and when a watch notification arrives. The 0.5-second check only looks at the file size, and does nothing if it has not changed |
+| Reading | Reads only from where it stopped before. If it is cut in the middle of a character, it waits for the rest. The encoding is that of the document. If it is not decided yet, it is detected at the start (§4.2). If everything so far was ASCII and assumed to be UTF-8, it is decided again at the first line with a non-ASCII character |
+| Scrolling | Only views whose cursor is at the end scroll with the additions. Moving the cursor up stops it, and moving to the end of the document (Ctrl+End, Ctrl+K End) starts it again |
+| The file got smaller or was replaced by another | Read again from the start, and report it (log rotation) |
+| The file disappeared | Keep the current text and wait. When a file with the same name appears, read it from the start |
+| Large files | The text held is limited to 10 MB (NFR-205). If the file is larger at the start, the last 10 MB are read from the beginning of the next line. Beyond the limit, the oldest quarter is dropped. Line numbers count from the start of what was read |
+| Ending | `view.toggle_follow` again. The file is read normally (§4) and becomes editable. The cursor stays on the same line, or at the end if the line cannot be found |
+
+- A file that is written to continuously stops with "changed while loading" when opened normally (§4.4). Its end can still be followed from that document.
+- Language servers and the Git change markers get the text held while following. It never exceeds 10 MB, so the rules for highlighting (§9.3) do not change either.
+- **Tests**: a cut in the middle of a Shift_JIS character, UTF-16, the middle of a CRLF, truncation and replacement, disappearing and coming back, the lines when the limit is exceeded, not moving when the cursor is partway, and editing and saving after it ends.
+
 ## 6. Recovering from crashes (swap)
 
 The swap format writes the whole text (confirmed, ADR-0027). How it is written and its confidentiality follow ADR-0030 (confirmed).
@@ -622,6 +659,8 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | (none) | Start with a new empty document |
 | `<file>` | Open that file. v0.1 has no tabs, so if several are passed, only the first is opened and the user is told the rest were not opened. v0.2 opens all of them in tabs (05 §2.5.3. ADR-0053) |
 | `<file>:<line>`, `<file>:<line>:<column>` | Open that file and go to the line and column (both counted from 1; columns in graphemes). If a file with exactly that name exists, it is treated as a file name, not a line (v0.6.8. ADR-0087. Confirmed) |
+| `-` | Read standard input into a document without a name (v0.6.16. §8.9. ADR-0096. Confirmed) |
+| `--follow` | Follow the end of the given files (v0.6.16. §5.7. Confirmed). Has no effect on `-` and folders |
 | `--encoding <name>` | Open with that encoding without detection (stage 0 of §4.2). The name is accepted as an encoding_rs label (`shift_jis`, `euc-jp`, `utf-16le`, and so on). For an unknown name, show the reason and do not start (proposal) |
 | `--version` | Print the version and the settings location, then exit (ADR-0041) |
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
@@ -691,6 +730,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | "Don't save" | Ask the swap thread to delete that document's swap, then exit (§6) |
 | "Cancel" | Cancel the exit |
 | During a file operation (v0.6.11. **Confirmed**, ADR-0090) | Before asking about unsaved documents, let the user choose "Wait, then quit", "Stop it and quit", or "Go back" (05 §2.7.1). Either way of ending leaves no half-written file. If, after waiting, something failed or could not go to the trash, do not exit, and say so |
+| A task or an external command is running (v0.6.16. Confirmed. ADR-0096) | Before asking about unsaved documents, let the user choose "Stop and quit" or "Go back" (§12.2) |
 | There are documents being loaded | They cannot be saved (§4.4), so cancel loading and exit. Documents being loaded are read-only (ADR-0046, ADR-0051) |
 | Console close, logoff, shutdown | No confirmation is possible, so leave it to the swap (§6, 06 §6.2) |
 
@@ -727,6 +767,19 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
   - A file that no longer exists when it is opened is reported and removed from the list.
 - **Save all** (`file.save_all`): saves every document that has unsaved changes and a location. Unnamed documents and read-only documents are left, and their number is reported. If something has to be asked while saving (such as when the file changed outside), it is asked for each such document.
 - **Close other tabs** (`tab.close_others`): closes the tabs of the current pane except the one in front. Unsaved changes are asked about one by one (§8.6). Cancelling stops there, and the document that was asked about stays in front.
+
+### 8.9 Opening from standard input (v0.6.16)
+
+**Confirmed** (ADR-0096, FR-121). `evoeditor -`.
+
+- With the argument `-`, standard input is read to the end into a document without a name. It can be given together with other files. A second `-` is ignored. A file named `-` is opened with `./-`.
+- The encoding, BOM and line endings are detected as for files (§4.2). `--encoding` also works. Even if it is judged not to be text, it is opened without asking and this is reported, because it cannot be read again. If some bytes cannot be restored to the original, the position is reported. It can be edited.
+- It is treated as an unsaved document. Closing it asks, and it is written to swap as well (§6). Saving becomes "Save as". The encoding and line endings are the ones that were read.
+- While reading, it is treated as a document being loaded (§4.4), and the first part is shown early. `task.stop` (Ctrl+K Shift+Q) stops there and uses what has arrived. `file.cancel_load` does the same instead of discarding it. Output that never ends (such as `tail -f`) can be opened this way. Up to 1 GB is read.
+- Key input is read directly from the terminal, not from standard input (`CONIN$` on Windows, `/dev/tty` on Linux).
+- If `-` is given while standard input is the terminal, the usage is shown and the editor does not start.
+- When `-` is given, the tabs of the last session are not restored, as when files are given (§8.7).
+- Up to PowerShell 7.3, `|` converts the output of a command into strings before passing it, so Japanese text may be broken. With the 5.1 that comes with Windows, it has already become `?` when it arrives, so evoeditor cannot restore it. Go through `cmd`, as in `cmd /c "git log | evoeditor -"`, or use PowerShell 7.4 or later.
 
 ## 9. Syntax highlighting (v0.3)
 
@@ -1141,7 +1194,79 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - In CI, diagnostics, go to definition and rename are tested once each with a real rust-analyzer (skipped in environments where it is not installed).
 - The features added in v0.6.14 are tested with the fake language server: how answers are read, how old answers are handled, how line endings are changed, the timeout of formatting on save, and the cases where `applyEdit` is refused. With a real rust-analyzer, formatting, code actions, function parameters and symbols are tested once each.
 
-## 12. Open questions
+## 12. Tasks (v0.6.16)
+
+**Confirmed** (ADR-0096, FR-410). The screen is in 05 §2.16, and how commands are run is in 06 §6.3.1.
+
+### 12.1 The list of tasks
+
+`task.run` (Ctrl+K Shift+R) collects the following in a background job and lists them in a frame. The order is the task run last, then the order of the table below.
+
+| Source | Contents |
+|---|---|
+| Folder settings | `.evoeditor\tasks.toml` in the opened folder |
+| User settings | `tasks.toml` at the settings location. Shown in every folder |
+| Found | Decided from the files directly under the opened folder (the table below) |
+
+```toml
+[[task]]
+name = "test"
+command = "cargo test"
+cwd = "crates/core"   # optional. A path relative to the folder
+```
+
+- One file can be up to 64 KB with 200 items. Files that cannot be read, and items without `name` or `command`, are reported and skipped. Unknown keys are ignored.
+- `cwd` in the folder settings cannot point outside the folder.
+
+| File | Candidates |
+|---|---|
+| `Cargo.toml` | `cargo build`, `cargo test`, `cargo check`, `cargo clippy`, `cargo run` |
+| `package.json` | `npm run <name>` for each name in `scripts` (in name order). pnpm if there is a `pnpm-lock.yaml`, yarn if there is a `yarn.lock`. Only names made of letters, digits and `_ - : . /` |
+| `go.mod` | `go build ./...`, `go test ./...`, `go vet ./...` |
+| `pom.xml` | `mvn compile`, `mvn test`, `mvn package`. Uses `mvnw` if present |
+| `build.gradle`, `build.gradle.kts` | `gradle build`, `gradle test`. Uses `gradlew` if present |
+| `*.sln`, `*.csproj` | `dotnet build`, `dotnet test` |
+| `composer.json` | `composer run <name>` for each name in `scripts` (the same rule for names as `package.json`) |
+| `pyproject.toml`, `pytest.ini`, `setup.py` | `python -m pytest` (`python3` on Linux) |
+| `Makefile` | `make` and the targets with fixed names (up to 30) |
+
+- The frame ends with "Type a command to run…" (`task.run_command`). Commands typed there go to the same history as in §2.6.
+- `task.edit` opens `.evoeditor\tasks.toml` of the folder. If it does not exist, an unsaved document with an example is shown. Saving it also creates the `.evoeditor` folder.
+
+### 12.2 Running
+
+- If the folder is not trusted, the user is asked (06 §6.6).
+- If there are unsaved documents under the opened folder, the user chooses "Save and run", "Run without saving" or "Cancel". If saving fails, the task is not run.
+- If the previous task is still running, the user chooses "Stop and run" or "Cancel".
+- Standard output and standard error are joined into one pipe and received in the order they were written. Nothing is passed to standard input (it ends at once).
+- `task.rerun` (Ctrl+K Shift+A, or F5 in the output tab) runs the last task again under the same conditions. `task.stop` (Ctrl+K Shift+Q, or Esc in the output tab) stops the child process and its descendants. Closing the output tab also stops them.
+- When quitting while something is running, the user chooses "Stop and quit" or "Go back". The same goes for external commands (§2.6).
+
+### 12.3 The output tab
+
+- There is only one tab, and its contents are replaced on each run. The first line is the key guide, the second is the command that was run, then comes the output, and last the exit code and the time taken.
+- Output is added as it arrives. If the cursor is at the end, the view scrolls (same as §5.7). When output is too fast for the screen, the child process is made to wait.
+- Each line is turned into text. Valid UTF-8 is used as is; otherwise the encoding is detected together with the earlier lines that were not UTF-8. A line that has not ended is shown too, and is replaced when the rest arrives. Color and other sequences (starting with ESC) are removed. A CR in the middle of a line discards what came before it (progress displays). A line over 100,000 bytes is broken there.
+- The text held is limited to 10 MB. Beyond that, the oldest lines are dropped. The first two lines are kept.
+
+### 12.4 Going from the output
+
+- The following forms are looked for in a line, from the left. The first one whose file actually exists is used.
+
+| Form | Example |
+|---|---|
+| `path:line:column`, `path:line` | `src/main.rs:3:5`, `C:\src\a.go:12`, `Foo.java:[12,5]` |
+| `path(line,column)`, `path(line)` | `a.ts(3,5)`, `main.cpp(12)` |
+| `"path", line N` | Python's `File "a.py", line 3` |
+| `path on line N` | PHP |
+
+- A relative path is looked for in the folder where the task was run, then in the opened folder. `file://` is removed. Something like the URL `http://localhost:8080` does not match because there is no such file.
+- Up to 4,000 bytes from the start of the line are examined. Paths whose existence was checked are remembered only while the task runs. On Windows, paths of the form `\\server\` are not checked, so that the editor does not connect to a server only because it was written in the output.
+- `task.open_result` (Enter) opens the place on the line of the cursor. Columns count from 1 and are read as a number of characters.
+- `task.next_result` (F4) and `task.previous_result` (Shift+F4) go to the next and previous place in the output from any tab. At either end this is reported. Consecutive lines that point to the same place are skipped.
+- **Tests**: the forms in the table above, forms that must not match, paths with Japanese and spaces, fast output, the limit, stopping, the exit code, an untrusted folder, and unsaved documents.
+
+## 13. Open questions
 
 | Number | Subject |
 |---|---|

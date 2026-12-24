@@ -51,6 +51,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Rename several items marked in the tree at once in an editor tab (F2). You can use multiple cursors and replace, swap names, and undo it all in one step. Long copies and moves show their progress, and Ctrl+K Q stops them (v0.6.11).
 - The basics for writing code: formatting (Ctrl+K E; `editor.format_on_save` in the settings formats on save), suggested fixes (Ctrl+K C) and organizing imports, function parameters (shown when you type `(`; Ctrl+K Shift+I), a list and a search of symbols (Ctrl+K N, Ctrl+K Shift+N), automatic closing of brackets and quotes (turn it off with `editor.auto_close`), column selection (Ctrl+K V or Alt+drag), and folding (Ctrl+K [). Formatting, fixes, parameters, and project-wide symbols need a language server. Column selection follows the width of full-width characters, and folding and the symbol list also work with Markdown headings (v0.6.14).
 - Features for Japanese text and encodings (v0.6.15). View and edit CSV and TSV as a table with aligned columns (Tab and Enter move between cells; Ctrl+K Shift+V toggles it). The text itself is not changed, so everything you did not edit keeps its original bytes, including Shift_JIS, CRLF, and quoting. The character check (Ctrl+K Shift+C) lists characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters, and look-alikes (such as `力` and `カ`), and fixes only the ones you mark. You can also remove duplicate lines (Ctrl+K Shift+X) and extract the lines that match a condition (Ctrl+K Shift+F).
+- Work with the other tools in your terminal (v0.6.16). Run tasks such as builds and tests (Ctrl+K Shift+R) and go from a line of the output to the file and line it names (F4). Common commands are offered from `Cargo.toml`, `package.json` and so on, and you can write your own in `.evoeditor\tasks.toml`. Pass the selection through an external command and replace it with the result (Ctrl+K Shift+P; for example `sort`). Open the output of another command with `git log | evoeditor -`. Follow the end of a log as it grows (Ctrl+K Shift+L, or `--follow`), also in Shift_JIS. Tasks and external commands run only in trusted folders.
 
 ## Requirements
 
@@ -71,6 +72,8 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 | (none) | Starts with a new empty document |
 | `<file>...` | Opens the files (several files open in tabs). If you pass a folder, it opens in the file tree |
 | `<file>:<line>`, `<file>:<line>:<column>` | Opens the file and goes to that line and column (v0.6.8) |
+| `-` | Opens standard input (`git log \| evoeditor -`) (v0.6.16). With PowerShell 7.3 or earlier, including the PowerShell 5.1 that comes with Windows, `\|` breaks Japanese text (for example into `?`). Go through `cmd`, as in `cmd /c "git log \| evoeditor -"`, or use PowerShell 7.4 or later |
+| `--follow <file>` | Opens the file and follows its end (v0.6.16) |
 | `--encoding <name>` | Opens with that encoding without detection (`shift_jis`, `euc-jp`, `utf-16le`, and so on) |
 | `--log` | Writes a log (the text of your files is not written) |
 | `--update` | Checks for a new version without opening the screen, and updates after asking (v0.5) |
@@ -140,12 +143,17 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Tab / Shift+Tab / Enter (table) | Next cell / Previous cell / Cell below (v0.6.15) |
 | Ctrl+K Enter / F7 (table) | Add a row below / Go to a row with a different number of columns (v0.6.15) |
 | Ctrl+K Shift+X / Ctrl+K Shift+F | Remove duplicate lines / Extract matching lines (v0.6.15) |
+| Ctrl+K Shift+R / Ctrl+K Shift+A | Run a task / Run it again (v0.6.16) |
+| Ctrl+K Shift+O / Ctrl+K Shift+Q | Show the output of the task / Stop it (v0.6.16) |
+| F4 / Shift+F4 | Go to the next / previous place in the output (v0.6.16) |
+| Ctrl+K Shift+P | Filter the selection through an external command (v0.6.16) |
+| Ctrl+K Shift+L | Follow the end of the file, or stop following (v0.6.16) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |
 | Ctrl+K Z | Toggle soft wrap |
 | F1 | Command palette |
-| F10 / Ctrl+K M | Menu. Then F, E, S, V, G, T or H jumps to a heading |
+| F10 / Ctrl+K M | Menu. Then F, E, S, V, T, R, G or H jumps to a heading |
 | Ctrl+B / Ctrl+K T | Show and focus the file tree (if no folder is open, the current directory at startup is opened; open another folder with "Open folder" in the "File" menu, or pass it as a startup argument) |
 | (in the tree) Backspace, Ctrl+O | Go to the parent folder, open another folder or drive (`D:\` and so on) |
 | Ctrl+K G | Git change list |
@@ -160,7 +168,7 @@ On macOS, F keys are pressed together with Fn. Ctrl+Space and Ctrl+arrows are us
 
 ## Settings
 
-Settings are stored in `evoeditor-config\` next to the executable (`config.toml` and `keymap.toml`). On the first start, default settings with comments are written there. If the location is not writable, the editor shows a warning and runs without saving settings.
+Settings are stored in `evoeditor-config\` next to the executable (`config.toml`, `keymap.toml` and `tasks.toml`). On the first start, default settings with comments are written there. If the location is not writable, the editor shows a warning and runs without saving settings.
 
 Swap files (for recovery), save-in-progress markers and logs are stored in `%LOCALAPPDATA%\evoeditor\`.
 

@@ -16,7 +16,7 @@ pub(crate) struct HistoryPick {
 }
 
 /// 大きさを `12.3 KB` の形にする。
-fn size_text(n: u64) -> String {
+pub(crate) fn size_text(n: u64) -> String {
     if n < 1024 {
         format!("{n} B")
     } else if n < 1024 * 1024 {

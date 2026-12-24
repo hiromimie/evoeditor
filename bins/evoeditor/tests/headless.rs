@@ -4744,3 +4744,124 @@ fn characters_are_checked_and_fixed_from_the_list() {
     h.key(Key::Char('z'), KeyMods::CTRL);
     assert_eq!(h.text(), src);
 }
+
+// ---- 端末で動く強み (v0.6.16。ADR-0096) ----
+
+/// 試験用のフォルダを作る (`EVO_TMP` の下。なければ OS の一時フォルダ)。
+fn temp_base(name: &str) -> std::path::PathBuf {
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-headless-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for d in ["w", "config", "local"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    std::path::absolute(&base).unwrap()
+}
+
+/// 例から `tasks.toml` を作り、選んで動かし、F4 で移り、範囲をコマンドに通す。
+#[test]
+fn tasks_run_and_f4_opens_the_place() {
+    let base = temp_base("task");
+    let w = base.join("w");
+    std::fs::write(w.join("a.txt"), "1\n2\n3\n").unwrap();
+    let mut h = Harness::os(&base, 100, 30);
+    h.command("file.open_folder", arg("path", w.to_str().unwrap()));
+    h.command("file.open", arg("path", w.join("a.txt").to_str().unwrap()));
+    // 設定のファイルがなければ、例が入る。保存すると `.evoeditor` もできる
+    h.run("task.edit");
+    assert!(h.text().contains("[[task]]"), "{}", h.all());
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.pump();
+    let toml = w.join(".evoeditor").join("tasks.toml");
+    assert!(std::fs::read_to_string(&toml).unwrap().contains("[[task]]"));
+    std::fs::write(
+        &toml,
+        "[[task]]\nname = \"調べる\"\ncommand = \"echo a.txt:3:1&& exit 2\"\n",
+    )
+    .unwrap();
+    // メニューから
+    h.key(Key::F(10), NO);
+    h.key(Key::Char('r'), NO);
+    assert!(h.notice("タスクを動かす"), "{}", h.all());
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert!(h.notice("調べる"), "{}", h.all());
+    h.key(Key::Enter, NO);
+    h.pump();
+    for s in [
+        "タスクの出力: 調べる",
+        "a.txt:3:1",
+        "[終了コード 2 ·",
+        "次の場所",
+    ] {
+        assert!(h.notice(s), "{s}: {}", h.all());
+    }
+    h.key(Key::F(4), NO);
+    h.pump();
+    assert_eq!(h.title(), "a.txt");
+    assert_eq!(h.text(), "1\n2\n3\n");
+    h.chord(Key::Char('o'), SHIFT);
+    assert!(h.notice("[終了コード 2 ·"), "{}", h.all());
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.title(), "a.txt");
+    // 本文の全体を並べ替える
+    h.chord(Key::Char('p'), SHIFT);
+    h.typ(if cfg!(windows) { "sort /r" } else { "sort -r" });
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.text(), "3\n2\n1\n", "{}", h.all());
+    h.key(Key::Char('z'), KeyMods::CTRL);
+    assert_eq!(h.text(), "1\n2\n3\n");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Shift_JIS のログに書き足された行が、文字化けせずに出る。やめると編集できる。
+#[test]
+fn a_shift_jis_log_is_followed() {
+    use std::io::Write;
+    let base = temp_base("follow");
+    let log = base.join("w").join("a.log");
+    std::fs::write(
+        &log,
+        b"\x8bN\x93\xae\x82\xb5\x82\xdc\x82\xb5\x82\xbd\x81B\n",
+    )
+    .unwrap();
+    let mut h = Harness::os(&base, 60, 10);
+    let _ = h.app.handle(vec![App::follow_event(&log, None, false)]);
+    h.pump();
+    assert!(h.notice("起動しました。"), "{}", h.all());
+    assert!(h.notice("Shift_JIS"), "{}", h.all());
+    let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    f.write_all(b"\x95\x5c\x8e\xa6\x82\xcc\x8f\x80\x94\xf5\x82\xaa\x82\xc5\x82\xab\x82\xdc\x82\xb5\x82\xbd\x81B\n").unwrap();
+    drop(f);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !h.notice("表示の準備ができました。") {
+        assert!(std::time::Instant::now() < end, "{}", h.all());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        h.pump();
+    }
+    assert!(h.notice("末尾を追っています"), "{}", h.all());
+    h.typ("x");
+    assert!(!h.text().contains('x'));
+    h.chord(Key::Char('l'), SHIFT);
+    h.typ("x");
+    assert!(h.text().contains('x'), "{}", h.all());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 標準入力を、名前のない未保存の文書として開く。
+#[test]
+fn stdin_is_opened_as_an_unnamed_document() {
+    let mut h = Harness::new(Lang::Ja, 60, 10);
+    h.app
+        .set_stdin(Box::new(std::io::Cursor::new("管から\n届いた\n")));
+    let _ = h.app.handle(vec![App::stdin_event(None, false)]);
+    h.pump();
+    assert_eq!(h.text(), "管から\n届いた\n");
+    h.key(Key::Char('q'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.app.core().shell().confirm.is_some(), "{}", h.all());
+}

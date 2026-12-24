@@ -22,7 +22,7 @@ use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
 pub const LONG_LINE_BYTES: usize = 100_000;
 
 /// 開けなかった、読み直せなかったわけの知らせ (04 §8.3)。
-fn open_error(e: &LoadError, path: String) -> Message {
+pub(crate) fn open_error(e: &LoadError, path: String) -> Message {
     match e {
         LoadError::NotFound => Message::new("notice-file-missing").arg("path", path),
         LoadError::IsDirectory => Message::new("notice-open-directory").arg("path", path),
@@ -44,7 +44,7 @@ fn open_error(e: &LoadError, path: String) -> Message {
 
 impl Core {
     /// 今の文書のパス (知らせに出す形)。
-    fn main_path_name(&self) -> String {
+    pub(crate) fn main_path_name(&self) -> String {
         self.main()
             .path
             .as_ref()
@@ -88,11 +88,23 @@ impl Core {
             .get("encoding")
             .and_then(Value::as_str)
             .and_then(TextEncoding::from_label);
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let background = flag("background");
+        if flag("stdin") {
+            // 起動の引数の `-` (04 §8.9)
+            self.open_request(
+                OpenRequest {
+                    path: PathBuf::new(),
+                    encoding: enc,
+                    background,
+                    goto: None,
+                    mode: OpenMode::Stdin,
+                },
+                env,
+            );
+            return;
+        }
         if let Some(p) = args.get("path").and_then(Value::as_str) {
-            let background = args
-                .get("background")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
             // 行と桁は1から数える
             let number = |key: &str| {
                 args.get(key)
@@ -108,6 +120,11 @@ impl Core {
                     encoding: enc,
                     background,
                     goto,
+                    mode: if flag("follow") {
+                        OpenMode::Follow
+                    } else {
+                        OpenMode::Normal
+                    },
                 },
                 env,
             );
@@ -148,6 +165,7 @@ impl Core {
                 encoding: enc,
                 background,
                 goto: None,
+                mode: OpenMode::Normal,
             },
             env,
         );
@@ -165,7 +183,12 @@ impl Core {
             encoding: enc,
             background,
             goto,
+            mode,
         } = open;
+        if mode == OpenMode::Stdin {
+            self.open_stdin(enc, background, env);
+            return;
+        }
         self.target = None;
         let pane = self.pane().tabs.clone();
         if let Some(v) = pane.iter().copied().find(|v| {
@@ -187,6 +210,12 @@ impl Core {
                     }
                 }
             }
+            let doc = self.views[&v].doc;
+            let d = &self.docs[&doc];
+            if mode == OpenMode::Follow && d.follow.is_none() && !d.is_loading() && !d.is_modified()
+            {
+                self.start_follow(doc, enc, enc.is_some(), env);
+            }
             return;
         }
         let req = LoadRequest {
@@ -198,10 +227,20 @@ impl Core {
         };
         // 何も書いていない名前のない文書のタブは、そのまま使う
         let reuse = !background && self.cur_view().source.is_none() && self.main().is_pristine();
+        let start = |c: &mut Self| {
+            if mode == OpenMode::Follow {
+                let doc = c.main_id();
+                c.main_mut().path = Some(req.path);
+                c.request_editorconfig(doc);
+                c.start_follow(doc, enc, enc.is_some(), env);
+            } else {
+                c.load_with(req);
+                c.main_mut().pending_goto_char = goto;
+            }
+        };
         if reuse {
             self.replace_main_document();
-            self.load_with(req);
-            self.main_mut().pending_goto_char = goto;
+            start(self);
         } else {
             let doc = self.new_document();
             let vid = evo_ui::ViewId(self.alloc());
@@ -211,10 +250,7 @@ impl Core {
             } else {
                 self.open_tab(vid);
             }
-            self.with_doc(doc, |c| {
-                c.load_with(req);
-                c.main_mut().pending_goto_char = goto;
-            });
+            self.with_doc(doc, start);
         }
         self.ensure_visible(env);
         self.redraw = true;
@@ -246,7 +282,7 @@ impl Core {
         self.redraw = true;
     }
 
-    fn apply_loaded(&mut self, l: Loaded) {
+    pub(crate) fn apply_loaded(&mut self, l: Loaded) {
         let max_entries = self.settings.undo_max_entries;
         let max_bytes = self.settings.undo_max_bytes;
         let main = self.main_id();
@@ -320,7 +356,13 @@ impl Core {
                 let id = d.id;
                 self.detect_language(id);
                 let eol = self.doc_settings(&self.docs[&id]).eol_default;
-                self.docs.get_mut(&id).expect("ある").eol = eol;
+                let d = self.docs.get_mut(&id).expect("ある");
+                d.eol = eol;
+                if let Some(t) = d.template.take() {
+                    // 書き方の例を入れておく。保存するまで、ファイルは作らない
+                    d.set_text(Text::from_str(&eol.normalize(t)));
+                    d.saved_state = None;
+                }
                 self.notice_info(Message::new("notice-new-file").arg("path", name));
             }
             LoadError::Binary => {
@@ -356,7 +398,13 @@ impl Core {
                 let d = self.main_mut();
                 d.state = DocState::Ready;
                 d.read_only = Some(ReadOnly::LoadAborted);
-                self.warn(Message::new("notice-load-changed").arg("path", name));
+                // 書き足され続けるファイル (ログなど) は、末尾を追えば開ける (04 §5.7)
+                let key = self.first_key("view.toggle_follow");
+                self.warn(
+                    Message::new("notice-load-changed-follow")
+                        .arg("path", name)
+                        .arg("key", key),
+                );
             }
             LoadError::IsDirectory if path.is_some() => {
                 // フォルダはツリーの根にする (04 §8.3、ADR-0054)。空になったタブは、
@@ -609,6 +657,7 @@ impl Core {
             Some(AfterSave::GitPending) => {
                 self.git_pending_check();
             }
+            Some(AfterSave::TaskPending) => self.task_pending_check(),
             None => {}
         }
         if let Some(q) = self.main_mut().save_queued.take() {
@@ -627,6 +676,7 @@ impl Core {
             self.save_all_step(false);
         }
         self.git_pending_cancel();
+        self.task_pending_cancel();
         let name = self
             .main()
             .last_save
@@ -719,7 +769,7 @@ impl Core {
             self.notice_info(Message::new("notice-no-file"));
             return;
         };
-        if doc.is_loading() {
+        if doc.is_loading() || doc.follow.is_some() {
             return;
         }
         let req = LoadRequest {
@@ -804,7 +854,13 @@ impl Core {
         ));
     }
 
-    pub(crate) fn reopen_with(&mut self, enc: TextEncoding, _env: &Env<'_>) {
+    pub(crate) fn reopen_with(&mut self, enc: TextEncoding, env: &Env<'_>) {
+        if self.main().follow.is_some() {
+            // 追っている間は、新しい文字コードで追い直す (04 §5.7)
+            let doc = self.main_id();
+            self.start_follow(doc, Some(enc), true, env);
+            return;
+        }
         if self.main().is_modified() {
             self.push_confirm(ConfirmState::new(
                 Message::new("confirm-reopen-discard").arg("encoding", enc.name()),
@@ -949,6 +1005,11 @@ impl Core {
         if !self.main().is_loading() {
             return;
         }
+        if self.stdin_job(self.main_id()).is_some() {
+            // もう一度は読めないので、捨てずに、そこまでの分を使う (04 §8.9)
+            self.stop_stdin();
+            return;
+        }
         // 取り消した文書は閉じる (04 §4.4)
         let doc = self.main_id();
         let views: Vec<_> = self
@@ -964,6 +1025,10 @@ impl Core {
     }
 
     pub(crate) fn cmd_enable_editing(&mut self) {
+        if self.main().follow.is_some() {
+            self.stop_follow();
+            return;
+        }
         if matches!(self.main().read_only, Some(ReadOnly::OtherProcess)) {
             self.main_mut().read_only = None;
             self.notice_info(Message::new("notice-editing-enabled"));
@@ -1007,7 +1072,7 @@ impl Core {
         let Some(doc) = self.docs.get_mut(&id) else {
             return;
         };
-        if doc.path.is_none() {
+        if doc.path.is_none() || doc.follow.is_some() {
             return;
         }
         if doc.is_loading() || doc.saving.is_some() {
@@ -1393,6 +1458,13 @@ impl Core {
                 self.tree_compare_loaded();
             }
             (JobPurpose::Open, JobOutcome::LoadFailed(e)) => self.load_failed(e),
+            (JobPurpose::Stdin, JobOutcome::Stdin(r)) => self.stdin_done(*r, env),
+            (JobPurpose::FollowEnd(mark), JobOutcome::Loaded(l)) => {
+                self.follow_ended(doc, mark, Ok(*l), env);
+            }
+            (JobPurpose::FollowEnd(mark), JobOutcome::LoadFailed(e)) => {
+                self.follow_ended(doc, mark, Err(e), env);
+            }
             (JobPurpose::Reopen, JobOutcome::LoadFailed(e)) => {
                 self.main_mut().state = DocState::Ready;
                 let name = self.main_path_name();
@@ -1688,6 +1760,19 @@ pub(crate) struct OpenRequest {
     pub background: bool,
     /// 開いた後に動かす行と桁 (書記素。どちらも0から)
     pub goto: Option<(usize, Option<usize>)>,
+    pub mode: OpenMode,
+}
+
+/// 開き方。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OpenMode {
+    /// ファイルを読む
+    #[default]
+    Normal,
+    /// 標準入力を読む (パスは使わない。04 §8.9)
+    Stdin,
+    /// ファイルの末尾を追う (04 §5.7)
+    Follow,
 }
 
 /// 監視の通知をまとめる待ち時間 (04 §5.6。案)。

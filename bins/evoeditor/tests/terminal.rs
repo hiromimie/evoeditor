@@ -645,3 +645,22 @@ fn leftover_side_files_are_found_on_open() {
     t.key(ESC);
     quit(&mut t);
 }
+
+/// 標準入力が管でも、キーは端末から届く (v0.6.16。04 §8.9)。
+#[test]
+fn piped_stdin_is_opened_and_keys_still_work() {
+    let sb = Sandbox::new("stdin");
+    std::fs::write(
+        sb.work("src.txt"),
+        b"\x93\xfa\x96{\x8c\xea\x82\xcc\x8ds\r\n2\x8ds\x96\xda\r\n",
+    )
+    .unwrap();
+    let mut t = sb.spawn_piped("src.txt", "-");
+    t.wait_for("日本語の行");
+    t.wait_for("2行目");
+    assert!(t.last_row().contains("Shift_JIS"), "{}", t.last_row());
+    t.type_text("X");
+    t.wait_top("1  X日本語の行", true);
+    // 未保存なので、閉じるときに尋ねる
+    assert_eq!(quit(&mut t), Some(0));
+}
