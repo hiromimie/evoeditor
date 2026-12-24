@@ -779,7 +779,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 - Key input is read directly from the terminal, not from standard input (`CONIN$` on Windows, `/dev/tty` on Linux).
 - If `-` is given while standard input is the terminal, the usage is shown and the editor does not start.
 - When `-` is given, the tabs of the last session are not restored, as when files are given (§8.7).
-- Up to PowerShell 7.3, `|` converts the output of a command into strings before passing it, so Japanese text may be broken. Use `cmd` or PowerShell 7.4 or later.
+- Up to PowerShell 7.3, `|` converts the output of a command into strings before passing it, so Japanese text may be broken. With the 5.1 that comes with Windows, it has already become `?` when it arrives, so evoeditor cannot restore it. Go through `cmd`, as in `cmd /c "git log | evoeditor -"`, or use PowerShell 7.4 or later.
 
 ## 9. Syntax highlighting (v0.3)
 

@@ -72,7 +72,7 @@ Download the zip from GitHub Releases and extract it anywhere you like. No insta
 | (none) | Starts with a new empty document |
 | `<file>...` | Opens the files (several files open in tabs). If you pass a folder, it opens in the file tree |
 | `<file>:<line>`, `<file>:<line>:<column>` | Opens the file and goes to that line and column (v0.6.8) |
-| `-` | Opens standard input (`git log \| evoeditor -`) (v0.6.16). With PowerShell 7.3 or earlier, `\|` can break Japanese text, so use `cmd` or PowerShell 7.4 or later |
+| `-` | Opens standard input (`git log \| evoeditor -`) (v0.6.16). With PowerShell 7.3 or earlier, including the PowerShell 5.1 that comes with Windows, `\|` breaks Japanese text (for example into `?`). Go through `cmd`, as in `cmd /c "git log \| evoeditor -"`, or use PowerShell 7.4 or later |
 | `--follow <file>` | Opens the file and follows its end (v0.6.16) |
 | `--encoding <name>` | Opens with that encoding without detection (`shift_jis`, `euc-jp`, `utf-16le`, and so on) |
 | `--log` | Writes a log (the text of your files is not written) |
