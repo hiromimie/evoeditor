@@ -48,12 +48,19 @@ fn shell_command(s: &ShellCommand, merge_output: bool) -> ProcessCommand {
     let mut cmd = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
         let system = Path::new(&root).join("System32");
-        let mut cmd = ProcessCommand::new(system.join("cmd.exe"));
-        // /s は、いちばん外の引用符だけを外す。中身は、打ったとおりにシェルへ渡る
-        let mut line = OsString::from("/d /s /c \"\"");
+        let shell = system.join("cmd.exe");
+        let mut cmd = ProcessCommand::new(&shell);
+        // cmd.exe は、起きたときのコンソールの文字コードで `echo` などを出す。先に UTF-8 に変えて
+        // から、もう1つの cmd.exe で動かす。コマンドは環境変数で渡し、`!` で展開する (展開した
+        // 中身は読み直されないので、記号や引用符が1つ目の cmd.exe に解釈されない)。
+        // /s は、いちばん外の引用符だけを外す
+        let mut line = OsString::from("/v:on /d /s /c \"\"");
         line.push(system.join("chcp.com"));
-        line.push(format!("\" 65001 >nul & {}\"", s.command));
+        line.push("\" 65001 >nul & \"");
+        line.push(&shell);
+        line.push("\" /v:off /d /s /c \"!EVO_COMMAND!\"\"");
         cmd.raw_args = Some(line);
+        cmd.env.push(("EVO_COMMAND".into(), (&s.command).into()));
         // 名前だけのコマンドを、作業フォルダから探さない (NFR-307)
         cmd.env
             .push(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
@@ -543,6 +550,12 @@ mod tests {
         assert_eq!(one("sort", "b\r\na\r\n", Eol::CrLf), "a\r\nb\r\n");
         // 引用符とつなぎの記号は、シェルがそのまま読む
         assert_eq!(one("echo x y&& echo z", "", Eol::Lf).trim_end(), "x y\nz");
+        let quoted = one("echo \"a & b | c\"&& echo !d!^%", "", Eol::Lf);
+        if cfg!(windows) {
+            assert_eq!(quoted.trim_end(), "\"a & b | c\"\n!d!%");
+        } else {
+            assert_eq!(quoted.trim_end(), "a & b | c\n!d!^%");
+        }
     }
 
     #[test]

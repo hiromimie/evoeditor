@@ -188,10 +188,10 @@ For now, only the portable version is released (ADR-0041). The installed version
 | Item | Windows | Linux |
 |---|---|---|
 | Shell | Passed with `/d /s /c` to `%SystemRoot%\System32\cmd.exe` (absolute path) | `/bin/sh -c` |
-| Encoding | `chcp 65001` runs first and sets the console of the child to UTF-8. Some tools still write in CP932, so the reading side detects the encoding | Left as the environment has it |
+| Encoding | `chcp 65001` runs first and sets the console of the child to UTF-8, and then a second `cmd.exe` is started in that console to run the command (`cmd.exe` writes the output of `echo` and so on in the code page that was set when it started). Some tools still write in CP932, so the reading side detects the encoding | Left as the environment has it |
 | Executables in the working folder | The environment variable `NoDefaultCurrentDirectoryInExePath` is set, so that a command given only by name is not looked for in the working folder (NFR-307). Those in the working folder are called with `.\` | Left to the rules of the shell (not looked for) |
 
-- The text of the command is passed to the shell without rewriting. On Windows, the assembled line is passed as is so that quotes are not doubled (`raw_args`, added to `ProcessCommand`).
+- The text of the command is passed to the shell without rewriting. On Windows, the assembled line is passed as is so that quotes are not doubled (`raw_args`, added to `ProcessCommand`). The command is put in the environment variable `EVO_COMMAND` and passed by the first `cmd.exe` with delayed expansion (`!EVO_COMMAND!`), so symbols are never interpreted twice.
 - When standard output and standard error are joined, the same pipe is connected to both (`merge_output`). The order does not change.
 - Stopping stops the child and its descendants (§6.3). If a descendant keeps the pipe open after the shell has ended, reading stops after 0.5 seconds and the descendant is stopped too.
 
