@@ -34,6 +34,20 @@ proptest! {
     }
 }
 
+/// 前に落ちた入力。低い端末で入力欄を開くと、画面の外の行に全角の文字を書いて落ちていた。
+#[test]
+fn edit_ops_found_inputs() {
+    harness::edit_ops(&[
+        5, 33, 0, 0, 0, 52, 0, 0, 3, 2, 0, 0, 176, 155, 120, 157, 97, 65, 162, 0, 0, 162, 172, 84,
+        17, 2, 187,
+    ]);
+}
+
+#[test]
+fn small_screens() {
+    harness::small_screens();
+}
+
 fn encoding_from(label: &str) -> &'static encoding_rs::Encoding {
     encoding_rs::Encoding::for_label(label.as_bytes()).expect("知っているラベル")
 }
