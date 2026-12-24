@@ -4,8 +4,8 @@
 //! encoding_rs の符号化器は UTF-16 を出力しないので、UTF-16 の符号化はここに自前で持つ (04 §4.1)。
 
 use encoding_rs::{
-    CoderResult, EUC_JP, Encoder, EncoderResult, Encoding, ISO_2022_JP, SHIFT_JIS, UTF_8, UTF_16BE,
-    UTF_16LE,
+    CoderResult, EUC_JP, Encoder, EncoderResult, Encoding, IBM866, ISO_2022_JP, SHIFT_JIS, UTF_8,
+    UTF_16BE, UTF_16LE,
 };
 
 /// 文字コード。
@@ -222,7 +222,10 @@ pub fn detect(head: &[u8], whole: bool) -> Detection {
     let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     detector.feed(head, whole);
     let guess = detector.guess(None, chardetng::Utf8Detection::Deny);
-    let enc = TextEncoding::from_encoding(guess);
+    let mut enc = TextEncoding::from_encoding(guess);
+    if !enc.is_japanese_legacy() && looks_like_shift_jis(head, whole, guess == IBM866) {
+        enc = TextEncoding::Legacy(SHIFT_JIS);
+    }
     if enc.is_japanese_legacy() {
         let non_ascii = head.iter().filter(|b| !b.is_ascii()).count();
         det(
@@ -235,6 +238,74 @@ pub fn detect(head: &[u8], whole: bool) -> Detection {
     } else {
         det(enc, false, true, true, false)
     }
+}
+
+/// chardetng が日本語以外を返したバイト列が、短い Shift_JIS に見えるか (04 §4.2。v0.6.16)。
+///
+/// 「りんご」のような短い日本語は、欧文の文字コードと見分けられないことが多い。全体が Shift_JIS
+/// として正しく、欧文ではまず並ばない形 (かなや、よく使う漢字の並び) が半分以上を占めるとき
+/// だけ、Shift_JIS とみなす。`dos_cyrillic` は、この範囲を大文字に使う IBM866 と
+/// 推定されたか。このときは、かなが並ぶときだけにする。
+fn looks_like_shift_jis(head: &[u8], whole: bool, dos_cyrillic: bool) -> bool {
+    // ほかの文字コードなら、たいてい先頭の方で不正な並びに当たる
+    let mut decoder = SHIFT_JIS.new_decoder_without_bom_handling();
+    let Some(cap) = decoder.max_utf8_buffer_length(head.len()) else {
+        return false;
+    };
+    let mut text = String::with_capacity(cap);
+    let (_, _, replaced) = decoder.decode_to_string(head, &mut text, whole);
+    if replaced {
+        return false;
+    }
+    let (mut all, mut wide, mut kana, mut hiragana) = (0usize, 0usize, 0usize, 0usize);
+    // 全角の文字が2つ以上続き、その中に2バイト目が ASCII でないものがあるか
+    // (「Žižek」のように、欧文の記号つきの文字と英字が交互に並ぶものを除く)
+    let (mut run, mut run_high, mut has_run) = (0usize, false, false);
+    let mut i = 0;
+    while let Some(&b) = head.get(i) {
+        match b {
+            0x00..=0x7F => {
+                run = 0;
+                i += 1;
+                continue;
+            }
+            // 半角カナ (欧文の文字コードの、普通の文字と重なる)
+            0xA1..=0xDF => {
+                run = 0;
+                i += 1;
+            }
+            // 記号、かな、JIS 第1水準の漢字。0x99 からの第2水準は、š や ž と重なり、
+            // 日本語でもまれなので数えない
+            0x81..=0x98 => {
+                wide += 1;
+                if run == 0 {
+                    run_high = false;
+                }
+                run += 1;
+                run_high |= head.get(i + 1).is_some_and(|t| !t.is_ascii());
+                has_run |= run >= 2 && run_high;
+                match (b, head.get(i + 1)) {
+                    (0x82, Some(0x9F..=0xF1)) => {
+                        kana += 1;
+                        hiragana += 1;
+                    }
+                    (0x83, Some(0x40..=0x96)) | (0x81, Some(0x5B)) => kana += 1,
+                    _ => {}
+                }
+                i += 2;
+            }
+            _ => {
+                run = 0;
+                i += 2;
+            }
+        }
+        all += 1;
+    }
+    if dos_cyrillic {
+        return kana >= 2 && kana * 2 >= all && wide == all;
+    }
+    let by_kana = (hiragana >= 1 || kana >= 2) && kana * 2 >= all;
+    by_kana || (has_run && wide * 2 >= all)
 }
 
 fn has_iso2022jp_escape(b: &[u8]) -> bool {
@@ -567,6 +638,59 @@ mod tests {
         // 先頭の最後で切れた UTF-8 は不正とみなさない
         let s = "あいう".as_bytes();
         assert_eq!(detect(&s[..7], false).encoding, TextEncoding::Utf8);
+    }
+
+    /// 日本語の文字が少ない Shift_JIS を、欧文などと間違えない (04 §4.2、v0.6.16)。
+    #[test]
+    fn detect_short_shift_jis() {
+        for s in [
+            "みかん\r\nbanana\r\nりんご\r\napple\r\n",
+            "りんご",
+            "の",
+            "a あ b い c う",
+            "# メモ\n",
+            "テスト",
+            "東京都\r\n大阪府\r\n",
+            "名前,住所\r\n山田,東京都\r\n",
+            "error: 失敗",
+        ] {
+            let (b, _, lost) = SHIFT_JIS.encode(s);
+            assert!(!lost, "{s:?}");
+            let d = detect(&b, true);
+            assert_eq!(d.encoding, TextEncoding::Legacy(SHIFT_JIS), "{s:?}");
+            assert!(d.low_confidence && !d.needs_confirm, "{s:?}");
+        }
+        // 先頭だけを見たとき、最後の文字が途中で切れていてもよい
+        let (b, _, _) = SHIFT_JIS.encode("みかん\r\nりんご");
+        assert_eq!(
+            detect(&b[..b.len() - 1], false).encoding,
+            TextEncoding::Legacy(SHIFT_JIS)
+        );
+    }
+
+    /// 日本語でない短い文書を、Shift_JIS と間違えない。開く前に確認する。
+    #[test]
+    fn detect_short_others() {
+        use encoding_rs::{BIG5, EUC_KR, GBK, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252};
+        for (enc, s) in [
+            (WINDOWS_1252, "café élève"),
+            (WINDOWS_1252, "“Hello” – it’s ‘fine’…"),
+            (WINDOWS_1252, "Žižek"),
+            (WINDOWS_1250, "źdźbło žížala šťáva"),
+            (WINDOWS_1251, "Привет, Њива"),
+            (IBM866, "ОШИБКА: ВВОД"),
+            (IBM866, "Привет мир"),
+            (GBK, "苹果\n香蕉\n"),
+            (GBK, "標題 開始 結束"),
+            (BIG5, "開始 結束"),
+            (EUC_KR, "사과\n바나나\n"),
+        ] {
+            let (b, _, lost) = enc.encode(s);
+            assert!(!lost, "{s:?}");
+            let d = detect(&b, true);
+            assert!(!d.encoding.is_japanese_legacy(), "{s:?} {:?}", d.encoding);
+            assert!(d.needs_confirm, "{s:?}");
+        }
     }
 
     #[test]
