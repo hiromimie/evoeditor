@@ -596,7 +596,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | `―`, `—`, `–`, `−`, `‐`, `-`, `─`, `－` after katakana. Not when followed by a half-width letter, digit or space, or when the same symbol repeats | `ー` |
 | `ー`, `―`, `—`, `─` between digits | `-` |
 | The kanji `力`, `夕`, `工`, `二`, `口`, `八`, `卜`, `一`, `才`, `千`, `三` between katakana | `カ`, `タ`, `エ`, `ニ`, `ロ`, `ハ`, `ト`, `ー`, `オ`, `チ`, `ミ` |
-| The katakana `カ`, `タ`, `エ`, `ニ`, `ロ` after kanji and not followed by katakana. Not the `カ` of counting words such as 「三カ月」 and 「数カ国」 | `力`, `夕`, `工`, `二`, `口` |
+| The katakana `カ`, `タ`, `エ`, `ニ`, `ロ` after kanji and not followed by katakana. Not the `カ` of counting words such as 「三カ月」 and 「数カ国」, nor when the kanji before is itself a stray in a katakana word (the `タ` of 「コンピュ一タ」) | `力`, `夕`, `工`, `二`, `口` |
 | `ヘ`, `ベ`, `ペ` not next to katakana | Hiragana |
 | Cyrillic and Greek letters of the same shape mixed into a word in Latin letters | Latin letters |
 | Spaces other than ordinary ones, such as the no-break space (U+00A0) | A half-width space |

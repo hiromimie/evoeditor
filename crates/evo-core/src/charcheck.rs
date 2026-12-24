@@ -300,8 +300,14 @@ impl LineScan<'_> {
         if let Some(k) = kanji_to_kana(c).filter(|_| kana_side(prev) && kana_side(next)) {
             return one(k);
         }
+        // 前の漢字が、カタカナの語に紛れたものなら、紛れているのは前のほう
+        let stray = || {
+            let before = self.s[..at].chars().rev().nth(1);
+            prev.and_then(kanji_to_kana).is_some() && kana_side(before)
+        };
         if let Some(k) = kana_to_kanji(c)
             && prev.is_some_and(is_kanji)
+            && !stray()
             && !kana_side(next)
             && !(c == 'カ' && is_counter(prev, next))
         {
@@ -698,6 +704,7 @@ mod tests {
         none("スーパー");
         one("ア力ウント", L, "力", Some("カ"));
         one("ス一パー", L, "一", Some("ー"));
+        one("コンピュ一タ", L, "一", Some("ー"));
         none("努力");
         one("入ロ", L, "ロ", Some("口"));
         one("第ニ回", L, "ニ", Some("二"));
