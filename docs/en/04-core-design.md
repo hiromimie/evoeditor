@@ -141,7 +141,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 
 ### 2.1.4 Removing duplicate lines (v0.6.15)
 
-**Proposed** (ADR-0095, FR-118). `edit.remove_duplicate_lines` (Ctrl+K Shift+X).
+**Confirmed** (ADR-0095, FR-118). `edit.remove_duplicate_lines` (Ctrl+K Shift+X).
 
 - **Range**: the selected lines if there is a selection (each range of lines a selection touches), otherwise the whole document.
 - **Comparison**: lines are duplicates when their contents, without the line ending, are the same in bytes. They do not have to be next to each other. The first is kept and the later ones are removed. Upper and lower case and trailing spaces are told apart.
@@ -206,7 +206,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 
 ### 2.5 Table view of CSV and TSV (v0.6.15)
 
-**Proposed** (ADR-0095, FR-119).
+**Confirmed** (ADR-0095, FR-119).
 
 - **Idea**: the text is not changed. The columns are aligned only by drawing each delimiter as "spaces up to the start of the next column, and a vertical line". Editing, search, replace, undo, multiple cursors and saving work with the same mechanisms as ordinary documents. So parts that were not touched are saved as they were, including the encoding, BOM, line endings and whether there are quotes.
 - **How it starts**: documents with the extension `.csv`, `.tsv` or `.tab` are shown as a table once they are loaded (setting `table.auto`, true by default). An empty document is not made a table. `view.toggle_table` (Ctrl+K Shift+V) switches it. It is held by the document, and applies to every view of it.
@@ -564,7 +564,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 
 ### 7.3 Extracting lines (v0.6.15)
 
-**Proposed** (ADR-0095, FR-205). `search.extract_lines` (Ctrl+K Shift+F).
+**Confirmed** (ADR-0095, FR-205). `search.extract_lines` (Ctrl+K Shift+F).
 
 - The condition is asked for in the same field as search. The toggles for case, whole words, regular expressions, and full and half width, and the terms used before, are also the same. However, the "replace all" key does not work in this field. In addition, "Not matching" (`search.toggle_invert`, Ctrl+K N in the field) can be switched. The term filled in at first is also the same as in search.
 - On Enter, the matching lines are collected in order and shown in a new tab without a name. The original document does not change. When a match spans several lines, all of them are included.
@@ -576,7 +576,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 
 ### 7.4 Character check (v0.6.15)
 
-**Proposed** (ADR-0095, FR-305). `view.check_characters` (Ctrl+K Shift+C).
+**Confirmed** (ADR-0095, FR-305). `view.check_characters` (Ctrl+K Shift+C).
 
 - The whole document, or the selection if there is one, is checked by a background job, and the results are shown in a list tab. The original document does not change until the user decides to fix it.
 - **Kinds** (when a character falls under two or more, the one higher in the table is used):

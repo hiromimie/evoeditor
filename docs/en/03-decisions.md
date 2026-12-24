@@ -106,7 +106,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0092](#adr-0092-fixing-defects-slow-places-and-duplication-found-in-a-full-review-v0612) | Fixing defects, slow places, and duplication found in a full review (v0.6.12) | Confirmed | 2026-12-23 |
 | [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
-| [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Scope and version confirmed, details proposed | 2026-12-24 |
+| [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1476,7 +1476,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0095 Strengths in Japanese and encodings (v0.6.15)
 
-**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the three items below into v0.6.15 and to keep winget on hold). The details under "Decision" below are **proposed**. They are confirmed after testing on a PC. For details see 01 FR-118, FR-119, FR-205 and FR-305, 04 §2.1.4, §2.5, §7.3 and §7.4, 05 §2.15, and 06 §6.4.
+**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the three items below into v0.6.15 and to keep winget on hold). The details under "Decision" below are also **confirmed** (the user tried them on a PC and approved them on 2026-12-24). For details see 01 FR-118, FR-119, FR-205 and FR-305, 04 §2.1.4, §2.5, §7.3 and §7.4, 05 §2.15, and 06 §6.4.
 
 - **Reason**: full-width and half-width characters, vendor-specific characters, and CSV files in Shift_JIS come up every day in work in Japanese. In other editors and spreadsheets, characters change unnoticed, leading zeros disappear, and even lines that were not edited are rewritten. Handling these reliably is made a reason to choose this editor.
 - **Decision (table view)**: show CSV and TSV with aligned columns. Nothing is added to the text; only the drawn width of the delimiters changes. Editing is ordinary editing of the text, so the bytes of parts that were not touched do not change. `.csv`, `.tsv` and `.tab` are shown as a table from the start, which can be turned off with the setting `table.auto`. Other files can also be switched with a command.

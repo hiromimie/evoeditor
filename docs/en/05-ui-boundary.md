@@ -461,7 +461,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.15 The three screens for Japanese and encodings (v0.6.15)
 
-**Proposed** (ADR-0095). For how they work see 04 §2.1.4, §2.5, §7.3 and §7.4.
+**Confirmed** (ADR-0095). For how they work see 04 §2.1.4, §2.5, §7.3 and §7.4.
 
 | Item | Description |
 |---|---|
@@ -825,7 +825,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Organize imports | None | `lsp.organize_imports` | From the menu and the palette |
 | Function parameters | Ctrl+K Shift+I | `lsp.signature_help` | Again for the next form |
 | Symbols of the document, symbols of the project | Ctrl+K N, Ctrl+K Shift+N | `lsp.document_symbols`, `lsp.workspace_symbols` | |
-| Character check | Ctrl+K Shift+C | `view.check_characters` | v0.6.15 (ADR-0095. **Proposed**). 04 §7.4. The next 8 rows in this table are the same |
+| Character check | Ctrl+K Shift+C | `view.check_characters` | v0.6.15 (ADR-0095. **Confirmed**). 04 §7.4. The next 8 rows in this table are the same |
 | Table view | Ctrl+K Shift+V | `view.toggle_table` | 04 §2.5. The argument is `delimiter` (one character) |
 | Remove duplicate lines | Ctrl+K Shift+X | `edit.remove_duplicate_lines` | 04 §2.1.4 |
 | Extract lines | Ctrl+K Shift+F | `search.extract_lines` | 04 §7.3 |
@@ -1334,7 +1334,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Cursor count | "3 places" when there are two or more (04 §2.2) | v0.5 |
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
-| Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Proposed) | v0.6.15 |
+| Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

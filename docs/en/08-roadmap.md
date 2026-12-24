@@ -33,7 +33,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
 | v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed |
-| v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Scope confirmed, details proposed |
+| v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -406,7 +406,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.11 Contents of v0.6.15 (strengths in Japanese and encodings)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-24. ADR-0095). The details are **proposed**. For details see 04 §2.1.4, §2.5, §7.3 and §7.4, and 05 §2.15.
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-24. ADR-0095). The details are also **confirmed** (the user tried them on a PC and approved them on the same day). For details see 04 §2.1.4, §2.5, §7.3 and §7.4, and 05 §2.15.
 
 - Contents: character check, table view of CSV and TSV, removing duplicate lines, and extracting the lines that match a condition.
 - Distribution with winget is not in this version either (on hold).
