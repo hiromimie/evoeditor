@@ -119,7 +119,7 @@ Even when the contents of a paste arrive as they are, the line endings alone can
 - Changes in screen size are passed to the core as `Resize` events.
 - Windows Terminal shows East Asian ambiguous-width characters as half-width, so the default is half-width, switchable in the settings (FR-303).
 - **Symbols whose glyph takes two columns in the font** (v0.6.15. **Proposed**, ADR-0095): terminals count ambiguous-width characters as one column, but their glyphs in Japanese fonts are often two columns wide and overlap the next character. The following symbols, used in Japanese text, are counted as two columns even when the setting is `"narrow"`: enclosed characters (①, ⑴, Ⓐ, ❶ and so on), Roman numerals (Ⅰ, ⅰ), ※, ℃, ℡, ♪, ♀, ♂, and shapes (■□▲△▼▽◆◇○◎●◯★☆). Box-drawing lines, arrows, №, Greek letters and so on stay one column. With a font in which these overlap too, use `"wide"`.
-- A half-width voicing mark after half-width katakana counts as one more column ("ﾃﾞ" is two columns. v0.6.15. **Proposed**). A font that draws them within one column leaves one column of space after them.
+- A half-width voicing mark after half-width katakana counts as one more column ("ﾃﾞ" is two columns. v0.6.15. **Proposed**). A terminal that draws the two glyphs over each other in the same column leaves one column of space after them.
 - For characters whose width the terminal may count differently (the two above, ambiguous-width characters with `"wide"`, emoji variants and so on), two columns of spaces are drawn first, the character is drawn there, and the position of the next character is given again. Whether the terminal counts one column or two, what follows does not shift, and nothing from the previous screen remains.
 
 ## 5. Clipboard
