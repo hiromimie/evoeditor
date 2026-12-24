@@ -118,6 +118,9 @@ Even when the contents of a paste arrive as they are, the line endings alone can
 
 - Changes in screen size are passed to the core as `Resize` events.
 - Windows Terminal shows East Asian ambiguous-width characters as half-width, so the default is half-width, switchable in the settings (FR-303).
+- **Symbols whose glyph takes two columns in the font** (v0.6.15. **Confirmed**, ADR-0095): terminals count ambiguous-width characters as one column, but their glyphs in Japanese fonts are often two columns wide and overlap the next character. The following symbols, used in Japanese text, are counted as two columns even when the setting is `"narrow"`: enclosed characters (①, ⑴, Ⓐ, ❶ and so on), Roman numerals (Ⅰ, ⅰ), ※, ℃, ℡, ♪, ♀, ♂, and shapes (■□▲△▼▽◆◇○◎●◯★☆). Box-drawing lines, arrows, №, Greek letters and so on stay one column. With a font in which these overlap too, use `"wide"`.
+- A half-width voicing mark after half-width katakana counts as one more column ("ﾃﾞ" is two columns. v0.6.15. **Confirmed**). A terminal that draws the two glyphs over each other in the same column leaves one column of space after them.
+- For characters whose width the terminal may count differently (the two above, ambiguous-width characters with `"wide"`, emoji variants and so on), two columns of spaces are drawn first, the character is drawn there, and the position of the next character is given again. Whether the terminal counts one column or two, what follows does not shift, and nothing from the previous screen remains.
 
 ## 5. Clipboard
 
@@ -195,6 +198,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `editor.insert_final_newline` | false | Add a line ending on save if the end does not have one (v0.6.9. 04 §2.1.2. Confirmed) |
 | `editor.auto_close` | true | Typing a bracket or quote also inserts the closing one (v0.6.14. 04 §2.1.3. Confirmed) |
 | `editor.format_on_save` | false | Format with the language server on save (v0.6.14. 04 §11.3.1. Confirmed) |
+| `table.auto` | true | Show `.csv`, `.tsv` and `.tab` files as a table with aligned columns when opened (v0.6.15. 04 §2.5. ADR-0095. Confirmed) |
+| `table.max_column_width` | 40 | The limit on the width of one table column (columns. 8 to 200). Cells beyond it stick out (v0.6.15. 04 §2.5. Confirmed) |
 | `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
 | `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |

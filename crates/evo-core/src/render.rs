@@ -191,7 +191,7 @@ struct RowSpec {
 
 fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let (text, view, m) = (c.text, c.view, c.m);
-    let opts = c.opts;
+    let opts = &c.opts;
     let sel = &view.selection;
     let primary = sel.primary();
     let (start, end, left, right) = (r.start, r.end, r.left, r.right);
@@ -285,7 +285,13 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
-    layout_range(text, from..end, r.from_col, &opts, m, |g| {
+    // 表の囲みの続きの行は、セルの位置から描く (04 §2.5)
+    let indent = opts.line_indent(from).min(right);
+    if indent > left {
+        let w = indent - left;
+        b.push_virtual(" ".repeat(w as usize), w, Vec::new(), None);
+    }
+    layout_range(text, from..end, r.from_col, opts, m, |g| {
         if g.col >= right {
             return false;
         }
@@ -406,6 +412,15 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 } else {
                     b.push(&" ".repeat(g.width as usize), range, g.width, &base, false);
                 }
+            }
+            Glyph::Separator => {
+                // 区切りの文字を、次の列までの空きと縦の線で描く (04 §2.5)
+                let sep = opts.table.as_ref().map_or(1, |t| t.separator_width());
+                let pad = " ".repeat(g.width.saturating_sub(sep) as usize);
+                let named = Decoration::Named("table.separator".to_owned());
+                with(&mut extra, &[named]);
+                let line = evo_text::table::SEPARATOR;
+                b.push(&format!("{pad}{line}"), range, g.width, &extra, false);
             }
             Glyph::Control { repr, kind } => {
                 with(&mut extra, &[Decoration::ControlChar(control_kind(kind))]);
@@ -614,7 +629,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         text,
         doc,
         view,
-        opts,
+        opts: opts.clone(),
         m,
         matches,
         opts_h: opts_hash.finish(),
@@ -729,7 +744,9 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         let left = view.scroll_col;
         let right = left + core.pane_of(view.id).map_or(80, |p| p.width);
         let mut cols = doc.cols(&opts);
-        let mut line = first;
+        // 表の見出しの行は、一番上に残す。その下の1行は隠れる (05 §2.15)
+        let pinned = core.table_pinned(view);
+        let mut line = if pinned { 0 } else { first };
         while line < total && lines.len() < rows {
             let start = text.line_start(line);
             let end = text.line_end(line);
@@ -750,10 +767,16 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                     side: None,
                 },
             ));
-            line = ctx.hidden.next(line);
+            line = if pinned && lines.len() == 1 {
+                ctx.hidden.next(first)
+            } else {
+                ctx.hidden.next(line)
+            };
         }
     }
-    let first = if columns.is_empty() {
+    let first = if columns.is_empty() && wrap.is_none() {
+        first
+    } else if columns.is_empty() {
         lines.first().map_or(first, |l| l.line as usize)
     } else {
         view.scroll_line.min(total_rows.saturating_sub(1))
@@ -881,6 +904,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         .cols(&core.display_options_of(doc))
         .graphemes_mut(&doc.text, head)
         + 1;
+    items.extend(core.table_status().map(StatusItem::Job));
     let cursors = view.selection.ranges().len();
     if cursors > 1 {
         items.push(StatusItem::Cursors(cursors as u64));
@@ -892,7 +916,10 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
 fn input_model(core: &Core) -> Option<InputModel> {
     let i = core.input.as_ref()?;
     let title = Message::new(match i.kind {
-        InputKind::Find => "input-title-find",
+        InputKind::Find => match i.purpose {
+            crate::ui::InputPurpose::ExtractLines => "input-title-extract-lines",
+            _ => "input-title-find",
+        },
         InputKind::Replace => "input-title-replace",
         InputKind::OpenPath => "input-title-open",
         InputKind::SavePath => "input-title-save-as",
@@ -966,6 +993,18 @@ fn input_model(core: &Core) -> Option<InputModel> {
                 on: q.width_insensitive,
             },
         ];
+        if i.purpose == crate::ui::InputPurpose::ExtractLines {
+            // 結果が反対になるので、幅の狭い画面でも見える先頭に置く
+            t.insert(
+                0,
+                InputToggle {
+                    label: Message::new("toggle-invert"),
+                    command: "search.toggle_invert".into(),
+                    key: key("search.toggle_invert"),
+                    on: core.search.invert,
+                },
+            );
+        }
         if i.kind == InputKind::Replace {
             t.push(InputToggle {
                 label: Message::new("toggle-in-selection"),

@@ -62,7 +62,8 @@ fn bracketed_paste_is_one_undo_and_crlf_aligns() {
     let sb = Sandbox::new("paste");
     std::fs::write(sb.work("a.txt"), "x\n").unwrap();
     let mut t = sb.spawn(&["a.txt"]);
-    t.wait_for("LF");
+    // 本文が出れば、読み終えている (読む前の状態表示にも「CRLF」が出るので、改行の表示では待てない)
+    t.wait_top("1  x", true);
     t.paste("一\r\n二\r\n三");
     t.wait_for("三x");
     t.key(CTRL_S);
@@ -70,8 +71,8 @@ fn bracketed_paste_is_one_undo_and_crlf_aligns() {
     // 文書の改行 (LF) にそろう
     assert_eq!(read(&sb.work("a.txt")), "一\n二\n三x\n".as_bytes());
     t.key(CTRL_Z);
+    t.wait_top("1  x", true);
     assert!(!t.screen().contains('一'), "{}", t.screen());
-    assert!(t.row(0).starts_with("1  x"), "{}", t.screen());
     quit(&mut t);
 }
 
@@ -81,7 +82,8 @@ fn enter_keys_inside_a_paste_are_newlines() {
     let sb = Sandbox::new("pastekeys");
     std::fs::write(sb.work("a.txt"), "x\n").unwrap();
     let mut t = sb.spawn(&["a.txt"]);
-    t.wait_for("LF");
+    // 本文が出れば、読み終えている (読む前の状態表示にも「CRLF」が出るので、改行の表示では待てない)
+    t.wait_top("1  x", true);
     let enter = w32_tap(0x0D, 0x1C, 0x0D, 0);
     t.paste(&format!("一{enter}二{enter}三"));
     t.wait_for("三x");
@@ -147,18 +149,19 @@ fn alt_alone_and_f10_open_menu() {
     let sb = Sandbox::new("menu");
     let mut t = sb.spawn(&[]);
     t.key(ALT);
-    assert!(t.row(0).contains("ファイル"), "{}", t.screen());
+    t.wait_top("ファイル", true);
     t.key(ESC);
-    assert!(!t.row(0).contains("ファイル"), "{}", t.screen());
+    t.wait_top("ファイル", false);
     t.key(F10);
-    assert!(t.row(0).contains("ファイル"), "{}", t.screen());
+    t.wait_top("ファイル", true);
     t.key(ESC);
     // F10 の後に F でメニューの「ファイル」へ (ADR-0078。Alt+F は既定にない。ADR-0080)
     t.key(F10);
     t.send(w32_tap(0x46, 0x21, u32::from('f'), 0).as_bytes());
-    assert!(t.row(0).contains("ファイル"), "{}", t.screen());
-    assert!(t.screen().contains("名前を付けて保存"), "{}", t.screen());
+    t.wait_top("ファイル", true);
+    t.wait_for("名前を付けて保存");
     t.key(ESC);
+    t.wait_top("ファイル", false);
     // ほかのキーと組で押したとき (Alt+Z。割り当てはない) は開かない
     t.send(
         (w32(0x12, 0x38, 0, true, LEFT_ALT)

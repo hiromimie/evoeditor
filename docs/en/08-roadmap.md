@@ -33,6 +33,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.12 | Fixing defects, slow places, and duplication found in a full review (ADR-0092) | §6.10.8 | Confirmed |
 | v0.6.13 | Go, Java and PHP, and faster completion (ADR-0093) | §6.10.9 | Confirmed |
 | v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed |
+| v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -402,6 +403,15 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Contents: formatting code (also on save), code actions and organizing imports, function parameters, a list and search of symbols, automatic closing of brackets and quotes, column selection, and folding.
 
 **Done when**: each of the seven features has core tests and screen tests. Every operation can be reached with keys and menus alone. Formatting documents in CRLF and Shift_JIS does not change the line endings or the encoding. Column selection on lines with full-width characters loses no characters. Formatting, code actions, function parameters and symbols work with a real rust-analyzer. The existing tests pass as they are. CI passes on Windows and Linux.
+
+### 6.10.11 Contents of v0.6.15 (strengths in Japanese and encodings)
+
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-24. ADR-0095). The details are also **confirmed** (the user tried them on a PC and approved them on the same day). For details see 04 §2.1.4, §2.5, §7.3 and §7.4, and 05 §2.15.
+
+- Contents: character check, table view of CSV and TSV, removing duplicate lines, and extracting the lines that match a condition.
+- Distribution with winget is not in this version either (on hold).
+
+**Done when**: each of the three features has core tests and screen tests. Every operation can be reached with keys and menus alone. When one cell of a CSV file in Shift_JIS and CRLF is edited and saved, no other bytes change. With a 10 MB CSV file open, typed characters appear without waiting. The existing tests pass as they are. CI passes on Windows and Linux.
 
 ### 6.11 Assignment after v0.6
 

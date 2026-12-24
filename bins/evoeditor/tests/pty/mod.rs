@@ -245,6 +245,21 @@ impl Term {
         self.wait_for_within(text, Duration::from_secs(10));
     }
 
+    /// 一番上の行に `text` が出る (`shown` が偽なら消える) まで待つ。
+    /// 遅い機械では、キーを送った後の出力が、落ち着いたと見なす時間より後に始まることがある。
+    pub fn wait_top(&mut self, text: &str, shown: bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.row(0).contains(text) != shown {
+            assert!(
+                Instant::now() < deadline,
+                "一番上の行の「{text}」が変わらない (出るはず: {shown}):\n{}",
+                self.screen()
+            );
+            self.pty
+                .wait_output(self.pty.output_len(), Duration::from_millis(200));
+        }
+    }
+
     /// `wait_for` の待つ時間を決めるもの。
     pub fn wait_for_within(&mut self, text: &str, limit: Duration) {
         let deadline = Instant::now() + limit;

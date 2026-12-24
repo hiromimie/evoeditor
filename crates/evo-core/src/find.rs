@@ -135,9 +135,13 @@ impl Core {
             return false;
         };
         let list = match (&input.purpose, input.active) {
-            (InputPurpose::Find | InputPurpose::Replace | InputPurpose::ProjectFind, 0) => {
-                &self.search.finds
-            }
+            (
+                InputPurpose::Find
+                | InputPurpose::Replace
+                | InputPurpose::ProjectFind
+                | InputPurpose::ExtractLines,
+                0,
+            ) => &self.search.finds,
             (InputPurpose::Replace, 1) | (InputPurpose::ProjectReplace, 0) => &self.search.replaces,
             _ => return false,
         };
@@ -444,6 +448,11 @@ impl Core {
 
     /// すべて置換 (04 §7)。変更セットはジョブで作り、版が同じときだけ1回で当てる。
     pub(crate) fn replace_all(&mut self) {
+        let extracting = |i: &InputState| i.purpose == InputPurpose::ExtractLines;
+        if self.input.as_ref().is_some_and(extracting) {
+            // 同じ形の欄だが、置き換える先を尋ねていない (元の文書を変えない)
+            return;
+        }
         if !self.cur_doc().is_editable() {
             self.read_only_notice();
             return;

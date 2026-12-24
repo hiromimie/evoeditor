@@ -50,6 +50,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Every list uses the same keys: Enter to open, N to create, F2 to rename, Delete to delete, F5 to refresh, `/` to find, and Esc to close. Press `?` to see what you can do there. A single fill color shows where your keys go (v0.6.10).
 - Rename several items marked in the tree at once in an editor tab (F2). You can use multiple cursors and replace, swap names, and undo it all in one step. Long copies and moves show their progress, and Ctrl+K Q stops them (v0.6.11).
 - The basics for writing code: formatting (Ctrl+K E; `editor.format_on_save` in the settings formats on save), suggested fixes (Ctrl+K C) and organizing imports, function parameters (shown when you type `(`; Ctrl+K Shift+I), a list and a search of symbols (Ctrl+K N, Ctrl+K Shift+N), automatic closing of brackets and quotes (turn it off with `editor.auto_close`), column selection (Ctrl+K V or Alt+drag), and folding (Ctrl+K [). Formatting, fixes, parameters, and project-wide symbols need a language server. Column selection follows the width of full-width characters, and folding and the symbol list also work with Markdown headings (v0.6.14).
+- Features for Japanese text and encodings (v0.6.15). View and edit CSV and TSV as a table with aligned columns (Tab and Enter move between cells; Ctrl+K Shift+V toggles it). The text itself is not changed, so everything you did not edit keeps its original bytes, including Shift_JIS, CRLF, and quoting. The character check (Ctrl+K Shift+C) lists characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters, and look-alikes (such as `力` and `カ`), and fixes only the ones you mark. You can also remove duplicate lines (Ctrl+K Shift+X) and extract the lines that match a condition (Ctrl+K Shift+F).
 
 ## Requirements
 
@@ -134,6 +135,11 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K N / Ctrl+K Shift+N | Symbols in this document / Symbols in the project (v0.6.14) |
 | Ctrl+K V | Start or end column selection (v0.6.14) |
 | Ctrl+K [ / Ctrl+K 0 / Ctrl+K 9 | Toggle a fold / Fold all / Unfold all (v0.6.14) |
+| Ctrl+K Shift+C | Check characters (v0.6.15) |
+| Ctrl+K Shift+V | Toggle the table view of CSV and TSV (v0.6.15) |
+| Tab / Shift+Tab / Enter (table) | Next cell / Previous cell / Cell below (v0.6.15) |
+| Ctrl+K Enter / F7 (table) | Add a row below / Go to a row with a different number of columns (v0.6.15) |
+| Ctrl+K Shift+X / Ctrl+K Shift+F | Remove duplicate lines / Extract matching lines (v0.6.15) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |

@@ -823,6 +823,21 @@ pub enum JobKind {
         /// 選んでいる範囲 (なければ空)
         ranges: Vec<std::ops::Range<usize>>,
     },
+    /// 条件に合う行を集める (v0.6.15。04 §7.3)
+    ExtractLines(Box<crate::extract::ExtractSpec>),
+    /// 直したほうがよさそうな文字を探す (v0.6.15。04 §7.4)
+    CheckCharacters(Box<crate::charcheck::CharCheckSpec>),
+    /// 表の列の幅を求める (v0.6.15。04 §2.5)
+    Table {
+        /// 本文の写し
+        text: Text,
+        /// 区切りの文字と、幅の上限
+        table: evo_text::table::TableOptions,
+        /// 表示の設定
+        opts: evo_text::layout::DisplayOptions,
+        /// 計測
+        measure: evo_text::layout::CellMeasure,
+    },
     /// 文書に効く `.editorconfig` の字下げを読む (v0.6.8。06 §6.5)
     EditorConfig(PathBuf),
     /// フォルダから上へたどって `.git` があるかだけを見る (git を動かさない。v0.5)
@@ -2613,6 +2628,12 @@ pub enum JobOutcome {
     Unencodable(Option<usize>),
     /// 数えた文字数 (v0.6.8)
     CharCounts(Box<crate::chars::CharReport>),
+    /// 抜き出した行。`Err` は条件の誤り (v0.6.15)
+    Extracted(Box<Result<crate::extract::Extracted, String>>),
+    /// 文字の点検の結果 (v0.6.15)
+    CharCheck(Box<crate::charcheck::CharFindings>),
+    /// 表の列の幅 (v0.6.15)
+    Table(Box<evo_text::table::Table>),
     /// `.editorconfig` の字下げ (v0.6.8)
     EditorConfig(crate::editorconfig::IndentRules),
     /// 上のフォルダに `.git` があるか (v0.5)

@@ -253,7 +253,29 @@ pub struct Matches {
     pub capped: bool,
 }
 
+/// 続けて探すための窓口 (キャッシュを使い回す)。
+pub(crate) struct Finder<'a> {
+    searcher: &'a Searcher,
+    cache: Cache,
+}
+
+impl Finder<'_> {
+    /// 範囲の中の最初の一致。空の一致も返す。
+    pub(crate) fn next(&mut self, text: &Text, range: Range<usize>) -> Option<Range<usize>> {
+        let mut input = self.searcher.input(text, range);
+        let m = self.searcher.re.search_with(&mut self.cache, &mut input)?;
+        Some(m.start()..m.end())
+    }
+}
+
 impl Searcher {
+    pub(crate) fn finder(&self) -> Finder<'_> {
+        Finder {
+            searcher: self,
+            cache: self.re.create_cache(),
+        }
+    }
+
     fn input<'a>(
         &self,
         text: &'a Text,

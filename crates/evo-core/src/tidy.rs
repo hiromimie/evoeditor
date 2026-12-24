@@ -45,7 +45,9 @@ impl Core {
     /// 保存の前に、設定に従って本文を整える (1回の undo で戻る)。
     pub(crate) fn tidy_before_save(&mut self, env: &Env<'_>) {
         let doc = self.main();
-        let ds = self.doc_settings(doc);
+        let mut ds = self.doc_settings(doc);
+        // 行末のタブや空白は、表では空のセルや値のことがある (04 §2.5)
+        ds.trim_trailing_whitespace &= doc.table.is_none();
         if !(ds.trim_trailing_whitespace || ds.insert_final_newline)
             || !doc.is_normal()
             || !doc.is_editable()

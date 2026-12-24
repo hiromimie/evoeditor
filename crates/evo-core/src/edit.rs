@@ -69,7 +69,10 @@ impl Core {
                 .ranges()
                 .iter()
                 .filter(|r| !r.is_empty())
-                .map(|r| text.slice_to_string(r.as_std()))
+                .map(|r| {
+                    self.table_copied(&r.as_std())
+                        .unwrap_or_else(|| text.slice_to_string(r.as_std()))
+                })
                 .collect();
             self.column_clip = None;
             (!parts.is_empty()).then(|| parts.join(self.main().eol.as_str()))
@@ -95,7 +98,8 @@ impl Core {
         }
         let eol = self.main().eol.as_str().to_string();
         self.main_mut().history.seal();
-        if !self.doc_settings(self.main()).auto_indent {
+        // 表の間は、セルの中の改行にする (04 §2.5)
+        if self.in_table() || !self.doc_settings(self.main()).auto_indent {
             self.replace_selection(&eol, GroupKind::Other, Origin::User, env);
             return;
         }
@@ -144,6 +148,15 @@ impl Core {
         }
         let sel = self.cur_view().selection.clone();
         let text = self.main().text.clone();
+        let target = |h: usize| match (forward, word) {
+            (true, false) => evo_text::next_grapheme_boundary(&text, h),
+            (false, false) => evo_text::prev_grapheme_boundary(&text, h),
+            (true, true) => evo_text::next_word_boundary(&text, h),
+            (false, true) => evo_text::prev_word_boundary(&text, h),
+        };
+        if self.table_delete(&target, env) {
+            return;
+        }
         let mut edits = Vec::new();
         for r in sel.ranges() {
             if !r.is_empty() {
@@ -156,12 +169,7 @@ impl Core {
                 edits.push(Edit::new(h - 1..h + 1, ""));
                 continue;
             }
-            let other = match (forward, word) {
-                (true, false) => evo_text::next_grapheme_boundary(&text, h),
-                (false, false) => evo_text::prev_grapheme_boundary(&text, h),
-                (true, true) => evo_text::next_word_boundary(&text, h),
-                (false, true) => evo_text::prev_word_boundary(&text, h),
-            };
+            let other = target(h);
             if other != h {
                 edits.push(Edit::new(h.min(other)..h.max(other), ""));
             }

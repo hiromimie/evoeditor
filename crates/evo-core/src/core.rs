@@ -114,6 +114,12 @@ pub(crate) enum JobPurpose {
     Unencodable(ViewId, u64),
     /// 文字数を数えた (v0.6.8)
     CountChars,
+    /// 行の抜き出し (表なら区切りの文字。v0.6.15)
+    ExtractLines(Option<u8>),
+    /// 文字の点検 (文書と、調べた範囲。v0.6.15)
+    CharCheck(DocId, Vec<std::ops::Range<usize>>),
+    /// 表の列の幅を求める (v0.6.15)
+    Table(DocId),
     /// `.editorconfig` を読んだ (v0.6.8。読んだときのパス)
     EditorConfig(PathBuf),
     /// ローカルの履歴の版の一覧 (文書。v0.4.8)
@@ -181,6 +187,8 @@ pub(crate) enum TimerPurpose {
     DragScroll,
     /// 保存の前の整形の答えを待つのをやめる (v0.6.14。04 §11.3.1)
     FormatSave(DocId),
+    /// 表の列の幅を求め直す (v0.6.15。04 §2.5)
+    Table(DocId),
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -194,6 +202,8 @@ pub(crate) struct SearchState {
     pub searcher: Option<crate::search::Searcher>,
     /// 置換の対象の範囲 (置換の欄を開いている間だけ。v0.6.9。04 §7)
     pub scope: Option<crate::find::Scope>,
+    /// 行の抜き出しで、合わない行を集める (v0.6.15。04 §7.3)
+    pub invert: bool,
     /// 前に探した語と、前に置き換えた語 (新しい順。v0.6.9)
     pub finds: Vec<String>,
     pub replaces: Vec<String>,
@@ -499,7 +509,9 @@ impl Core {
 
     /// 文書の表示の設定。
     pub(crate) fn display_options_of(&self, doc: &Document) -> DisplayOptions {
-        self.settings.display_options_for(&self.doc_settings(doc))
+        let mut opts = self.settings.display_options_for(&self.doc_settings(doc));
+        opts.table = doc.table.as_ref().map(|t| t.grid().clone());
+        opts
     }
 
     /// 文書に効く設定 (既定、ユーザー、言語ごとを重ねたもの。06 §6.5)。
@@ -835,6 +847,8 @@ impl Core {
                 out.extend(self.role_context());
                 // 競合の印がある文書 (v0.6。05 §2.8.1)
                 out.extend(self.conflict_context());
+                // 表の表示の間 (v0.6.15。04 §2.5)
+                out.extend(self.in_table().then_some(Context::Table));
                 // どの一覧にも共通のキー (05 §3.6)
                 if self.in_list() {
                     out.push(Context::List);
@@ -1100,7 +1114,10 @@ impl Core {
                     let s = c.to_string();
                     self.diff_edit(env, false, |c| c.insert_typed(&s, env));
                 } else if self.cur_doc().is_editable() {
-                    if !self.auto_close_typed(c, env) {
+                    // 表のセルの値として直して入れるときは、組にしない (04 §2.5)
+                    let mut buf = [0u8; 4];
+                    let care = self.table_needs_care(c.encode_utf8(&mut buf));
+                    if care || !self.auto_close_typed(c, env) {
                         self.insert_typed(&c.to_string(), env);
                     }
                     self.lsp_typed(c);
@@ -1352,11 +1369,11 @@ impl Core {
         }
     }
 
-    /// Space で操作する一覧か (変更の一覧、sparse checkout のフォルダの一覧)。
+    /// Space で操作する一覧か (変更、sparse checkout のフォルダ、文字の点検)。
     fn space_list(&self) -> bool {
         matches!(
             self.role_context(),
-            Some(Context::Changes | Context::Sparse)
+            Some(Context::Changes | Context::Sparse | Context::CharCheck)
         )
     }
 
@@ -1455,6 +1472,13 @@ impl Core {
         origin: Origin,
         env: &Env<'_>,
     ) {
+        if !self.table_replace(texts, kind, origin, env) {
+            self.replace_raw(texts, kind, origin, env);
+        }
+    }
+
+    /// 選択をそのまま置き換える (表の間でも、セルの値として扱わない)。
+    fn replace_raw(&mut self, texts: &[&str], kind: GroupKind, origin: Origin, env: &Env<'_>) {
         let sel = self.cur_view().selection.clone();
         let text = &self.main().text;
         let edits: Vec<Edit> = sel
@@ -1481,6 +1505,10 @@ impl Core {
             return;
         }
         let n = self.cur_view().selection.ranges().len();
+        if self.table_pastes_rows(text) {
+            self.replace_raw(&vec![text; n], GroupKind::Other, Origin::User, env);
+            return;
+        }
         if n > 1 {
             let eol = self.main().eol.as_str();
             let body = text.strip_suffix(eol).unwrap_or(text);
@@ -1544,11 +1572,15 @@ impl Core {
             self.ensure_visible_rows(rows.max(1));
         }
         let hidden = self.hidden(self.cur_view());
+        let pinned = self.table_pinned(self.cur_view());
         let v = self.cur_view_mut();
         if !side_by_side {
             let top = hidden.shown(v.scroll_line);
             let (at, first) = (hidden.index_of(line), hidden.index_of(top));
-            v.scroll_line = if line < top {
+            v.scroll_line = if pinned && line <= top {
+                // 一番上の1行は、残した見出しの行に隠れる (05 §2.15)
+                hidden.line_at(at.saturating_sub(1))
+            } else if line < top {
                 line
             } else if at >= first + rows {
                 hidden.line_at(at + 1 - rows)
@@ -1652,6 +1684,7 @@ impl Core {
                 }
             }
             TimerPurpose::Watch(doc) => self.check_external_doc(doc),
+            TimerPurpose::Table(doc) => self.table_rebuild(doc, env),
             TimerPurpose::DiffRefresh(vid) => self.diff_refresh_job(vid),
             TimerPurpose::GitMarks(doc) => self.git_marks_job(doc),
             TimerPurpose::GitBlame(doc) => self.blame_job(doc),
@@ -1801,7 +1834,10 @@ impl Core {
             }
             ServiceEvent::Recovery(items) => self.recovery_found(items, env),
             ServiceEvent::Notice(n) => self.notify(n),
-            ServiceEvent::Settings(r) => self.apply_reloaded(*r),
+            ServiceEvent::Settings(r) => {
+                self.apply_reloaded(*r);
+                self.tables_refresh(env);
+            }
             ServiceEvent::RestoreSession(s, missing) => self.restore_session(*s, missing, env),
             ServiceEvent::FileChanged { path, kind } => self.file_changed(path, kind, env),
             ServiceEvent::Syntax(r) => self.syntax_done(r),

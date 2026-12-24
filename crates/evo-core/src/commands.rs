@@ -68,6 +68,10 @@ pub enum Context {
     RenameList,
     /// どの一覧のタブにも共通のキー (一覧ごとの文脈の次に見る。v0.6.10。ADR-0089)
     List,
+    /// 表の表示をしている文書 (`editor` の中の文脈。v0.6.15)
+    Table,
+    /// 文字の点検の一覧のタブ (`editor` の中の文脈。v0.6.15)
+    CharCheck,
 }
 
 impl Context {
@@ -102,6 +106,8 @@ impl Context {
             "folder_compare" => Some(Context::FolderCompare),
             "rename_list" => Some(Context::RenameList),
             "list" => Some(Context::List),
+            "table" => Some(Context::Table),
+            "char_check" => Some(Context::CharCheck),
             _ => None,
         }
     }
@@ -137,6 +143,8 @@ impl Context {
             Context::FolderCompare => "folder_compare",
             Context::RenameList => "rename_list",
             Context::List => "list",
+            Context::Table => "table",
+            Context::CharCheck => "char_check",
         }
     }
 }
@@ -296,6 +304,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.newline", Conditions::EDITABLE),
     ("edit.outdent", Conditions::EDITABLE),
     ("edit.paste", Conditions::EDITABLE),
+    ("edit.remove_duplicate_lines", Conditions::EDITABLE),
     ("edit.sort_lines_ascending", Conditions::EDITABLE),
     ("edit.sort_lines_descending", Conditions::EDITABLE),
     ("edit.to_fullwidth", Conditions::EDITABLE),
@@ -577,6 +586,7 @@ const TEXT_ARGS: &str =
 const APPLY_ARGS: &str = r#"{"type":"object","properties":{"version":{"type":"integer"},"edits":{"type":"array","items":{"type":"object","properties":{"start":{"type":"integer"},"end":{"type":"integer"},"text":{"type":"string"}},"required":["start","end","text"]}}},"required":["version","edits"]}"#;
 const LANGUAGE_ARGS: &str = r#"{"type":"object","properties":{"language":{"type":"string"}}}"#;
 const THEME_ARGS: &str = r#"{"type":"object","properties":{"theme":{"type":"string"}}}"#;
+const TABLE_ARGS: &str = r#"{"type":"object","properties":{"delimiter":{"type":"string"}}}"#;
 const TAB_ARGS: &str =
     r#"{"type":"object","properties":{"view":{"type":"integer"}},"required":["view"]}"#;
 const WIDTH_ARGS: &str =
@@ -652,6 +662,7 @@ const BUILTINS: &[Builtin] = &[
     ("edit.join_lines", Some(ME), None, true),
     ("edit.sort_lines_ascending", Some(ME), None, true),
     ("edit.sort_lines_descending", Some(ME), None, true),
+    ("edit.remove_duplicate_lines", Some(ME), None, true),
     ("edit.to_uppercase", Some(ME), None, true),
     ("edit.to_lowercase", Some(ME), None, true),
     ("edit.to_halfwidth", Some(ME), None, true),
@@ -678,6 +689,8 @@ const BUILTINS: &[Builtin] = &[
     ("search.toggle_width_insensitive", None, None, true),
     ("search.toggle_regex", None, None, true),
     ("search.toggle_in_selection", None, None, true),
+    ("search.extract_lines", Some(MS), None, true),
+    ("search.toggle_invert", None, None, true),
     ("search.in_project", Some(MS), Some(PROJECT_ARGS), true),
     ("cursor.goto_line", Some(MS), Some(GOTO_ARGS), true),
     ("cursor.matching_bracket", Some(MS), None, true),
@@ -705,6 +718,7 @@ const BUILTINS: &[Builtin] = &[
     ("diff.toggle_layout", Some(MV), None, true),
     ("diff.with_clipboard", Some(MV), None, true),
     ("view.char_info", Some(MV), None, true),
+    ("view.check_characters", Some(MV), None, true),
     ("view.count_characters", Some(MV), None, true),
     ("view.notices", Some(MV), None, true),
     ("view.close_diff", Some(MV), None, true),
@@ -721,6 +735,16 @@ const BUILTINS: &[Builtin] = &[
     ("view.pane_shorter", Some(MV), None, true),
     ("view.equalize_panes", Some(MV), None, true),
     ("view.set_split", None, Some(SPLIT_ARGS), false),
+    ("view.toggle_table", Some(MV), Some(TABLE_ARGS), true),
+    ("table.insert_row", Some(MV), None, true),
+    ("table.next_irregular", Some(MV), None, true),
+    ("table.previous_irregular", Some(MV), None, true),
+    ("table.next_cell", None, None, true),
+    ("table.previous_cell", None, None, true),
+    ("table.cell_below", None, None, true),
+    ("chars.toggle", None, None, true),
+    ("chars.open", None, None, true),
+    ("chars.apply", None, None, true),
     ("view.toggle_wrap", Some(MV), None, true),
     ("view.toggle_fold", Some(MV), Some(FOLD_ARGS), true),
     ("view.fold_all", Some(MV), None, true),
@@ -1581,6 +1605,26 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Editor, "ctrl+k shift+i", "lsp.signature_help"),
     (Context::Editor, "ctrl+k n", "lsp.document_symbols"),
     (Context::Editor, "ctrl+k shift+n", "lsp.workspace_symbols"),
+    // v0.6.15 (ADR-0095)
+    (Context::Editor, "ctrl+k shift+c", "view.check_characters"),
+    (Context::Editor, "ctrl+k shift+v", "view.toggle_table"),
+    (
+        Context::Editor,
+        "ctrl+k shift+x",
+        "edit.remove_duplicate_lines",
+    ),
+    (Context::Editor, "ctrl+k shift+f", "search.extract_lines"),
+    (Context::Input, "ctrl+k n", "search.toggle_invert"),
+    (Context::Table, "tab", "table.next_cell"),
+    (Context::Table, "shift+tab", "table.previous_cell"),
+    (Context::Table, "enter", "table.cell_below"),
+    (Context::Table, "ctrl+k enter", "table.insert_row"),
+    (Context::Table, "f7", "table.next_irregular"),
+    (Context::Table, "shift+f7", "table.previous_irregular"),
+    (Context::CharCheck, "space", "chars.toggle"),
+    (Context::CharCheck, "enter", "chars.open"),
+    (Context::CharCheck, "ctrl+d", "chars.apply"),
+    (Context::CharCheck, "ctrl+enter", "chars.apply"),
     (Context::Input, "ctrl+k s", "search.toggle_in_selection"),
     (Context::Conflict, "ctrl+k 1", "conflict.take_ours"),
     (Context::Conflict, "ctrl+k 2", "conflict.take_theirs"),

@@ -106,6 +106,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0092](#adr-0092-fixing-defects-slow-places-and-duplication-found-in-a-full-review-v0612) | Fixing defects, slow places, and duplication found in a full review (v0.6.12) | Confirmed | 2026-12-23 |
 | [ADR-0093](#adr-0093-add-go-java-and-php-and-make-completion-faster-v0613) | Add Go, Java and PHP, and make completion faster (v0.6.13) | Confirmed | 2026-12-23 |
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
+| [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1472,6 +1473,21 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (keys)**: Alt is not used; each is one key after Ctrl+K (ADR-0080).
 - **Boundary**: items are only added to the boundary types, so the contract version becomes 0.9. Added are the fold mark in the line number area (`Gutter::fold`), the function parameters (`ShellModel::signature`), and the display column of the mouse (`PointerEvent::col`).
 - Options not taken: calling formatting tools (rustfmt, prettier and so on) directly (this adds settings for each language and the danger of running arbitrary commands). Asking the language server for the folding ranges (they cannot be used until it is connected, and answers arrive late. This is considered after seeing whether indentation is enough). Adding spaces to short lines in column selection (lines that were not touched would change). Also inserting full-width closing brackets. Turning on formatting on save by default (unintended differences would appear).
+
+## ADR-0095 Strengths in Japanese and encodings (v0.6.15)
+
+**Confirmed** (the scope and the version number. On 2026-12-24 the user decided to put the three items below into v0.6.15 and to keep winget on hold). The details under "Decision" below are also **confirmed** (the user tried them on a PC and approved them on 2026-12-24). For details see 01 FR-118, FR-119, FR-205 and FR-305, 04 §2.1.4, §2.5, §7.3 and §7.4, 05 §2.15, and 06 §6.4.
+
+- **Reason**: full-width and half-width characters, vendor-specific characters, and CSV files in Shift_JIS come up every day in work in Japanese. In other editors and spreadsheets, characters change unnoticed, leading zeros disappear, and even lines that were not edited are rewritten. Handling these reliably is made a reason to choose this editor.
+- **Decision (table view)**: show CSV and TSV with aligned columns. Nothing is added to the text; only the drawn width of the delimiters changes. Editing is ordinary editing of the text, so the bytes of parts that were not touched do not change. `.csv`, `.tsv` and `.tab` are shown as a table from the start, which can be turned off with the setting `table.auto`. Other files can also be switched with a command.
+- **Decision (editing in a table)**: the contents of a cell are treated as a "value". Typing a delimiter or `"` surrounds the cell with `"` automatically so that the columns do not shift. Backspace and Delete do not cross the edge of a cell. Tab and Enter move between cells. To add a column by typing the delimiter itself, turn the table view off first.
+- **Decision (character check)**: list five kinds, and fix only the marked ones in one edit. Only those whose reading and appearance do not change are marked from the start (separated voicing marks, half-width katakana, and, among the characters that cannot be saved, those with a character of the same appearance). The user chooses the rest.
+- **Decision (lines)**: of duplicate lines, the first is kept and the others are removed. Lines apart from each other are also compared. Extracting matching lines does not change the original document, and the result goes to a new tab. In table view, both work on records (one entry, including line endings inside cells) rather than lines.
+- **Decision (keys)**: Shift and a letter after Ctrl+K (ADR-0080). Shift+C for the character check, Shift+V for the table view, Shift+X for removing duplicate lines, and Shift+F for extracting lines.
+- **Decision (width of symbols and half-width katakana)**: testing on a PC showed that the character after ① overlapped and that the columns after "ﾃﾞ" shifted, so both are fixed. Ambiguous-width symbols used in Japanese text, such as ① and ※, are counted as two columns whatever the setting is. A half-width voicing mark adds one column. The position is given again after drawing them, so that what follows does not shift even if the terminal counts differently (06 §4.5).
+- **Boundary**: the boundary types do not change (still contract 0.9). The line between columns is the named decoration `table.separator`, and the column name is shown with the general status item.
+- **Not included**: filtering, sorting and totals in tables, adding and removing columns, and checking the characters of a whole folder. These are considered in later versions.
+- Options not taken: a screen only for tables (search, replace, undo and multiple cursors would have to be made again, and it would be hard to keep the original way of writing when saving). Reading into cells and writing them again when saving (quotes and line endings would change). Adding a column when a delimiter is typed (just typing `1,000` would shift the columns). Marking vendor-specific characters from the start as well (some must not be changed, such as "髙" and "﨑" in names). Applying Unicode normalization (NFKC) to the document (even things whose meaning changes would change at once, such as "①" becoming "1"). Counting every ambiguous-width character as two columns by default (box-drawing lines and arrows would get extra space, making tables and code hard to read).
 
 ## Open questions
 

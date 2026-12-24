@@ -279,7 +279,7 @@ impl Core {
         self.redraw = true;
     }
 
-    fn line_op_ready(&mut self, env: &Env<'_>) -> bool {
+    pub(crate) fn line_op_ready(&mut self, env: &Env<'_>) -> bool {
         if !self.cur_doc().is_editable() {
             self.read_only_notice();
             return false;

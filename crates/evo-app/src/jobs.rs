@@ -478,6 +478,27 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         JobKind::CountChars { text, ranges } => JobOutcome::CharCounts(Box::new(
             evo_core::chars::count_chars(text, ranges, &|| cancel.load(Ordering::Relaxed)),
         )),
+        JobKind::ExtractLines(spec) => {
+            evo_core::extract::extract_lines(spec, &|| cancel.load(Ordering::Relaxed))
+                .map_or(JobOutcome::Cancelled, |r| {
+                    JobOutcome::Extracted(Box::new(r))
+                })
+        }
+        JobKind::CheckCharacters(spec) => {
+            evo_core::charcheck::check_characters(spec, &|| cancel.load(Ordering::Relaxed))
+                .map_or(JobOutcome::Cancelled, |r| {
+                    JobOutcome::CharCheck(Box::new(r))
+                })
+        }
+        JobKind::Table {
+            text,
+            table,
+            opts,
+            measure,
+        } => evo_text::table::build(text, table, opts, measure, &|| {
+            cancel.load(Ordering::Relaxed)
+        })
+        .map_or(JobOutcome::Cancelled, |t| JobOutcome::Table(Box::new(t))),
         JobKind::EditorConfig(path) => JobOutcome::EditorConfig(editorconfig_for(fs, path)),
         JobKind::Diff {
             text,

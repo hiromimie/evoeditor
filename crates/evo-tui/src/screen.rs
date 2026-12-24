@@ -489,11 +489,20 @@ impl Screen {
                     sgr(&mut out, self.resolve(c.style), self.depth);
                     cur_style = Some(c.style);
                 }
+                let w = self.grapheme_width(&c.text).max(1);
+                // 端末の数える幅が違うかもしれない文字は、先に2桁とも空白にしてから描き、
+                // 次の文字の位置を指定し直す。残像と重なりが出ない (06 §4.5)
+                let uncertain = self.measure.is_uncertain(&c.text);
+                if uncertain {
+                    for _ in 0..w {
+                        out.push(' ');
+                    }
+                    let _ = write!(out, "\u{1b}[{};{}H", y + 1, x + 1);
+                }
                 for ch in c.text.chars() {
                     out.push(safe_char(ch));
                 }
-                let w = self.grapheme_width(&c.text).max(1);
-                cur_pos = Some((x + w, y));
+                cur_pos = (!uncertain).then_some((x + w, y));
             }
         }
         out.push_str("\u{1b}[0m");
@@ -579,6 +588,16 @@ mod tests {
         // 幅の広い文字の半分を上書きしたら残りを空白にする
         t.put_str(2, 0, "x", Style::default(), 6);
         assert_eq!(t.cell(1, 0).unwrap().text, " ");
+    }
+
+    /// 端末の数え方が違うかもしれない文字は、後ろの文字の位置を指定し直す。
+    #[test]
+    fn uncertain_widths_do_not_shift_what_follows() {
+        let mut s = Screen::new(10, 1, CellMeasure::default());
+        s.put_str(0, 0, "①会ﾃﾞｰ", Style::default(), 10);
+        let out = s.diff(None);
+        assert!(out.contains("  \u{1b}[1;1H①\u{1b}[1;3H会"), "{out:?}");
+        assert!(out.contains("  \u{1b}[1;5Hﾃﾞ\u{1b}[1;7Hｰ"), "{out:?}");
     }
 
     #[test]

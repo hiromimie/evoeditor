@@ -85,6 +85,10 @@ version = 1
 # match_brackets = true     # 対応する括弧を示す / show the matching bracket
 # theme = "default"         # 配色 (Ctrl+K Y で見ながら選べる) / color theme (pick with a live preview: Ctrl+K Y)
 
+[table]
+# auto = true               # .csv と .tsv を表で見せる (Ctrl+K Shift+V で切り替え) / show .csv and .tsv as a table (toggle: Ctrl+K Shift+V)
+# max_column_width = 40     # 表の列の幅の上限 (8〜200) / widest table column (8-200)
+
 [syntax]
 # enabled = true            # 構文の色付け / syntax highlighting
 
@@ -387,6 +391,13 @@ const KEYS: &[KeyDef] = &[
         Place::Workspace,
         false,
         flag!(show_unencodable),
+    ),
+    def("table.auto", Place::Workspace, false, flag!(table_auto)),
+    def(
+        "table.max_column_width",
+        Place::Workspace,
+        false,
+        number!(table_max_column_width, u32, 8..=200),
     ),
     def("display.theme", Place::Workspace, false, |s, v| {
         match v.as_str() {

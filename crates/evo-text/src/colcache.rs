@@ -237,13 +237,18 @@ impl ColumnCache {
     ) -> (usize, u32) {
         let start = text.line_start(line);
         let end = text.line_end(line);
-        if end - start < MIN_LINE_BYTES || col == 0 {
-            return (start, 0);
+        let indent = opts.line_indent(start);
+        if end - start < MIN_LINE_BYTES || col <= indent {
+            return (start, indent);
         }
         let e = self.entry(start);
         extend(&mut e.marks, text, end, opts, m, |_, c| c > col);
         let i = e.marks.partition_point(|k| k.col <= col).max(1) - 1;
-        (e.marks[i].byte, e.marks[i].col)
+        // 行の頭の目印の桁は 0 のまま持つ
+        (
+            e.marks[i].byte,
+            e.marks[i].col.max(opts.line_indent(e.marks[i].byte)),
+        )
     }
 
     /// 行 `line` の中で、表示桁 `col` に当たる書記素の境界 (上下移動に使う)。
@@ -360,7 +365,7 @@ fn extend(
 
 /// `from` から `pos` まで数える。
 fn scan(text: &Text, from: Mark, pos: usize, opts: &DisplayOptions, m: &dyn Measure) -> ColumnInfo {
-    let mut col = from.col;
+    let mut col = from.col.max(opts.line_indent(from.byte));
     let mut graphemes = from.graphemes;
     if pos > from.byte {
         layout_range(text, from.byte..pos, from.col, opts, m, |g| {

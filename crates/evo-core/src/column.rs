@@ -262,6 +262,13 @@ impl Core {
         let (rows, width) = (clip.rows.clone(), clip.width);
         let (line, col) = self.corner_at(p.start(), env);
         let opts = self.display_options();
+        // 貼り付ける行は別の本文なので、表のそろえ方は使わない。表の間は、桁がそろっているので
+        // 空白を足さない (04 §2.5)
+        let plain = evo_text::layout::DisplayOptions {
+            table: None,
+            ..opts.clone()
+        };
+        let table = opts.table.is_some();
         let m = env.layout.measure();
         let doc = self.main();
         let text = &doc.text;
@@ -272,10 +279,10 @@ impl Core {
         let mut cols = doc.cols(&opts);
         let mut after = p.start();
         let mut delta = 0isize;
-        let spaces = |n: u32| " ".repeat(n as usize);
+        let spaces = |n: u32| " ".repeat(if table { 0 } else { n as usize });
         let row_width = |row: &str| {
             let mut to = col;
-            layout_range(&Text::from_str(row), 0..row.len(), col, &opts, m, |g| {
+            layout_range(&Text::from_str(row), 0..row.len(), col, &plain, m, |g| {
                 to = g.col + g.width;
                 true
             });

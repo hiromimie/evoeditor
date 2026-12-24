@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::text::Text;
 
 /// 表示の設定 (06 §6.4)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DisplayOptions {
     /// タブの幅
     pub tab_width: u32,
@@ -20,6 +20,8 @@ pub struct DisplayOptions {
     pub show_bidi_controls: bool,
     /// 単独のゼロ幅の文字を `<U+200B>` の形で見せるか
     pub show_zero_width: bool,
+    /// CSV と TSV の列のそろえ方 (表の表示の間だけ。04 §2.5)
+    pub table: Option<std::sync::Arc<crate::table::Grid>>,
 }
 
 impl Default for DisplayOptions {
@@ -29,7 +31,15 @@ impl Default for DisplayOptions {
             ambiguous_wide: false,
             show_bidi_controls: true,
             show_zero_width: true,
+            table: None,
         }
+    }
+}
+
+impl DisplayOptions {
+    /// 行を描き始める桁。表の囲みの続きの行だけ、セルの位置になる (04 §2.5)。
+    pub fn line_indent(&self, line_start: usize) -> u32 {
+        self.table.as_ref().map_or(0, |t| t.indent(line_start))
     }
 }
 
@@ -56,6 +66,8 @@ pub enum Glyph {
     Text,
     /// タブ (次のタブ位置までの空き)
     Tab,
+    /// 表の区切り (次の列までの空きと、縦の線。04 §2.5)
+    Separator,
     /// 改行 (描かない。幅 0)
     Eol,
     /// 仮想の文字で示す (`^[`、`<U+202E>`、点線の丸を補った文字)
@@ -198,23 +210,52 @@ pub struct CellMeasure {
 
 impl CellMeasure {
     /// 書記素1つの幅。端末は書記素を1つの絵として描く前提で、先頭の文字の幅を使う。
+    /// 後ろに付いた半角の濁点と半濁点 (「ﾃﾞ」) は、1桁ずつ足す (06 §4.5)。
     pub fn grapheme_width(&self, g: &str) -> u32 {
         let mut chars = g.chars();
         let Some(first) = chars.next() else {
             return 0;
         };
-        let base = if self.ambiguous_wide {
+        let base = if self.ambiguous_wide || is_wide_symbol(first) {
             first.width_cjk()
         } else {
             first.width()
         }
         .unwrap_or(1) as u32;
         let rest = chars.as_str();
-        if base == 1 && (rest.contains('\u{FE0F}') || is_regional_pair(g)) {
+        if base == 1 && (rest.contains(['\u{FE0F}', '\u{FF9E}', '\u{FF9F}']) || is_regional_pair(g))
+        {
             return 2;
         }
         base.min(2)
     }
+
+    /// 端末やフォントによって、描く幅が数えた幅と違うことがある書記素か。
+    /// 描いた後の位置を当てにしてはいけない (06 §4.5)。
+    pub fn is_uncertain(&self, g: &str) -> bool {
+        let mut chars = g.chars();
+        let first = chars.next().and_then(UnicodeWidthChar::width).unwrap_or(1) as u32;
+        first != self.grapheme_width(g) || chars.as_str().contains(['\u{FF9E}', '\u{FF9F}'])
+    }
+}
+
+/// 曖昧幅の文字のうち、日本語のフォントが全角の幅で描き、日本語の文章で使う記号。
+/// 1桁で並べると次の文字に重なるので、いつも2桁で数える (06 §4.5)。
+/// 罫線、矢印、ギリシャ文字などは入れない (1桁の字形のフォントが多く、表やコードで使うため)。
+fn is_wide_symbol(c: char) -> bool {
+    matches!(
+        c,
+        // 丸や括弧で囲んだ数字と英字、ローマ数字
+        '\u{2460}'..='\u{24FF}'
+            | '\u{2776}'..='\u{277F}'
+            | '\u{3248}'..='\u{324F}'
+            | '\u{2160}'..='\u{217F}'
+            // 単位と注記
+            | '※' | '℃' | '℡'
+            // 図形
+            | '■' | '□' | '▲' | '△' | '▼' | '▽' | '◆' | '◇'
+            | '○' | '◎' | '●' | '◯' | '★' | '☆' | '♀' | '♂' | '♪'
+    )
 }
 
 fn is_regional_pair(g: &str) -> bool {
@@ -259,13 +300,16 @@ pub fn glyph_width(
             let unit = m.tab_unit(opts.tab_width);
             unit - (col % unit)
         }
+        // 幅は列の始まりで決まる ([`crate::table::Grid::place`])
+        Glyph::Separator => 1,
         Glyph::Eol | Glyph::Hidden => 0,
         Glyph::Control { repr, .. } => m.width(repr),
     }
 }
 
 /// 本文の範囲 (1行の中) の書記素を順に並べ、`f` に渡す。`f` が false を返したら止める。
-/// `start_col` は範囲の始まりの表示桁 (タブの位置合わせに使う)。改行は `Glyph::Eol` で渡す。
+/// `start_col` は範囲の始まりの表示桁 (タブの位置合わせに使う)。表の囲みの続きの行の頭から
+/// 並べるときは、[`DisplayOptions::line_indent`] の桁から始める。改行は `Glyph::Eol` で渡す。
 pub fn layout_range(
     text: &Text,
     range: std::ops::Range<usize>,
@@ -275,11 +319,23 @@ pub fn layout_range(
     mut f: impl FnMut(PlacedGlyph) -> bool,
 ) {
     const BLOCK: usize = 64 * 1024;
-    let mut col = start_col;
+    let mut col = start_col.max(opts.line_indent(range.start));
     let mut pos = range.start;
     // 本文を 64KB ほどの文字列に区切って書記素に分ける。区切りで書記素が切れないように、
     // 最後の書記素は次の区切りで数え直す (ロープを書記素ごとにたどるより速い)
     let mut buf = String::new();
+    let grid = opts.table.as_deref();
+    let mut walker = grid.map(|t| t.walker_at(text, range.start));
+    let mut place = |g: &str, start: usize, col: u32| {
+        if let (Some(t), Some(w)) = (grid, walker.as_mut())
+            && let Some(p) = t.place(w, g, start, col, opts, m)
+        {
+            return p;
+        }
+        let glyph = classify(g, opts);
+        let width = glyph_width(g, &glyph, col, opts, m);
+        (glyph, width)
+    };
     while pos < range.end {
         let mut bend = (pos + BLOCK).min(range.end);
         while bend < range.end && !text.is_char_boundary(bend) {
@@ -296,8 +352,7 @@ pub fn layout_range(
             if !last_block && iter.peek().is_none() {
                 break;
             }
-            let glyph = classify(g, opts);
-            let width = glyph_width(g, &glyph, col, opts, m);
+            let (glyph, width) = place(g, pos + i, col);
             let placed = PlacedGlyph {
                 start: pos + i,
                 len: g.len(),
@@ -318,8 +373,7 @@ pub fn layout_range(
                 break;
             }
             let g = text.slice_to_string(pos..next);
-            let glyph = classify(&g, opts);
-            let width = glyph_width(&g, &glyph, col, opts, m);
+            let (glyph, width) = place(&g, pos, col);
             let placed = PlacedGlyph {
                 start: pos,
                 len: next - pos,
@@ -341,7 +395,7 @@ pub fn layout_range(
 pub fn column_of(text: &Text, pos: usize, opts: &DisplayOptions, m: &dyn Measure) -> u32 {
     let line = text.line_of(pos);
     let start = text.line_start(line);
-    let mut col = 0;
+    let mut col = opts.line_indent(start);
     layout_range(text, start..pos, 0, opts, m, |g| {
         col = g.col + g.width;
         true
@@ -414,7 +468,7 @@ mod tests {
         let hidden = DisplayOptions {
             show_bidi_controls: false,
             show_zero_width: false,
-            ..o
+            ..o.clone()
         };
         assert_eq!(classify("\u{202E}", &hidden), Glyph::Hidden);
         assert_eq!(classify("\u{200B}", &hidden), Glyph::Hidden);
@@ -445,15 +499,32 @@ mod tests {
         assert_eq!(m.width("\u{3000}"), 2);
         assert_eq!(m.width("e\u{301}"), 1);
         assert_eq!(m.width("👨\u{200D}👩"), 2);
-        // 曖昧幅
-        assert_eq!(m.width("○"), 1);
+        // 半角カナの濁点と半濁点は1桁ずつ足す
+        assert_eq!(m.width("ﾃﾞｰﾀ"), 4);
+        assert_eq!(m.width("ﾊﾟ"), 2);
+        // 曖昧幅。日本語のフォントが2桁で描く記号は、いつも2桁
+        for s in ["①", "⑳", "⑴", "Ⅳ", "ⅳ", "※", "○", "★", "㈱"] {
+            assert_eq!(m.width(s), 2, "{s}");
+        }
+        for s in ["│", "→", "№", "α"] {
+            assert_eq!(m.width(s), 1, "{s}");
+        }
         assert_eq!(
             CellMeasure {
                 ambiguous_wide: true
             }
-            .width("○"),
+            .width("│"),
             2
         );
+        for (g, uncertain) in [
+            ("a", false),
+            ("日", false),
+            ("①", true),
+            ("ﾃﾞ", true),
+            ("│", false),
+        ] {
+            assert_eq!(m.is_uncertain(g), uncertain, "{g}");
+        }
     }
 
     #[test]

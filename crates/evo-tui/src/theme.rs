@@ -513,7 +513,7 @@ mod tests {
             let min = match name.as_str() {
                 // 目立たせないもの
                 "ui.nontext" | "ui.separator" | "whitespace" => continue,
-                "ui.gutter" | "suggestion" | "ui.disabled" => aid,
+                "ui.gutter" | "suggestion" | "ui.disabled" | "table.separator" => aid,
                 _ => body,
             };
             // 地を持つものはその上、持たないものは出る面の上

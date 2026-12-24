@@ -58,6 +58,7 @@ impl Core {
             DocRole::Sparse(_) => Some(Context::Sparse),
             DocRole::FolderCompare(_) => Some(Context::FolderCompare),
             DocRole::RenameList(_) => Some(Context::RenameList),
+            DocRole::CharCheck(_) => Some(Context::CharCheck),
         }
     }
 
@@ -76,6 +77,7 @@ impl Core {
         self.role_context()
             .into_iter()
             .chain(self.conflict_context())
+            .chain(self.in_table().then_some(Context::Table))
             .chain(list)
             .collect()
     }
@@ -164,6 +166,7 @@ impl Core {
                 }
             },
             DocRole::FolderCompare(_) => self.folder_compare_refresh(),
+            DocRole::CharCheck(_) => self.char_check_refresh(),
             DocRole::Results(r) if r.can_refresh() => self.project_search_again(),
             // 印や並びを付け替えている途中のものは、消さないように求め直さない
             _ => self.info("notice-list-no-refresh"),

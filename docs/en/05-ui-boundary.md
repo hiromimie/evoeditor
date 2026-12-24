@@ -459,6 +459,20 @@ Selecting and copying work as in other read-only documents.
 - The command for clicking a mark is `view.toggle_fold` with arguments {`line` (from 0), `view`}. With keys, it is `view.toggle_fold` without arguments, and applies to the line with the cursor.
 - The `ScrollInfo` of a view with folds counts visible lines.
 
+### 2.15 The three screens for Japanese and encodings (v0.6.15)
+
+**Confirmed** (ADR-0095). For how they work see 04 §2.1.4, §2.5, §7.3 and §7.4.
+
+| Item | Description |
+|---|---|
+| Table view | Each delimiter is drawn as spaces up to the next column and a vertical line `│` (decoration `table.separator`). The source range of the segment is still the delimiter, so selection and clicks work as before. Clicking the line or the spaces puts the cursor at the end of the cell to the left. A continuation line of a cell with a line ending starts with virtual spaces that have no source range, which align it with the cell's column |
+| Heading row | When scrolled down, the heading row is put in as the first line of the display model, and one line fewer is shown below. The lines of the display model are not always consecutive (the same as folding). It is not kept when the pane has fewer than 4 rows |
+| Status bar | "Col 3/12 Price". If there are rows with a different number of columns, "(2 irregular)" is added. Shown with the general item (`Job`) |
+| Field for extracting lines | The same form as the search field. The title is "Extract Lines". "Not matching" is added as the first toggle (it reverses the result, so it is placed where it can be seen even on a narrow screen) |
+| Character check | A list tab. Key hints on the first line (§3.6). A heading row looks like "[x] Half-width katakana (12)". If only some are marked, `[-]` |
+
+- The boundary types do not change (contract 0.9).
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -811,6 +825,15 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Organize imports | None | `lsp.organize_imports` | From the menu and the palette |
 | Function parameters | Ctrl+K Shift+I | `lsp.signature_help` | Again for the next form |
 | Symbols of the document, symbols of the project | Ctrl+K N, Ctrl+K Shift+N | `lsp.document_symbols`, `lsp.workspace_symbols` | |
+| Character check | Ctrl+K Shift+C | `view.check_characters` | v0.6.15 (ADR-0095. **Confirmed**). 04 §7.4. The next 8 rows in this table are the same |
+| Table view | Ctrl+K Shift+V | `view.toggle_table` | 04 §2.5. The argument is `delimiter` (one character) |
+| Remove duplicate lines | Ctrl+K Shift+X | `edit.remove_duplicate_lines` | 04 §2.1.4 |
+| Extract lines | Ctrl+K Shift+F | `search.extract_lines` | 04 §7.3 |
+| Extract lines that do not match | Ctrl+K N (context `input`) | `search.toggle_invert` | Only in the field for extracting lines |
+| Next cell, previous cell, cell below | Tab, Shift+Tab, Enter (context `table`) | `table.next_cell`, `table.previous_cell`, `table.cell_below` | |
+| Add a row to the table | Ctrl+K Enter (context `table`) | `table.insert_row` | |
+| To a row with a different number of columns | F7, Shift+F7 (context `table`) | `table.next_irregular`, `table.previous_irregular` | |
+| Mark, go to, and fix in the character check list | Space, Enter, Ctrl+D or Ctrl+Enter (context `char_check`) | `chars.toggle`, `chars.open`, `chars.apply` | §3.6 |
 | Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
 | Fold, close all, open all | Ctrl+K [, Ctrl+K 0, Ctrl+K 9 | `view.toggle_fold`, `view.fold_all`, `view.unfold_all` | 04 §2.4 |
 | Close the list | Esc (context `list`) | `list.close` | §3.6 |
@@ -964,7 +987,7 @@ os = ["linux", "macos"]
 | ? | List of operations for this place | Every list, the tree |
 | Ctrl+D (Ctrl+Enter too) | Run with what was written | Commit, replace, batch conversion, rebase plan |
 
-- A **list** is search results, a Git list (changes, branches, stashes, history, commit contents, tags, remotes, reflog, working trees, bisect, LFS, folders to check out), or a folder comparison tab.
+- A **list** is search results, a Git list (changes, branches, stashes, history, commit contents, tags, remotes, reflog, working trees, bisect, LFS, folders to check out), a folder comparison, or the character check (v0.6.15) tab.
 - The guide on the first line of a list adds `? Actions` at the start and F5 and Esc at the end. When the width is not enough, the right side is cut off, so `?` is put first.
 - `list.close` (Esc) stops a running search or comparison if there is one. Next, it clears the selection and match highlighting if there is any. If there is neither, it closes the tab. In the plan list (rebase) and the list of folders to check out, their own "Cancel" takes effect first.
 - `list.refresh` (F5) runs search and comparison again with the same conditions, and rereads a Git list. For something that does not change, such as commit contents, it reports that.
@@ -1019,7 +1042,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 | Zero-width characters (combining characters, etc.) | Drawn as one grapheme with the previous character | None | 0 |
 | Invalid graphemes (combining characters without a preceding base: at line start or right after a control character notation) | Drawn with a dotted circle (U+25CC) supplied | `ControlChar` | Width of the supplied character |
 | Noncharacters (U+FFFE, U+FFFF, etc.) | Shown in the form `<U+FFFE>` | `ControlChar` | Number of characters of the notation |
-| East Asian ambiguous-width characters | Drawn as they are | None | Setting (default half-width. FR-303, 06 §4.5) |
+| East Asian ambiguous-width characters | Drawn as they are | None | Setting (default half-width. Symbols such as ① and ※ are always 2. FR-303, 06 §4.5) |
 | Ideographic space (U+3000) | Drawn as it is | `Whitespace` if display is on | 2 |
 
 - Only CR, LF and CRLF are treated as line breaks (04 §1.1). U+000B, U+000C, U+0085, U+2028 and U+2029 are not line breaks and are shown according to the table above.
@@ -1156,7 +1179,7 @@ A theme decides only the colors of the following roles. The assignment to style 
 | Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
 | Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-The style names of the screen parts are as follows (v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
+The style names of the screen parts are as follows (v0.6.15 adds the decoration `table.separator`. v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
 `terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
 
@@ -1311,6 +1334,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Cursor count | "3 places" when there are two or more (04 §2.2) | v0.5 |
 | Diagnostic counts | In the form `E2 W5` (§2.9) | v0.5 |
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
+| Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

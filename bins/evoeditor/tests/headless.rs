@@ -188,6 +188,22 @@ fn control_chars_are_not_written_raw() {
     assert!(h.row(0).contains('a'), "{}", h.row(0));
 }
 
+/// コアが求める文言 (コマンドの名前と分類など) は、どれも日本語と英語にある。
+#[test]
+fn every_label_is_translated() {
+    for lang in [Lang::Ja, Lang::En] {
+        let h = Harness::new(lang, 40, 8);
+        let tr = evo_tui::Translator::new(lang);
+        let missing: Vec<_> = h
+            .app
+            .label_ids()
+            .into_iter()
+            .filter(|id| tr.id(id) == *id)
+            .collect();
+        assert!(missing.is_empty(), "{lang:?}: {missing:?}");
+    }
+}
+
 #[test]
 fn menu_and_help_are_drawn_from_registry() {
     let mut h = Harness::new(Lang::Ja, 60, 20);
@@ -365,7 +381,7 @@ fn whitespace_is_shown_when_toggled() {
     ))]);
     h.render();
     let row = h.row(0);
-    assert!(row.starts_with("1  a·b→□ c↵"), "{row:?}");
+    assert!(row.starts_with("1  a·b→□c↵"), "{row:?}");
     // 最後の行には改行がない
     assert!(!h.row(1).contains('↵'), "{}", h.row(1));
 }
@@ -4548,4 +4564,183 @@ fn language_server_coding_features_are_drawn() {
     h.render();
     assert!(!h.notice("add("), "{}", h.all());
     let _ = std::fs::remove_dir_all(&base);
+}
+
+// ---- 日本語と文字コードの強み (v0.6.15。ADR-0095) ----
+
+/// Shift_JIS のバイト列にする。
+fn sjis(s: &str) -> Vec<u8> {
+    encoding_rs::SHIFT_JIS.encode(s).0.into_owned()
+}
+
+const SHIFT: KeyMods = KeyMods { shift: true, ..NO };
+
+/// 列をそろえて見て、1つのセルだけを直す。ほかの所のバイト列は変わらない。
+#[test]
+fn csv_is_drawn_as_table_and_only_the_edited_cell_changes() {
+    let mut h = Harness::new(Lang::Ja, 72, 12);
+    let path = wp("C:\\work\\名簿.csv");
+    // 囲みの要らない `"`、空白、CRLF と LF の混ざり、終わりの改行なし
+    let src = "名前,\"住所\", 数\r\n山田太郎,東京都,1\n林,\"大阪府,\r\n北区\",20\r\n森,京都";
+    h.fs.put(&path, &sjis(src));
+    h.reopen(&path);
+    let rows = |h: &Harness| -> Vec<String> { (0..5).map(|y| h.row(y)).collect() };
+    let drawn = rows(&h);
+    let want = [
+        "1  名前     │\"住所\"   │ 数",
+        "2  山田太郎 │東京都   │1",
+        "3  林       │\"大阪府,",
+        "4             北区\"   │20",
+        "5  森       │京都",
+    ];
+    for (d, w) in drawn.iter().zip(want) {
+        assert_eq!(d.trim_end(), w, "{}", h.all());
+    }
+    assert!(h.notice("列 1/3 名前 (合わない行 1)"), "{}", h.all());
+    // 続きの行の手前の空きを押すと、行の頭に入る。中身を押すと、その文字に入る
+    click(&mut h, 5, 3);
+    assert_eq!(h.caret(), (14, 3), "{}", h.all());
+    click(&mut h, 16, 3);
+    assert_eq!(h.caret(), (16, 3), "{}", h.all());
+    h.key(Key::Home, KeyMods::CTRL);
+    // Tab で隣、Enter で下のセルを選ぶ。区切りの文字は、囲みを足して入る
+    h.key(Key::Tab, NO);
+    h.key(Key::Enter, NO);
+    h.typ("a,b");
+    h.key(Key::Char('s'), KeyMods::CTRL);
+    h.pump();
+    let saved = h.fs.get(&path).unwrap();
+    assert_eq!(saved, sjis(&src.replace("東京都", "\"a,b\"")));
+    // 戻すと、元のバイト列になる
+    while h.text() != src {
+        let before = h.text();
+        h.key(Key::Char('z'), KeyMods::CTRL);
+        assert_ne!(h.text(), before, "戻しきれない");
+    }
+    // 列の数が合わない行へ
+    h.key(Key::F(7), NO);
+    assert_eq!(h.caret().1, 4, "{}", h.all());
+    assert!(
+        h.notice("この行は 2 列です (ほかの行は 3 列)。"),
+        "{}",
+        h.all()
+    );
+    // 普通の表示に戻す
+    h.chord(Key::Char('v'), SHIFT);
+    assert!(h.row(1).contains("山田太郎,東京都,1"), "{}", h.all());
+}
+
+#[test]
+fn csv_heading_stays_on_top_while_scrolling() {
+    let mut h = Harness::new(Lang::Ja, 60, 10);
+    let body: String = (1..=50).map(|i| format!("{i},あ{i}\n")).collect();
+    h.open("a.csv", &format!("番号,名前\n{body}"));
+    h.key(Key::End, KeyMods::CTRL);
+    h.pump();
+    assert!(h.row(0).contains("番号 │名前"), "{}", h.all());
+    assert!(h.notice("50   │あ50"), "{}", h.all());
+    // カーソルが見出しの下に隠れない
+    for _ in 0..30 {
+        h.key(Key::Up, NO);
+        h.pump();
+        assert!(h.caret().1 >= 1, "{}", h.all());
+    }
+    // 押した所の行にカーソルが入る。見出しの行を押すと、先頭の行へ行く
+    let (x, y) = h.find("│あ25");
+    click(&mut h, x + 1, y);
+    h.pump();
+    assert!(h.notice("26 行"), "{}", h.all());
+    h.click_on("番号 │");
+    assert!(h.notice("1 行 1 列"), "{}", h.all());
+    for _ in 0..3 {
+        h.key(Key::Up, NO);
+    }
+    h.pump();
+    assert!(h.row(1).contains("1    │あ1"), "{}", h.all());
+}
+
+/// 条件に合う行を、文字コードと表の表示を引き継いだ新しいタブに抜き出す。
+#[test]
+fn lines_are_extracted_and_duplicates_removed() {
+    let mut h = Harness::new(Lang::Ja, 90, 12);
+    let path = wp("C:\\work\\名簿.csv");
+    let src = "名前,住所\r\n林,\"大阪府,\r\n北区\"\r\n森,京都\r\n林,\"大阪府,\r\n北区\"\r\n";
+    h.fs.put(&path, &sjis(src));
+    h.reopen(&path);
+    h.chord(Key::Char('f'), SHIFT);
+    assert!(h.notice("行の抜き出し"), "{}", h.all());
+    assert!(h.notice("[  合わない行]"), "{}", h.all());
+    h.chord(Key::Char('a'), KeyMods::CTRL);
+    clear_field(&mut h);
+    h.typ("大阪");
+    h.chord(Key::Char('n'), NO);
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.text(), "名前,住所\r\n森,京都\r\n");
+    assert!(h.notice("1 行を抜き出しました。"), "{}", h.all());
+    assert!(h.notice("森   │京都"), "{}", h.all());
+    assert!(h.notice("Shift_JIS  CRLF"), "{}", h.all());
+    // 元の文書は変わらない (欄で「すべて置換」のキーを押しても)。重複は、囲みの中の改行も含めた1行で比べる
+    h.reopen(&path);
+    assert_eq!(h.text(), src);
+    h.chord(Key::Char('x'), SHIFT);
+    assert_eq!(
+        h.text(),
+        "名前,住所\r\n林,\"大阪府,\r\n北区\"\r\n森,京都\r\n"
+    );
+    assert!(h.notice("重複した行を 1 行消しました。"), "{}", h.all());
+    h.key(Key::Char('z'), KeyMods::CTRL);
+    assert_eq!(h.text(), src);
+}
+
+/// 点検の一覧で選んで直し、調べ直した結果を見る。
+#[test]
+fn characters_are_checked_and_fixed_from_the_list() {
+    let mut h = Harness::new(Lang::Ja, 90, 20);
+    let src = "か\u{3099}ぎ ｱｲ ①\r\nエレベー夕ー\r\n";
+    h.open("b.txt", src);
+    h.chord(Key::Char('c'), SHIFT);
+    assert!(h.notice("文字の点検: b.txt"), "{}", h.all());
+    assert!(h.notice("見つかった文字: 4"), "{}", h.all());
+    assert!(
+        h.notice("[x] 1:4  ｱｲ U+FF71 U+FF72 → アイ U+30A2 U+30A4"),
+        "{}",
+        h.all()
+    );
+    // 半角カナは直さない。似た字は印を付けて直す
+    let row = |h: &Harness, s: &str| h.find(s).1;
+    let go = |h: &mut Harness, s: &str| {
+        for _ in 0..20 {
+            let (at, to) = (h.caret().1, row(h, s));
+            match at.cmp(&to) {
+                std::cmp::Ordering::Less => h.key(Key::Down, NO),
+                std::cmp::Ordering::Greater => h.key(Key::Up, NO),
+                std::cmp::Ordering::Equal => return,
+            }
+        }
+        panic!("{s} へ行けない:\n{}", h.all());
+    };
+    go(&mut h, "半角カナ");
+    h.key(Key::Char(' '), NO);
+    assert!(h.notice("[ ] 1:4  ｱｲ"), "{}", h.all());
+    go(&mut h, "2:5");
+    h.key(Key::Char(' '), NO);
+    assert!(h.notice("[x] 2:5  夕"), "{}", h.all());
+    // その場所を開いて戻る
+    h.key(Key::Enter, NO);
+    h.pump();
+    assert_eq!(h.text(), src);
+    assert_eq!(h.caret().1, 2, "{}", h.all());
+    h.chord(Key::Char('c'), SHIFT);
+    // 同じ場所から戻ると、付けた印は残っている
+    assert!(h.notice("見つかった文字: 4  直す文字: 2"), "{}", h.all());
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    assert!(h.notice("2 か所の文字を直しました。"), "{}", h.all());
+    assert!(h.notice("見つかった文字: 2"), "{}", h.all());
+    h.key(Key::Esc, NO);
+    h.pump();
+    assert_eq!(h.text(), "がぎ ｱｲ ①\r\nエレベーター\r\n");
+    h.key(Key::Char('z'), KeyMods::CTRL);
+    assert_eq!(h.text(), src);
 }
