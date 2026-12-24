@@ -93,7 +93,7 @@ impl Sandbox {
         std::fs::write(self.work("run.cmd"), line).expect("バッチファイルを書ける");
         let root = std::env::var_os("SystemRoot").expect("Windows の場所");
         let cmd = Path::new(&root).join("System32").join("cmd.exe");
-        self.spawn_program(&cmd, &["/d", "/c", "run.cmd"], 80, 24)
+        self.spawn_program(&cmd, &["/d", "/c", ".\\run.cmd"], 80, 24)
     }
 
     fn spawn_program(&self, program: &Path, args: &[&str], cols: u16, rows: u16) -> Term {
