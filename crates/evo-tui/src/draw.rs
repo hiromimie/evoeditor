@@ -595,9 +595,8 @@ fn whitespace_text(scr: &Screen, seg: &Segment) -> Option<String> {
     Some(match kind {
         WhitespaceKind::Space => pick("·", ".").repeat(seg.text.chars().count()),
         WhitespaceKind::Ideographic => {
-            // 全角空白は幅 2 の四角。曖昧幅で 1 列なら空白で埋める
-            let one = "□".to_string() + if scr.text_width("□") < 2 { " " } else { "" };
-            one.repeat(seg.text.chars().count())
+            // 四角はいつも幅 2 で数える (06 §4.5)
+            "□".repeat(seg.text.chars().count())
         }
         WhitespaceKind::Tab => format!("{}{}", pick("→", ">"), " ".repeat(n.saturating_sub(1))),
         WhitespaceKind::CrLf => pick("↵", "$").into(),
@@ -1855,16 +1854,16 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
     scroll_marks(scr, x1.saturating_sub(1), first, shown, p.items.len(), hint);
 }
 
-/// 一覧の上下に続きがあれば、右端に ▲ と ▼ を出す (メニューとパレット)。
+/// 一覧の上下に続きがあれば、右端に ▴ と ▾ を出す (メニューとパレット)。
 fn scroll_marks(scr: &mut Screen, x: u16, first: usize, shown: usize, total: usize, st: Style) {
     if shown == 0 {
         return;
     }
     if first > 0 {
-        scr.put_str(x, 1, "▲", st, x + 1);
+        scr.put_str(x, 1, "▴", st, x + 1);
     }
     if first + shown < total {
-        scr.put_str(x, shown as u16, "▼", st, x + 1);
+        scr.put_str(x, shown as u16, "▾", st, x + 1);
     }
 }
 
@@ -2156,11 +2155,11 @@ fn draw_popup(scr: &mut Screen, rect: &PaneRect, cx: u16, cy: u16, p: &PopupMode
             }
         };
         if first > 0 {
-            scr.put_str(x1 - 1, y0, "▲", detail, x1);
+            scr.put_str(x1 - 1, y0, "▴", detail, x1);
         }
         if first + rows.len() < total {
             let y = (y0 + h - 1).min(bottom.saturating_sub(1));
-            scr.put_str(x1 - 1, y, "▼", detail, x1);
+            scr.put_str(x1 - 1, y, "▾", detail, x1);
         }
     }
     Some(y0)

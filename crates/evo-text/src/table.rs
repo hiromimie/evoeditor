@@ -182,6 +182,17 @@ impl Grid {
             .is_ok()
     }
 
+    /// 囲みの続きの行を描き始める桁。そのセルの、囲みの `"` の次にそろえる。ほかの行は 0。
+    pub fn indent(&self, line_start: usize) -> u32 {
+        match self.cont.binary_search_by_key(&line_start, |(p, _)| *p) {
+            Ok(i) => {
+                let stop = self.stops.get(self.cont[i].1).or(self.stops.last());
+                stop.map_or(0, |s| s + 1)
+            }
+            Err(_) => 0,
+        }
+    }
+
     fn is_literal(&self, pos: usize) -> bool {
         self.literal.binary_search(&pos).is_ok()
     }
@@ -376,9 +387,12 @@ pub fn build(
     let mut cont: Vec<(usize, usize)> = Vec::new();
     let mut literal: Vec<usize> = Vec::new();
     let mut w = Walker::RECORD;
-    // 読んでいるセルの、最初の行の分
+    // 読んでいるセルの、今の行の分の始まり
     let mut from = 0;
-    let mut upto: Option<usize> = None;
+    // 囲みの続きの行は、囲みの `"` の次の桁から描くので、その分を足す
+    let mut lead = 0;
+    // 囲みの中の、前の行までの幅の最大
+    let mut above = 0;
     // 幅が、バイト数を超えることがある文字を含むか
     let mut odd = false;
     let mut opened = 0;
@@ -401,7 +415,7 @@ pub fn build(
                     literal.push(opened);
                     cont.truncate(opened_cont);
                     w.state = State::Plain;
-                    upto = None;
+                    (from, lead, above) = (opened, 0, 0);
                     odd = true;
                     pos = opened + 1;
                     continue 'restart;
@@ -412,8 +426,19 @@ pub fn build(
                     opened = at;
                     opened_cont = cont.len();
                 }
+                let width = |from: usize, stop: usize| {
+                    if from >= base && stop <= at {
+                        measure(&chunk[from - base..stop - base], opts, m)
+                    } else {
+                        measure(&text.slice_to_string(from..stop), opts, m)
+                    }
+                };
                 if eol && before.state == State::Quoted {
-                    upto.get_or_insert(at);
+                    let known = widths.get(w.cell).copied().unwrap_or(0).max(above);
+                    if known < cap && (odd || lead as usize + at - from > known as usize) {
+                        above = above.max(lead + width(from, at));
+                    }
+                    (from, lead, odd) = (at + 1, 1, false);
                     if b == b'\n' || text.byte(at + 1) != b'\n' {
                         cont.push((at + 1, w.cell));
                     }
@@ -425,16 +450,13 @@ pub fn build(
                 }
                 let blank = eol && record_start == at;
                 if !blank {
-                    let stop = upto.unwrap_or(at);
-                    grow(&mut widths, before.cell, stop - from, odd, cap, || {
-                        if from >= base && stop <= at {
-                            measure(&chunk[from - base..stop - base], opts, m)
-                        } else {
-                            measure(&text.slice_to_string(from..stop), opts, m)
-                        }
+                    let bytes = lead as usize + at - from;
+                    grow(&mut widths, before.cell, bytes, odd, cap, || {
+                        lead + width(from, at)
                     });
+                    grow(&mut widths, before.cell, 0, above > 0, cap, || above);
                 }
-                (from, upto, odd) = (at + 1, None, false);
+                (from, lead, above, odd) = (at + 1, 0, 0, false);
                 if eol {
                     if !blank {
                         records += 1;
@@ -453,7 +475,7 @@ pub fn build(
             literal.push(opened);
             cont.truncate(opened_cont);
             w.state = State::Plain;
-            upto = None;
+            (from, lead, above) = (opened, 0, 0);
             odd = true;
             pos = opened + 1;
             continue;
@@ -461,10 +483,17 @@ pub fn build(
         break;
     }
     if record_start < end {
-        let stop = upto.unwrap_or(end);
-        grow(&mut widths, w.cell, stop - from, odd, cap, || {
-            measure(&text.slice_to_string(from..stop), opts, m)
-        });
+        // 頭だけを読んだときは、改行の直後で終わることもある
+        let from = from.min(end);
+        grow(
+            &mut widths,
+            w.cell,
+            lead as usize + end - from,
+            odd,
+            cap,
+            || lead + measure(&text.slice_to_string(from..end), opts, m),
+        );
+        grow(&mut widths, w.cell, 0, above > 0, cap, || above);
         if end == len {
             records += 1;
             if columns == 0 {
@@ -647,8 +676,8 @@ mod tests {
         };
         (0..text.len_lines())
             .map(|l| {
-                let mut out = String::new();
                 let range = text.line_start(l)..text.line_end(l);
+                let mut out = " ".repeat(opts.line_indent(range.start) as usize);
                 layout_range(text, range, 0, &opts, &M, |g| {
                     match g.glyph {
                         Glyph::Separator => {
@@ -705,7 +734,7 @@ mod tests {
             [
                 "a │\"1,000\" │x",
                 "b │\"上",
-                "下\"        │y",
+                "    下\"    │y",
                 "c │\"\"\"q\"\"\" │z",
                 ""
             ]
@@ -876,6 +905,37 @@ mod tests {
             let first = full.first().map_or(0, |r| r.len());
             prop_assert_eq!(t.columns, first);
             prop_assert_eq!(t.irregular, full.iter().filter(|r| r.len() != first).count());
+        }
+
+        /// 囲みの中に改行があっても、幅の上限を超えなければ、線はいつも列の終わりに来る。
+        #[test]
+        fn separators_end_at_the_column(s in csv()) {
+            let text = Text::from_str(&s);
+            let t = TableOptions { delimiter: b',', max_width: 10_000, limit: usize::MAX };
+            let grid = build(&text, &t, &DisplayOptions::default(), &M, &|| false).unwrap().grid;
+            let opts = DisplayOptions { table: Some(grid.clone()), ..Default::default() };
+            let mut cache = crate::colcache::ColumnCache::new();
+            for l in 0..text.len_lines() {
+                let (start, end) = (text.line_start(l), text.line_end(l));
+                let mut seps = Vec::new();
+                layout_range(&text, start..end, 0, &opts, &M, |g| {
+                    if g.glyph == Glyph::Separator { seps.push(g.col + g.width); }
+                    true
+                });
+                for x in seps {
+                    prop_assert!(grid.stops().contains(&x), "{} {:?}", x, grid.stops());
+                }
+                // 続きの行も、行の頭と終わりの桁の求め方がそろう
+                let indent = opts.line_indent(start);
+                for pos in [start, end] {
+                    let col = crate::layout::column_of(&text, pos, &opts, &M);
+                    prop_assert!(col >= indent);
+                    prop_assert_eq!(cache.column_at(&text, pos, &opts, &M).col, col);
+                }
+                for col in 0..indent {
+                    prop_assert_eq!(cache.pos_at_column(&text, l, col, &opts, &M), start);
+                }
+            }
         }
 
         /// 行の途中から並べても、頭から並べたときと同じ桁になる。

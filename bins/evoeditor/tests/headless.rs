@@ -381,7 +381,7 @@ fn whitespace_is_shown_when_toggled() {
     ))]);
     h.render();
     let row = h.row(0);
-    assert!(row.starts_with("1  a·b→□ c↵"), "{row:?}");
+    assert!(row.starts_with("1  a·b→□c↵"), "{row:?}");
     // 最後の行には改行がない
     assert!(!h.row(1).contains('↵'), "{}", h.row(1));
 }
@@ -4590,13 +4590,19 @@ fn csv_is_drawn_as_table_and_only_the_edited_cell_changes() {
         "1  名前     │\"住所\"   │ 数",
         "2  山田太郎 │東京都   │1",
         "3  林       │\"大阪府,",
-        "4  北区\"              │20",
+        "4             北区\"   │20",
         "5  森       │京都",
     ];
     for (d, w) in drawn.iter().zip(want) {
         assert_eq!(d.trim_end(), w, "{}", h.all());
     }
     assert!(h.notice("列 1/3 名前 (合わない行 1)"), "{}", h.all());
+    // 続きの行の手前の空きを押すと、行の頭に入る。中身を押すと、その文字に入る
+    click(&mut h, 5, 3);
+    assert_eq!(h.caret(), (14, 3), "{}", h.all());
+    click(&mut h, 16, 3);
+    assert_eq!(h.caret(), (16, 3), "{}", h.all());
+    h.key(Key::Home, KeyMods::CTRL);
     // Tab で隣、Enter で下のセルを選ぶ。区切りの文字は、囲みを足して入る
     h.key(Key::Tab, NO);
     h.key(Key::Enter, NO);

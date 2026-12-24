@@ -285,6 +285,12 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
+    // 表の囲みの続きの行は、セルの位置から描く (04 §2.5)
+    let indent = opts.line_indent(from).min(right);
+    if indent > left {
+        let w = indent - left;
+        b.push_virtual(" ".repeat(w as usize), w, Vec::new(), None);
+    }
     layout_range(text, from..end, r.from_col, opts, m, |g| {
         if g.col >= right {
             return false;

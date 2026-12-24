@@ -465,7 +465,7 @@ Selecting and copying work as in other read-only documents.
 
 | Item | Description |
 |---|---|
-| Table view | Each delimiter is drawn as spaces up to the next column and a vertical line `│` (decoration `table.separator`). The source range of the segment is still the delimiter, so selection and clicks work as before. Clicking the line or the spaces puts the cursor at the end of the cell to the left |
+| Table view | Each delimiter is drawn as spaces up to the next column and a vertical line `│` (decoration `table.separator`). The source range of the segment is still the delimiter, so selection and clicks work as before. Clicking the line or the spaces puts the cursor at the end of the cell to the left. A continuation line of a cell with a line ending starts with virtual spaces that have no source range, which align it with the cell's column |
 | Heading row | When scrolled down, the heading row is put in as the first line of the display model, and one line fewer is shown below. The lines of the display model are not always consecutive (the same as folding). It is not kept when the pane has fewer than 4 rows |
 | Status bar | "Col 3/12 Price". If there are rows with a different number of columns, "(2 irregular)" is added. Shown with the general item (`Job`) |
 | Field for extracting lines | The same form as the search field. The title is "Extract Lines". "Not matching" is added as the first toggle (it reverses the result, so it is placed where it can be seen even on a narrow screen) |
@@ -1042,7 +1042,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 | Zero-width characters (combining characters, etc.) | Drawn as one grapheme with the previous character | None | 0 |
 | Invalid graphemes (combining characters without a preceding base: at line start or right after a control character notation) | Drawn with a dotted circle (U+25CC) supplied | `ControlChar` | Width of the supplied character |
 | Noncharacters (U+FFFE, U+FFFF, etc.) | Shown in the form `<U+FFFE>` | `ControlChar` | Number of characters of the notation |
-| East Asian ambiguous-width characters | Drawn as they are | None | Setting (default half-width. FR-303, 06 §4.5) |
+| East Asian ambiguous-width characters | Drawn as they are | None | Setting (default half-width. Symbols such as ① and ※ are always 2. FR-303, 06 §4.5) |
 | Ideographic space (U+3000) | Drawn as it is | `Whitespace` if display is on | 2 |
 
 - Only CR, LF and CRLF are treated as line breaks (04 §1.1). U+000B, U+000C, U+0085, U+2028 and U+2029 are not line breaks and are shown according to the table above.
