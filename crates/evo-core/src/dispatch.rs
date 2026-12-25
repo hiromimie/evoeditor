@@ -202,6 +202,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("settings.reload", |c, _, _| {
         c.emit(crate::jobs::ServiceEffect::ReloadConfig)
     }),
+    ("snippet.edit", |c, _, e| c.cmd_snippet_edit(e)),
+    ("snippet.end", |c, _, _| c.cmd_snippet_end()),
+    ("snippet.insert", |c, r, e| c.cmd_snippet_insert(&r.args, e)),
+    ("snippet.next", |c, _, e| c.cmd_snippet_step(true, e)),
+    ("snippet.previous", |c, _, e| c.cmd_snippet_step(false, e)),
     ("tab.activate", |c, r, e| c.activate_tab(&r.args, e)),
     ("tab.close", |c, _, e| c.close_tab(None, e)),
     ("tab.close_others", |c, _, e| c.close_other_tabs(None, e)),

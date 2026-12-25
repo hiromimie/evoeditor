@@ -56,6 +56,7 @@ fn open(text: &str) -> LspOpen {
         text: Text::from_str(text),
         command: None,
         init_options: None,
+        snippets: true,
     }
 }
 
@@ -319,7 +320,10 @@ fn crashed_server_is_restarted_up_to_the_limit() {
     });
     assert_eq!(r.server.spawned().len(), 4);
     // 手で起こし直せる
-    r.h.send(LspRequest::Restart(Some(DocId(1))));
+    r.h.send(LspRequest::Restart {
+        doc: Some(DocId(1)),
+        snippets: false,
+    });
     next(&r.rx, |e| {
         matches!(
             e,
@@ -330,6 +334,17 @@ fn crashed_server_is_restarted_up_to_the_limit() {
         )
     });
     assert_eq!(r.server.spawned().len(), 5);
+    // スニペットを使えると伝えるかは、起こし直したときの設定に従う
+    let told: Vec<bool> = r
+        .server
+        .received_method("initialize")
+        .iter()
+        .filter_map(|m| {
+            let item = &m["params"]["capabilities"]["textDocument"]["completion"]["completionItem"];
+            item["snippetSupport"].as_bool()
+        })
+        .collect();
+    assert_eq!(told, [true, true, true, true, false]);
     r.h.send(LspRequest::Status);
     let LspEvent::Status(list) = next(&r.rx, |e| matches!(e, LspEvent::Status(_))) else {
         unreachable!()
@@ -411,8 +426,9 @@ fn queries_are_answered_in_byte_positions() {
     assert_eq!(items[0].label, "fob");
     let items = [items[1].clone(), items[0].clone()];
     assert_eq!(items[0].range, 6..8);
-    // スニペットの印は除く
-    assert_eq!(items[0].insert, "foo_bar()");
+    // スニペットは、印の付いたまま Core に渡す
+    assert_eq!(items[0].insert, "foo_bar($1)");
+    assert!(items[0].snippet && !items[1].snippet);
     assert_eq!(items[0].extra, vec![(0..0, "use x;\n".to_string())]);
     // 範囲のない候補は、カーソルの前の名前を置き換える (「あ」も名前の文字)
     assert_eq!(items[1].range, 3..8);
@@ -655,6 +671,7 @@ impl Real {
             init_options: Some(
                 json!({"checkOnSave": false, "cachePriming": {"enable": false}}).to_string(),
             ),
+            snippets: false,
         })));
         Some(Self { h, rx, base, main })
     }

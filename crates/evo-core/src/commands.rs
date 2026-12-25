@@ -74,6 +74,8 @@ pub enum Context {
     CharCheck,
     /// タスクの出力のタブ (`editor` の中の文脈。v0.6.16)
     TaskOutput,
+    /// スニペットの埋める所にいる (`editor` の中の文脈。補完の一覧の次に見る。v0.6.17)
+    Snippet,
 }
 
 impl Context {
@@ -111,6 +113,7 @@ impl Context {
             "table" => Some(Context::Table),
             "char_check" => Some(Context::CharCheck),
             "task_output" => Some(Context::TaskOutput),
+            "snippet" => Some(Context::Snippet),
             _ => None,
         }
     }
@@ -149,6 +152,7 @@ impl Context {
             Context::Table => "table",
             Context::CharCheck => "char_check",
             Context::TaskOutput => "task_output",
+            Context::Snippet => "snippet",
         }
     }
 }
@@ -324,6 +328,7 @@ const WHEN: &[(&str, Conditions)] = &[
     ("edit.to_lowercase", Conditions::EDITABLE),
     ("edit.to_uppercase", Conditions::EDITABLE),
     ("edit.toggle_comment", Conditions::EDITABLE),
+    ("snippet.insert", Conditions::EDITABLE),
     ("lsp.format", Conditions::EDITABLE),
     (
         "lsp.format_selection",
@@ -605,6 +610,7 @@ const WIDTH_ARGS: &str =
     r#"{"type":"object","properties":{"width":{"type":"integer"}},"required":["width"]}"#;
 const SPLIT_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"array","items":{"type":"integer"}},"index":{"type":"integer"},"permille":{"type":"integer"}},"required":["path","index","permille"]}"#;
 const TASK_ARGS: &str = r#"{"type":"object","properties":{"name":{"type":"string"}}}"#;
+const SNIPPET_ARGS: &str = r#"{"type":"object","properties":{"prefix":{"type":"string"}}}"#;
 const COMMAND_ARGS: &str = r#"{"type":"object","properties":{"command":{"type":"string"}}}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
@@ -685,6 +691,11 @@ const BUILTINS: &[Builtin] = &[
     ("edit.to_katakana", Some(ME), None, true),
     ("edit.to_hiragana", Some(ME), None, true),
     ("edit.filter_command", Some(ME), Some(COMMAND_ARGS), true),
+    ("snippet.insert", Some(ME), Some(SNIPPET_ARGS), true),
+    ("snippet.edit", Some(ME), None, true),
+    ("snippet.next", None, None, false),
+    ("snippet.previous", None, None, false),
+    ("snippet.end", None, None, false),
     ("edit.newline", None, None, true),
     ("edit.delete_backward", None, None, true),
     ("edit.delete_forward", None, None, true),
@@ -1662,6 +1673,12 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::TaskOutput, "enter", "task.open_result"),
     (Context::TaskOutput, "f4", "task.next_result"),
     (Context::TaskOutput, "shift+f4", "task.previous_result"),
+    // スニペットと診断の一覧 (v0.6.17。ADR-0097)
+    (Context::Editor, "ctrl+k shift+s", "snippet.insert"),
+    (Context::Snippet, "tab", "snippet.next"),
+    (Context::Snippet, "shift+tab", "snippet.previous"),
+    (Context::Snippet, "esc", "snippet.end"),
+    (Context::Editor, "ctrl+k shift+m", "lsp.diagnostics"),
     (Context::CharCheck, "space", "chars.toggle"),
     (Context::CharCheck, "enter", "chars.open"),
     (Context::CharCheck, "ctrl+d", "chars.apply"),

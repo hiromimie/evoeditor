@@ -69,7 +69,9 @@ pub struct ServerCaps {
 }
 
 /// `initialize` の中身。
-pub fn initialize_params(root: &Path, init_options: Option<Value>) -> Value {
+///
+/// `snippets` なら、スニペットを使えると伝える (04 §2.7)。2行目からの字下げはこちらで直す。
+pub fn initialize_params(root: &Path, init_options: Option<Value>, snippets: bool) -> Value {
     let uri = path_to_uri(root);
     let name = root
         .file_name()
@@ -86,12 +88,14 @@ pub fn initialize_params(root: &Path, init_options: Option<Value>) -> Value {
                 "synchronization": {"didSave": true, "dynamicRegistration": false},
                 "completion": {
                     "completionItem": {
-                        "snippetSupport": false,
+                        "snippetSupport": snippets,
+                        "insertTextModeSupport": {"valueSet": [1, 2]},
                         "documentationFormat": ["plaintext", "markdown"],
                         // 説明は一覧に出さないので、後から尋ねる形にして送らせない (ADR-0093)
                         "resolveSupport": {"properties": ["documentation"]},
                     },
                     "contextSupport": true,
+                    "insertTextMode": 2,
                 },
                 "hover": {"contentFormat": ["plaintext", "markdown"]},
                 "definition": {"linkSupport": false},
@@ -332,6 +336,10 @@ pub struct CompletionEntry {
     pub sort: String,
     /// 入れる範囲 (`None` ならカーソルの前の単語) と文字列
     pub edit: (Option<Range>, String),
+    /// 入れる文字列は、埋める所の印の付いたスニペット
+    pub snippet: bool,
+    /// 字下げを直さず、そのまま入れる (`insertTextMode` が 1)
+    pub as_is: bool,
     /// ほかの所の編集 (use 文の追加など)
     pub additional: Vec<(Range, String)>,
 }
@@ -346,6 +354,7 @@ struct Item {
     sort_text: Option<String>,
     insert_text: Option<String>,
     insert_text_format: Option<InsertTextFormat>,
+    insert_text_mode: Option<i32>,
     text_edit: Option<ItemEdit>,
     additional_text_edits: Option<Vec<TextEdit>>,
 }
@@ -378,13 +387,13 @@ pub fn parse_completion(result: &Value) -> (Vec<CompletionEntry>, bool) {
 }
 
 fn entry(i: Item) -> CompletionEntry {
-    let snippet = i.insert_text_format == Some(InsertTextFormat::SNIPPET);
-    let fix = |s: String| if snippet { strip_snippet(&s) } else { s };
     let edit = match i.text_edit {
-        Some(e) => (e.range.or(e.insert), fix(e.new_text)),
-        None => (None, fix(i.insert_text.unwrap_or_else(|| i.label.clone()))),
+        Some(e) => (e.range.or(e.insert), e.new_text),
+        None => (None, i.insert_text.unwrap_or_else(|| i.label.clone())),
     };
     CompletionEntry {
+        snippet: i.insert_text_format == Some(InsertTextFormat::SNIPPET),
+        as_is: i.insert_text_mode == Some(1),
         filter: i.filter_text.unwrap_or_else(|| i.label.clone()),
         sort: i.sort_text.unwrap_or_else(|| i.label.clone()),
         detail: i.detail,
@@ -397,87 +406,6 @@ fn entry(i: Item) -> CompletionEntry {
         label: i.label,
         edit,
     }
-}
-
-/// スニペットから置き場所の印を除く (`${1:name}` は `name`、`$1` と `$0` は空)。
-pub fn strip_snippet(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut it = s.chars().peekable();
-    while let Some(c) = it.next() {
-        match c {
-            '\\' => {
-                if let Some(n) = it.next() {
-                    out.push(n);
-                }
-            }
-            '$' => match it.peek() {
-                Some(d) if d.is_ascii_digit() => {
-                    while it.peek().is_some_and(char::is_ascii_digit) {
-                        it.next();
-                    }
-                }
-                Some('{') => {
-                    it.next();
-                    while it.peek().is_some_and(char::is_ascii_digit) {
-                        it.next();
-                    }
-                    // `:既定の文字列` か `|選択肢,...|`
-                    match it.peek() {
-                        Some(':') => {
-                            it.next();
-                            let mut depth = 1;
-                            let mut inner = String::new();
-                            for c in it.by_ref() {
-                                match c {
-                                    '{' => depth += 1,
-                                    '}' => {
-                                        depth -= 1;
-                                        if depth == 0 {
-                                            break;
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                                inner.push(c);
-                            }
-                            // 中の入れ子の印も除く
-                            out.push_str(&strip_snippet(&inner));
-                        }
-                        Some('|') => {
-                            it.next();
-                            let mut first = true;
-                            for c in it.by_ref() {
-                                if c == '|' {
-                                    break;
-                                }
-                                if c == ',' {
-                                    first = false;
-                                }
-                                if first {
-                                    out.push(c);
-                                }
-                            }
-                            for c in it.by_ref() {
-                                if c == '}' {
-                                    break;
-                                }
-                            }
-                        }
-                        _ => {
-                            for c in it.by_ref() {
-                                if c == '}' {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => out.push('$'),
-            },
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 /// ホバーの答えを読む (文字のまま。Markdown の記号も残す)。
@@ -590,15 +518,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snippets_lose_their_marks() {
-        assert_eq!(strip_snippet("foo(${1:a}, ${2:b})$0"), "foo(a, b)");
-        assert_eq!(strip_snippet("vec![$1]"), "vec![]");
-        assert_eq!(strip_snippet("${1|one,two|}"), "one");
-        assert_eq!(strip_snippet("a\\$b ${1:x${2:y}}"), "a$b xy");
-        assert_eq!(strip_snippet("cost $"), "cost $");
-    }
-
-    #[test]
     fn capabilities_are_read() {
         let caps = parse_capabilities(&json!({"capabilities": {
             "positionEncoding": "utf-8",
@@ -632,14 +551,16 @@ mod tests {
     #[test]
     fn results_are_read() {
         let (items, inc) = parse_completion(&json!({"isIncomplete": true, "items": [
-            {"label": "b", "sortText": "2"},
+            {"label": "b", "sortText": "2", "insertTextMode": 1},
             {"label": "a", "sortText": "1", "insertTextFormat": 2, "insertText": "a($1)",
              "additionalTextEdits": [{"range": {"start": {"line": 0, "character": 0},
                "end": {"line": 0, "character": 0}}, "newText": "use x;\n"}]},
         ]}));
         assert!(inc);
         assert_eq!(items[0].label, "a");
-        assert_eq!(items[0].edit, (None, "a()".to_string()));
+        assert_eq!(items[0].edit, (None, "a($1)".to_string()));
+        assert!(items[0].snippet && !items[1].snippet);
+        assert!(items[1].as_is && !items[0].as_is);
         assert_eq!(items[0].additional.len(), 1);
         let h = parse_hover(&json!({"contents": {"kind": "markdown", "value": " **x** "}}));
         assert_eq!(h.as_deref(), Some("**x**"));

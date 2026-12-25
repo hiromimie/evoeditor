@@ -31,6 +31,8 @@ pub(crate) struct DocLsp {
     pub triggers: Vec<char>,
     /// 引数の案内を求める文字 (v0.6.14)
     pub signature_triggers: Vec<char>,
+    /// 補完に対応していないと答えた (文書の単語を使う。v0.6.17)
+    pub no_completion: bool,
 }
 
 /// 言語サーバーの全体の状態。
@@ -109,6 +111,7 @@ impl Core {
             text: d.text.clone(),
             command: ls.command.map(|c| (c, ls.args.clone().unwrap_or_default())),
             init_options: ls.initialization_options,
+            snippets: self.settings.completion_snippets,
         };
         if let Some(d) = self.docs.get_mut(&doc) {
             d.lsp = Some(Box::new(DocLsp {
@@ -116,6 +119,7 @@ impl Core {
                 diags: Vec::new(),
                 triggers: Vec::new(),
                 signature_triggers: Vec::new(),
+                no_completion: false,
             }));
         }
         self.emit(ServiceEffect::Lsp(LspRequest::Open(Box::new(req))));
@@ -234,6 +238,7 @@ impl Core {
                 for id in docs {
                     if let Some(l) = self.docs.get_mut(&id).and_then(|d| d.lsp.as_mut()) {
                         l.state = state;
+                        l.no_completion = false;
                         if state == LspServerState::Stopped {
                             l.diags.clear();
                         }
@@ -319,6 +324,14 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// 言語サーバーを入れれば補完できる文書か (単語の候補もないときに、わけを知らせる)。
+    pub(crate) fn lsp_would_help(&self, doc: DocId) -> bool {
+        let d = &self.docs[&doc];
+        d.lsp.is_none()
+            && d.language
+                .is_some_and(|l| self.lsp.missing.contains_key(l.id))
     }
 
     /// 前のビューの文書が言語サーバーにつながっていないわけを知らせる。つなげる状態なら
@@ -457,7 +470,10 @@ impl Core {
             "lsp.status" => self.emit(ServiceEffect::Lsp(LspRequest::Status)),
             "lsp.restart" => {
                 if attached {
-                    self.emit(ServiceEffect::Lsp(LspRequest::Restart(Some(doc))));
+                    self.emit(ServiceEffect::Lsp(LspRequest::Restart {
+                        doc: Some(doc),
+                        snippets: self.settings.completion_snippets,
+                    }));
                 } else {
                     // 渡していなければ、渡せるか試す (設定を直した後、入れた後など)
                     if let Some(lang) = self.docs.get(&doc).and_then(|d| d.language) {

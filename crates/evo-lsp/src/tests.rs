@@ -46,7 +46,7 @@ fn requests_notifications_and_server_requests() {
     let id = c
         .request(
             "initialize",
-            crate::protocol::initialize_params(std::path::Path::new("/w"), None),
+            crate::protocol::initialize_params(std::path::Path::new("/w"), None, true),
         )
         .unwrap();
     match next(&rx) {

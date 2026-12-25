@@ -328,6 +328,8 @@ pub struct Core {
     pub(crate) lsp: crate::lsp::LspCoreState,
     /// 言語サーバーへの問い合わせ (v0.5)
     pub(crate) q: crate::lspquery::QueryState,
+    /// 埋めている途中のスニペット (外側から順。04 §2.7)
+    pub(crate) runs: Vec<crate::snippets::Run>,
     /// タスクと外部コマンド (v0.6.16。04 §12、§2.6)
     pub(crate) tasks: crate::tasks::TaskState,
 }
@@ -379,6 +381,7 @@ impl Core {
             github: Default::default(),
             lsp: Default::default(),
             q: Default::default(),
+            runs: Vec::new(),
             tasks: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
@@ -862,6 +865,8 @@ impl Core {
                 if !plain_enter {
                     out.extend(self.popup_context());
                 }
+                // スニペットの埋める所 (05 §2.17)
+                out.extend(self.in_snippet().then_some(Context::Snippet));
                 // 文書の役目ごとの文脈 (差分、一覧、コミットのメッセージ)
                 out.extend(self.role_context());
                 // 競合の印がある文書 (v0.6。05 §2.8.1)

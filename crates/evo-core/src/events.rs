@@ -83,6 +83,7 @@ impl Core {
         self.blame_after_change(doc, cs, env);
         self.conflict_refresh(doc);
         self.lsp_after_change(doc, cs);
+        self.snippet_after_change(doc, cs);
         self.schedule_swap(env);
     }
 

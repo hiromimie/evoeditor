@@ -163,6 +163,15 @@ impl Theme {
                     ..Default::default()
                 },
             ),
+            // スニペットの、まだ移っていない埋める所 (v0.6.17)
+            (
+                "snippet.stop",
+                ThemeStyle {
+                    fg: Some(Cyan),
+                    underline: Some(true),
+                    ..Default::default()
+                },
+            ),
             ("conflict.ours", fg(Green)),
             ("conflict.base", fg(Yellow)),
             ("conflict.theirs", fg(Cyan)),

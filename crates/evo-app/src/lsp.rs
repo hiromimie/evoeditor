@@ -132,6 +132,8 @@ struct Server {
     program: PathBuf,
     args: Vec<String>,
     init_options: Option<Value>,
+    /// スニペットを使えると伝える
+    snippets: bool,
     conn: Option<Connection>,
     init_id: Option<i64>,
     caps: Option<ServerCaps>,
@@ -409,12 +411,13 @@ impl Manager {
                 self.emit(LspEvent::Status(list));
             }
             LspRequest::Published => self.published(),
-            LspRequest::Restart(doc) => {
+            LspRequest::Restart { doc, snippets } => {
                 let ids = self.server_ids(doc);
                 for id in ids {
                     if let Some(s) = self.servers.get_mut(&id) {
                         stop_server(s);
                         s.crashes.clear();
+                        s.snippets = snippets;
                     }
                     self.start(id);
                 }
@@ -745,6 +748,8 @@ impl Manager {
                         label: c.label,
                         detail: c.detail,
                         filter: c.filter,
+                        snippet: c.snippet,
+                        as_is: c.as_is,
                     })
                     .collect();
                 LspAnswer::Completion {
@@ -1048,6 +1053,7 @@ impl Manager {
                         program,
                         args,
                         init_options,
+                        snippets: o.snippets,
                         conn: None,
                         init_id: None,
                         caps: None,
@@ -1109,7 +1115,8 @@ impl Manager {
         });
         match Connection::start(self.spawner.as_ref(), &cmd, on_message) {
             Ok(conn) => {
-                let params = protocol::initialize_params(&s.root, s.init_options.clone());
+                let params =
+                    protocol::initialize_params(&s.root, s.init_options.clone(), s.snippets);
                 s.init_id = conn.request("initialize", params).ok();
                 s.conn = Some(conn);
             }

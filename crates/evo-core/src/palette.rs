@@ -111,6 +111,7 @@ impl Core {
         ids.extend(Core::git_hint_label_ids());
         ids.push("confirm-trust-detail".into());
         ids.push("language-auto".into());
+        ids.push("snippet-item".into());
         ids.push("language-none".into());
         ids.extend(crate::themes::label_ids());
         for s in ["starting", "running", "stopped"] {

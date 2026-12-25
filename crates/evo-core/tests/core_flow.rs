@@ -2394,6 +2394,7 @@ fn completion_popup_filters_and_inserts_with_extra_edits() {
         range: 18..18,
         insert: format!("{label}()"),
         extra,
+        ..Default::default()
     };
     lsp_answer(
         &mut h,
@@ -2473,6 +2474,7 @@ fn comp(label: &str, range: std::ops::Range<usize>) -> evo_core::jobs::Completio
         range,
         insert: label.into(),
         extra: Vec::new(),
+        ..Default::default()
     }
 }
 

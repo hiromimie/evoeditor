@@ -143,6 +143,8 @@ struct LineCtx<'a> {
     brackets: Option<[std::ops::Range<usize>; 2]>,
     /// 置換の対象の範囲 (v0.6.9)
     scope: Option<std::ops::Range<usize>>,
+    /// スニペットの、まだ移っていない埋める所
+    stops: Vec<std::ops::Range<usize>>,
     /// カーソルのある論理行 (示すときだけ。v0.6.9)
     current_line: Option<usize>,
     /// その行の装飾の名前。一覧のタブでは、選んでいる行として強く示す (v0.6.10。05 §5.5)
@@ -168,6 +170,7 @@ struct DecoKey {
     bracket: bool,
     /// 置換の対象の範囲の中 (v0.6.9。04 §7)
     scope: bool,
+    stop: bool,
 }
 
 /// 1つの表示行の範囲と、並べ始める位置。
@@ -333,6 +336,10 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 .scope
                 .as_ref()
                 .is_some_and(|x| x.start <= range.start && range.end <= x.end),
+            stop: c
+                .stops
+                .iter()
+                .any(|x| x.start <= range.start && range.end <= x.end),
         };
         if base_key != Some(key) {
             base.clear();
@@ -344,6 +351,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             }
             if let Some(sev) = key.diag {
                 base.push(Decoration::Diagnostic(sev.name().to_owned()));
+            }
+            if key.stop {
+                base.push(Decoration::Named("snippet.stop".to_owned()));
             }
             if key.bracket {
                 base.push(Decoration::Named("bracket.match".to_owned()));
@@ -548,7 +558,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     line_decorations.hash(&mut hasher);
     gutter.fold.map(|f| f as u8).hash(&mut hasher);
     // 括弧と範囲の、この行に重なる部分 (行の始まりからの位置)
-    for x in c.brackets.iter().flatten().chain(&c.scope) {
+    for x in c.brackets.iter().flatten().chain(&c.scope).chain(&c.stops) {
         if x.start <= end && x.end >= from {
             (x.start.max(from) - from, x.end.min(end).max(from) - from).hash(&mut hasher);
         }
@@ -642,6 +652,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             .map(|b| (core, b)),
         brackets: core.shown_brackets(view, doc),
         scope: core.search_scope_in(view),
+        stops: core.snippet_stops(view.id),
         current_line: (is_list
             || core.settings.current_line
                 && view.id == core.active_view()
@@ -847,6 +858,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
     if doc.title.is_none() {
         let head = view.selection.primary().head;
         items.extend(core.lsp_status_items(main, head));
+        items.extend(core.snippet_status());
     }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),
@@ -1131,6 +1143,7 @@ impl Core {
             "view.actions" => Some(Context::List),
             _ if id.starts_with("list.") => Some(Context::List),
             _ if id.starts_with("tree.") => Some(Context::Tree),
+            _ if id.starts_with("snippet.") => Some(Context::Snippet),
             _ => None,
         };
         if let Some(ctx) = inner {

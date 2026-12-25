@@ -78,6 +78,8 @@ pub mod search;
 pub mod session;
 pub mod settings;
 mod signature;
+pub mod snippet;
+mod snippets;
 mod stdin;
 pub use trust::{is_trusted, set_trusted};
 mod symbols;
@@ -91,6 +93,7 @@ mod tree;
 mod trust;
 mod ui;
 mod update;
+mod words;
 mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
@@ -105,3 +108,6 @@ pub const LARGE_FILE_BYTES: usize = 10 * 1024 * 1024;
 
 /// フォルダごとの設定を置くフォルダの名前 (06 §6.5)。
 pub const WORKSPACE_DIR: &str = ".evoeditor";
+
+/// 定型文のファイルの名前 (設定の場所と、フォルダごとの設定の中。04 §2.7)。
+pub const SNIPPETS_FILE: &str = "snippets.toml";

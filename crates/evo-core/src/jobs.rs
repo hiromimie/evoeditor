@@ -141,8 +141,13 @@ pub enum LspRequest {
     Status,
     /// 開いていないファイルの診断を求める (`LspEvent::Published` で返す。v0.6.17。04 §11.3.3)
     Published,
-    /// 言語サーバーを起こし直す (`None` はすべて)
-    Restart(Option<DocId>),
+    /// 言語サーバーを起こし直す (`doc` の `None` はすべて)
+    Restart {
+        /// 文書
+        doc: Option<DocId>,
+        /// スニペットを使えると伝える (設定が変わっていることがある。v0.6.17)
+        snippets: bool,
+    },
     /// 言語サーバーを止める (`None` はすべて)
     Stop(Option<DocId>),
     /// 終える (`shutdown` と `exit` を送り、1秒で終わらなければ止める)
@@ -363,7 +368,7 @@ pub struct WorkspaceSymbol {
 }
 
 /// 補完の候補 (v0.5。位置は本文のバイト)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompletionItem {
     /// 見出し
     pub label: String,
@@ -377,6 +382,10 @@ pub struct CompletionItem {
     pub insert: String,
     /// ほかの所の編集 (use 文の追加など)
     pub extra: Vec<(std::ops::Range<usize>, String)>,
+    /// `insert` は、埋める所の印の付いたスニペット (v0.6.17。04 §2.7)
+    pub snippet: bool,
+    /// 2行目からの字下げを直さず、そのまま入れる (v0.6.17)
+    pub as_is: bool,
 }
 
 /// 定義と参照の行き先 (v0.5)。
@@ -489,6 +498,8 @@ pub struct LspOpen {
     pub command: Option<(String, Vec<String>)>,
     /// `initialization_options` (JSON の文字列)
     pub init_options: Option<String>,
+    /// スニペットを使えると伝える (設定 `completion.snippets`。v0.6.17)
+    pub snippets: bool,
 }
 
 /// 診断 (本文のバイト範囲。v0.5。05 §2.9)。

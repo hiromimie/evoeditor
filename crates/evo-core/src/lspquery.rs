@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use evo_text::{Assoc, ChangeSet, Origin, Selection};
+use evo_text::{Assoc, ChangeSet, Origin};
 use evo_ui::{Message, PopupItem, PopupKind, PopupLine, PopupModel, ViewId};
 
 use crate::core::{Core, Env};
@@ -17,6 +17,7 @@ use crate::jobs::{
     ServiceEffect,
 };
 use crate::sanitize::sanitize;
+use crate::snippets::Insert;
 use crate::ui::{Field, InputPurpose, InputState};
 use evo_ui::InputKind;
 
@@ -67,6 +68,12 @@ pub(crate) struct CompletionState {
     view: ViewId,
     /// 名前の頭 (絞り込みの文字列はここからカーソルまで)
     start: usize,
+    /// 文書の単語から作った (言語サーバーを使わない。04 §11.3.2)
+    local: bool,
+    /// ↑↓ などで候補を選んだ
+    moved: bool,
+    /// `items` の先頭にある、利用者の定型文の数
+    own: usize,
     /// 候補 (範囲は今の本文に写したもの)
     items: Vec<CompletionItem>,
     /// 絞り込んだ候補の番号
@@ -103,6 +110,8 @@ pub(crate) struct QueryState {
     hover: Option<HoverState>,
     /// Esc で一覧を閉じた名前 (ビューと名前の頭)。この名前の続きでは自動で求めない
     dismissed: Option<(ViewId, usize)>,
+    /// 候補の単語がなかった名前 (ビュー、名前の頭、打った文字)。続けて打っても集め直さない
+    exhausted: Option<(ViewId, usize, String)>,
     /// 整形とコードアクション (v0.6.14)
     pub(crate) code: crate::lspcode::CodeState,
     /// 引数の案内 (v0.6.14)
@@ -129,19 +138,25 @@ fn word_start(text: &evo_text::Text, pos: usize) -> usize {
 }
 
 /// 絞り込み (大文字と小文字を区別しない、飛ばし飛ばしの一致)。打った文字そのもの、頭からの一致、
-/// ほかの一致の順に並べる。
-fn filter_items(items: &[CompletionItem], prefix: &str) -> Vec<usize> {
+/// ほかの一致の順に並べる。先頭の `own` 個は利用者の定型文で、打った文字そのもののときだけ前に出す。
+fn filter_items(items: &[CompletionItem], own: usize, prefix: &str) -> Vec<usize> {
     let p = PrefixMatcher::new(prefix);
     let mut same = Vec::new();
     let mut head = Vec::new();
     let mut rest = Vec::new();
-    for (i, it) in items.iter().enumerate() {
+    for (i, it) in items
+        .iter()
+        .enumerate()
+        .skip(own)
+        .chain(items.iter().enumerate().take(own))
+    {
         let key = if it.filter.is_empty() {
             &it.label
         } else {
             &it.filter
         };
         match p.rank(key) {
+            Some(_) if key == prefix && i < own => same.insert(0, i),
             Some(_) if key == prefix => same.push(i),
             Some(true) => head.push(i),
             Some(false) => rest.push(i),
@@ -300,6 +315,10 @@ impl Core {
             self.lsp_cancel(p);
         }
         self.q.dismissed = None;
+        if self.local_completion() {
+            self.words_complete(manual);
+            return;
+        }
         let Some((doc, view, _, pos)) = self.lsp_target() else {
             if manual {
                 self.lsp_not_ready();
@@ -314,7 +333,7 @@ impl Core {
             .q
             .completion
             .as_ref()
-            .is_some_and(|c| c.view == view && c.start == start);
+            .is_some_and(|c| c.view == view && c.start == start && !c.local);
         if keep {
             let c = self.q.completion.as_mut().expect("ある");
             c.pending = Some(id);
@@ -325,6 +344,9 @@ impl Core {
                 doc,
                 view,
                 start,
+                local: false,
+                moved: false,
+                own: 0,
                 items: Vec::new(),
                 shown: Vec::new(),
                 selected: 0,
@@ -341,6 +363,10 @@ impl Core {
     /// 文字を入れた後 (区切りの文字か、名前の途中なら補完を求める)。待たずに求め、答えを待つ間に
     /// 続けて打っても取り消さない (ADR-0093)。
     pub(crate) fn lsp_typed(&mut self, c: char) {
+        if self.local_completion() {
+            self.words_typed(c);
+            return;
+        }
         let Some((doc, view, _, pos)) = self.lsp_target() else {
             return;
         };
@@ -410,6 +436,19 @@ impl Core {
         for cs in std::mem::take(&mut c.since) {
             map_items(&mut c.items, &cs);
         }
+        // 利用者の定型文も同じ一覧に出す (名前の途中か、Ctrl+Space のとき)
+        let (doc, start, manual) = (c.doc, c.start, c.manual);
+        let head = self.views.get(&p.view).map(|v| v.selection.primary().head);
+        if let Some(head) = head.filter(|h| *h > start || (manual && *h == start)) {
+            let mut own = self.snippet_items(doc, start, head);
+            let c = self.q.completion.as_mut().expect("ある");
+            c.own = own.len();
+            own.append(&mut c.items);
+            c.items = own;
+        }
+        let Some(c) = self.q.completion.as_mut() else {
+            return;
+        };
         c.incomplete = incomplete;
         c.prefix = "\u{0}".into();
         let manual = c.manual;
@@ -472,7 +511,11 @@ impl Core {
         if prefix == c.prefix {
             return;
         }
-        let shown = filter_items(&c.items, &prefix);
+        let mut shown = filter_items(&c.items, c.own, &prefix);
+        if c.local {
+            // 打ち終わった単語そのものは、入れても変わらない
+            shown.retain(|i| c.items[*i].snippet || c.items[*i].insert != prefix);
+        }
         let c = self.q.completion.as_mut().expect("ある");
         c.shown = shown;
         c.prefix = prefix;
@@ -495,14 +538,16 @@ impl Core {
         } else {
             (c.selected + n - 1) % n
         };
+        c.moved = true;
         self.lsp_completion_select(to);
     }
 
     /// 1画面分送る (端で止まる。05 §3.6)。
     fn lsp_completion_page(&mut self, down: bool) {
-        let Some(c) = &self.q.completion else {
+        let Some(c) = self.q.completion.as_mut() else {
             return;
         };
+        c.moved = true;
         let last = c.shown.len().saturating_sub(1);
         let to = if down {
             (c.selected + COMPLETION_ROWS).min(last)
@@ -525,7 +570,8 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 選んでいる候補を入れても本文が変わらない (打った文字と同じ)。Enter を改行として扱う。
+    /// Enter を改行として扱うか: 選んでいる候補を入れても本文が変わらない (打った文字と同じ) とき。
+    /// 単語の一覧が自動で出たときは、↑↓ で選ぶまで (ADR-0097)。
     pub(crate) fn lsp_completion_is_typed(&self) -> bool {
         let Some(c) = &self.q.completion else {
             return false;
@@ -533,9 +579,19 @@ impl Core {
         let (Some(v), Some(d)) = (self.views.get(&c.view), self.docs.get(&c.doc)) else {
             return false;
         };
+        if c.local && !c.manual && !c.moved {
+            return true;
+        }
         let head = v.selection.primary().head;
         c.shown.get(c.selected).is_some_and(|i| {
             let it = &c.items[*i];
+            if it.snippet {
+                let at = it.range.start.min(head);
+                let e = self.snippet_expand(c.doc, at, &it.insert, true, !it.as_is, "");
+                return it.extra.is_empty()
+                    && it.range.end <= head
+                    && d.text.slice_to_string(at..head) == e.text;
+            }
             it.extra.is_empty()
                 && it.range.end <= head
                 && it.range.start <= head
@@ -559,23 +615,128 @@ impl Core {
         }
         let head = self.cur_view().selection.primary().head;
         let range = item.range.start.min(head)..item.range.end.max(head);
-        let mut edits = vec![(range.clone(), item.insert.clone())];
-        edits.extend(item.extra.iter().cloned());
-        let text = self.main().text.clone();
-        let Some(cs) = crate::edits::checked_edits(&text, Origin::Lsp, edits) else {
-            return;
-        };
-        let at = cs.map_pos(range.end, Assoc::After);
-        self.main_mut().history.seal();
-        self.apply_change(
-            cs,
-            Selection::point(at),
-            crate::history::GroupKind::Other,
+        self.snippet_put(
+            Insert {
+                source: &item.insert,
+                marks: item.snippet,
+                adjust: !item.as_is,
+                selected: "",
+                range,
+                extra: item.extra.clone(),
+                origin: Origin::Lsp,
+            },
             env,
         );
-        self.main_mut().history.seal();
-        self.ensure_visible(env);
+    }
+
+    // ---- 言語サーバーのない文書 (04 §11.3.2) ----
+
+    /// 文書の単語と定型文を候補にするか。
+    fn local_completion(&self) -> bool {
+        let v = self.cur_view();
+        let Some(d) = self.docs.get(&v.doc).filter(|_| v.source.is_none()) else {
+            return false;
+        };
+        let served =
+            |l: &crate::lsp::DocLsp| matches!(l.state, LspServerState::Running) && !l.no_completion;
+        d.is_editable() && !d.lsp.as_deref().is_some_and(served)
+    }
+
+    /// 文字を入れた後。
+    fn words_typed(&mut self, c: char) {
+        if !crate::words::is_part(c) {
+            self.lsp_close_completion();
+            return;
+        }
+        let v = self.cur_view();
+        if v.selection.ranges().len() > 1 {
+            return;
+        }
+        let (view, pos) = (v.id, v.selection.primary().head);
+        let d = &self.docs[&v.doc];
+        // 日本語の文と、言語のない文書では、打っている間は出さない
+        let auto =
+            self.settings.lsp_auto_completion && d.language.is_some_and(|l| l.id != "markdown");
+        let start = crate::words::start_of(&d.text, pos);
+        let typed = d.text.slice_to_string(start..pos);
+        match &self.q.completion {
+            Some(cs) if cs.view == view => {
+                if cs.incomplete {
+                    let manual = cs.manual;
+                    self.words_complete(manual);
+                }
+            }
+            _ => {
+                if start + c.len_utf8() == pos {
+                    // 新しい名前の頭
+                    self.q.dismissed = None;
+                }
+                let known = |x: &(ViewId, usize, String)| {
+                    (x.0, x.1) == (view, start) && typed.starts_with(&x.2)
+                };
+                if auto
+                    && typed.chars().nth(1).is_some()
+                    && !typed.starts_with(char::is_numeric)
+                    && self.q.dismissed != Some((view, start))
+                    && !self.q.exhausted.as_ref().is_some_and(known)
+                {
+                    self.words_complete(false);
+                }
+            }
+        }
+    }
+
+    /// 候補を集めて一覧を出す。
+    fn words_complete(&mut self, manual: bool) {
+        let v = self.cur_view();
+        if v.selection.ranges().len() > 1 || !v.selection.primary().is_empty() {
+            return;
+        }
+        let (doc, view, pos) = (v.doc, v.id, v.selection.primary().head);
+        let start = crate::words::start_of(&self.docs[&doc].text, pos);
+        let mut items = self.snippet_items(doc, start, pos);
+        let own = items.len();
+        let mut incomplete = false;
+        if self.settings.completion_words {
+            let (words, capped) = self.word_items(doc, start, pos);
+            items.extend(words);
+            incomplete = capped;
+        }
+        self.q.completion = Some(CompletionState {
+            doc,
+            view,
+            start,
+            local: true,
+            moved: false,
+            own,
+            items,
+            shown: Vec::new(),
+            selected: 0,
+            first: 0,
+            incomplete,
+            pending: None,
+            manual,
+            prefix: "\u{0}".into(),
+            since: Vec::new(),
+        });
+        self.lsp_refilter();
         self.redraw = true;
+        let empty = |c: &CompletionState| c.shown.is_empty();
+        if self.q.completion.as_ref().is_some_and(empty) {
+            self.words_none();
+            if manual && self.settings.completion_words && !self.lsp_would_help(doc) {
+                self.info("notice-lsp-no-completion");
+            } else if manual {
+                self.lsp_not_ready();
+            }
+        }
+    }
+
+    /// 合う単語がなくなった一覧を閉じる。続けて打っても増えないので、集め直さない。
+    fn words_none(&mut self) {
+        if let Some(c) = self.q.completion.take().filter(|c| !c.incomplete) {
+            self.q.exhausted = Some((c.view, c.start, c.prefix));
+        }
     }
 
     // ---- ホバー ----
@@ -672,7 +833,10 @@ impl Core {
                     .completion
                     .as_ref()
                     .is_some_and(|c| c.shown.is_empty() && c.pending.is_none());
-                if empty {
+                if empty && self.q.completion.as_ref().is_some_and(|c| c.local) {
+                    self.words_none();
+                    self.redraw = true;
+                } else if empty {
                     self.lsp_close_completion();
                 }
             } else {
@@ -1036,10 +1200,16 @@ impl Core {
             LspAnswer::Dropped => self.completion_dropped(id, &p),
             LspAnswer::Unsupported => {
                 if p.kind == Kind::Completion {
-                    if self.q.completion.as_ref().is_some_and(|c| c.manual) {
-                        self.info("notice-lsp-unsupported");
+                    // 言語サーバーが動いているのに補完がなければ、文書の単語を使う
+                    if let Some(l) = self.docs.get_mut(&p.doc).and_then(|d| d.lsp.as_mut())
+                        && l.state == LspServerState::Running
+                    {
+                        l.no_completion = true;
                     }
-                    self.q.completion = None;
+                    let manual = self.q.completion.take().is_some_and(|c| c.manual);
+                    if manual && self.active_view() == p.view && self.local_completion() {
+                        self.words_complete(true);
+                    }
                 } else {
                     self.info("notice-lsp-unsupported");
                 }
@@ -1111,24 +1281,25 @@ mod tests {
     fn item(label: &str) -> CompletionItem {
         CompletionItem {
             label: label.into(),
-            detail: None,
-            filter: String::new(),
-            range: 0..0,
             insert: label.into(),
-            extra: Vec::new(),
+            ..Default::default()
         }
     }
 
     #[test]
     fn filters_by_prefix_then_subsequence() {
         let items = [item("format"), item("from_str"), item("foo"), item("Bar")];
-        assert_eq!(filter_items(&items, "fo"), vec![0, 2, 1]);
-        assert_eq!(filter_items(&items, "fs"), vec![1]);
-        assert_eq!(filter_items(&items, "b"), vec![3]);
-        assert_eq!(filter_items(&items, ""), vec![0, 1, 2, 3]);
+        assert_eq!(filter_items(&items, 0, "fo"), vec![0, 2, 1]);
+        assert_eq!(filter_items(&items, 0, "fs"), vec![1]);
+        assert_eq!(filter_items(&items, 0, "b"), vec![3]);
+        assert_eq!(filter_items(&items, 0, ""), vec![0, 1, 2, 3]);
         // 頭からの一致を先に
         let items = [item("x_ab"), item("ab")];
-        assert_eq!(filter_items(&items, "ab"), vec![1, 0]);
+        assert_eq!(filter_items(&items, 0, "ab"), vec![1, 0]);
+        // 利用者の定型文 (先頭の1つ) は、同じ名前なら一番上、そうでなければ同じ合い方の後ろ
+        let items = [item("for"), item("format"), item("for")];
+        assert_eq!(filter_items(&items, 1, "for"), vec![0, 2, 1]);
+        assert_eq!(filter_items(&items, 1, "fo"), vec![1, 2, 0]);
     }
 
     #[test]

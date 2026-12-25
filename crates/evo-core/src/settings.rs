@@ -137,6 +137,12 @@ pub struct Settings {
     pub lsp_signature_help: bool,
     /// `[lsp.<言語>]` (v0.5。04 §11.1)
     pub lsp: BTreeMap<String, LspSettings>,
+    /// `completion.words` (言語サーバーがない文書で、文書の中の単語を候補に出す。v0.6.17。04 §11.3.2)
+    pub completion_words: bool,
+    /// `completion.snippets` (スニペットを候補に出す。v0.6.17。04 §2.7)
+    pub completion_snippets: bool,
+    /// 利用者の定型文 (`snippets.toml`。フォルダのものが先)
+    pub snippets: std::sync::Arc<Vec<crate::snippet::Snippet>>,
 }
 
 /// 言語サーバーの設定 `[lsp.<言語>]` (04 §11.1)。書いていないキーは `None`。
@@ -274,6 +280,9 @@ impl Default for Settings {
             git_fetch_prune: false,
             update_check_on_start: false,
             lsp_auto_completion: true,
+            completion_words: true,
+            completion_snippets: true,
+            snippets: Default::default(),
             lsp_signature_help: true,
             lsp: BTreeMap::new(),
             tree_show_ignored: true,
