@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    ExternalState, FileChange, FileHits, FileRecord, FileStamp, Hit, JobKind, JobOutcome, JobRequest, LoadError,
-    SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
+    ExternalState, FileChange, FileHits, FileRecord, FileStamp, Hit, JobKind, JobOutcome,
+    JobRequest, LoadError, SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent,
+    SwapRequest,
 };
 use evo_core::settings::Settings;
 use evo_core::{CoreEffect, CoreEvent, Env};

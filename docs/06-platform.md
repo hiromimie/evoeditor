@@ -195,7 +195,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 
 ### 6.4 設定ファイルのキー
 
-**確定** (ADR-0046)。設定ファイルは `evoeditor-config\config.toml`、キー割り当ては同じフォルダの `keymap.toml` (05 §3.5)、タスクは同じフォルダの `tasks.toml` (v0.6.16。04 §12.1)。
+**確定** (ADR-0046)。設定ファイルは `evoeditor-config\config.toml`、キー割り当ては同じフォルダの `keymap.toml` (05 §3.5)、タスクは同じフォルダの `tasks.toml` (v0.6.16。04 §12.1)、定型文は同じフォルダの `snippets.toml` (v0.6.17。04 §2.7)。
 
 | キー | 既定 | 説明 |
 |---|---|---|
@@ -251,6 +251,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |
 | `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5。ワークスペースの設定でも書ける) |
 | `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5。04 §11.3) |
+| `completion.words` | true | 言語サーバーがない文書で、文書の中の単語を補完の候補に出す (v0.6.17。04 §11.3.2。ADR-0097。提案) |
+| `completion.snippets` | true | 言語サーバーにスニペットを使えると伝え、利用者の定型文を補完の候補に出す。言語サーバーに効くのは、起こし直した後から (v0.6.17。04 §2.7。提案) |
 | `lsp.signature_help` | true | `(` や `,` を打つと関数の引数の案内を出す (v0.6.14。04 §11.3.1。確定) |
 | `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5。1日に1回まで。§6.9。ADR-0070) |
 
@@ -274,7 +276,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 - 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`editor.auto_close`、`editor.format_on_save` (v0.6.14)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
 - 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
 - ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る (§6.6)。
-- **動作中の読み直し** (v0.6.9。**確定**、ADR-0088): 設定の場所の `config.toml`、`keymap.toml`、`themes\` の下のファイルと、開いているフォルダの `.evoeditor\config.toml` を evoeditor の中で保存したら、読み直して反映する。外で書き換えたときは `settings.reload` (パレットの「設定を読み直す」) で読み直す。ファイルの監視では読み直さない。
+- **動作中の読み直し** (v0.6.9。**確定**、ADR-0088): 設定の場所の `config.toml`、`keymap.toml`、`themes\` の下のファイル、`snippets.toml` (v0.6.17) と、開いているフォルダの `.evoeditor\config.toml`、`.evoeditor\snippets.toml` を evoeditor の中で保存したら、読み直して反映する。外で書き換えたときは `settings.reload` (パレットの「設定を読み直す」) で読み直す。ファイルの監視では読み直さない。
   - 読めない (書き方の誤りの) ときは、知らせて今の設定のまま動く。値の一部だけが不正なときは、起動のときと同じく、警告してそのキーだけ既定を使う。
   - 折り返しと空白の表示は、開いているビューのうち、前の設定の値のままのものだけを新しい値に変える。ビューで切り替えたものは変えない。ツリーの幅、隠しファイル、並べ方も、値が変わったキーだけを当てる。
   - 画面から配色を選んだとき (05 §5.6) は、`display.theme` だけを書き換えて、そのまま反映する。ほかの設定は読み直さない (v0.6.10。**確定**、ADR-0089)。
