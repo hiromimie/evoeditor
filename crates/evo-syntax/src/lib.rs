@@ -3,7 +3,8 @@
 //! tree-sitter はこのクレートの中だけで使う。文書ごとの木を [`Engine`] が持ち、
 //! 依頼 ([`SyntaxRequest`]) を受けて、差分で解析し直し、範囲の色 ([`SyntaxResult`]) を返す。
 //! [`spawn`] は [`Engine`] を専用のスレッドで回す。
-//! 2MB を超える文書は、木を作らずに行ごとの字句解析で色を付ける (`lite`、04 §9.5、ADR-0058)。
+//! 2MB を超える文書と、文法を持たない言語 ([`LITE_LANGUAGES`]) は、木を作らずに行ごとの字句解析で
+//! 色を付ける (`lite`、04 §9.5、§9.6、ADR-0058)。
 
 mod grammar;
 mod lite;
@@ -21,7 +22,7 @@ use evo_text::{ChangeSet, Text};
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{InputEdit, ParseOptions, Parser, Point, QueryCursor, Tree};
 
-pub use grammar::{LANGUAGES, STYLE_NAMES, has_language};
+pub use grammar::{LANGUAGES, LITE_LANGUAGES, STYLE_NAMES, has_language};
 
 /// 1回の解析の時間の上限 (04 §9.2)。
 pub const PARSE_TIMEOUT: Duration = Duration::from_millis(500);

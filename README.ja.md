@@ -17,7 +17,7 @@
 - 差分の左右並びの表示、行内の差分、ハンクごとの移動と取り消し (v0.2)。
 - 全角と半角、ひらがなとカタカナを区別しない検索 (v0.2)。
 - 開いているファイルがほかのプログラムで変更されたら知らせます。未保存の変更がなければ自動で読み直します (v0.2)。
-- 構文の色付け (Rust、C、C++、C#、Go、Java、PHP、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。Go、Java、PHP は v0.6.13 から。
+- 構文の色付け (Rust、C、C++、C#、Go、Java、PHP、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。Go、Java、PHP は v0.6.13 から。SQL、INI、Properties (`.conf`、`.env` など)、バッチ、Dockerfile、Makefile、Visual Basic は v0.6.17 から。
 - ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
 - Linux (x86_64) の端末で動きます (v0.3)。
 - ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
@@ -52,6 +52,7 @@
 - コードを書く基本の機能を足しました: 整形 (Ctrl+K E。保存のときの整形は設定 `editor.format_on_save`)、修正の提案 (Ctrl+K C) と import の整理、関数の引数の案内 (`(` を打つと出ます。Ctrl+K Shift+I)、シンボルの一覧と検索 (Ctrl+K N、Ctrl+K Shift+N)、括弧と引用符の自動閉じ (設定 `editor.auto_close` で切れます)、矩形選択 (Ctrl+K V か Alt+ドラッグ)、折りたたみ (Ctrl+K [)。整形、提案、引数の案内、プロジェクト全体のシンボルには言語サーバーが要ります。矩形選択は全角の幅に合わせ、折りたたみとシンボルの一覧は Markdown の見出しでも使えます (v0.6.14)。
 - 日本語と文字コードの機能を足しました (v0.6.15)。CSV と TSV は、列をそろえた表で見て直せます (Tab と Enter でセルを移り、Ctrl+K Shift+V で切り替え)。本文は変えないので、直していない所は Shift_JIS、CRLF、引用符の有無まで元のバイト列のままです。文字の点検 (Ctrl+K Shift+C) は、保存できない文字、分かれた濁点、半角カナ、機種依存文字、見分けにくい文字 (`力` と `カ` など) を一覧にし、印を付けたものだけを直します。重複した行の削除 (Ctrl+K Shift+X) と、条件に合う行の抜き出し (Ctrl+K Shift+F) もあります。
 - 端末のほかの道具とつなげて使えます (v0.6.16)。ビルドや試験などのタスクを動かし (Ctrl+K Shift+R)、出力の行からそのファイルの場所へ移れます (F4)。`Cargo.toml` や `package.json` などから決まったコマンドが候補に出て、自分のタスクは `.evoeditor\tasks.toml` に書けます。選んだ範囲を `sort` などの外部コマンドに通して、結果で置き換えられます (Ctrl+K Shift+P)。`git log | evoeditor -` で、ほかのコマンドの出力を開けます。書き足されていくログの末尾を追えます (Ctrl+K Shift+L か `--follow`。Shift_JIS のログも文字化けしません)。タスクと外部コマンドは、信頼したフォルダでだけ動きます。
+- 言語サーバーのない文書でも、開いている文書の中の単語を補完に出します (v0.6.17。2文字打つか Ctrl+Space。設定 `completion.words` で切れます)。スニペットは、埋める所を Tab で順に移りながら入れられます。言語サーバーの補完のほか、自分の定型文を `snippets.toml` に書いて使えます (Ctrl+K Shift+S で選ぶ)。言語サーバーが知らせたエラーは、開いていないファイルの分も1つの一覧で見られます (Ctrl+K Shift+M)。Ctrl+P は、前に開いたファイルを次の起動でも先に出します。
 
 ## 動く環境
 
@@ -148,6 +149,8 @@ rpm には GPG の署名がないので、dnf は警告を出し、zypper は「
 | F4 / Shift+F4 | 出力の次の場所へ / 前の場所へ (v0.6.16) |
 | Ctrl+K Shift+P | 選んだ範囲を外部コマンドに通す (v0.6.16) |
 | Ctrl+K Shift+L | ファイルの末尾を追う / やめる (v0.6.16) |
+| Ctrl+K Shift+S | 定型文を選んで入れる (v0.6.17)。埋める所は Tab で次、Shift+Tab で前、Esc で終わり |
+| Ctrl+K Shift+M | 診断 (エラーと警告) の一覧 (v0.6.17) |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
 | Ctrl+K . / Ctrl+K , | 区画を広く / 狭く (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | 区画を高く / 低く / 等分に (v0.6.9) |
@@ -168,7 +171,7 @@ macOS では、F キーは Fn と一緒に押します。Ctrl+Space と Ctrl+矢
 
 ## 設定
 
-設定は、実行ファイルの隣の `evoeditor-config\` に置きます (`config.toml`、`keymap.toml`、`tasks.toml`)。初めて起動したときに、説明付きの既定の設定を書き出します。書き込めない場所に置いたときは、警告を出して設定を保存せずに動きます。
+設定は、実行ファイルの隣の `evoeditor-config\` に置きます (`config.toml`、`keymap.toml`、`tasks.toml`、`snippets.toml`)。初めて起動したときに、説明付きの既定の設定を書き出します。書き込めない場所に置いたときは、警告を出して設定を保存せずに動きます。
 
 スワップ (復元用のファイル)、保存中の印、ログは `%LOCALAPPDATA%\evoeditor\` に置きます。
 

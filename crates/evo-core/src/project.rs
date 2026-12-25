@@ -63,6 +63,8 @@ pub struct Results {
     rows: Vec<Option<usize>>,
     /// 決まった見出し (診断の一覧など。v0.5)
     fixed_title: Option<Message>,
+    /// 診断の一覧か (F5 で求め直せる。v0.6.17)
+    diagnostics: bool,
     /// 名前の変更の編集 (v0.5。`files` と同じ順)
     rename: Option<Vec<crate::jobs::LspFileEdit>>,
     /// 編集を当てた後に動かす、言語サーバーのコマンド (v0.6.14)
@@ -90,7 +92,7 @@ impl Results {
         }
     }
 
-    /// 決まった見出しの一覧 (診断の一覧。v0.5)。
+    /// 決まった見出しの一覧 (v0.5)。
     pub(crate) fn for_list(root: PathBuf, title: Message, files: Vec<FileHits>) -> Self {
         let count = files.iter().map(|f| f.hits.len()).sum();
         Self {
@@ -101,6 +103,18 @@ impl Results {
             fixed_title: Some(title),
             ..Default::default()
         }
+    }
+
+    /// 診断の一覧 (04 §11.3.3)。
+    pub(crate) fn for_diagnostics(root: PathBuf, title: Message, files: Vec<FileHits>) -> Self {
+        Self {
+            diagnostics: true,
+            ..Self::for_list(root, title, files)
+        }
+    }
+
+    pub(crate) fn is_diagnostics(&self) -> bool {
+        self.diagnostics
     }
 
     /// 名前の変更の確認の一覧 (v0.5。04 §11.3)。置換の確認と同じ形で出す。

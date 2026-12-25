@@ -26,21 +26,22 @@ pub struct Reloaded {
 }
 
 impl Core {
-    /// 保存したパスが、読み直しの対象か: 設定の場所の `config.toml`、`keymap.toml`、`themes` の下と、
-    /// 開いているフォルダの `.evoeditor/config.toml`。
+    /// 保存したパスが、読み直しの対象か: 設定の場所の `config.toml`、`keymap.toml`、`snippets.toml`、
+    /// `themes` の下と、開いているフォルダの `.evoeditor` の `config.toml`、`snippets.toml`。
     pub(crate) fn is_config_path(&self, path: &Path) -> bool {
         let Some(parent) = path.parent() else {
             return false;
         };
         let named = |n: &str| path.file_name().is_some_and(|f| f == n);
+        let both = named("config.toml") || named(crate::SNIPPETS_FILE);
         if let Some(dir) = &self.config_dir
-            && ((same(parent, dir) && (named("config.toml") || named("keymap.toml")))
+            && ((same(parent, dir) && (both || named("keymap.toml")))
                 || same(parent, &dir.join("themes")))
         {
             return true;
         }
         self.tree_root()
-            .is_some_and(|root| named("config.toml") && same(parent, &root.join(".evoeditor")))
+            .is_some_and(|root| both && same(parent, &root.join(crate::WORKSPACE_DIR)))
     }
 
     /// 読み直した設定を当てる。

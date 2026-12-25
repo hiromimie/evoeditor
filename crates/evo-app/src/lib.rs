@@ -18,6 +18,7 @@ pub mod recovery;
 mod runner;
 pub mod save;
 pub mod session;
+mod snippetlist;
 pub mod stdin;
 pub mod swap;
 pub mod tail;

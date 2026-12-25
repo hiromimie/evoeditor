@@ -28,6 +28,7 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: when standard input is a pipe (`type a.txt | evoeditor -`), its contents open and key input still arrives from the terminal (`piped_stdin_is_opened_and_keys_still_work`).
 - [ ] Manual: in `cmd` in Windows Terminal, run `git log | evoeditor -`; key input, the IME and the mouse work as usual (v0.6.16). Reason: how a real terminal behaves when standard input is a pipe cannot be settled only by tests on the pseudo console.
 - [ ] Manual: run `cargo build` as a task; no console window opens. When stopped partway, no `cargo` or `rustc` remains in Task Manager (v0.6.16). Reason: whether a window appears is judged by looking at the screen.
+- [ ] Manual: the underline of the places to fill in is visible in Windows Terminal (v0.6.17). Reason: how an underline looks depends on the font and on how the terminal draws it.
 - [x] Auto: when the terminal size changes, the screen is redrawn without breaking (`resize_redraws`).
 - [ ] Manual: keep resizing the Windows Terminal window by its edge; there is no flicker or breakage. Reason: how it looks during fast continuous changes is judged by a person.
 - [x] Auto: when returning from another window (focus), external changes are found and the file can be reloaded (`focus_detects_external_change`).

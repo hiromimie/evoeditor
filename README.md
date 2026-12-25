@@ -17,7 +17,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Side-by-side diff, inline (in-line) diff, and moving between and reverting hunks (v0.2).
 - Search that ignores the difference between full-width and half-width, and between hiragana and katakana (v0.2).
 - Notifies you when another program changes an open file. If there are no unsaved changes, the file is reloaded automatically (v0.2).
-- Syntax highlighting (Rust, C, C++, C#, Go, Java, PHP, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3). Go, Java, and PHP since v0.6.13.
+- Syntax highlighting (Rust, C, C++, C#, Go, Java, PHP, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3). Go, Java, and PHP since v0.6.13. SQL, INI, Properties (`.conf`, `.env` and so on), batch files, Dockerfile, Makefile, and Visual Basic since v0.6.17.
 - File tree: open a folder to view, open, create and rename files (v0.3).
 - Runs in Linux (x86_64) terminals (v0.3).
 - In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
@@ -52,6 +52,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - The basics for writing code: formatting (Ctrl+K E; `editor.format_on_save` in the settings formats on save), suggested fixes (Ctrl+K C) and organizing imports, function parameters (shown when you type `(`; Ctrl+K Shift+I), a list and a search of symbols (Ctrl+K N, Ctrl+K Shift+N), automatic closing of brackets and quotes (turn it off with `editor.auto_close`), column selection (Ctrl+K V or Alt+drag), and folding (Ctrl+K [). Formatting, fixes, parameters, and project-wide symbols need a language server. Column selection follows the width of full-width characters, and folding and the symbol list also work with Markdown headings (v0.6.14).
 - Features for Japanese text and encodings (v0.6.15). View and edit CSV and TSV as a table with aligned columns (Tab and Enter move between cells; Ctrl+K Shift+V toggles it). The text itself is not changed, so everything you did not edit keeps its original bytes, including Shift_JIS, CRLF, and quoting. The character check (Ctrl+K Shift+C) lists characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters, and look-alikes (such as `力` and `カ`), and fixes only the ones you mark. You can also remove duplicate lines (Ctrl+K Shift+X) and extract the lines that match a condition (Ctrl+K Shift+F).
 - Work with the other tools in your terminal (v0.6.16). Run tasks such as builds and tests (Ctrl+K Shift+R) and go from a line of the output to the file and line it names (F4). Common commands are offered from `Cargo.toml`, `package.json` and so on, and you can write your own in `.evoeditor\tasks.toml`. Pass the selection through an external command and replace it with the result (Ctrl+K Shift+P; for example `sort`). Open the output of another command with `git log | evoeditor -`. Follow the end of a log as it grows (Ctrl+K Shift+L, or `--follow`), also in Shift_JIS. Tasks and external commands run only in trusted folders.
+- Even without a language server, words in the open documents are offered as completions (v0.6.17; type two characters or press Ctrl+Space; turn it off with the setting `completion.words`). Snippets let you move through the places to fill in with Tab. They come from language servers and from your own `snippets.toml` (pick one with Ctrl+K Shift+S). Errors reported by language servers are shown in one list, including those in files that are not open (Ctrl+K Shift+M). Ctrl+P puts the files you opened before first, even after a restart.
 
 ## Requirements
 
@@ -148,6 +149,8 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | F4 / Shift+F4 | Go to the next / previous place in the output (v0.6.16) |
 | Ctrl+K Shift+P | Filter the selection through an external command (v0.6.16) |
 | Ctrl+K Shift+L | Follow the end of the file, or stop following (v0.6.16) |
+| Ctrl+K Shift+S | Choose and insert a snippet (v0.6.17). Tab goes to the next place to fill in, Shift+Tab to the previous one, and Esc leaves the snippet |
+| Ctrl+K Shift+M | List diagnostics (errors and warnings) (v0.6.17) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |
@@ -168,7 +171,7 @@ On macOS, F keys are pressed together with Fn. Ctrl+Space and Ctrl+arrows are us
 
 ## Settings
 
-Settings are stored in `evoeditor-config\` next to the executable (`config.toml`, `keymap.toml` and `tasks.toml`). On the first start, default settings with comments are written there. If the location is not writable, the editor shows a warning and runs without saving settings.
+Settings are stored in `evoeditor-config\` next to the executable (`config.toml`, `keymap.toml`, `tasks.toml` and `snippets.toml`). On the first start, default settings with comments are written there. If the location is not writable, the editor shows a warning and runs without saving settings.
 
 Swap files (for recovery), save-in-progress markers and logs are stored in `%LOCALAPPDATA%\evoeditor\`.
 

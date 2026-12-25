@@ -56,6 +56,7 @@ fn open(text: &str) -> LspOpen {
         text: Text::from_str(text),
         command: None,
         init_options: None,
+        snippets: true,
     }
 }
 
@@ -145,6 +146,110 @@ fn opens_syncs_and_reports_diagnostics() {
 }
 
 #[test]
+fn diagnostics_of_closed_files_are_kept_and_listed() {
+    let uri = |name: &str| evo_lsp::uri::path_to_uri(&root().join("src").join(name));
+    let publish = move |name: &str, list: Value| {
+        json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+               "params": {"uri": uri(name), "diagnostics": list}})
+    };
+    let at = |line: u32, ch: u32, message: &str| {
+        json!({"range": {"start": {"line": line, "character": ch},
+                         "end": {"line": line, "character": ch + 1}},
+               "source": "rustc", "message": message})
+    };
+    let server = FakeLanguageServer::standard(move |m| {
+        Some(match m.get("method").and_then(Value::as_str) {
+            // `gone.rs` は読めない。`main.rs` は開いている
+            Some("textDocument/didOpen") => vec![
+                publish("lib.rs", json!([at(1, 1, "boom\nmore"), at(0, 0, "first")])),
+                publish("gone.rs", json!([at(3, 2, "lost")])),
+                publish("fixed.rs", json!([at(0, 0, "old")])),
+                publish("fixed.rs", json!([])),
+                publish("main.rs", json!([at(0, 0, "open")])),
+            ],
+            Some("textDocument/didSave") => return None,
+            _ => Vec::new(),
+        })
+    });
+    let r = rig(server, true);
+    r.fs.put(root().join("src").join("lib.rs"), "fn\nあx\n".as_bytes());
+    r.h.send(LspRequest::Open(Box::new(open("fn\n"))));
+    next(&r.rx, |e| matches!(e, LspEvent::Diagnostics { .. }));
+    let ask = || {
+        r.h.send(LspRequest::Published);
+        match next(&r.rx, |e| matches!(e, LspEvent::Published { .. })) {
+            LspEvent::Published { files, capped } => {
+                assert!(!capped);
+                files
+            }
+            _ => unreachable!(),
+        }
+    };
+    let hit = |line: usize, column: usize, preview: &str| Hit {
+        line,
+        column,
+        preview: preview.into(),
+    };
+    let expected = [
+        FileHits {
+            path: root().join("src").join("gone.rs"),
+            hits: vec![hit(3, 0, "E rustc: lost")],
+        },
+        // 桁はバイトで返す
+        FileHits {
+            path: root().join("src").join("lib.rs"),
+            hits: vec![hit(0, 0, "E rustc: first"), hit(1, 3, "E rustc: boom")],
+        },
+    ];
+    assert_eq!(ask(), expected);
+    // 落ちたら、古い診断は残さない (起こし直した後の didOpen で届くまでの間)
+    r.h.send(LspRequest::Save(DocId(1)));
+    next(&r.rx, |e| matches!(e, LspEvent::Crashed { .. }));
+    r.h.send(LspRequest::Stop(Some(DocId(1))));
+    next(&r.rx, |e| {
+        matches!(
+            e,
+            LspEvent::State {
+                state: LspServerState::Stopped,
+                ..
+            }
+        )
+    });
+    assert_eq!(ask(), []);
+}
+
+#[test]
+fn published_diagnostics_are_capped() {
+    let d = |n: usize| {
+        let at = evo_lsp::Position {
+            line: 0,
+            character: 0,
+        };
+        let one = protocol::Diagnostic {
+            range: evo_lsp::Range { start: at, end: at },
+            severity: Severity::Error,
+            message: "x".into(),
+            source: None,
+        };
+        vec![one; n]
+    };
+    let mut p = Published::default();
+    for i in 0..MAX_PUBLISHED_FILES {
+        p.put(PathBuf::from(format!("{i}")), &d(1));
+    }
+    assert!(!p.dropped);
+    p.put(PathBuf::from("more"), &d(1));
+    assert!(p.dropped && !p.files.contains_key(Path::new("more")));
+    // 入れ替えと、空にすることはできる
+    p.put(PathBuf::from("0"), &d(3));
+    p.put(PathBuf::from("1"), &[]);
+    assert_eq!(
+        (p.files.len(), p.count),
+        (MAX_PUBLISHED_FILES - 1, MAX_PUBLISHED_FILES + 1)
+    );
+}
+
+#[test]
 fn missing_server_is_reported_and_detached() {
     let r = rig(FakeLanguageServer::standard(|_| Some(Vec::new())), false);
     r.h.send(LspRequest::Open(Box::new(open("fn main() {}\n"))));
@@ -215,7 +320,10 @@ fn crashed_server_is_restarted_up_to_the_limit() {
     });
     assert_eq!(r.server.spawned().len(), 4);
     // 手で起こし直せる
-    r.h.send(LspRequest::Restart(Some(DocId(1))));
+    r.h.send(LspRequest::Restart {
+        doc: Some(DocId(1)),
+        snippets: false,
+    });
     next(&r.rx, |e| {
         matches!(
             e,
@@ -226,6 +334,17 @@ fn crashed_server_is_restarted_up_to_the_limit() {
         )
     });
     assert_eq!(r.server.spawned().len(), 5);
+    // スニペットを使えると伝えるかは、起こし直したときの設定に従う
+    let told: Vec<bool> = r
+        .server
+        .received_method("initialize")
+        .iter()
+        .filter_map(|m| {
+            let item = &m["params"]["capabilities"]["textDocument"]["completion"]["completionItem"];
+            item["snippetSupport"].as_bool()
+        })
+        .collect();
+    assert_eq!(told, [true, true, true, true, false]);
     r.h.send(LspRequest::Status);
     let LspEvent::Status(list) = next(&r.rx, |e| matches!(e, LspEvent::Status(_))) else {
         unreachable!()
@@ -307,8 +426,9 @@ fn queries_are_answered_in_byte_positions() {
     assert_eq!(items[0].label, "fob");
     let items = [items[1].clone(), items[0].clone()];
     assert_eq!(items[0].range, 6..8);
-    // スニペットの印は除く
-    assert_eq!(items[0].insert, "foo_bar()");
+    // スニペットは、印の付いたまま Core に渡す
+    assert_eq!(items[0].insert, "foo_bar($1)");
+    assert!(items[0].snippet && !items[1].snippet);
     assert_eq!(items[0].extra, vec![(0..0, "use x;\n".to_string())]);
     // 範囲のない候補は、カーソルの前の名前を置き換える (「あ」も名前の文字)
     assert_eq!(items[1].range, 3..8);
@@ -551,6 +671,7 @@ impl Real {
             init_options: Some(
                 json!({"checkOnSave": false, "cachePriming": {"enable": false}}).to_string(),
             ),
+            snippets: false,
         })));
         Some(Self { h, rx, base, main })
     }

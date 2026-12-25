@@ -1162,6 +1162,7 @@ impl Core {
         self.workspace_symbols_sync();
         self.sync_syntax();
         self.lsp_check_popups();
+        self.snippet_tidy();
     }
 
     fn external_checked(&mut self, s: ExternalState) {

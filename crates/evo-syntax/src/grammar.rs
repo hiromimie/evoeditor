@@ -17,7 +17,7 @@ pub(crate) struct Config {
     pub styles: Vec<Arc<str>>,
 }
 
-/// 同梱する言語の名前 (evo-core の `language` の表と同じ)。
+/// 構文の木で色を付ける言語の名前。[`LITE_LANGUAGES`] と合わせると evo-core の `language` の表と同じ。
 pub const LANGUAGES: &[&str] = &[
     "bash",
     "c",
@@ -41,9 +41,20 @@ pub const LANGUAGES: &[&str] = &[
     "yaml",
 ];
 
+/// 文法を持たず、大きさによらず簡易の色付けだけで色を付ける言語の名前 (04 §9.6)。
+pub const LITE_LANGUAGES: &[&str] = &[
+    "batch",
+    "dockerfile",
+    "ini",
+    "makefile",
+    "properties",
+    "sql",
+    "vb",
+];
+
 /// 色を付けられる言語か。
 pub fn has_language(id: &str) -> bool {
-    LANGUAGES.contains(&id)
+    LANGUAGES.contains(&id) || LITE_LANGUAGES.contains(&id)
 }
 
 fn source(id: &str) -> Option<(Language, String)> {

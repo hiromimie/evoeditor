@@ -108,6 +108,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
 | [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
 | [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed | 2026-12-24 |
+| [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed | 2026-12-25 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1506,6 +1507,21 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (contract 0.9 as before). The output is an ordinary display model, and progress uses the generic status items.
 - **Not included**: an integrated terminal (running programs that take keys inside the screen), a debugger, a screen listing tests, ordering between tasks, running several tasks at once, and colors in the output. They are considered for later versions. Distribution with winget is not in this version either (still on hold).
 - Alternatives not taken: coloring the output (it needs a part that reads color sequences, and they do not match the theme colors; the color sequences are dropped). Replacing even when the exit code is not 0 (a mistyped command would erase the text). Treating the standard input document as saved (once closed, it can never be read again). Allowing edits while following (the order of additions and edits cannot be decided). Writing tasks in `config.toml` (workspace settings are read at startup, so a new task could not be run right after writing it).
+
+## ADR-0097 Local completion, snippets, the error list, and highlighted languages (v0.6.17)
+
+**Confirmed** (the scope and the version number. On 2026-12-25 the user decided to put the five items below into v0.6.17). The details under "Decision" below are also **confirmed** (the user approved them on 2026-12-25). For details see 01 FR-123, FR-124 and FR-411, 04 §2.7, §9.1, §9.6, §11.3.2 and §11.3.3, 05 §2.17 and §3.2.3, and 06 §6.4 and §6.5.
+
+- **Reason**: to make writing easier on PCs without language servers, and in languages such as SQL and batch files that are often written without one. In languages that have a language server, to use what is thrown away today (the positions of arguments, and the diagnostics of files that are not open).
+- **Decision (word completion)**: in documents not connected to a language server, words from the same document and from open documents in the same language are offered. They appear automatically only in documents whose language is known (except Markdown), after two characters are typed. They do not appear inside Japanese text. In a list that appeared automatically, Enter stays a line break until ↑ or ↓ is used to choose, so that Enter at the end of a line does not insert an unexpected word.
+- **Decision (snippets)**: the language server is told that snippets can be used. After one is inserted, Tab moves through the places to fill in. Your own snippets are written in `snippets.toml` at the settings location and in `.evoeditor\snippets.toml` of the folder. They only insert text and run nothing, so they are read in untrusted folders too.
+- **Decision (error list)**: the list of `lsp.diagnostics` also shows diagnostics that language servers report for files that are not open. The manager holds them and passes them to the core only when the list is shown. How much is reported depends on the language server.
+- **Decision (highlighted languages)**: SQL, INI, Properties (including `.conf` and `.env`), Batch, Dockerfile, Makefile and Visual Basic are added. None of them uses a syntax tree; they are colored only with simple highlighting (ADR-0058). The colors do not change with the size of the file, so "(simple)" is not shown in the status display.
+- **Decision (order in Ctrl+P)**: files opened in earlier runs also come first, newest first. What is remembered is the same as the list of recent files (ADR-0088). Nothing new is written to disk.
+- **Decision (keys)**: after Ctrl+K, Shift+S opens the frame for choosing a snippet and Shift+M opens the list of diagnostics. Inside a snippet, Tab, Shift+Tab and Esc are used (context `snippet`).
+- **Boundary**: the boundary types do not change (contract 0.9 as before). The places to fill in are shown with a generic named decoration.
+- **Not included**: choosing from the choices of a place in a list (the first one is inserted), replacement rules inside snippets (`${1/…/…/}`), completion of Japanese words, and automatic updates of the list of diagnostics. They are considered for later versions.
+- Alternatives not taken: adding tree-sitter grammars for the seven languages (the executable grows, and SQL and batch files break easily because of their dialects). Mixing in words in documents that have a language server (more candidates that do not fit the type). Passing the diagnostics of files that are not open to the core each time they arrive (in large projects, more copies that are never used). Writing snippets in `config.toml` (long text would be mixed into the settings).
 
 ## Open questions
 

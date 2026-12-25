@@ -2,18 +2,22 @@
 //!
 //! 2MB を超え 10MB までの文書に、行ごとの状態を持つ軽い字句解析で色を付ける。
 //! 構文の木を作らないので、メモリは行の始まりの状態の目印 (1000 行ごと) だけで済む。
-//! 字句の決まりは logos で書く。言語は5つの仲間に分ける。
+//! 字句の決まりは logos で書く。言語は7つの仲間に分ける。
 //! - `json`: JSON
 //! - `clike`: C、C++、C#、JavaScript、TypeScript、TSX、Rust、CSS、Go、Java
 //! - `hash`: Python、YAML、TOML、Bash、PowerShell
 //! - `markup`: XML、HTML、Markdown
 //! - `php`: PHP
+//! - `script`: SQL、Visual Basic、バッチ (大きさによらず、いつもここで色を付ける。04 §9.6)
+//! - `config`: INI、Properties、Dockerfile、Makefile (同上)
 
 mod clike;
+mod config;
 mod hash;
 mod json;
 mod markup;
 mod php;
+mod script;
 
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -130,6 +134,8 @@ pub(crate) enum Lang {
     Hash(hash::Kind),
     Markup(markup::Kind),
     Php,
+    Script(script::Kind),
+    Config(config::Kind),
 }
 
 impl Lang {
@@ -146,6 +152,13 @@ impl Lang {
             "html" => Self::Markup(markup::Kind::Html),
             "markdown" => Self::Markup(markup::Kind::Markdown),
             "php" => Self::Php,
+            "sql" => Self::Script(script::Kind::Sql),
+            "vb" => Self::Script(script::Kind::Vb),
+            "batch" => Self::Script(script::Kind::Batch),
+            "ini" => Self::Config(config::Kind::Ini),
+            "properties" => Self::Config(config::Kind::Properties),
+            "dockerfile" => Self::Config(config::Kind::Dockerfile),
+            "makefile" => Self::Config(config::Kind::Makefile),
             _ => Self::C(clike::spec(id)?),
         })
     }
@@ -158,6 +171,8 @@ impl Lang {
             Self::Hash(k) => hash::line(k, line, state, out),
             Self::Markup(k) => markup::line(k, line, state, out),
             Self::Php => php::line(line, state, out),
+            Self::Script(k) => script::line(k, line, state, out),
+            Self::Config(k) => config::line(k, line, state, out),
         }
     }
 }

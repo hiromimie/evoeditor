@@ -13,6 +13,7 @@ use evo_text::Eol;
 use evo_ui::{Message, Value};
 use toml::{Table, Value as Toml};
 
+use crate::snippetlist;
 use crate::util::write_atomic;
 
 /// 設定ファイルの名前。
@@ -136,6 +137,10 @@ version = 1
 
 [update]
 # check_on_start = false    # 起動のときに更新を確かめる (1日に1回まで) / check for updates on start (once a day)
+
+[completion]
+# words = true              # 言語サーバーがない文書で、文書の中の単語を候補に出す / words in open files when there is no language server
+# snippets = true           # スニペットを候補に出す / offer snippets
 
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
 # editor.auto_indent、editor.detect_indent、editor.trim_trailing_whitespace、editor.insert_final_newline、
@@ -544,6 +549,18 @@ const KEYS: &[KeyDef] = &[
         Place::Trusted,
         false,
         flag!(lsp_signature_help),
+    ),
+    def(
+        "completion.words",
+        Place::Workspace,
+        false,
+        flag!(completion_words),
+    ),
+    def(
+        "completion.snippets",
+        Place::Workspace,
+        false,
+        flag!(completion_snippets),
     ),
     def(
         "update.check_on_start",
@@ -1152,7 +1169,8 @@ pub fn workspace_config_path(root: &Path) -> std::path::PathBuf {
 }
 
 /// ワークスペースの設定を `base` に重ねる (06 §6.5)。ファイルがなければそのまま返す。
-/// 表示と編集のキー (`editor.*`、`display.*`、言語ごとの表) だけを使う。
+/// 信頼していなければ、表示と編集のキー (`editor.*`、`display.*`、言語ごとの表など) だけを使う。
+/// 定型文 (`snippets.toml`) は文字を入れるだけなので、信頼に関わらず使う (ADR-0097)。
 pub fn apply_workspace(
     fs: &dyn FileSystem,
     root: &Path,
@@ -1160,7 +1178,7 @@ pub fn apply_workspace(
     trusted: bool,
 ) -> (Settings, Vec<Message>) {
     let path = workspace_config_path(root);
-    match read_text(fs, &path) {
+    let (mut settings, mut warnings) = match read_text(fs, &path) {
         Some(src) => parse_onto(
             base,
             &src,
@@ -1168,7 +1186,14 @@ pub fn apply_workspace(
             Scope::Workspace(trusted),
         ),
         None => (base, Vec::new()),
-    }
+    };
+    snippetlist::add(
+        fs,
+        &root.join(evo_core::WORKSPACE_DIR),
+        &mut settings,
+        &mut warnings,
+    );
+    (settings, warnings)
 }
 
 pub use evo_core::is_trusted;
@@ -1387,8 +1412,18 @@ pub fn reload(
     dir: &Path,
     root: Option<(&Path, bool)>,
 ) -> Result<(Settings, Vec<UserBinding>, Vec<Message>), Vec<Message>> {
-    let mut paths = vec![dir.join(CONFIG_FILE), dir.join(KEYMAP_FILE)];
-    paths.extend(root.map(|(r, _)| workspace_config_path(r)));
+    let mut paths = vec![
+        dir.join(CONFIG_FILE),
+        dir.join(KEYMAP_FILE),
+        dir.join(evo_core::SNIPPETS_FILE),
+    ];
+    if let Some((r, _)) = root {
+        paths.push(workspace_config_path(r));
+        paths.push(
+            r.join(evo_core::WORKSPACE_DIR)
+                .join(evo_core::SNIPPETS_FILE),
+        );
+    }
     let bad: Vec<Message> = paths
         .iter()
         .filter_map(|p| {
@@ -1412,6 +1447,7 @@ pub fn reload(
         None => Default::default(),
     };
     warnings.extend(w);
+    snippetlist::add(fs, dir, &mut settings, &mut warnings);
     if let Some((root, trusted)) = root {
         let (s, w) = apply_workspace(fs, root, settings, trusted);
         settings = s;
@@ -1432,7 +1468,7 @@ pub fn load_from(
         // 書き込めない場所では、読める設定だけで動き、保存しない。ほかの場所へは切り替えない (06 §6.1)
         warnings.push(Message::new("config-not-writable").arg("path", dir.display().to_string()));
     }
-    let settings = match read(CONFIG_FILE) {
+    let mut settings = match read(CONFIG_FILE) {
         Some(src) => {
             let (s, w) = parse_config(&src);
             warnings.extend(w);
@@ -1451,6 +1487,7 @@ pub fn load_from(
             Settings::default()
         }
     };
+    snippetlist::add(fs, dir, &mut settings, &mut warnings);
     let binds = match read(KEYMAP_FILE) {
         Some(src) => {
             let (b, w) = parse_keymap(&src);

@@ -18,6 +18,8 @@ pub struct Language {
     pub file_names: &'static [&'static str],
     /// `#!` の解釈系の名前
     pub interpreters: &'static [&'static str],
+    /// 構文の木を使わず、大きさによらず簡易の色付けにする (04 §9.6)
+    pub lite_only: bool,
 }
 
 /// 同梱する言語 (名前の順)。
@@ -28,6 +30,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["sh", "bash"],
         file_names: &[".bashrc", ".bash_profile", ".profile", ".bash_aliases"],
         interpreters: &["sh", "bash", "dash", "zsh", "ksh"],
+        lite_only: false,
+    },
+    Language {
+        id: "batch",
+        label: "Batch",
+        extensions: &["bat", "cmd"],
+        file_names: &[],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "c",
@@ -35,6 +46,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["c", "h"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "cpp",
@@ -44,6 +56,7 @@ pub const LANGUAGES: &[Language] = &[
         ],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "csharp",
@@ -51,6 +64,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["cs", "csx"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "css",
@@ -58,6 +72,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["css"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
+    },
+    Language {
+        id: "dockerfile",
+        label: "Dockerfile",
+        extensions: &["dockerfile", "containerfile"],
+        file_names: &["dockerfile", "containerfile"],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "go",
@@ -65,6 +88,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["go"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "html",
@@ -72,6 +96,23 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["html", "htm", "xhtml"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
+    },
+    Language {
+        id: "ini",
+        label: "INI",
+        extensions: &[
+            "ini",
+            "cfg",
+            "inf",
+            "reg",
+            "editorconfig",
+            "gitconfig",
+            "gitmodules",
+        ],
+        file_names: &[".editorconfig", ".gitconfig", ".gitmodules"],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "java",
@@ -79,6 +120,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["java"],
         file_names: &[],
         interpreters: &["java"],
+        lite_only: false,
     },
     Language {
         id: "javascript",
@@ -86,6 +128,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["js", "mjs", "cjs", "jsx"],
         file_names: &[],
         interpreters: &["node", "nodejs"],
+        lite_only: false,
     },
     Language {
         id: "json",
@@ -93,6 +136,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["json", "jsonc", "json5"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
+    },
+    Language {
+        id: "makefile",
+        label: "Makefile",
+        extensions: &["mk", "mak"],
+        file_names: &["makefile", "gnumakefile"],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "markdown",
@@ -100,6 +152,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["md", "markdown", "mdown", "mkd"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "php",
@@ -109,6 +162,7 @@ pub const LANGUAGES: &[Language] = &[
         ],
         file_names: &[],
         interpreters: &["php"],
+        lite_only: false,
     },
     Language {
         id: "powershell",
@@ -116,6 +170,25 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["ps1", "psm1", "psd1"],
         file_names: &[],
         interpreters: &["pwsh", "powershell"],
+        lite_only: false,
+    },
+    Language {
+        id: "properties",
+        label: "Properties",
+        extensions: &[
+            "properties",
+            "conf",
+            "cnf",
+            "env",
+            "desktop",
+            "service",
+            "socket",
+            "timer",
+            "mount",
+        ],
+        file_names: &[".env", ".npmrc"],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "python",
@@ -123,6 +196,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["py", "pyw", "pyi"],
         file_names: &[],
         interpreters: &["python", "python3", "python2"],
+        lite_only: false,
     },
     Language {
         id: "rust",
@@ -130,6 +204,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["rs"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
+    },
+    Language {
+        id: "sql",
+        label: "SQL",
+        extensions: &["sql", "ddl", "dml", "pls", "plsql", "pks", "pkb"],
+        file_names: &[],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "toml",
@@ -137,6 +220,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["toml"],
         file_names: &["cargo.lock"],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "tsx",
@@ -144,6 +228,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["tsx"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "typescript",
@@ -151,6 +236,15 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["ts", "mts", "cts"],
         file_names: &[],
         interpreters: &["deno", "ts-node"],
+        lite_only: false,
+    },
+    Language {
+        id: "vb",
+        label: "Visual Basic",
+        extensions: &["vb", "vbs", "bas", "cls", "frm"],
+        file_names: &[],
+        interpreters: &[],
+        lite_only: true,
     },
     Language {
         id: "xml",
@@ -161,6 +255,7 @@ pub const LANGUAGES: &[Language] = &[
         ],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
     Language {
         id: "yaml",
@@ -168,6 +263,7 @@ pub const LANGUAGES: &[Language] = &[
         extensions: &["yaml", "yml"],
         file_names: &[],
         interpreters: &[],
+        lite_only: false,
     },
 ];
 
@@ -185,6 +281,11 @@ pub fn detect(path: Option<&Path>, first_line: Option<&str>) -> Option<&'static 
             .find(|l| l.file_names.contains(&lower.as_str()))
         {
             return Some(l);
+        }
+        // `Dockerfile.dev`、`.env.local`
+        let family = [("dockerfile.", "dockerfile"), (".env.", "properties")];
+        if let Some((_, id)) = family.iter().find(|(head, _)| lower.starts_with(head)) {
+            return by_id(id);
         }
         if let Some((_, ext)) = lower.rsplit_once('.')
             && let Some(l) = LANGUAGES.iter().find(|l| l.extensions.contains(&ext))
@@ -232,6 +333,17 @@ mod tests {
         assert_eq!(id("x.csproj", None), Some("xml"));
         assert_eq!(id("Cargo.lock", None), Some("toml"));
         assert_eq!(id(".bashrc", None), Some("bash"));
+        assert_eq!(id("RUN.BAT", None), Some("batch"));
+        assert_eq!(id("Dockerfile", None), Some("dockerfile"));
+        assert_eq!(id("Dockerfile.dev", None), Some("dockerfile"));
+        assert_eq!(id("web.dockerfile", None), Some("dockerfile"));
+        assert_eq!(id(".editorconfig", None), Some("ini"));
+        assert_eq!(id("GNUmakefile", None), Some("makefile"));
+        assert_eq!(id(".env", None), Some("properties"));
+        assert_eq!(id(".env.local", None), Some("properties"));
+        assert_eq!(id("nginx.conf", None), Some("properties"));
+        assert_eq!(id("schema.sql", None), Some("sql"));
+        assert_eq!(id("Module1.bas", None), Some("vb"));
         assert_eq!(id("README", None), None);
         assert_eq!(id("notes.txt", None), None);
     }

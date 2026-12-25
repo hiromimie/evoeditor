@@ -3591,6 +3591,42 @@ fn settings_are_applied_and_restart_is_told() {
 }
 
 #[test]
+fn own_snippets_work_right_after_saving_the_file() {
+    let mut h = Harness::new(Lang::En, 90, 24);
+    h.open("a.rs", "// x\n");
+    h.run("snippet.edit");
+    h.pump();
+    // ファイルがなければ、書き方の例を入れた未保存の文書
+    assert!(h.text().contains("prefix = \"todo\""), "{}", h.text());
+    h.run("file.save");
+    h.pump();
+    assert!(h.notice("Settings applied"), "{}", h.all());
+    h.run("tab.close");
+    h.key(Key::End, KeyMods::CTRL);
+    // 一覧から選ぶ
+    h.key(Key::Char('k'), KeyMods::CTRL);
+    h.key(Key::Char('S'), KeyMods::SHIFT);
+    assert!(h.all().contains("fn ${1:name}($2) {"), "{}", h.all());
+    h.typ("fn");
+    h.key(Key::Enter, NO);
+    assert!(h.all().contains("Tab for next (1/3)"), "{}", h.all());
+    h.typ("run");
+    h.key(Key::Tab, NO);
+    h.typ("x: u8");
+    h.key(Key::Tab, NO);
+    h.typ("y");
+    assert_eq!(h.text(), "// x\nfn run(x: u8) {\n\ty\n}");
+    // 打って補完からも入る
+    h.key(Key::End, KeyMods::CTRL);
+    h.typ(" todo");
+    assert!(h.all().contains("Snippet TODO"), "{}", h.all());
+    h.key(Key::Tab, NO);
+    h.typ("me");
+    h.key(Key::Tab, NO);
+    assert!(h.text().ends_with(" TODO(me): "), "{}", h.text());
+}
+
+#[test]
 fn path_field_completes_with_tab() {
     let mut h = Harness::new(Lang::En, 70, 14);
     h.open("alpha.txt", "one\n");
