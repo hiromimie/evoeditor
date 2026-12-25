@@ -253,8 +253,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
-| `completion.words` | true | Offer the words in the documents as completion candidates in documents without a language server (v0.6.17. 04 §11.3.2. ADR-0097. Proposed) |
-| `completion.snippets` | true | Tell language servers that snippets can be used, and offer the user's own snippets as completion candidates. For language servers it takes effect after they are restarted (v0.6.17. 04 §2.7. Proposed) |
+| `completion.words` | true | Offer the words in the documents as completion candidates in documents without a language server (v0.6.17. 04 §11.3.2. ADR-0097. Confirmed) |
+| `completion.snippets` | true | Tell language servers that snippets can be used, and offer the user's own snippets as completion candidates. For language servers it takes effect after they are restarted (v0.6.17. 04 §2.7. Confirmed) |
 | `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Confirmed) |
 | `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
 

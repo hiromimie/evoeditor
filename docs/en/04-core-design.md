@@ -251,7 +251,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 
 ### 2.7 Snippets (v0.6.17)
 
-**Proposed** (ADR-0097, FR-124). The screen is in 05 §2.17.
+**Confirmed** (ADR-0097, FR-124). The screen is in 05 §2.17.
 
 A snippet is a string with marks for the places to fill in. Snippets come from two sources: the completion candidates of language servers, and the user's own snippets.
 
@@ -895,7 +895,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ### 9.6 Languages with simple highlighting only (v0.6.17)
 
-**Proposed** (ADR-0097). The following seven do not use a syntax tree and are colored with the method in §9.5 whatever the size. The limit of 10 MB and the handling of long lines are the same as in §9.5. "(simple)" is not shown in the status display.
+**Confirmed** (ADR-0097). The following seven do not use a syntax tree and are colored with the method in §9.5 whatever the size. The limit of 10 MB and the handling of long lines are the same as in §9.5. "(simple)" is not shown in the status display.
 
 | Name | Shown as | Extensions and file names | Comment (Ctrl+/) |
 |---|---|---|---|
@@ -1189,7 +1189,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Feature | Content |
 |---|---|
 | Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). Files that are not open are in §11.3.3. After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
-| Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted so that Tab moves through the places to fill in (v0.6.17. §2.7. Proposed. Up to v0.6.16, as strings with the marks removed). `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
+| Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted so that Tab moves through the places to fill in (v0.6.17. §2.7. Confirmed. Up to v0.6.16, as strings with the marks removed). `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
 | Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Ctrl+K B) returns to it |
 | References | Listed in a results tab (the same form as project-wide search) |
 | Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
@@ -1250,7 +1250,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ### 11.3.2 Completion in documents without a language server (v0.6.17)
 
-**Proposed** (ADR-0097, FR-123). In documents not connected to a language server (there is none for the language, it is not found, the folder is not trusted, or it has stopped), and in documents whose language server does not support completion, the words in the documents are the candidates.
+**Confirmed** (ADR-0097, FR-123). In documents not connected to a language server (there is none for the language, it is not found, the folder is not trusted, or it has stopped), and in documents whose language server does not support completion, the words in the documents are the candidates.
 
 | Item | Details |
 |---|---|
@@ -1269,7 +1269,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 ### 11.3.3 List of the diagnostics of the whole project (v0.6.17)
 
-**Proposed** (ADR-0097, FR-411). `lsp.diagnostics` (Ctrl+K Shift+M) shows, in one list, the diagnostics of open documents and those that language servers have reported for files that are not open.
+**Confirmed** (ADR-0097, FR-411). `lsp.diagnostics` (Ctrl+K Shift+M) shows, in one list, the diagnostics of open documents and those that language servers have reported for files that are not open.
 
 - For each language server, the manager holds the diagnostics that arrived last, per file (up to 1,000 per file, and 5,000 files and 50,000 diagnostics in total per language server). Files for which empty diagnostics arrive are removed. When the language server ends, crashes or is restarted, all of them are removed.
 - When the list is shown, the core asks the manager. The manager leaves out open documents, reads the files, works out the lines and columns, and answers. For open documents, the positions in the current text held by the core are used.

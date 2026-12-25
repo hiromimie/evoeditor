@@ -108,7 +108,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0094](#adr-0094-seven-basic-features-for-writing-code-v0614) | Seven basic features for writing code (v0.6.14) | Confirmed | 2026-12-23 |
 | [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
 | [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed | 2026-12-24 |
-| [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed (details are proposed) | 2026-12-25 |
+| [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed | 2026-12-25 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1510,7 +1510,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0097 Local completion, snippets, the error list, and highlighted languages (v0.6.17)
 
-**Confirmed** (the scope and the version number. On 2026-12-25 the user decided to put the five items below into v0.6.17). The details under "Decision" below are **proposed**. For details see 01 FR-123, FR-124 and FR-411, 04 §2.7, §9.1, §9.6, §11.3.2 and §11.3.3, 05 §2.17 and §3.2.3, and 06 §6.4 and §6.5.
+**Confirmed** (the scope and the version number. On 2026-12-25 the user decided to put the five items below into v0.6.17). The details under "Decision" below are also **confirmed** (the user approved them on 2026-12-25). For details see 01 FR-123, FR-124 and FR-411, 04 §2.7, §9.1, §9.6, §11.3.2 and §11.3.3, 05 §2.17 and §3.2.3, and 06 §6.4 and §6.5.
 
 - **Reason**: to make writing easier on PCs without language servers, and in languages such as SQL and batch files that are often written without one. In languages that have a language server, to use what is thrown away today (the positions of arguments, and the diagnostics of files that are not open).
 - **Decision (word completion)**: in documents not connected to a language server, words from the same document and from open documents in the same language are offered. They appear automatically only in documents whose language is known (except Markdown), after two characters are typed. They do not appear inside Japanese text. In a list that appeared automatically, Enter stays a line break until ↑ or ↓ is used to choose, so that Enter at the end of a line does not insert an unexpected word.

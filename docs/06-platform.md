@@ -251,8 +251,8 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `lsp.<言語>.command`、`lsp.<言語>.args`、`lsp.<言語>.enabled` | 組み込みの表 (04 §11.1) | 言語サーバーのコマンド (v0.5。ユーザーの設定だけ。ADR-0068) |
 | `lsp.<言語>.initialization_options` | なし | 言語サーバーに渡す初期化の設定 (v0.5。ワークスペースの設定でも書ける) |
 | `lsp.auto_completion` | true | 名前の途中の入力で補完を出すか (v0.5。04 §11.3) |
-| `completion.words` | true | 言語サーバーがない文書で、文書の中の単語を補完の候補に出す (v0.6.17。04 §11.3.2。ADR-0097。提案) |
-| `completion.snippets` | true | 言語サーバーにスニペットを使えると伝え、利用者の定型文を補完の候補に出す。言語サーバーに効くのは、起こし直した後から (v0.6.17。04 §2.7。提案) |
+| `completion.words` | true | 言語サーバーがない文書で、文書の中の単語を補完の候補に出す (v0.6.17。04 §11.3.2。ADR-0097。確定) |
+| `completion.snippets` | true | 言語サーバーにスニペットを使えると伝え、利用者の定型文を補完の候補に出す。言語サーバーに効くのは、起こし直した後から (v0.6.17。04 §2.7。確定) |
 | `lsp.signature_help` | true | `(` や `,` を打つと関数の引数の案内を出す (v0.6.14。04 §11.3.1。確定) |
 | `update.check_on_start` | false | 起動のときに更新を確かめるか (v0.5。1日に1回まで。§6.9。ADR-0070) |
 

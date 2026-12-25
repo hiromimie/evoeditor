@@ -35,7 +35,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.14 | Seven basic features for writing code (ADR-0094) | §6.10.10 | Confirmed |
 | v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Confirmed |
 | v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed |
-| v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed (details are proposed) |
+| v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -426,7 +426,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.13 Contents of v0.6.17 (completion, snippets, the error list, highlighting)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-25. ADR-0097). The details are **proposed**. For details see 04 §2.7, §9.6, §11.3.2 and §11.3.3, and 05 §2.17 and §3.2.3.
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-25. ADR-0097). The details are also **confirmed** (the user approved them on the same day). For details see 04 §2.7, §9.6, §11.3.2 and §11.3.3, and 05 §2.17 and §3.2.3.
 
 - Contents: word completion without a language server, snippets (from language server completion and your own), a list of diagnostics including files that are not open, highlighting for SQL, INI, Properties, Batch, Dockerfile, Makefile and Visual Basic, and keeping the order in Ctrl+P across runs.
 - Distribution with winget is not in this version either (on hold).
