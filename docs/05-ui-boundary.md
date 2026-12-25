@@ -1221,7 +1221,7 @@ inherits = "default"
 | 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
 | スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-画面の部品のスタイルの名前は次のとおり (v0.6.15 で足したのは、装飾の `table.separator`。v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
+画面の部品のスタイルの名前は次のとおり (v0.6.17 で足したのは、装飾の `snippet.stop`。v0.6.15 で足したのは、装飾の `table.separator`。v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
 `terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
 
@@ -1350,6 +1350,8 @@ v0.6.5 で足すこと (ADR-0084): 「表示」の右に見出し「ツリー(T)
 v0.6.11 で足すこと (ADR-0090。**確定**): 「ツリー」の「名前の変更」の次に「まとめて名前の変更」、「戻す」の次に「ファイルの操作をやめる」。
 
 v0.6.16 で足すこと (ADR-0096。確定): 「Git」の左に見出し「実行(R)」を足す (見出しは8つ。メニューを開いた後の R で移る)。幅の狭い画面では、見出しの間を詰め、それでも入らなければ `(F)` のような頭文字を省く。中身は次の順: タスクを動かす、コマンドを打って動かす、もう一度動かす、止める / タスクの出力、次の場所、前の場所 / `tasks.toml` を開く。「編集」に「外部コマンドに通す」、「表示」に「末尾を追う」を足す。
+
+v0.6.17 で足すこと (ADR-0097。**提案**): 「編集」に「定型文を選んで入れる」と「定型文の設定 (snippets.toml) を開く」、「表示」に「診断の一覧」を足す。
 
 ### 7.2 汎用の要素
 

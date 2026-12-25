@@ -249,6 +249,48 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - In the field, ↑ and ↓ bring back commands typed before. They are not kept across starts (they may contain secrets).
 - **Tests**: with and without a selection, several selections, the final newline, CRLF, output in Shift_JIS, failure and cancellation, editing partway, and a single undo.
 
+### 2.7 Snippets (v0.6.17)
+
+**Proposed** (ADR-0097, FR-124). The screen is in 05 §2.17.
+
+A snippet is a string with marks for the places to fill in. Snippets come from two sources: the completion candidates of language servers, and the user's own snippets.
+
+| Mark | Meaning |
+|---|---|
+| `$1`, `${1}` | A place to fill in. Visited in the order of the numbers |
+| `${1:default}` | Inserts the default text, which is selected on arrival. Other marks can be written inside |
+| `${1\|a,b\|}` | Choices. The first one is inserted |
+| `$0` | Where it ends. If there is none, the end of the inserted string |
+| `$TM_FILENAME`, `$TM_FILENAME_BASE`, `$TM_SELECTED_TEXT` | The file name, the name without the extension, and the text that was selected. Can also be written as `${name:default}`. For other names, the default is inserted if there is one; otherwise it is inserted as written |
+| `\$`, `\}`, `\\` | The character itself |
+
+- **Inserting**: the indentation of the line where it goes is added to the head of the second and later lines. Tabs at the head of a line become the indentation of the document (§2.1.1). Line endings become those of the document. For candidates that the language server marks to be inserted as is (`insertTextMode` is 1), the indentation is not changed. One undo takes it back.
+- **Moving**: after insertion, the place with the smallest number is selected. Tab goes to the next, Shift+Tab to the previous. Reaching `$0` ends it. When the same number appears more than once, all of them are selected and typed at the same time (multiple cursors. §2.2).
+- **When it ends**: Esc, reaching `$0`, the cursor leaving the snippet, moving to another tab, or all of the inserted text disappearing (undo and so on).
+- **Nesting**: when another snippet is inserted inside a place, the inner one is visited first, and when it ends you return to the outer one. Up to 8 levels.
+- With several cursors, it is inserted only at the primary cursor.
+- While the completion list is shown, Tab accepts the completion first.
+
+**The user's own snippets**. They are written in `snippets.toml` at the settings location and in `.evoeditor\snippets.toml` of the open folder. For the same `prefix` and language, the one in the folder wins.
+
+```toml
+[[snippet]]
+prefix = "fn"
+name = "function"          # can be omitted
+language = "rust"          # any language if omitted. ["c", "cpp"] also works
+body = """
+fn ${1:name}($2) {
+\t$0
+}
+"""
+```
+
+- `body` is a string or an array of lines. One final newline of a string is removed.
+- One file can be up to 256 KB and 500 items. Items that cannot be read are reported and skipped.
+- They are read at startup and when settings are reread (06 §6.5). Saving the file in evoeditor applies it at once.
+- The completion list shows those whose `prefix` matches the typed characters (setting `completion.snippets`). They are not shown after `.` (a member name is being typed). A `prefix` with spaces or symbols does not match as you keep typing, so choose it from the frame. `snippet.insert` (Ctrl+K Shift+S) lists those usable in the current language in a frame. When text is selected first, the snippet replaces it, and it goes into `$TM_SELECTED_TEXT`.
+- `snippet.edit` opens `snippets.toml` at the settings location. If there is none, it shows an unsaved document with examples.
+
 ## 3. Undo / redo
 
 | Item | Design |
@@ -789,7 +831,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 
 | Item | Content |
 |---|---|
-| Bundled languages | 19, including Go, Java and PHP added in v0.6.13 (ADR-0093): Rust, C, C++, C#, Python, JavaScript, TypeScript and TSX, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell. The grammars are crates.io crates (all MIT) built into the executable. They are not fetched later (NFR-304 is not used in v0.3) |
+| Bundled languages | 19, including Go, Java and PHP added in v0.6.13 (ADR-0093): Rust, C, C++, C#, Python, JavaScript, TypeScript and TSX, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell. v0.6.17 adds seven languages with simple highlighting only (§9.6). The grammars are crates.io crates (all MIT) built into the executable. They are not fetched later (NFR-304 is not used in v0.3) |
 | Highlighting rules (queries) | The ones included in the grammar crates are used. If they are lacking, we write our own. Their source and license are recorded in the inventory (07 §3.3) |
 | Language names | `bash`, `c`, `cpp`, `csharp`, `css`, `go`, `html`, `java`, `javascript`, `json`, `markdown`, `php`, `powershell`, `python`, `rust`, `toml`, `tsx`, `typescript`, `xml`, `yaml` (TypeScript and TSX have different grammars, so their names are separate). The extension table is held by the `language` module of `evo-core` |
 | How the language is decided | By a table of extensions and file names. If not in the table, by `#!` on the first line. Modelines are not read (NFR-307). If undecided, no highlighting |
@@ -831,7 +873,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 
 | Item | Content |
 |---|---|
-| Target | Documents over 2 MB up to 10 MB. All 19 languages in §9.1. The stop conditions in §9.3 (loading, `syntax.enabled`, diff views) are the same |
+| Target | Documents over 2 MB up to 10 MB. All 19 languages in §9.1 (the seven languages in §9.6 always use this, whatever the size). The stop conditions in §9.3 (loading, `syntax.enabled`, diff views) are the same |
 | Switching | When an edit takes a document over 2 MB, the tree is discarded and this method is used. Even if it drops below 2 MB, it stays with this method until reopened. When the language is chosen again with `view.set_language`, the decision is made again based on the size at that time. Beyond 10 MB, highlighting stops |
 | Where it lives | Inside evo-syntax. The lexical rules are written per language with logos. The Core receives color ranges by the same job path as now. The Core does not know logos |
 | State | The state at the start of a line (inside a comment, inside a string, nesting depth, and so on) is kept in markers every 1,000 lines. Colors for the visible range plus a few screens before and after are computed by reading from the nearest marker |
@@ -850,6 +892,24 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - Check with fuzzing that arbitrary bytes do not cause a panic (09 §3).
 - Check switching when edits cross 2 MB and 10 MB.
 - For a 10 MB file, measure the time until the first colors, the time for each input, and memory (09 §5).
+
+### 9.6 Languages with simple highlighting only (v0.6.17)
+
+**Proposed** (ADR-0097). The following seven do not use a syntax tree and are colored with the method in §9.5 whatever the size. The limit of 10 MB and the handling of long lines are the same as in §9.5. "(simple)" is not shown in the status display.
+
+| Name | Shown as | Extensions and file names | Comment (Ctrl+/) |
+|---|---|---|---|
+| `batch` | Batch | `.bat`, `.cmd` | `REM` (`::` is colored too) |
+| `dockerfile` | Dockerfile | `Dockerfile`, `Containerfile`, `Dockerfile.*`, `.dockerfile` | `#` |
+| `ini` | INI | `.ini`, `.cfg`, `.inf`, `.reg`, `.editorconfig`, `.gitconfig`, `.gitmodules` | `;` (`#` is colored too) |
+| `makefile` | Makefile | `Makefile`, `GNUmakefile`, `.mk`, `.mak` | `#` |
+| `properties` | Properties | `.properties`, `.conf`, `.cnf`, `.env`, `.env.*`, `.npmrc`, systemd files such as `.service`, `.desktop` | `#` (`;` is colored too) |
+| `sql` | SQL | `.sql`, `.ddl`, `.dml`, `.pls`, `.plsql`, `.pks`, `.pkb` | `--` |
+| `vb` | Visual Basic | `.vb`, `.vbs`, `.bas`, `.cls`, `.frm` | `'` |
+
+- What is colored: comments, strings, numbers, keywords, built-in names, variable expansion (`%x%` and `!x!` in batch files, `$(x)` in Makefiles, `${x}` in Dockerfiles), keys (INI and Properties), headings (`[section]`), labels (`:name` in batch files), and targets (Makefile).
+- SQL keywords are the standard ones and those often used in Oracle, SQL Server, MySQL, PostgreSQL and SQLite. Case is ignored. `/* … */` and `'…'` can span lines.
+- Document symbols (§11.3.1) are not made for these languages. A language server can be used if it is written in the setting `[lsp.<language>]`.
 
 ## 10. Git (v0.4)
 
@@ -1128,8 +1188,8 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 
 | Feature | Content |
 |---|---|
-| Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
-| Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted as strings with the placeholder markers removed. `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
+| Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). Files that are not open are in §11.3.3. After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
+| Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted so that Tab moves through the places to fill in (v0.6.17. §2.7. Proposed. Up to v0.6.16, as strings with the marks removed). `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
 | Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Ctrl+K B) returns to it |
 | References | Listed in a results tab (the same form as project-wide search) |
 | Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
@@ -1187,6 +1247,36 @@ The order of building is in 08 §6.6.2. Tests are as follows.
   - They are in document order, with the depth shown by indentation. The one selected at first is the one that contains the cursor. Typing narrows them down (matching is the same as the command palette of §7).
   - The limit is 10,000. They are made from the syntax tree only in documents that do not use simple highlighting (§9.5).
 - **Details of the symbols of the project**: requested when at least one character is typed. Only one request waits at a time, and if the input has changed when the answer arrives, it is requested again. Up to 200 are shown. The position in the text is worked out when one is chosen (so that all of the files that appear are not read for each list).
+
+### 11.3.2 Completion in documents without a language server (v0.6.17)
+
+**Proposed** (ADR-0097, FR-123). In documents not connected to a language server (there is none for the language, it is not found, the folder is not trusted, or it has stopped), and in documents whose language server does not support completion, the words in the documents are the candidates.
+
+| Item | Details |
+|---|---|
+| Candidates | Runs of letters, digits and `_` (including accented European letters) of 3 characters or more. Those starting with a digit, the word being typed, and hiragana, katakana, kanji and hangul are left out |
+| Where from | 256 KB before and after the cursor in the current document, plus 256 KB in total from open documents in the same language |
+| Order | Equal to what was typed, matching from the head, then other matches. Within these, those nearer to the cursor come first and those from other documents come last. Words from other documents show the file name |
+| Shown automatically | In documents whose language is known (except Markdown), when two characters of a word have been typed. Not shown if the setting `lsp.auto_completion` is false |
+| Shown by hand | Ctrl+Space (`lsp.complete`). Also in documents without a language and in Markdown. If there are no candidates, this is reported |
+| Accepting | Tab. In a list that appeared automatically, Enter accepts only after choosing with ↑ or ↓; otherwise it is a line break |
+
+- The user's own snippets (§2.7) appear in the same list. One whose `prefix` equals what was typed comes first. They are also added to the list of candidates from language servers under the same rules.
+- Words are gathered when the list is shown. While the same word is being typed they are not gathered again but narrowed locally. Only words whose first character matches (ignoring case) are gathered. Up to 1,000 candidates. Only when some were left out for this reason are they gathered again as typing continues.
+- The word that has just been finished is not shown. If nothing else is left, the list closes.
+- When the list is asked for by hand and there are no candidates, this is reported. If the language can use a language server but none is connected, the reason is reported instead.
+- If the setting `completion.words` is false, words are not candidates. In that case, the reason for not being connected is reported as before.
+
+### 11.3.3 List of the diagnostics of the whole project (v0.6.17)
+
+**Proposed** (ADR-0097, FR-411). `lsp.diagnostics` (Ctrl+K Shift+M) shows, in one list, the diagnostics of open documents and those that language servers have reported for files that are not open.
+
+- For each language server, the manager holds the diagnostics that arrived last, per file (up to 1,000 per file, and 5,000 files and 50,000 diagnostics in total per language server). Files for which empty diagnostics arrive are removed. When the language server ends, crashes or is restarted, all of them are removed.
+- When the list is shown, the core asks the manager. The manager leaves out open documents, reads the files, works out the lines and columns, and answers. For open documents, the positions in the current text held by the core are used.
+- The list is up to 10,000. Going over is reported. The order is by path, and by line within a file. The severity (`E`, `W`, `i`) is shown at the head of each line.
+- F5 asks again. Enter opens the file and moves there.
+- Files outside the open folder are shown too if they are reported.
+- How much is reported depends on the language server. rust-analyzer reports the results of `cargo check` on save, and gopls reports those of the open module. Some report only the files that were opened.
 
 ### 11.4 Tests
 

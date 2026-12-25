@@ -377,7 +377,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 |---|---|
 | Diagnostic marks | In one column left of the line number, show the most severe diagnostic of the line as `E` (error, red), `W` (warning, yellow) or `i` (information and hint, gray). Underline the range in the text (styles `diagnostic.error`, `diagnostic.warning`, `diagnostic.info`). On terminals that cannot draw underlines, change the text color |
 | Diagnostic at cursor | When the cursor is in a diagnostic's range, show its first line on the left of the status display |
-| Diagnostic list | `lsp.diagnostics` lists the diagnostics of open documents in a results tab. Enter moves to it |
+| Diagnostic list | `lsp.diagnostics` lists, in a results tab, the diagnostics of open documents and of other files reported by language servers (from v0.6.17. 04 §11.3.3. Proposed). Enter moves to it, and F5 asks again |
 | Diagnostic counts | Shown in the status display as `E2 W5` (not shown when 0) |
 | Completion | A floating list below the cursor (above if it does not fit). Up to 10 lines. It appears from the first character of a name (setting `lsp.auto_completion`). Choose with ↑↓, accept with Enter or Tab, close with Esc (it is then not shown automatically until that name is finished). Continuing to type narrows it locally. While the candidate equal to what was typed is selected, Enter is a line break (v0.6.13. 04 §11.3, ADR-0093). The context is `completion` |
 | Hover | A floating frame below the cursor. Up to 20 lines. Scroll with PageUp and PageDown |
@@ -489,6 +489,20 @@ Selecting and copying work as in other read-only documents.
 
 - The boundary types do not change (contract 0.9).
 
+### 2.17 Screens for completion, snippets, and the error list (v0.6.17)
+
+**Proposed** (ADR-0097). How they work is in 04 §2.7, §9.6, §11.3.2 and §11.3.3.
+
+| Item | Details |
+|---|---|
+| Word completion | The same list as completion from language servers (§2.9). To the right of a candidate, the file name is shown dim for a word from another document, and "Snippet" and its name for a snippet |
+| Places to fill in | The current place is shown as the selection, and the remaining places are underlined (style `snippet.stop`). Empty places have no characters to underline, so they are not shown |
+| Status display | "Tab for next (1/3)" inside a snippet. It uses the generic item (`Job`) |
+| Frame for choosing a snippet | The same frame as the command palette. After the `prefix`, the name and the first line of the body are shown dim. Typing narrows the list, and Enter inserts |
+| Diagnostic list | A results tab. The title shows the number of diagnostics and files |
+
+- The boundary types do not change (contract 0.9).
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -588,7 +602,7 @@ Enable conditions (those used in v0.2; there is no expression language, only com
 | Target files | All files under the target folder (recursively). Those matched by .gitignore and the like and by `tree.exclude` are excluded (the same judgment as project-wide search, 04 §7.2). Folders and the inside of linked folders are not shown |
 | Collection | Collected by a background job when opened. You can type while it is collecting, and candidates are shown from what has been collected. It stops at 100,000 entries and reports this with a Notice. The list is discarded when closed (ADR-0039) |
 | Filtering | Fuzzy match on the path relative to the target folder (as in the palette, full-width and half-width, and hiragana and katakana, are not distinguished). `/` and `\` are treated the same. When separated by spaces, keep those that contain each part in order |
-| Order | Match quality (matches in the file name part first, contiguous matches first), shorter path, name order. Among the top 200, when match quality is equal, files opened from here during this run (newest first) and files of open tabs come first. When the input is empty, those two first, then the rest. Up to 200 candidates are passed |
+| Order | Match quality (matches in the file name part first, contiguous matches first), shorter path, name order. Among the top 200, when match quality is equal, files opened from here during this run (newest first) and files of open tabs come first. When the input is empty, those two first, then the rest. From v0.6.17, files opened in earlier runs (the list of recent files. 04 §8.8) also come first, newest first, after those opened in this run (ADR-0097. Proposed). Up to 200 candidates are passed |
 | Display | For each candidate, the file name and, dimmed, the relative path of its folder. Matched characters are bold |
 | Choose | Enter opens it in a tab of the front pane. If already open, that tab is brought to the front (§2.5.1). From v0.4.6, adding `:line` or `:line:column` after the input opens it and moves to that line (ADR-0062) |
 | Keys | The context is `palette` (§3.5). ↑↓ choose, Enter opens, Esc closes, BackSpace deletes one character |
@@ -858,6 +872,11 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Open the place on a line of the output | Enter (context `task_output`) | `task.open_result` | |
 | Pass through an external command | Ctrl+K Shift+P | `edit.filter_command` | 04 §2.6. The argument is `command`. Without it, the field is shown |
 | Follow the end | Ctrl+K Shift+L | `view.toggle_follow` | 04 §5.7 |
+| Choose and insert a snippet | Ctrl+K Shift+S | `snippet.insert` | v0.6.17 (ADR-0097. **Proposed**). 04 §2.7. The next 4 rows in this table are the same. The argument is `prefix`. Without it, the frame is shown |
+| Open `snippets.toml` | None | `snippet.edit` | From the menu and the palette |
+| Next place to fill in, previous place, leave | Tab, Shift+Tab, Esc (context `snippet`) | `snippet.next`, `snippet.previous`, `snippet.end` | Only inside a snippet |
+| Diagnostic list | Ctrl+K Shift+M | `lsp.diagnostics` | 04 §11.3.3 |
+| Completion in documents without a language server | Ctrl+Space, Ctrl+K Space | `lsp.complete` | 04 §11.3.2 |
 | "Run" in the menu | R (after opening the menu) | `menu.open_run` | §7.1.1 |
 | Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
 | Fold, close all, open all | Ctrl+K [, Ctrl+K 0, Ctrl+K 9 | `view.toggle_fold`, `view.fold_all`, `view.unfold_all` | 04 §2.4 |
@@ -976,7 +995,7 @@ Widened in v0.6.0 (**Confirmed**. ADR-0078):
 |---|---|
 | `key` | Two keys pressed in sequence can be written, separated by a space (`"ctrl+k g"`). Only a key with Ctrl or Alt can be a prefix. If the second key is pressed with `ctrl+` and has no binding, the binding without `ctrl+` is used |
 | `os` | The OSes the binding is used on: `"windows"`, `"linux"`, `"macos"`, or an array of them. When omitted, every OS. An unknown name is warned about, and the binding is not used |
-| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`, `log` (v0.6.1), `tags`, `remotes` (v0.6.2), `rebase_todo` (v0.6.3), `folder_compare` (v0.6.5), `reflog`, `worktrees`, `bisect`, `lfs`, `sparse` (v0.6.7), `rename_list` (v0.6.11), `list` (v0.6.10. Common to all list tabs. Looked at after the context of each list and before `editor`) |
+| `when` | Every context can be written: `editor`, `input`, `confirm`, `menu`, `palette`, `diff`, `tree`, `results`, `changes`, `commit`, `completion`, `hover`, `branches`, `stashes`, `commit_view`, `conflict`, `log` (v0.6.1), `tags`, `remotes` (v0.6.2), `rebase_todo` (v0.6.3), `folder_compare` (v0.6.5), `reflog`, `worktrees`, `bisect`, `lfs`, `sparse` (v0.6.7), `rename_list` (v0.6.11), `snippet` (v0.6.17. Looked at after the completion list), `list` (v0.6.10. Common to all list tabs. Looked at after the context of each list and before `editor`) |
 
 - When a sequence starts with a key, the prefix wins over a binding of that key alone (in the same context).
 - `help.keys` (Ctrl+K K) shows the keys in effect in a new tab, in a form that can be pasted into `keymap.toml` as is (`bind = [ { key = …, command = …, when = … }, … ]`). Keys that do not arrive in some terminals get a marker comment at the end of the line. `evoeditor --keys` writes the same to standard output from a terminal.
@@ -1204,7 +1223,7 @@ A theme decides only the colors of the following roles. The assignment to style 
 | Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
 | Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-The style names of the screen parts are as follows (v0.6.15 adds the decoration `table.separator`. v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
+The style names of the screen parts are as follows (v0.6.17 adds the decoration `snippet.stop`. v0.6.15 adds the decoration `table.separator`. v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
 `terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
 
@@ -1332,6 +1351,8 @@ Added in v0.6.5 (ADR-0084): a heading "Tree(T)" to the right of "View" (seven he
 
 What v0.6.11 adds (ADR-0090. **Confirmed**): in "Tree", "Rename Several" after "Rename", and "Stop File Operation" after "Undo".
 Added in v0.6.16 (ADR-0096. Confirmed): a heading "Run (R)" to the left of "Git" (eight headings; R moves to it after the menu is opened). On a narrow screen the gaps between headings are closed, and if they still do not fit, the letters such as `(F)` are left out. Its items, in order: Run Task, Run a Command, Run Again, Stop / Task Output, Next Place, Previous Place / Open `tasks.toml`. "Filter Through a Command" is added to "Edit", and "Follow the End" to "View".
+
+Added in v0.6.17 (ADR-0097. **Proposed**): "Insert Snippet" and "Open Snippet Settings (snippets.toml)" in "Edit", and "List Diagnostics" in "View".
 
 ### 7.2 Generic elements
 

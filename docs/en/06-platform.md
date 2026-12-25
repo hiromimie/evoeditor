@@ -197,7 +197,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 
 ### 6.4 Settings file keys
 
-**Confirmed** (ADR-0046). The settings file is `evoeditor-config\config.toml`, key bindings are in `keymap.toml` in the same folder (05 §3.5), and tasks are in `tasks.toml` in the same folder (v0.6.16. 04 §12.1).
+**Confirmed** (ADR-0046). The settings file is `evoeditor-config\config.toml`, key bindings are in `keymap.toml` in the same folder (05 §3.5), tasks are in `tasks.toml` in the same folder (v0.6.16. 04 §12.1), and snippets are in `snippets.toml` in the same folder (v0.6.17. 04 §2.7).
 
 | Key | Default | Description |
 |---|---|---|
@@ -253,6 +253,8 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
+| `completion.words` | true | Offer the words in the documents as completion candidates in documents without a language server (v0.6.17. 04 §11.3.2. ADR-0097. Proposed) |
+| `completion.snippets` | true | Tell language servers that snippets can be used, and offer the user's own snippets as completion candidates. For language servers it takes effect after they are restarted (v0.6.17. 04 §2.7. Proposed) |
 | `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Confirmed) |
 | `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
 
@@ -276,7 +278,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `editor.auto_close`, `editor.format_on_save` (v0.6.14), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
 - Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
 - Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
-- **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, or a file under `themes\` in the settings location, or `.evoeditor\config.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.
+- **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, a file under `themes\`, or `snippets.toml` (v0.6.17) in the settings location, or `.evoeditor\config.toml` or `.evoeditor\snippets.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.
   - When it cannot be read (written incorrectly), this is reported and the current settings stay. When only some values are invalid, a warning is shown and only those keys use the default, as at startup.
   - For wrapping and showing whitespace, only the open views that still have the value of the previous setting change to the new value. Views where it was switched do not change. For the width of the tree, hidden files, and the sort order, too, only the keys whose values changed are applied.
   - When a color scheme is chosen from the screen (05 §5.6), only `display.theme` is rewritten and it is applied as it is. Other settings are not reread (v0.6.10. **Confirmed**, ADR-0089).
