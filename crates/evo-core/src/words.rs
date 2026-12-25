@@ -29,6 +29,18 @@ pub(crate) fn is_part(c: char) -> bool {
     c.is_alphanumeric() && !wide
 }
 
+/// `pos` の前の名前 (文字、数字、`_`) の頭。言語サーバーの補完で使う。行の頭からの写しを作らない。
+pub fn name_start(text: &Text, pos: usize) -> usize {
+    let mut p = pos.min(text.len_bytes());
+    while let Some(c) = text
+        .char_before(p)
+        .filter(|c| c.is_alphanumeric() || *c == '_')
+    {
+        p -= c.len_utf8();
+    }
+    p
+}
+
 /// `pos` の前の、候補の単語の頭。
 pub(crate) fn start_of(text: &Text, pos: usize) -> usize {
     let mut p = pos;
@@ -43,52 +55,54 @@ pub(crate) fn start_of(text: &Text, pos: usize) -> usize {
 
 /// 文字列の中の単語 (位置と単語)。
 fn runs(s: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut at = 0;
-    s.split(|c| !is_part(c)).filter_map(move |w| {
-        let here = at + s[at..].find(w)?;
-        at = here + w.len();
-        Some((here, w)).filter(|(_, w)| !w.is_empty())
-    })
+    s.split(|c| !is_part(c))
+        .filter(|w| !w.is_empty())
+        // 切り出した所は `s` の中なので、番地の差が位置になる
+        .map(|w| (w.as_ptr() as usize - s.as_ptr() as usize, w))
 }
 
 /// 候補にする単語か。`first` は打った頭の文字。
 fn wanted(w: &str, first: Option<char>) -> bool {
-    let same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
+    let same = |a: char, b: char| {
+        if a.is_ascii() && b.is_ascii() {
+            a.eq_ignore_ascii_case(&b)
+        } else {
+            a.to_lowercase().eq(b.to_lowercase())
+        }
+    };
     let head = w.chars().next().expect("空でない");
-    !head.is_numeric()
+    w.len() >= MIN_CHARS
         && first.is_none_or(|f| same(f, head))
-        && w.len() >= MIN_CHARS
+        && !head.is_numeric()
         && (MIN_CHARS..=MAX_CHARS).contains(&w.chars().count())
 }
 
 /// `start..pos` を打っている途中の、近い順の単語。
 fn near(text: &Text, start: usize, pos: usize, first: Option<char>) -> Vec<String> {
-    let mut best: HashMap<String, usize> = HashMap::new();
-    let mut add = |w: &str, distance: usize| {
-        if wanted(w, first) {
-            let d = best.entry(w.to_owned()).or_insert(distance);
-            *d = distance.min(*d);
-        }
-    };
     let from = snap(text, start.saturating_sub(WINDOW));
     let before = text.slice_to_string(from..start);
-    for (at, w) in runs(&before) {
-        // 切った所の単語は途中かもしれない
-        if at > 0 || from == 0 {
-            add(w, before.len() - at);
-        }
-    }
     let to = snap(text, pos.saturating_add(WINDOW)).max(pos);
     let after = text.slice_to_string(pos..to);
-    for (at, w) in runs(&after) {
+    let mut best: HashMap<&str, usize> = HashMap::new();
+    let before_words = runs(&before)
+        // 切った所の単語は途中かもしれない
+        .filter(|(at, _)| *at > 0 || from == 0)
+        .map(|(at, w)| (w, before.len() - at));
+    let after_words = runs(&after)
         // 打っている途中の単語の残り
-        if at > 0 && (at + w.len() < after.len() || to == text.len_bytes()) {
-            add(w, at);
+        .filter(|(at, w)| *at > 0 && (at + w.len() < after.len() || to == text.len_bytes()))
+        .map(|(at, w)| (w, at));
+    for (w, distance) in before_words.chain(after_words) {
+        if wanted(w, first) {
+            let d = best.entry(w).or_insert(distance);
+            *d = distance.min(*d);
         }
     }
-    let mut list: Vec<(usize, String)> = best.into_iter().map(|(w, d)| (d, w)).collect();
-    list.sort();
-    list.into_iter().map(|(_, w)| w).collect()
+    let mut list: Vec<(usize, &str)> = best.into_iter().map(|(w, d)| (d, w)).collect();
+    list.sort_unstable();
+    // 上限を超えた分は使わない (超えたかどうかが分かるだけ残す)
+    list.truncate(MAX_WORDS + 1);
+    list.into_iter().map(|(_, w)| w.to_owned()).collect()
 }
 
 impl Core {

@@ -124,19 +124,6 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// `pos` の前の名前の頭。
-fn word_start(text: &evo_text::Text, pos: usize) -> usize {
-    let line_start = text.line_start(text.line_of(pos));
-    let before = text.slice_to_string(line_start..pos);
-    let n: usize = before
-        .chars()
-        .rev()
-        .take_while(|c| is_word(*c))
-        .map(char::len_utf8)
-        .sum();
-    pos - n
-}
-
 /// 絞り込み (大文字と小文字を区別しない、飛ばし飛ばしの一致)。打った文字そのもの、頭からの一致、
 /// ほかの一致の順に並べる。先頭の `own` 個は利用者の定型文で、打った文字そのもののときだけ前に出す。
 fn filter_items(items: &[CompletionItem], own: usize, prefix: &str) -> Vec<usize> {
@@ -328,7 +315,7 @@ impl Core {
         let Some(id) = self.lsp_ask_with(Kind::Completion, trigger) else {
             return;
         };
-        let start = word_start(&self.docs[&doc].text, pos);
+        let start = crate::words::name_start(&self.docs[&doc].text, pos);
         let keep = self
             .q
             .completion
@@ -393,7 +380,7 @@ impl Core {
                 }
             }
             _ => {
-                let start = word_start(&d.text, pos);
+                let start = crate::words::name_start(&d.text, pos);
                 if start + c.len_utf8() == pos {
                     // 新しい名前の頭
                     self.q.dismissed = None;
@@ -1011,7 +998,7 @@ impl Core {
             return;
         };
         let text = &self.docs[&doc].text;
-        let start = word_start(text, pos);
+        let start = crate::words::name_start(text, pos);
         let line_end = text.line_end(text.line_of(pos));
         let after = text.slice_to_string(pos..line_end);
         let n: usize = after
@@ -1315,8 +1302,8 @@ mod tests {
     #[test]
     fn word_start_stops_at_non_word() {
         let t = evo_text::Text::from_str("a.bcd é_x");
-        assert_eq!(word_start(&t, 5), 2);
-        assert_eq!(word_start(&t, 2), 2);
-        assert_eq!(word_start(&t, t.len_bytes()), 6);
+        assert_eq!(crate::words::name_start(&t, 5), 2);
+        assert_eq!(crate::words::name_start(&t, 2), 2);
+        assert_eq!(crate::words::name_start(&t, t.len_bytes()), 6);
     }
 }

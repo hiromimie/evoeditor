@@ -36,6 +36,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.15 | Strengths in Japanese and encodings: character check, table view of CSV and TSV, removing duplicate lines and extracting lines (ADR-0095) | §6.10.11 | Confirmed |
 | v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed |
 | v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
+| v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -432,6 +433,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Distribution with winget is not in this version either (on hold).
 
 **Done when**: each of the five features has core tests or crate tests. Every operation can be reached with keys and menus alone. Even in a 10 MB document, typing is not held up. In the seven languages, the colors after any edits equal those read again from the start. After a language server crashes, no old diagnostics remain in the list. The existing tests all pass unchanged. CI passes on Windows and Linux.
+
+### 6.10.14 Contents of v0.6.18 (memory, size, speed, safety)
+
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-25. ADR-0098). The details are also **confirmed** (the user approved them on the same day). For details see 04 §1.3, §2.2, §2.4, §2.7, §3, §5.5, §7, §7.1 and §10.7.1, 06 §9.2, and 09 §2 and §5.
+
+- Memory and speed: the diff of large documents, reloading, rewriting a whole document, Markdown with many headings, searching for a word that is not there, and long lines.
+- Size: make the executable smaller. Reduce the memory used just after startup.
+- Safety: fix two crashes. Put limits on operations that use memory without limit. Make files with long names savable. Fix how names are given to git, and a gap in renaming.
+- Bug: fix equal lines appearing as changed lines in the diff view and in the Git marks for changed lines.
+- No new features, keys or settings are added. The boundary types and the dependencies do not change either.
+- Distribution with winget is not in this version either (on hold).
+
+**Done when**: in the newly measured scenes, neither time nor memory is worse than in the previous version. The targets in the existing scenes (09 §5) are kept. Tests with random sequences of operations and random terminal input are added and do not crash. The existing tests all pass unchanged. CI passes on Windows and Linux.
 
 ### 6.11 Assignment after v0.6
 

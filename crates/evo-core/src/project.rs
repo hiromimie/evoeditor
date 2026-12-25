@@ -533,7 +533,7 @@ impl Core {
         let found = s
             .find_from(&text, pos)
             .filter(|r| r.start == pos && r.end > r.start);
-        self.search.searcher = Some(s);
+        self.set_searcher(s);
         let v = self.cur_view_mut();
         v.search_highlight = true;
         v.search_origin = None;

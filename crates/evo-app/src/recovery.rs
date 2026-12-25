@@ -9,7 +9,7 @@ use evo_ui::{Message, Notice};
 use crate::load::load_simple;
 use crate::save::parse_marker;
 use crate::swap::{decode_swap, parse_swap_name};
-use crate::util::{copy_contents, hash_file, parse_side_file, side_file};
+use crate::util::{copy_contents, hash_file, parse_side_file, side_file, side_stem};
 
 /// 1日 (`Meta::modified` の単位)。
 const DAY: u64 = 24 * 60 * 60 * 10_000_000;
@@ -127,25 +127,41 @@ pub fn scan_swaps(
 /// フォルダの中の、残った一時ファイルとバックアップを探す (04 §5.5)。`only` を渡すと、
 /// そのファイルのものだけにする。
 pub fn scan_leftovers(fs: &dyn FileSystem, dir: &Path, only: Option<&Path>) -> Vec<RecoveryItem> {
-    let only_name = only
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().to_lowercase());
+    // 大文字と小文字を区別しない OS だけ、そろえて比べる
+    let fold = |s: String| {
+        if cfg!(any(windows, target_os = "macos")) {
+            s.to_lowercase()
+        } else {
+            s
+        }
+    };
+    let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let stem = |p: &Path| name_of(p).map(|n| fold(side_stem(&n)));
+    // 縮めた名前なら、元のファイルの名前と違う
+    let shortened = |p: &Path| name_of(p).is_some_and(|n| side_stem(&n) != n);
+    let only_name = only.and_then(stem);
     let mut out = Vec::new();
-    for f in fs.list_files(dir).unwrap_or_default() {
-        let Some((original, backup)) = parse_side_file(&f) else {
+    let files = fs.list_files(dir).unwrap_or_default();
+    for f in &files {
+        let Some((original, backup)) = parse_side_file(f) else {
             continue;
         };
-        if let Some(n) = &only_name
-            && original
-                .file_name()
-                .map(|x| x.to_string_lossy().to_lowercase())
-                .as_ref()
-                != Some(n)
-        {
+        let name = name_of(&original).map(fold);
+        if only_name.is_some() && name != only_name {
             continue;
         }
+        // 縮めた名前なら、同じフォルダの元のファイルを探す。なければ縮めた名前のまま見せる
+        let original = match only {
+            Some(p) if shortened(p) => p.to_path_buf(),
+            Some(_) => original,
+            None => files
+                .iter()
+                .find(|p| parse_side_file(p).is_none() && shortened(p) && stem(p) == name)
+                .cloned()
+                .unwrap_or(original),
+        };
         out.push(RecoveryItem::Leftover {
-            path: f,
+            path: f.clone(),
             original,
             backup,
         });

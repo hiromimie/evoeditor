@@ -1208,13 +1208,6 @@ fn draw_tree(
     }
 }
 
-/// 状態表示の文字列 (左と右)。
-pub fn status_text(tr: &Translator, items: &[StatusItem]) -> (String, String) {
-    let (left, right) = status_parts(tr, items);
-    let right: Vec<String> = right.into_iter().map(|(s, _)| s).collect();
-    (left.join(" "), right.join("  "))
-}
-
 /// 状態表示の部分 (左の列と、右の列)。右の列は、押したときに使うコマンドを添える (05 §2.13)。
 type StatusParts = (Vec<String>, Vec<(String, Option<&'static str>)>);
 

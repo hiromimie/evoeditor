@@ -29,7 +29,7 @@ enum Side {
 
 /// 差分のビューの行の、元の文書での行 (0 から)。
 fn side_line(lines: &[DiffLineInfo], l: usize, side: Side) -> Option<usize> {
-    let (_, (a, b)) = lines.get(l)?;
+    let (a, b) = lines.get(l)?.numbers();
     match side {
         Side::Left => a.map(|n| n - 1),
         Side::Right => b.map(|n| n - 1),
@@ -38,10 +38,10 @@ fn side_line(lines: &[DiffLineInfo], l: usize, side: Side) -> Option<usize> {
 
 /// 元の文書の行から、差分のビューの行。
 fn view_line(lines: &[DiffLineInfo], line: usize, side: Side) -> Option<usize> {
-    lines.iter().position(|(k, (a, b))| match side {
-        // 左の行は、削除の行か同じ行に出る
-        Side::Left => *k != LineKind::Added && *a == Some(line + 1),
-        Side::Right => *k != LineKind::Removed && *b == Some(line + 1),
+    // 左の行は、削除の行か同じ行に出る (反対の側だけの行に番号はない)
+    lines.iter().position(|l| match side {
+        Side::Left => l.numbers().0 == Some(line + 1),
+        Side::Right => l.numbers().1 == Some(line + 1),
     })
 }
 
@@ -119,7 +119,7 @@ impl Core {
         // カーソルの行で、編集する側を決める (削除の行は左、ほかは右)
         let side_of = |pos: usize| {
             let l = dtext.line_of(pos);
-            match lines.get(l).map(|x| x.0) {
+            match lines.get(l).map(|x| x.kind) {
                 Some(LineKind::Removed) => Side::Left,
                 _ => Side::Right,
             }
@@ -242,10 +242,8 @@ impl Core {
         d.apply(&cs);
         if let Some(extra) = d.diff_mut().map(|x| &mut x.extra) {
             for &sl in &seen {
-                if let Some(l) = view_line(&lines, sl, side)
-                    && let Some(i) = extra.inline.get_mut(l)
-                {
-                    i.clear();
+                if let Some(l) = view_line(&lines, sl, side) {
+                    extra.inline.remove(&l);
                 }
             }
         }
@@ -403,36 +401,24 @@ impl Core {
         let head = view.selection.primary().head.min(dtext.len_bytes());
         let hl = dtext.line_of(head);
         let col = head - dtext.line_start(hl);
-        let anchor = match lines.get(hl) {
+        let anchor = match lines.get(hl).map(|l| (l.kind, l.numbers())) {
             Some((LineKind::Removed, (Some(a), _))) => Some((Side::Left, a - 1)),
             Some((_, (_, Some(b)))) => Some((Side::Right, b - 1)),
             _ => None,
         };
-        let rows = crate::diff::align(&r.view.kinds);
-        let mut row_of = vec![0; r.view.kinds.len()];
-        for (i, (a, b)) in rows.iter().enumerate() {
-            for l in [a, b].into_iter().flatten() {
-                row_of[*l] = i;
-            }
-        }
+        let (rows, row_of) = crate::diff::align(&r.view.lines);
         let other = self.docs[&ddoc]
             .diff()
             .map_or(DiffSource::Document(right), |d| d.extra.other.clone());
         let extra = Box::new(DiffExtra {
-            inline: r.view.inline.clone(),
+            inline: r.view.inline,
             rows,
             row_of,
             other,
             left: if left.is_some() { Text::new() } else { r.left },
             ignore_ws,
         });
-        let new_lines: Vec<DiffLineInfo> = r
-            .view
-            .kinds
-            .iter()
-            .copied()
-            .zip(r.view.numbers.iter().copied())
-            .collect();
+        let new_lines = std::sync::Arc::new(r.view.lines);
         let new_text = r.view.text;
         let pos = match anchor {
             Some((side, sl)) => view_line(&new_lines, sl, side)

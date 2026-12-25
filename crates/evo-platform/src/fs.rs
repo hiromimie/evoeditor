@@ -510,10 +510,11 @@ impl FileSystem for OsFs {
         }
         #[cfg(not(windows))]
         {
-            if !overwrite && to.exists() {
-                return Err(FsError::new(FsErrorKind::Exists));
+            if overwrite {
+                std::fs::rename(from, to)?;
+            } else {
+                crate::unix_sys::rename_new(from, to)?;
             }
-            std::fs::rename(from, to)?;
             crate::unix_sys::sync_dir(to);
             Ok(())
         }

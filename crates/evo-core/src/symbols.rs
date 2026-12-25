@@ -31,21 +31,47 @@ pub(crate) struct SymbolState {
     pending: Option<u64>,
 }
 
+/// 頭 (空白3つまでの後ろ) が `#`、`` ` ``、`~` の行 (行の番号、印の位置、印)。本文を頭から1回だけ
+/// なぞる (行ごとに木をたどらない)。
+fn marked_lines(text: &Text) -> Vec<(usize, usize, char)> {
+    let mut out = Vec::new();
+    let (mut line, mut base) = (0usize, 0usize);
+    // 行の頭からの空白の数。頭の印を過ぎたら `None`
+    let mut lead = Some(0usize);
+    let mut cr = false;
+    for s in text.chunks(0..text.len_bytes()) {
+        for (i, &b) in s.as_bytes().iter().enumerate() {
+            match b {
+                b'\n' | b'\r' => {
+                    if !(b == b'\n' && cr) {
+                        line += 1;
+                    }
+                    lead = Some(0);
+                }
+                _ => {
+                    if let Some(n) = lead {
+                        lead = None;
+                        match b {
+                            b' ' if n < 3 => lead = Some(n + 1),
+                            b'#' | b'`' | b'~' => out.push((line, base + i, char::from(b))),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            cr = b == b'\r';
+        }
+        base += s.len();
+    }
+    out
+}
+
 /// Markdown の見出し (行の番号、段、名前)。コードの囲みの中は除く。
 pub(crate) fn headings(text: &Text) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     // 囲みの印と長さ
     let mut fence: Option<(char, usize)> = None;
-    for line in 0..text.len_lines() {
-        let start = text.line_start(line);
-        // 見出しと囲みの印は行の頭にある。関係のない行は写さない
-        let mut at = start;
-        while at < start + 3 && text.char_at(at) == Some(' ') {
-            at += 1;
-        }
-        let Some(c) = text.char_at(at).filter(|c| matches!(c, '#' | '`' | '~')) else {
-            continue;
-        };
+    for (line, at, c) in marked_lines(text) {
         let s = text.slice_to_string(at..text.line_end(line));
         let n = s.chars().take_while(|x| *x == c).count();
         let rest = &s[n..];
@@ -229,7 +255,7 @@ impl Core {
         }
     }
 
-    fn symbols_ranked(&self, query: &str) -> Vec<(usize, Vec<usize>)> {
+    pub(crate) fn symbols_ranked(&self, query: &str) -> Vec<(usize, Vec<usize>)> {
         match &self.q.symbols.list {
             Some((_, _, list)) => rank(query, list.iter().map(|s| s.name.as_str())),
             None => Vec::new(),

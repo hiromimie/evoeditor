@@ -1378,15 +1378,7 @@ impl Manager {
 /// カーソルの前の単語の範囲 (補完の候補に範囲がないとき)。
 fn word_start(t: &Text, pos: usize) -> std::ops::Range<usize> {
     let pos = pos.min(t.len_bytes());
-    let line_start = t.line_start(t.line_of(pos));
-    let before = t.slice_to_string(line_start..pos);
-    let n: usize = before
-        .chars()
-        .rev()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .map(char::len_utf8)
-        .sum();
-    pos - n..pos
+    evo_core::words::name_start(t, pos)..pos
 }
 
 /// 1文字の文字列だけを文字にする。

@@ -22,12 +22,12 @@ impl Core {
         };
         let v = self.cur_view_mut();
         if v.diff_inline {
-            v.scroll_line = extra.row_of.get(v.scroll_line).copied().unwrap_or(0);
+            v.scroll_line = extra.row_of.get(v.scroll_line).map_or(0, |r| *r as usize);
         } else {
             v.scroll_line = extra
                 .rows
                 .get(v.scroll_line)
-                .and_then(|(a, b)| a.or(*b))
+                .and_then(|p| p.get().0.or(p.get().1))
                 .unwrap_or(0);
         }
         v.diff_inline = !v.diff_inline;
@@ -47,7 +47,10 @@ impl Core {
             .primary()
             .head
             .min(text.len_bytes());
-        let row = extra.row_of.get(text.line_of(head)).copied().unwrap_or(0);
+        let row = extra
+            .row_of
+            .get(text.line_of(head))
+            .map_or(0, |r| *r as usize);
         let v = self.cur_view_mut();
         if row < v.scroll_line {
             v.scroll_line = row;
@@ -58,10 +61,9 @@ impl Core {
 
     /// `diff.next_hunk`、`diff.previous_hunk`。
     pub(crate) fn diff_step_hunk(&mut self, forward: bool, env: &Env<'_>) {
-        let Some(kinds) = self.cur_doc().diff().map(|d| &d.lines) else {
+        let Some(kinds) = self.cur_doc().diff().map(|d| d.lines.clone()) else {
             return;
         };
-        let kinds: Vec<LineKind> = kinds.iter().map(|k| k.0).collect();
         let text = self.cur_doc().text.clone();
         let line = text.line_of(self.cur_view().selection.primary().head);
         let starts = hunk_starts(&kinds);
@@ -107,8 +109,7 @@ impl Core {
         };
         let dtext = self.cur_doc().text.clone();
         let line = dtext.line_of(view.selection.primary().head);
-        let kinds: Vec<LineKind> = lines.iter().map(|k| k.0).collect();
-        let Some(h) = hunk_at(&kinds, line) else {
+        let Some(h) = hunk_at(&lines, line) else {
             self.notice_info(Message::new("notice-diff-no-hunk"));
             return;
         };
@@ -156,7 +157,6 @@ pub(crate) fn hunk_edit(
     into_left: bool,
     eol: evo_text::Eol,
 ) -> (usize, usize, String) {
-    let kinds: Vec<LineKind> = lines.iter().map(|k| k.0).collect();
     // 取り込む側の行の種類と、置き換える側の行の種類
     let (from_kind, to_kind) = if into_left {
         (LineKind::Added, LineKind::Removed)
@@ -165,21 +165,21 @@ pub(crate) fn hunk_edit(
     };
     let num = |l: usize| {
         if into_left {
-            lines[l].1.0
+            lines[l].numbers().0
         } else {
-            lines[l].1.1
+            lines[l].numbers().1
         }
     };
     let mut from = String::new();
     for l in h.clone() {
-        if kinds[l] == from_kind {
+        if lines[l].kind == from_kind {
             from.push_str(&dtext.slice_to_string(dtext.line_start(l)..dtext.line_end_with_eol(l)));
         }
     }
     // 置き換える行の、文書での範囲 (行番号は 1 から)
     let replaced: Vec<usize> = h
         .clone()
-        .filter(|&l| kinds[l] == to_kind)
+        .filter(|&l| lines[l].kind == to_kind)
         .filter_map(num)
         .collect();
     let (start, end) = match (replaced.first(), replaced.last()) {
@@ -201,7 +201,7 @@ pub(crate) fn hunk_edit(
         }
     };
     let ends_with_eol = |s: &str| s.ends_with('\n') || s.ends_with('\r');
-    if end == stext.len_bytes() && !ends_with_eol(&stext.slice_to_string(0..end)) {
+    if end == stext.len_bytes() && !stext.ends_with_eol() {
         // 最後の行に改行がない文書: 差分の一時ビューが足した改行を付けない
         if ends_with_eol(&from) {
             let cut = if from.ends_with("\r\n") { 2 } else { 1 };
@@ -231,11 +231,12 @@ pub(crate) fn lines_into_index(
         let n = t.len_bytes();
         n > 0 && matches!(t.byte(n - 1), b'\n' | b'\r')
     };
-    let (ltotal, rtotal) = (left.line_tokens().count(), right.line_tokens().count());
+    let (ltotal, rtotal) = (left.count_line_tokens(), right.count_line_tokens());
     let (leol, reol) = (ends_eol(left), ends_eol(right));
     let mut out = String::new();
     let mut open_end = false;
-    for (l, (kind, (a, b))) in lines.iter().enumerate() {
+    for (l, line) in lines.iter().enumerate() {
+        let (kind, (a, b)) = (line.kind, line.numbers());
         let take = match kind {
             LineKind::Same => true,
             LineKind::Removed => selected(l) != stage,
@@ -251,8 +252,8 @@ pub(crate) fn lines_into_index(
         let s = dtext.slice_to_string(dtext.line_start(l)..dtext.line_end_with_eol(l));
         // 改行のない最後の行は、差分のビューで足した改行を外す
         let last_no_eol = match kind {
-            LineKind::Removed => *a == Some(ltotal) && !leol,
-            _ => *b == Some(rtotal) && !reol,
+            LineKind::Removed => a == Some(ltotal) && !leol,
+            _ => b == Some(rtotal) && !reol,
         };
         if last_no_eol {
             out.push_str(s.trim_end_matches(['\r', '\n']));
@@ -271,11 +272,7 @@ mod line_tests {
     use evo_text::{Eol, Text};
 
     fn info(v: &crate::diff::DiffView) -> Vec<crate::document::DiffLineInfo> {
-        v.kinds
-            .iter()
-            .copied()
-            .zip(v.numbers.iter().copied())
-            .collect()
+        v.lines.clone()
     }
 
     #[test]

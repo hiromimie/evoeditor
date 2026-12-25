@@ -5,6 +5,7 @@
 //! 「隠れている行のまとまり」([`Hidden`]) を見る。
 
 use std::ops::Range as StdRange;
+use std::sync::Arc;
 
 use evo_text::layout::{DisplayOptions, Measure};
 use evo_text::wrap::{Row, WrapOptions, row_of, row_starting, step};
@@ -14,12 +15,18 @@ use evo_ui::{FoldMark, Value, ViewId};
 use crate::core::{Core, Env};
 use crate::document::{Document, View};
 
+/// 求めた隠れている行と、求めたときの文書の版と行の数。
+type HiddenAt = (u64, usize, Arc<Hidden>);
+
 /// ビューの閉じている範囲 (始まりの順。入れ子になってよい)。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Folds {
     /// 本文を丸ごと入れ替えたら、古い範囲を使わないための番号
     epoch: u64,
     list: Vec<StdRange<usize>>,
+    /// `list` から求めた隠れている行と、求めたときの文書の版と行の数。`list` を変えたら捨てる
+    /// (描画と移動のたびに、範囲の数だけ木をたどらない)
+    hidden: std::cell::RefCell<Option<HiddenAt>>,
 }
 
 impl Folds {
@@ -31,8 +38,35 @@ impl Folds {
         }
     }
 
+    /// 隠れている行。
+    fn hidden(&self, doc: &Document) -> Arc<Hidden> {
+        let folds = self.of(doc);
+        if folds.is_empty() {
+            return Arc::default();
+        }
+        let mut slot = self.hidden.borrow_mut();
+        match slot.as_ref() {
+            Some((v, _, h)) if *v == doc.version => {
+                debug_assert_eq!(**h, Hidden::new(&doc.text, folds));
+                h.clone()
+            }
+            _ => {
+                let h = Arc::new(Hidden::new(&doc.text, folds));
+                *slot = Some((doc.version, doc.text.len_lines(), h.clone()));
+                h
+            }
+        }
+    }
+
+    /// 範囲の列を変える。
+    fn list_mut(&mut self) -> &mut Vec<StdRange<usize>> {
+        *self.hidden.get_mut() = None;
+        &mut self.list
+    }
+
     /// 範囲を足す。
     fn add(&mut self, doc: &Document, more: impl IntoIterator<Item = StdRange<usize>>) {
+        *self.hidden.get_mut() = None;
         if self.epoch != doc.text_epoch {
             self.list.clear();
             self.epoch = doc.text_epoch;
@@ -42,11 +76,13 @@ impl Folds {
         self.list.dedup();
     }
 
-    /// 変更で写す。中が変わったものと、見出しの行が分かれたものは開く (`text` は変更の後)。
-    pub(crate) fn map(&mut self, cs: &ChangeSet, text: &Text) {
+    /// 変更で写す。中が変わったものと、見出しの行が分かれたものは開く (`text` と `version` は
+    /// 変更の後の本文と版)。
+    pub(crate) fn map(&mut self, cs: &ChangeSet, text: &Text, version: u64) {
         if self.list.is_empty() {
             return;
         }
+        let before = (self.list.len(), self.hidden.get_mut().take());
         let edits = cs.edits();
         self.list.retain(|f| {
             // 範囲の終わりより前から始まる編集だけを見る (編集は前から並び、重ならない)
@@ -75,6 +111,18 @@ impl Folds {
             self.list.retain(|f| f.start != eol);
         }
         self.list.retain(|f| f.start < f.end);
+        // 行の数が変わらず、何も開かなければ、隠れた行も変わらない (1文字打つたびに求め直さない)
+        if let (n, Some((v, lines, h))) = before
+            && n == self.list.len()
+            && v + 1 == version
+            && lines == text.len_lines()
+            && !cs.ops().iter().any(|op| match op {
+                evo_text::Op::Retain(_) => false,
+                evo_text::Op::Delete(s) | evo_text::Op::Insert(s) => s.contains(['\n', '\r']),
+            })
+        {
+            *self.hidden.get_mut() = Some((version, lines, h));
+        }
     }
 }
 
@@ -255,18 +303,15 @@ struct Outline<'a> {
     text: &'a Text,
     tab: usize,
     /// Markdown の見出し (行、段)。前から
-    headings: Vec<(usize, usize)>,
+    headings: Arc<Vec<(usize, usize)>>,
 }
 
 impl<'a> Outline<'a> {
     fn new(doc: &'a Document, tab: u32) -> Self {
         let headings = if doc.language.is_some_and(|l| l.id == "markdown") {
-            crate::symbols::headings(&doc.text)
-                .into_iter()
-                .map(|(line, level, _)| (line, level))
-                .collect()
+            doc.headings()
         } else {
-            Vec::new()
+            Arc::default()
         };
         Self {
             text: &doc.text,
@@ -337,19 +382,34 @@ impl<'a> Outline<'a> {
         found.max(section)
     }
 
-    /// すべての範囲 (見出しの行、最後の行)。
-    fn all(&self) -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = self
-            .headings
-            .iter()
-            .filter_map(|h| Some((h.0, self.last_of(h.0)?)))
-            .collect();
+    /// すべての範囲 (見出しの行、最後の行) と、行の終わりのバイト。本文を頭から1回だけなぞる。
+    fn all(&self) -> (Vec<(usize, usize)>, Vec<usize>) {
+        let (indents, ends) = scan_lines(self.text, self.tab);
+        let filled = |mut line: usize, min: usize| {
+            while line > min && indents[line].is_none() {
+                line -= 1;
+            }
+            line
+        };
+        let total = self.text.len_lines();
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        // 見出しの節: 後ろから見て、段ごとに次の見出しの行を覚えておく
+        let mut next = [total; 7];
+        for &(line, level) in self.headings.iter().rev() {
+            let level = level.min(6);
+            let end = next[..=level].iter().copied().min().unwrap_or(total);
+            let last = filled(end - 1, line);
+            if last > line {
+                out.push((line, last));
+            }
+            next[level] = line;
+        }
         let is_heading = |l: usize| self.headings.binary_search_by_key(&l, |h| h.0).is_ok();
         // 開いている見出し (字下げ、行) と、直前の空でない行
         let mut open: Vec<(usize, usize)> = Vec::new();
         let mut prev: Option<(usize, usize)> = None;
-        for line in 0..self.text.len_lines() {
-            let Some(i) = self.indent(line) else {
+        for (line, i) in indents.iter().enumerate() {
+            let Some(i) = *i else {
                 continue;
             };
             if let Some((pi, pl)) = prev {
@@ -367,7 +427,7 @@ impl<'a> Outline<'a> {
         if let Some((_, last)) = prev {
             out.extend(open.into_iter().map(|(_, l)| (l, last)));
         }
-        out
+        (out, ends)
     }
 
     fn bytes(&self, (head, last): (usize, usize)) -> StdRange<usize> {
@@ -375,13 +435,40 @@ impl<'a> Outline<'a> {
     }
 }
 
+/// すべての行の、字下げの深さ (空の行は `None`) と、終わり (改行の前) のバイト。
+fn scan_lines(text: &Text, tab: usize) -> (Vec<Option<usize>>, Vec<usize>) {
+    let n = text.len_lines();
+    let (mut indents, mut ends) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    let (mut col, mut found, mut cr, mut base) = (0usize, false, false, 0usize);
+    for s in text.chunks(0..text.len_bytes()) {
+        for (i, &b) in s.as_bytes().iter().enumerate() {
+            match b {
+                b'\n' if cr => {}
+                b'\n' | b'\r' => {
+                    indents.push(found.then_some(col));
+                    ends.push(base + i);
+                    (col, found) = (0, false);
+                }
+                _ if found => {}
+                b' ' => col += 1,
+                b'\t' => col += tab - col % tab,
+                _ => found = true,
+            }
+            cr = b == b'\r';
+        }
+        base += s.len();
+    }
+    indents.push(found.then_some(col));
+    ends.push(base);
+    (indents, ends)
+}
+
 impl Core {
     /// ビューの隠れている行。
-    pub(crate) fn hidden(&self, view: &View) -> Hidden {
-        match self.docs.get(&view.doc) {
-            Some(d) => Hidden::new(&d.text, view.folds.of(d)),
-            None => Hidden::default(),
-        }
+    pub(crate) fn hidden(&self, view: &View) -> Arc<Hidden> {
+        self.docs
+            .get(&view.doc)
+            .map_or_else(Arc::default, |d| view.folds.hidden(d))
     }
 
     /// 折りたたみを使える文書か。
@@ -450,7 +537,10 @@ impl Core {
         };
         let end = text.line_end(line);
         if self.cur_view().folds.of(doc).iter().any(|f| f.start == end) {
-            self.cur_view_mut().folds.list.retain(|f| f.start != end);
+            self.cur_view_mut()
+                .folds
+                .list_mut()
+                .retain(|f| f.start != end);
             self.ensure_visible(env);
             self.redraw = true;
             return;
@@ -473,7 +563,8 @@ impl Core {
             return;
         }
         let o = self.outline(self.cur_doc());
-        let list: Vec<StdRange<usize>> = o.all().into_iter().map(|r| o.bytes(r)).collect();
+        let (all, ends) = o.all();
+        let list: Vec<StdRange<usize>> = all.into_iter().map(|(a, b)| ends[a]..ends[b]).collect();
         if list.is_empty() {
             self.info("notice-fold-nothing");
             return;
@@ -483,7 +574,7 @@ impl Core {
 
     /// `view.unfold_all`。
     pub(crate) fn cmd_unfold_all(&mut self, env: &Env<'_>) {
-        self.cur_view_mut().folds.list.clear();
+        self.cur_view_mut().folds.list_mut().clear();
         self.ensure_visible(env);
         self.redraw = true;
     }
@@ -571,8 +662,11 @@ impl Core {
     }
 
     fn open_folds(&mut self, view: ViewId, open: impl Fn(&StdRange<usize>) -> bool) {
-        if let Some(v) = self.views.get_mut(&view) {
-            v.folds.list.retain(|f| !open(f));
+        // 開くものがなければ、求めてある隠れた行をそのまま使う (移動のたびに通る)
+        if let Some(v) = self.views.get_mut(&view)
+            && v.folds.list.iter().any(&open)
+        {
+            v.folds.list_mut().retain(|f| !open(f));
             self.redraw = true;
         }
     }
@@ -587,7 +681,7 @@ mod tests {
         Outline {
             text,
             tab: 4,
-            headings: Vec::new(),
+            headings: Arc::default(),
         }
     }
 
@@ -598,7 +692,7 @@ mod tests {
         assert_eq!(o.last_of(0), Some(5));
         assert_eq!(o.last_of(3), Some(4));
         assert_eq!(o.last_of(1), None);
-        let mut all = o.all();
+        let mut all = o.all().0;
         all.sort_unstable();
         assert_eq!(all, [(0, 5), (3, 4), (8, 9)]);
         // 1行ずつ求めたものと同じ
@@ -648,10 +742,11 @@ mod tests {
             let mut f = Folds {
                 epoch: 0,
                 list: vec![1..4, 8..11],
+                ..Folds::default()
             };
             let cs = ChangeSet::from_edits(&t, Origin::User, [Edit::new(range, s)]);
             cs.apply(&mut t);
-            f.map(&cs, &t);
+            f.map(&cs, &t, 1);
             f.list
                 .iter()
                 .map(|r| t.slice_to_string(r.clone()))
@@ -668,5 +763,51 @@ mod tests {
         assert_eq!(kept(4..5, ""), both[1..]); // 次の行とつなぐ
         assert_eq!(kept(1..2, ""), both[1..]); // 見出しの行とつなぐ
         assert!(kept(3..9, "").is_empty());
+    }
+
+    /// 本文を1回なぞって求めた見出しの節と範囲が、行ごとに求めたものと同じ。
+    #[test]
+    fn all_equals_one_by_one() {
+        let parts = [
+            "# a", "## b", "### c", "", "  ", "x", "  y", "\tz", "```", "   # d", "    # e",
+        ];
+        let eols = ["\n", "\r\n", "\r"];
+        let mut seed = 1u32;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n
+        };
+        for _ in 0..2_000 {
+            let s: String = (0..next(14))
+                .map(|_| format!("{}{}", parts[next(parts.len())], eols[next(3)]))
+                .collect();
+            let text = Text::from_str(&s);
+            let heads = crate::symbols::headings(&text);
+            let o = Outline {
+                text: &text,
+                tab: 4,
+                headings: Arc::new(heads.iter().map(|h| (h.0, h.1)).collect()),
+            };
+            let (mut all, ends) = o.all();
+            all.sort_unstable();
+            all.dedup_by_key(|r| r.0);
+            let n = text.len_lines();
+            assert_eq!(ends, (0..n).map(|l| text.line_end(l)).collect::<Vec<_>>());
+            for l in 0..n {
+                assert_eq!(scan_lines(&text, 4).0[l], o.indent(l), "{s:?} {l}");
+            }
+            for &(h, last) in &all {
+                if heads.iter().any(|x| x.0 == h) {
+                    assert!(o.last_of(h).is_some_and(|x| x >= last), "{s:?} {h}");
+                }
+            }
+            for h in &heads {
+                assert_eq!(
+                    all.iter().any(|r| r.0 == h.0),
+                    o.last_of(h.0).is_some(),
+                    "{s:?}"
+                );
+            }
+        }
     }
 }

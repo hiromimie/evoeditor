@@ -348,6 +348,7 @@ impl Core {
         env: &Env<'_>,
     ) {
         let text = self.docs[&doc].text.clone();
+        let version = self.docs[&doc].version;
         let len = text.len_bytes();
         for v in self.views.values_mut().filter(|v| v.doc == doc) {
             v.selection = match grown {
@@ -356,7 +357,7 @@ impl Core {
                 Some(_) => v.selection.clone(),
                 None => v.selection.map(cs).clamp(len),
             };
-            v.folds.map(cs, &text);
+            v.folds.map(cs, &text, version);
         }
         self.on_doc_changed(doc, cs, env);
     }

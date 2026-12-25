@@ -216,25 +216,56 @@ impl Text {
 
     /// 行ごとの差分のための、改行を含めた行の列 (evo-diff と再読み込みが使う)。
     pub fn line_tokens(&self) -> impl Iterator<Item = LineToken<'_>> + '_ {
+        self.line_tokens_in(0..self.count_line_tokens())
+    }
+
+    /// [`Text::line_tokens`] の数。最後の改行の後ろの空の行は数えない。
+    pub fn count_line_tokens(&self) -> usize {
         let n = self.len_lines();
-        (0..n).filter_map(move |line| {
-            let a = self.line_start(line);
-            let b = self.line_end_with_eol(line);
-            if a == b && line + 1 == n {
-                None // 最後の改行の後ろの空の行は数えない
-            } else {
-                Some(LineToken {
-                    slice: self.rope.byte_slice(a..b),
-                })
-            }
+        n - usize::from(self.line_start(n - 1) == self.len_bytes())
+    }
+
+    /// `line_tokens` のうち、`lines` の行。
+    pub fn line_tokens_in(
+        &self,
+        lines: StdRange<usize>,
+    ) -> impl Iterator<Item = LineToken<'_>> + '_ {
+        lines.map(move |line| LineToken {
+            slice: self
+                .rope
+                .byte_slice(self.line_start(line)..self.line_end_with_eol(line)),
         })
     }
 
-    /// 本文の全体の xxh3 などのハッシュを計算するために、バイトの塊を順に渡す。
-    pub fn for_each_chunk(&self, mut f: impl FnMut(&str)) {
-        for c in self.rope.chunks() {
-            f(c);
-        }
+    /// 2つの行が、改行も含めて同じか。
+    pub fn same_line(&self, a: usize, b: usize) -> bool {
+        let r = |l| self.line_start(l)..self.line_end_with_eol(l);
+        self.rope.byte_slice(r(a)) == self.rope.byte_slice(r(b))
+    }
+
+    /// 前と後ろの、同じ行の数 (重ならない)。行の表を作らずに、バイトのまま比べる。
+    pub fn common_lines(&self, other: &Self) -> (usize, usize) {
+        let len = self.len_bytes().min(other.len_bytes());
+        let (a, b) = (self.rope.chunks(), other.rope.chunks());
+        let same = common_prefix(a.map(str::as_bytes), b.map(str::as_bytes));
+        let head = self.line_of(same).min(other.line_of(same));
+        let room = len - self.line_start(head);
+        let a = self.rope.chunks_at_byte(self.len_bytes()).0.reversed();
+        let b = other.rope.chunks_at_byte(other.len_bytes()).0.reversed();
+        let back = common_suffix(a.map(str::as_bytes), b.map(str::as_bytes)).min(room);
+        // 同じ部分の始まりの行は、途中からかもしれないので数えない
+        let tail = |t: &Self| {
+            let line = t.line_of(t.len_bytes() - back) + 1;
+            t.count_line_tokens().saturating_sub(line)
+        };
+        (
+            head,
+            if back == 0 {
+                0
+            } else {
+                tail(self).min(tail(other))
+            },
+        )
     }
 
     /// ropey の木を共有するための内部の参照 (regex-cursor など、同じワークスペースの検索だけで使う)。
@@ -246,6 +277,56 @@ impl Text {
     fn clamp(&self, range: StdRange<usize>) -> StdRange<usize> {
         let len = self.len_bytes();
         range.start.min(len)..range.end.min(len).max(range.start.min(len))
+    }
+}
+
+fn common_prefix<'a>(
+    mut a: impl Iterator<Item = &'a [u8]>,
+    mut b: impl Iterator<Item = &'a [u8]>,
+) -> usize {
+    let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
+    let mut n = 0;
+    loop {
+        if x.is_empty() {
+            let Some(c) = a.next() else { return n };
+            x = c;
+        } else if y.is_empty() {
+            let Some(c) = b.next() else { return n };
+            y = c;
+        } else {
+            let k = x.len().min(y.len());
+            if x[..k] != y[..k] {
+                return n + x.iter().zip(y).take_while(|(p, q)| p == q).count();
+            }
+            n += k;
+            (x, y) = (&x[k..], &y[k..]);
+        }
+    }
+}
+
+fn common_suffix<'a>(
+    mut a: impl Iterator<Item = &'a [u8]>,
+    mut b: impl Iterator<Item = &'a [u8]>,
+) -> usize {
+    let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
+    let mut n = 0;
+    loop {
+        if x.is_empty() {
+            let Some(c) = a.next() else { return n };
+            x = c;
+        } else if y.is_empty() {
+            let Some(c) = b.next() else { return n };
+            y = c;
+        } else {
+            let k = x.len().min(y.len());
+            let (p, q) = (&x[x.len() - k..], &y[y.len() - k..]);
+            if p != q {
+                let m = p.iter().rev().zip(q.iter().rev());
+                return n + m.take_while(|(p, q)| p == q).count();
+            }
+            n += k;
+            (x, y) = (&x[..x.len() - k], &y[..y.len() - k]);
+        }
     }
 }
 
@@ -307,11 +388,7 @@ impl LineToken<'_> {
     }
     /// 改行を除いた中身のハッシュ (`content_eq` と合う)。
     pub fn hash_content<H: Hasher>(&self, state: &mut H) {
-        let c = self.content();
-        state.write_usize(c.len_bytes());
-        for chunk in c.chunks() {
-            state.write(chunk.as_bytes());
-        }
+        hash_slice(self.content(), state);
     }
 }
 
@@ -324,12 +401,39 @@ impl Eq for LineToken<'_> {}
 
 impl Hash for LineToken<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // 塊の切れ目によらない値にするため、バイトを順に流す
-        state.write_usize(self.slice.len_bytes());
-        for chunk in self.slice.chunks() {
-            state.write(chunk.as_bytes());
+        hash_slice(self.slice, state);
+    }
+}
+
+/// ハッシュに一度に渡す長さ (バイト)。
+const HASH_BLOCK: usize = 256;
+
+/// 木の塊の切れ目によらないハッシュ。`Hasher::write` の値は、同じバイトの並びでも渡す区切りで変わる
+/// ことがあるので、決まった長さに詰め直して渡す (そうしないと、塊をまたぐ同じ行が違う行になる)。
+fn hash_slice<H: Hasher>(slice: RopeSlice<'_>, state: &mut H) {
+    state.write_usize(slice.len_bytes());
+    let mut block = [0u8; HASH_BLOCK];
+    let mut n = 0;
+    for chunk in slice.chunks() {
+        let mut rest = chunk.as_bytes();
+        while !rest.is_empty() {
+            if n == 0 && rest.len() >= HASH_BLOCK {
+                let (full, more) = rest.split_at(HASH_BLOCK);
+                state.write(full);
+                rest = more;
+                continue;
+            }
+            let k = rest.len().min(HASH_BLOCK - n);
+            block[n..n + k].copy_from_slice(&rest[..k]);
+            n += k;
+            rest = &rest[k..];
+            if n == HASH_BLOCK {
+                state.write(&block);
+                n = 0;
+            }
         }
     }
+    state.write(&block[..n]);
 }
 
 /// 本文を少しずつ組み立てる (塊ごとの読み込み。ADR-0032)。
@@ -372,6 +476,39 @@ impl TextBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 渡された区切りも含めて覚えるハッシャー。
+    #[derive(Default)]
+    struct Writes(Vec<Vec<u8>>);
+
+    impl Hasher for Writes {
+        fn finish(&self) -> u64 {
+            0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            self.0.push(bytes.to_vec());
+        }
+    }
+
+    /// 同じ行のハッシュは、木の塊のどこで切れていても同じ。
+    #[test]
+    fn line_hash_does_not_depend_on_chunks() {
+        let body: String = (0..400)
+            .map(|i| format!("{i:04} {}\r\n", "あx".repeat(i % 150)))
+            .collect();
+        let want = Text::from_str(&body);
+        for shift in [1, 7, 100, 511, 1_000] {
+            let t = Text::from_str(&format!("{}\n{body}", "-".repeat(shift)));
+            for (a, b) in want.line_tokens().zip(t.line_tokens().skip(1)) {
+                let (mut x, mut y) = (Writes::default(), Writes::default());
+                a.hash(&mut x);
+                b.hash(&mut y);
+                a.hash_content(&mut x);
+                b.hash_content(&mut y);
+                assert!(a == b && x.0 == y.0);
+            }
+        }
+    }
 
     #[test]
     fn lines_with_mixed_eol() {

@@ -175,6 +175,8 @@ pub(crate) enum AfterSave {
 
 /// 知らせの履歴に残す数 (05 §2.12)。
 const NOTICES_MAX: usize = 100;
+/// 複数のカーソルに一度に入れる文字の、合わせた大きさの上限。
+const MAX_SPREAD: usize = 256 << 20;
 
 /// タイマーの目的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +220,12 @@ pub(crate) struct SearchState {
     pub searcher: Option<crate::search::Searcher>,
     /// 置換の対象の範囲 (置換の欄を開いている間だけ。v0.6.9。04 §7)
     pub scope: Option<crate::find::Scope>,
+    /// 入力しながらの検索が、数えるジョブの結果を待っている (文書と起点)
+    pub await_from: Option<(DocId, usize)>,
+    /// 今の条件で数えているジョブと、数え終わった文書とその版 (前の条件で数えたものと、編集で
+    /// 写しただけのものを、次へ進むのに使わない)
+    pub counting: Option<JobId>,
+    pub counted: Option<(DocId, u64)>,
     /// 行の抜き出しで、合わない行を集める (v0.6.15。04 §7.3)
     pub invert: bool,
     /// 前に探した語と、前に置き換えた語 (新しい順。v0.6.9)
@@ -459,11 +467,6 @@ impl Core {
     /// 分割の木。
     pub fn layout(&self) -> &Split {
         &self.layout
-    }
-
-    /// 区画のタブと、前に出ているタブの番号。
-    pub fn pane_tabs(&self, pane: PaneId) -> Option<(&[ViewId], usize)> {
-        self.panes.get(&pane).map(|p| (p.tabs.as_slice(), p.active))
     }
 
     /// 文書を読む (試験と問い合わせ用)。
@@ -1459,11 +1462,12 @@ impl Core {
         let len = self.main().text.len_bytes();
         let main = self.main_id();
         let text = self.main().text.clone();
+        let version = self.main().version;
         for v in self.views.values_mut() {
             if v.doc == main {
                 v.selection = v.selection.map(cs).clamp(len);
                 crate::autoclose::map_closers(&mut v.closers, cs, &text);
-                v.folds.map(cs, &text);
+                v.folds.map(cs, &text, version);
             }
         }
         if self.cur_view_is_main() {
@@ -1496,9 +1500,26 @@ impl Core {
         origin: Origin,
         env: &Env<'_>,
     ) {
+        if self.refuse_huge(texts) {
+            return;
+        }
         if !self.table_replace(texts, kind, origin, env) {
             self.replace_raw(texts, kind, origin, env);
         }
+    }
+
+    /// カーソルの数だけ増えて大きくなりすぎる入力を断る。小さな貼り付けでも、カーソルが多いと
+    /// メモリを使い切るおそれがあるため (04 §2.2)。カーソルが1つのときは断らない。
+    fn refuse_huge(&mut self, texts: &[&str]) -> bool {
+        let huge = texts.len() > 1 && texts.iter().map(|s| s.len()).sum::<usize>() > MAX_SPREAD;
+        if huge {
+            self.warn(
+                Message::new("notice-paste-too-big")
+                    .arg("cursors", texts.len())
+                    .arg("limit", MAX_SPREAD >> 20),
+            );
+        }
+        huge
     }
 
     /// 選択をそのまま置き換える (表の間でも、セルの値として扱わない)。
@@ -1530,7 +1551,10 @@ impl Core {
         }
         let n = self.cur_view().selection.ranges().len();
         if self.table_pastes_rows(text) {
-            self.replace_raw(&vec![text; n], GroupKind::Other, Origin::User, env);
+            let texts = vec![text; n];
+            if !self.refuse_huge(&texts) {
+                self.replace_raw(&texts, GroupKind::Other, Origin::User, env);
+            }
             return;
         }
         if n > 1 {

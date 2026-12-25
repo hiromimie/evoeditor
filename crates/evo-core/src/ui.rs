@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use evo_text::Eol;
 use evo_ui::{ClipboardRequest, Effect, InputKind, Message, Value};
 
-use crate::commands::{Context, MenuGroupId};
+use crate::commands::MenuGroupId;
 use crate::core::{AfterSave, Core, Env};
 use crate::encoding::TextEncoding;
 pub(crate) use crate::field::Field;
@@ -518,6 +518,7 @@ impl Core {
                         self.remember_search();
                     }
                     if scoped {
+                        self.search.counted = None;
                         self.recount(); // 範囲の外の一致も示す
                     }
                 }
@@ -987,11 +988,5 @@ impl Core {
         self.notice = None;
         self.notice_hidden = 0;
         self.redraw = true;
-    }
-
-    /// 文脈の名前 (試験とヘルプ用)。
-    #[allow(dead_code)]
-    pub(crate) fn context_name(&self) -> &'static str {
-        Context::name(self.context())
     }
 }

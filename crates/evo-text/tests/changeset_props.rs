@@ -60,6 +60,31 @@ fn raw_edits() -> impl Strategy<Value = Vec<(usize, usize, String)>> {
     prop::collection::vec((0usize..64, 0usize..64, "[xyあ\n]{0,3}"), 0..5)
 }
 
+/// 細かく散らばった多くの直しを、組み立て直して当てても、文字列に直接当てたときと同じ。
+#[test]
+fn many_small_edits_rebuild_the_text() {
+    for n in [999usize, 1_000, 5_000] {
+        let s: String = (0..n).map(|i| format!("行{i} abc\r\n")).collect();
+        let text = Text::from_str(&s);
+        let (mut edits, mut want, mut last) = (Vec::new(), String::new(), 0);
+        for (i, (at, _)) in s.match_indices("abc").enumerate() {
+            let new = ["", "あいう", "x\ny", "abcd"][i % 4];
+            edits.push(Edit::new(at..at + 3, new.to_owned()));
+            want.push_str(&s[last..at]);
+            want.push_str(new);
+            last = at + 3;
+        }
+        want.push_str(&s[last..]);
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits);
+        let mut t = text.clone();
+        cs.apply(&mut t);
+        assert_eq!(t.to_string_lossless(), want);
+        assert_eq!(t.len_lines(), Text::from_str(&want).len_lines());
+        cs.invert().apply(&mut t);
+        assert_eq!(t.to_string_lossless(), s);
+    }
+}
+
 proptest! {
     #[test]
     fn apply_then_invert_restores(s in text_strategy(), raw in raw_edits()) {

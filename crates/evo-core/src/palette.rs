@@ -230,6 +230,16 @@ impl Core {
             .collect()
     }
 
+    /// 候補の数。多くなる一覧では、見せる形にせずに数える。
+    fn palette_len(&self) -> usize {
+        match &self.palette {
+            Some(p) if p.pick == Some(crate::picks::Pick::Symbols) => {
+                self.symbols_ranked(&p.query.text).len()
+            }
+            _ => self.palette_items().len(),
+        }
+    }
+
     /// シェルのモデルに渡すパレット。
     pub(crate) fn palette_model(&self) -> Option<PaletteModel> {
         let p = self.palette.as_ref()?;
@@ -275,7 +285,7 @@ impl Core {
             "palette.open" => self.palette_open(),
             "palette.cancel" => self.close_palette(),
             "palette.next" | "palette.previous" => {
-                let n = self.palette_items().len();
+                let n = self.palette_len();
                 if let Some(p) = self.palette.as_mut()
                     && n > 0
                 {
@@ -342,7 +352,7 @@ impl Core {
 
     /// 候補の選択を `n` だけ送る (ホイール。端で止まる。05 §2.12)。
     pub(crate) fn palette_scroll(&mut self, n: i32) {
-        let last = self.palette_items().len().saturating_sub(1);
+        let last = self.palette_len().saturating_sub(1);
         if let Some(p) = self.palette.as_mut() {
             let cur = p.selected.min(last) as i64;
             p.selected = (cur + i64::from(n)).clamp(0, last as i64) as usize;

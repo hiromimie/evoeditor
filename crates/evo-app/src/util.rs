@@ -36,17 +36,54 @@ pub fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Option<T> {
     r.ok()
 }
 
+/// ファイル名の長さの上限 (Windows は UTF-16 の単位、ほかはバイト)。
+const NAME_MAX: usize = 255;
+/// 元の名前のほかに付ける分 (`.`、`.evoeditor-`、乱数、`.tmp`)。
+const SIDE_EXTRA: usize = 1 + 11 + 16 + 4;
+
+fn name_len(s: &str) -> usize {
+    if cfg!(windows) {
+        s.encode_utf16().count()
+    } else {
+        s.len()
+    }
+}
+
+/// 一時ファイルとバックアップの名前に入れる、元の名前。付ける分で長さの上限を超えるときは、
+/// 頭だけを残して、名前全体のハッシュを付ける (04 §5.5)。
+pub fn side_stem(name: &str) -> String {
+    if name_len(name) + SIDE_EXTRA <= NAME_MAX {
+        return name.to_owned();
+    }
+    let keep = NAME_MAX - SIDE_EXTRA - 17;
+    let mut head = String::new();
+    let mut n = 0;
+    for c in name.chars() {
+        n += if cfg!(windows) {
+            c.len_utf16()
+        } else {
+            c.len_utf8()
+        };
+        if n > keep {
+            break;
+        }
+        head.push(c);
+    }
+    format!("{head}~{:016x}", ContentHasher::hash(name.as_bytes()))
+}
+
 /// 一時ファイルかバックアップの名前 (`.<名前>.evoeditor-<乱数>.tmp`。04 §5.1)。
 pub fn side_file(target: &Path, ext: &str) -> PathBuf {
     let name = target
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+        .map(|n| side_stem(&n.to_string_lossy()))
         .unwrap_or_default();
     let dir = target.parent().unwrap_or(Path::new("."));
     dir.join(format!(".{name}.evoeditor-{}.{ext}", random_hex()))
 }
 
-/// 名前が `side_file` の形なら、元の名前と、バックアップかを返す。
+/// 名前が `side_file` の形なら、元の名前と、バックアップかを返す。長い名前を縮めたものは、
+/// 縮めた名前 (`side_stem`) のまま返す。
 pub fn parse_side_file(path: &Path) -> Option<(PathBuf, bool)> {
     let name = path.file_name()?.to_str()?;
     let rest = name.strip_prefix('.')?;

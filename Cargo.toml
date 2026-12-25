@@ -4,7 +4,7 @@ members = ["crates/*", "bins/*", "xtask"]
 default-members = ["crates/*", "bins/*"]
 
 [workspace.package]
-version = "0.6.17"
+version = "0.6.18"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -36,6 +36,48 @@ dbg_macro = "warn"
 todo = "warn"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 panic = "unwind"
+
+# たまにしか動かない部品は、速さより小ささを取る (ADR-0098)。起動、画面、編集、補完の道のものは入れない
+[profile.release.package.zbus]
+opt-level = "s"
+[profile.release.package.zvariant]
+opt-level = "s"
+[profile.release.package.secret-service]
+opt-level = "s"
+[profile.release.package.zbus-secret-service-keyring-store]
+opt-level = "s"
+[profile.release.package.async-io]
+opt-level = "s"
+[profile.release.package.rustls]
+opt-level = "s"
+[profile.release.package.ureq]
+opt-level = "s"
+[profile.release.package.ureq-proto]
+opt-level = "s"
+[profile.release.package.rustls-webpki]
+opt-level = "s"
+[profile.release.package.zip]
+opt-level = "s"
+[profile.release.package.tar]
+opt-level = "s"
+[profile.release.package.flate2]
+opt-level = "s"
+[profile.release.package.minisign-verify]
+opt-level = "s"
+[profile.release.package.notify]
+opt-level = "s"
+[profile.release.package.wayland-client]
+opt-level = "s"
+[profile.release.package.wayland-protocols]
+opt-level = "s"
+[profile.release.package.wl-clipboard-rs]
+opt-level = "s"
+[profile.release.package.x11rb]
+opt-level = "s"
+[profile.release.package.x11rb-protocol]
+opt-level = "s"
+[profile.release.package.arboard]
+opt-level = "s"

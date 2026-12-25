@@ -189,13 +189,12 @@ impl Core {
             }
         }
         let cs = ChangeSet::from_edits(&text, Origin::User, merged);
+        // 選択は前から並ぶので、変更を1回なぞるだけで写せる
+        let mut mapper = cs.mapper();
         let after = Selection::new(
             sel.ranges()
                 .iter()
-                .map(|r| {
-                    let p = cs.map_pos(r.start(), evo_text::Assoc::Before);
-                    Range::point(p)
-                })
+                .map(|r| Range::point(mapper.map(r.start(), evo_text::Assoc::Before)))
                 .collect(),
             sel.primary_index(),
         );

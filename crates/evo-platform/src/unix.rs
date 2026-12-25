@@ -1,6 +1,7 @@
 //! Windows 以外の端末 (crossterm。06 §9.2)。
 
 use std::io::{self, Write};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
@@ -13,8 +14,42 @@ use crate::terminal::{
 pub(crate) struct CtTerminal {
     active: bool,
     taken: bool,
-    /// キーを区別して送る拡張 (kitty の方式) を有効にした
-    enhanced: bool,
+    /// キーを区別して送る拡張 (kitty の方式) を尋ねるスレッド。入力を読む前に待つ
+    probe: Arc<Probe>,
+}
+
+/// 拡張を使えるかを端末に尋ねた結果。答えは往復の時間だけ遅れる (答えない端末では 2 秒) ので、
+/// 最初の画面を待たせずに裏で尋ねる。
+#[derive(Debug, Default)]
+struct Probe {
+    /// 尋ね終えたら、有効にしたか
+    enhanced: Mutex<Option<bool>>,
+    done: Condvar,
+}
+
+impl Probe {
+    fn run(&self) {
+        // 落ちても、待っている側を起こす
+        let on = std::panic::catch_unwind(crossterm::terminal::supports_keyboard_enhancement)
+            .is_ok_and(|r| r.unwrap_or(false));
+        if on {
+            let mut o = io::stdout().lock();
+            let _ = o.write_all(PUSH_KEYS.as_bytes()).and_then(|()| o.flush());
+        }
+        *self.enhanced.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
+        self.done.notify_all();
+    }
+
+    /// 尋ね終えるのを待ち、有効にしたかを返す。
+    fn wait(&self) -> bool {
+        let mut g = self.enhanced.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match *g {
+                Some(on) => return on,
+                None => g = self.done.wait(g).unwrap_or_else(|e| e.into_inner()),
+            }
+        }
+    }
 }
 
 /// キーを区別して送る拡張を有効にする列 (DISAMBIGUATE_ESCAPE_CODES を積む)。
@@ -28,14 +63,17 @@ impl CtTerminal {
         let mut t = Self {
             active: true,
             taken: false,
-            enhanced: false,
+            probe: Arc::default(),
         };
         t.write_all(ENTER_SEQ.as_bytes())?;
         // 代替画面に入ってから積む。代替画面と通常の画面は積み方を別に持つので、
         // 異常終了で戻せなくても、代替画面を出れば元に戻る (05 §3.3、06 §9.2)
-        if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
-            t.write_all(PUSH_KEYS.as_bytes())?;
-            t.enhanced = true;
+        let probe = t.probe.clone();
+        let started = std::thread::Builder::new()
+            .name("evo-keys".into())
+            .spawn(move || probe.run());
+        if started.is_err() {
+            t.probe.run();
         }
         Ok(t)
     }
@@ -51,7 +89,7 @@ impl Terminal for CtTerminal {
             return None;
         }
         self.taken = true;
-        Some(Box::new(CtInput))
+        Some(Box::new(CtInput(Some(self.probe.clone()))))
     }
 
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -63,7 +101,7 @@ impl Terminal for CtTerminal {
     fn restore(&mut self) {
         if self.active {
             self.active = false;
-            if self.enhanced {
+            if self.probe.wait() {
                 let _ = self.write_all(POP_KEYS.as_bytes());
             }
             let _ = self.write_all(LEAVE_SEQ.as_bytes());
@@ -83,7 +121,7 @@ impl Drop for CtTerminal {
 }
 
 #[derive(Debug)]
-struct CtInput;
+struct CtInput(Option<Arc<Probe>>);
 
 fn mods(m: KeyModifiers) -> KeyMods {
     KeyMods {
@@ -95,6 +133,10 @@ fn mods(m: KeyModifiers) -> KeyMods {
 
 impl TermInput for CtInput {
     fn read(&mut self, timeout: Duration) -> io::Result<Vec<TermEvent>> {
+        if let Some(p) = self.0.take() {
+            // 答えを読むスレッドと、入力を取り合わない
+            p.wait();
+        }
         let mut out = Vec::new();
         if !event::poll(timeout)? {
             return Ok(out);

@@ -53,6 +53,9 @@ fn word_near(text: &evo_text::Text, pos: usize) -> Option<Range> {
     (r.end() - r.start() < 1000).then_some(r)
 }
 
+/// 入力しながらの検索で、その場で探す長さ (バイト)。
+const SYNC_SEARCH: usize = 4 << 20;
+
 /// 編集の後に一致を数え直すまでの間。
 const RECOUNT_DELAY: Duration = Duration::from_millis(300);
 
@@ -246,6 +249,12 @@ impl Core {
         self.incremental_search(env);
     }
 
+    /// 探す条件を替える。前の条件で数えたものは、次へ進むのに使わない。
+    pub(crate) fn set_searcher(&mut self, s: crate::search::Searcher) {
+        self.search.searcher = Some(s);
+        (self.search.counting, self.search.counted) = (None, None);
+    }
+
     /// 条件を組み立て直し、起点から次の一致を選び、数えるジョブを出す。
     pub(crate) fn incremental_search(&mut self, env: &Env<'_>) {
         let d = self.shown_mut();
@@ -253,10 +262,11 @@ impl Core {
         if let Some(j) = d.count_job.take() {
             self.cancel_job(j);
         }
+        self.search.await_from = None;
         let cache = self.settings.cache_regex_bytes as usize;
         match self.search.query.compile(cache) {
             Ok(s) => {
-                self.search.searcher = Some(s);
+                self.set_searcher(s);
                 if let Some(i) = self.input.as_mut() {
                     i.error = None;
                 }
@@ -274,24 +284,101 @@ impl Core {
         if let Some(origin) = self.cur_view().search_origin {
             let text = self.cur_doc().text.clone();
             let bounds = self.search_bounds(self.cur_doc().id);
-            if let Some((r, _)) = self
-                .search
-                .searcher
-                .as_ref()
-                .and_then(|s| s.find_next_in(&text, bounds, origin))
-            {
-                if r.start != origin {
-                    self.nav_search_from(origin);
-                }
-                self.cur_view_mut().selection = Selection::single(Range::new(r.start, r.end));
-                if r.start != origin {
-                    self.nav_search_landed();
-                }
-                self.ensure_visible(env);
+            let Some(s) = self.search.searcher.as_ref() else {
+                return;
+            };
+            // 大きな文書では、近くだけをその場で探す。なければ、数えるジョブの結果から選ぶ
+            // (打つたびに文書の終わりまで探して、入力を止めないように)
+            let found = if bounds.len() > SYNC_SEARCH {
+                s.find_near(&text, bounds, origin, SYNC_SEARCH)
+            } else {
+                s.find_next_in(&text, bounds, origin).map(|(r, _)| r)
+            };
+            match found {
+                Some(r) => self.incremental_select(origin, r, env),
+                None => self.search.await_from = Some((self.cur_doc().id, origin)),
             }
         }
         self.recount();
         self.redraw = true;
+    }
+
+    /// 入力しながらの検索で、見つかった一致を選ぶ。
+    fn incremental_select(&mut self, origin: usize, r: std::ops::Range<usize>, env: &Env<'_>) {
+        if r.start != origin {
+            self.nav_search_from(origin);
+        }
+        self.cur_view_mut().selection = Selection::single(Range::new(r.start, r.end));
+        if r.start != origin {
+            self.nav_search_landed();
+        }
+        self.ensure_visible(env);
+    }
+
+    /// 数え終わった: 入力しながらの検索が近くで見つけられずに待っていれば、起点の次の一致を選ぶ。
+    fn incremental_resume(&mut self, env: &Env<'_>) {
+        let Some((doc, origin)) = self.search.await_from.take() else {
+            return;
+        };
+        // 待つ間に、欄を閉じたか、文書か起点が変わった
+        if self.cur_doc().id != doc || self.cur_view().search_origin != Some(origin) {
+            return;
+        }
+        let Some((_, m)) = &self.cur_doc().matches else {
+            return;
+        };
+        let i = m.ranges.partition_point(|r| r.start < origin);
+        let r = match m.ranges.get(i) {
+            Some(r) => Some(r.clone()),
+            // 上限で数えるのをやめた先は、その場で探す
+            None if m.capped => {
+                let text = self.cur_doc().text.clone();
+                let bounds = self.search_bounds(doc);
+                self.search
+                    .searcher
+                    .as_ref()
+                    .and_then(|s| s.find_next_in(&text, bounds, origin))
+                    .map(|(r, _)| r)
+            }
+            None => m.ranges.first().cloned(),
+        };
+        if let Some(r) = r {
+            self.incremental_select(origin, r, env);
+        }
+    }
+
+    /// 数え終わった一致の中の、次か前の一致と、端を越えたか。数え終わっていないか、上限で
+    /// 数えるのをやめていれば `None`。
+    fn counted_step(
+        &self,
+        forward: bool,
+        sel: Range,
+    ) -> Option<Option<(std::ops::Range<usize>, bool)>> {
+        let d = self.cur_doc();
+        // 範囲の中だけを数えたかもしれない一致も使わない
+        if self.search.counted != Some((d.id, d.version)) || self.search.scope.is_some() {
+            return None;
+        }
+        let (_, m) = d
+            .matches
+            .as_ref()
+            .filter(|(v, m)| *v == d.version && !m.capped && d.count_job.is_none())?;
+        let list = &m.ranges;
+        // 一致の途中からは、そこから探すと並びにない一致が見つかることがある
+        let from = if forward { sel.end() } else { sel.start() };
+        let i = list.partition_point(|r| r.start < from);
+        if i > 0 && list[i - 1].end > from {
+            return None;
+        }
+        let hit = |i: usize, wrapped: bool| list.get(i).map(|r| (r.clone(), wrapped));
+        Some(if forward {
+            hit(i, false).or_else(|| hit(0, true))
+        } else {
+            match i.checked_sub(1) {
+                Some(i) => hit(i, false),
+                None => hit(list.len().wrapping_sub(1), true),
+            }
+        })
     }
 
     /// 一致を数えるジョブを出す。
@@ -316,11 +403,14 @@ impl Core {
             JobPurpose::Count,
         );
         self.shown_mut().count_job = Some(job);
+        self.search.counting = Some(job);
     }
 
     /// 数えた結果を受ける。古ければ間の変更で写す (02 §3.3)。
-    pub(crate) fn matches_done(&mut self, version: u64, m: Matches) {
-        self.shown_mut().count_job = None;
+    pub(crate) fn matches_done(&mut self, version: u64, m: Matches, env: &Env<'_>) {
+        let job = self.shown_mut().count_job.take();
+        self.search.counted =
+            (job.is_some() && job == self.search.counting).then(|| (self.shown_id(), version));
         let doc = &self.docs[&self.shown_id()];
         let Some(changes) = doc.changes_since(version) else {
             self.recount();
@@ -332,6 +422,7 @@ impl Core {
         }
         let v = doc.version;
         self.shown_mut().matches = Some((v, m));
+        self.incremental_resume(env);
         self.redraw = true;
     }
 
@@ -364,7 +455,10 @@ impl Core {
             }
             let cache = self.settings.cache_regex_bytes as usize;
             match self.search.query.compile(cache) {
-                Ok(s) => self.search.searcher = Some(s),
+                Ok(s) => {
+                    self.set_searcher(s);
+                    self.shown_mut().matches = None;
+                }
                 Err(_) => return,
             }
         }
@@ -378,10 +472,10 @@ impl Core {
         let Some(s) = self.search.searcher.as_ref() else {
             return;
         };
-        let found = if forward {
-            s.find_next_in(&text, bounds, sel.end())
-        } else {
-            s.find_prev_in(&text, bounds, sel.start())
+        let found = match self.counted_step(forward, sel) {
+            Some(f) => f,
+            None if forward => s.find_next_in(&text, bounds, sel.end()),
+            None => s.find_prev_in(&text, bounds, sel.start()),
         };
         match found {
             Some((r, wrapped)) => {

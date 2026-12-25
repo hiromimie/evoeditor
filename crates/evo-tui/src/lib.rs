@@ -179,11 +179,6 @@ impl Frontend {
         self.prev = None;
     }
 
-    /// 翻訳する人。
-    pub fn translator(&self) -> &Translator {
-        &self.tr
-    }
-
     /// 端末の大きさが変わった。
     pub fn set_size(&mut self, width: u16, height: u16) {
         self.width = width.max(1);

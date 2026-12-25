@@ -578,11 +578,11 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                 } => {
                     return match load_simple(fs, file, Some(*encoding)) {
                         Ok(l) => {
-                            let view = evo_core::diff::build_view(&l.text, text);
+                            let (view, left) = evo_core::diff::build_view_sharing(l.text, text);
                             JobOutcome::Diff(Box::new(DiffResult {
                                 view,
                                 title: Message::new("diff-title-history").arg("when", when.clone()),
-                                left: l.text,
+                                left,
                                 right: None,
                             }))
                         }
@@ -596,11 +596,11 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             };
             match load_simple(fs, &path, enc) {
                 Ok(l) => {
-                    let view = evo_core::diff::build_view(&l.text, text);
+                    let (view, left) = evo_core::diff::build_view_sharing(l.text, text);
                     JobOutcome::Diff(Box::new(DiffResult {
                         view,
                         title: Message::new(title).arg("path", show(&path)),
-                        left: l.text,
+                        left,
                         right: None,
                     }))
                 }

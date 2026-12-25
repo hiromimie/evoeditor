@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use evo_text::{ChangeSet, Eol, Selection, Text};
 use evo_ui::{Message, ViewId};
 
-use crate::diff::LineKind;
 use crate::encoding::TextEncoding;
 use crate::history::History;
 use crate::jobs::{DocId, FileRecord, JobId};
@@ -20,12 +19,12 @@ const RECENT_BYTES: usize = 16 * 1024 * 1024;
 /// 差分の一時ビューの付け足し (05 §2.6)。
 #[derive(Debug, Clone)]
 pub struct DiffExtra {
-    /// 行ごとの行内の差分 (行の始まりからのバイト範囲)
-    pub inline: Vec<Vec<std::ops::Range<usize>>>,
+    /// 行内の差分のある行と、その範囲 (行の始まりからのバイト)
+    pub inline: crate::diff::Inline,
     /// 左右並びの行 (左に出す行、右に出す行)
-    pub rows: Vec<(Option<usize>, Option<usize>)>,
+    pub rows: Vec<crate::diff::Pair>,
     /// 行から、左右並びの行の番号へ
-    pub row_of: Vec<usize>,
+    pub row_of: Vec<u32>,
     /// 比べた相手 (`diff.refresh` で比べ直す)
     pub other: crate::jobs::DiffSource,
     /// 左の本文 (開いている文書と比べるときは、その文書の本文を使う)
@@ -34,7 +33,7 @@ pub struct DiffExtra {
     pub ignore_ws: bool,
 }
 
-pub type DiffLineInfo = (LineKind, (Option<usize>, Option<usize>));
+pub type DiffLineInfo = crate::diff::DiffLine;
 
 /// 文書の状態。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,10 +168,13 @@ pub(crate) enum DocRole {
 #[derive(Debug, Clone)]
 pub(crate) struct DiffData {
     /// 行の種類と行番号
-    pub lines: Vec<DiffLineInfo>,
+    pub lines: std::sync::Arc<Vec<DiffLineInfo>>,
     /// 行内の差分と左右並びの行 (v0.2)
     pub extra: Box<DiffExtra>,
 }
+
+/// 見出しと、求めたときの (差し替えた回数、版)。
+type Headings = ((u64, u64), std::sync::Arc<Vec<(usize, usize)>>);
 
 /// 文書。
 #[derive(Debug, Clone)]
@@ -189,6 +191,8 @@ pub struct Document {
     pub(crate) text_epoch: u64,
     /// 長い行の表示桁の目印 (NFR-205)
     pub(crate) cols: std::cell::RefCell<ColState>,
+    /// Markdown の見出し (行、段) と、求めたときの版
+    headings: std::cell::RefCell<Option<Headings>>,
     /// パス (名前のない新規の文書は `None`)
     pub path: Option<PathBuf>,
     /// 言語 (04 §9.1)。決まっていなければ `None`
@@ -291,6 +295,7 @@ impl Document {
             history: History::new(max_entries, max_bytes),
             version: 0,
             text_epoch: 0,
+            headings: std::cell::RefCell::default(),
             cols: Default::default(),
             path: None,
             language: None,
@@ -462,6 +467,21 @@ impl Document {
         self.text = text;
         self.text_epoch += 1;
         self.syntax.clear();
+    }
+
+    /// Markdown の見出し (行、段)。本文が変わったときだけ求め直す。
+    pub(crate) fn headings(&self) -> std::sync::Arc<Vec<(usize, usize)>> {
+        let now = (self.text_epoch, self.version);
+        let mut slot = self.headings.borrow_mut();
+        match slot.as_ref() {
+            Some((at, list)) if *at == now => list.clone(),
+            _ => {
+                let list = crate::symbols::headings(&self.text);
+                let list = std::sync::Arc::new(list.into_iter().map(|h| (h.0, h.1)).collect());
+                *slot = Some((now, std::sync::Arc::clone(&list)));
+                list
+            }
+        }
     }
 
     /// 長い行の表示桁の目印。本文と表示の設定に合わせてから返す。

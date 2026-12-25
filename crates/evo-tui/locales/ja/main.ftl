@@ -639,6 +639,7 @@ notice-open-failed = 「{ $path }」を開けませんでした。{ $reason }
 notice-save-loading = 読み込みが終わるまで保存できません。
 notice-save-readonly = この文書は保存できません。{ $reason }
 notice-save-busy = 前の保存が終わってから保存します。
+notice-paste-too-big = { $cursors } か所に入れると合わせて { $limit } MB を超えるので、やめました。カーソルを減らしてください。
 notice-saved = 保存しました。
 notice-suggest-save-as = 「名前を付けて保存」でほかの場所に保存できます。
 notice-no-file = ファイルに結び付いていません。

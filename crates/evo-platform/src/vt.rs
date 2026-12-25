@@ -59,23 +59,33 @@ impl VtParser {
             if self.buf.is_empty() {
                 return;
             }
-            match self.parse_one(timeout) {
-                Parsed::Event(e, n) => {
-                    self.buf.drain(..n);
-                    if let Some(e) = e {
-                        self.track_alt(&e, out);
-                        out.push(e);
+            // 読み終えた分は最後にまとめて外す (1つずつ外すと、長い入力で残りを何度も写す)
+            let buf = std::mem::take(&mut self.buf);
+            let mut at = 0;
+            let more = loop {
+                match self.parse_one(&buf[at..], timeout) {
+                    Parsed::Event(e, n) => {
+                        at += n;
+                        if let Some(e) = e {
+                            self.track_alt(&e, out);
+                            out.push(e);
+                        }
                     }
+                    Parsed::PasteStart(n) => {
+                        at += n;
+                        self.paste = Some(String::new());
+                        break true;
+                    }
+                    Parsed::Win32(w, n) => {
+                        at += n;
+                        self.win32(w, out);
+                    }
+                    Parsed::Incomplete => break false,
                 }
-                Parsed::PasteStart(n) => {
-                    self.buf.drain(..n);
-                    self.paste = Some(String::new());
-                }
-                Parsed::Win32(w, n) => {
-                    self.buf.drain(..n);
-                    self.win32(w, out);
-                }
-                Parsed::Incomplete => return,
+            };
+            self.buf = buf[at..].to_string();
+            if !more {
+                return;
             }
         }
     }
@@ -266,8 +276,8 @@ impl VtParser {
         }
     }
 
-    fn parse_one(&self, timeout: bool) -> Parsed {
-        let s = self.buf.as_str();
+    /// `s` の頭の1つを解釈する。空なら `Incomplete`。
+    fn parse_one(&self, s: &str, timeout: bool) -> Parsed {
         let mut chars = s.chars();
         let Some(c) = chars.next() else {
             return Parsed::Incomplete;
@@ -305,7 +315,8 @@ impl VtParser {
                     'D' => Key::Left,
                     'H' => Key::Home,
                     'F' => Key::End,
-                    _ => return Parsed::Event(None, 3),
+                    // ASCII とは限らないので、文字の長さで数える
+                    _ => return Parsed::Event(None, 2 + f.len_utf8()),
                 };
                 Parsed::Event(Some(TermEvent::Key(key, KeyMods::default())), 3)
             }

@@ -39,7 +39,8 @@ pub struct Transaction {
 
 impl Transaction {
     fn bytes(&self) -> u64 {
-        self.changes.byte_size() as u64
+        let ranges = self.sel_before.ranges().len() + self.sel_after.ranges().len();
+        (self.changes.byte_size() + ranges * std::mem::size_of::<evo_text::Range>()) as u64
     }
 }
 
@@ -72,13 +73,6 @@ impl History {
             max_bytes,
             seal: false,
         }
-    }
-
-    /// 上限を変える。
-    pub fn set_limits(&mut self, max_entries: usize, max_bytes: u64) {
-        self.max_entries = max_entries.max(1);
-        self.max_bytes = max_bytes;
-        self.trim();
     }
 
     /// 今の状態の番号。

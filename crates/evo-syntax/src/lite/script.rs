@@ -501,7 +501,9 @@ fn sql(s: &str, state: &State, out: &mut Out) -> State {
             }
             Ok(Tok::Bracket) => {
                 // `[名前]` だけ。配列の `['a', 1]` は中を読む
-                let e = s[b..].find(']').map(|i| b + i);
+                // 名前の長さには上限があるので、近くだけを見る (閉じない `[` が並ぶ長い行で遅くならない)
+                let near = s.as_bytes()[b..].iter().take(512);
+                let e = near.copied().position(|c| c == b']').map(|i| b + i);
                 let named = |r: &str| {
                     r.starts_with(|c: char| is_ident(c) && !c.is_ascii_digit())
                         && !r.contains(['\'', '"', ','])
