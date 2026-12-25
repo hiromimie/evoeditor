@@ -111,7 +111,7 @@ impl Core {
         if !ok {
             return None;
         }
-        let lite = d.syntax.lite || len > SYNTAX_MAX_BYTES;
+        let lite = lang.lite_only || d.syntax.lite || len > SYNTAX_MAX_BYTES;
         if !lite && d.syntax.long_lines {
             return None;
         }
@@ -120,13 +120,14 @@ impl Core {
 
     /// 状態表示の言語 (表示名と、打ち切ったか)。色を付けていなければ `None` (05 §7.3)。
     /// 簡易の色付けなら、名前の後に「(簡易)」を付ける (境界型を変えないため、名前の文字列に入れる)。
+    /// いつも簡易の色付けの言語 (04 §9.6) には付けない。
     pub(crate) fn syntax_status(&self, d: &Document) -> Option<(String, bool)> {
         let lang = d.language?;
         if d.syntax.timed_out {
             return Some((lang.label.to_string(), true));
         }
         let (_, lite) = self.syntax_language(d)?;
-        if !lite {
+        if !lite || lang.lite_only {
             return Some((lang.label.to_string(), false));
         }
         let mark = match self.settings.ui_language {

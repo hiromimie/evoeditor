@@ -194,7 +194,92 @@ fn main() -> u32 { let s = r#"raw"#; println!("{}", 'a'); Foo::BAR; x.len(); 'ou
 /* a /* b */ c */ let
 "##,
     ),
+    (
+        "sql",
+        r##"-- head
+SELECT t.id, count(*), [my col], `tick`, "q" FROM users AS t /* c
+d */ WHERE name = 'it''s
+more' AND n >= 10.5 AND x IS NULL AND y = :bind AND z = @var;
+create table a (n varchar2(20)); select ARRAY['q', 1];
+rem old
+"##,
+    ),
+    (
+        "ini",
+        r##"; head
+[server]
+port = 8080 ; tail
+path=C:\dir\
+name = "a b"
+on=true
+"Reg"=hex:00,\
+  01,02
+key = %HOME%x
+"##,
+    ),
+    (
+        "properties",
+        r##"# head
+export FOO=bar
+url: ${base}/x
+Port 22
+long = a \
+  b=c
+last=yes
+"##,
+    ),
+    (
+        "batch",
+        r##"@echo off
+:: head
+rem old
+setlocal enabledelayedexpansion
+set /a count=1+2
+set "DIR=%~dp0sub"
+for %%i in (*.txt) do copy "%%i" !out! /y
+if not exist "%DIR%" goto :end
+echo if you %PATH% go & del x^&y
+:end tail
+"##,
+    ),
+    (
+        "dockerfile",
+        r##"# head
+FROM rust:1.97 AS build
+ARG VER=1
+RUN --mount=type=cache cargo build \
+  # mid
+  && echo "x ${VER}" 'y'
+EXPOSE 8080
+COPY <<EOF /etc/x
+body RUN
+EOF
+CMD ["run"]
+"##,
+    ),
+    (
+        "makefile",
+        "# head\nCC ?= gcc # tail\nSRC := $(wildcard src/*.c) $(X)\nifeq ($(CC),gcc)\nendif\n.PHONY: all\nall: $(SRC)\n\t@echo \"hi $(CC)\" $@ \\\n\t  more: x\nnext: all\n",
+    ),
+    (
+        "vb",
+        r##"' head
+#If DEBUG Then
+Public Class Foo
+  Private Function Bar(ByVal n As Integer) As String
+    Dim s = "a""b" : Rem old
+    If n = &HFF Then Return Nothing ' tail
+  End Function
+End Class
+"##,
+    ),
 ];
+
+/// 簡易の色付けがある言語のすべて。
+fn all_languages() -> Vec<&'static str> {
+    let l = crate::LANGUAGES.iter().chain(crate::LITE_LANGUAGES);
+    l.copied().collect()
+}
 
 /// 言語ごとの見本で、主な字句に期待どおりの名前が付く。
 #[test]
@@ -311,6 +396,105 @@ fn samples_have_expected_names() {
         ("rust", "'outer", "label"),
         ("rust", "/* b */", "comment"),
         ("rust", " c */", "comment"),
+        ("sql", "-- head", "comment"),
+        ("sql", "SELECT", "keyword"),
+        ("sql", "count", "function"),
+        ("sql", "[my col]", "property"),
+        ("sql", "`tick`", "property"),
+        ("sql", "\"q\"", "string"),
+        ("sql", "d */", "comment"),
+        ("sql", "WHERE", "keyword"),
+        ("sql", "''s", "string.escape"),
+        ("sql", "more'", "string"),
+        ("sql", "10.5", "number"),
+        ("sql", "NULL", "constant.builtin"),
+        ("sql", ":bind", "variable.parameter"),
+        ("sql", "@var", "variable.parameter"),
+        ("sql", "create", "keyword"),
+        ("sql", "varchar2", "type.builtin"),
+        ("sql", "'q'", "string"),
+        ("sql", "rem old", "comment"),
+        ("ini", "; head", "comment"),
+        ("ini", "[server]", "type"),
+        ("ini", "port", "property"),
+        ("ini", "8080", "number"),
+        ("ini", "; tail", "comment"),
+        // `\` で終わるパスの次の行も、キーとして読む
+        ("ini", "name", "property"),
+        ("ini", "\"a b\"", "string"),
+        ("ini", "true", "constant.builtin"),
+        ("ini", "\"Reg\"", "property"),
+        ("ini", "key", "property"),
+        ("ini", "%HOME%", "property"),
+        ("properties", "# head", "comment"),
+        ("properties", "export", "keyword"),
+        ("properties", "FOO", "property"),
+        ("properties", "url", "property"),
+        ("properties", "${base}", "property"),
+        ("properties", "Port", "property"),
+        ("properties", "22", "number"),
+        ("properties", "yes", "constant.builtin"),
+        ("batch", "echo off", "function"),
+        ("batch", "off", "constant.builtin"),
+        ("batch", ":: head", "comment"),
+        ("batch", "rem old", "comment"),
+        ("batch", "setlocal", "keyword"),
+        ("batch", "/a", "attribute"),
+        ("batch", "count", "property"),
+        ("batch", "1+2", "number"),
+        ("batch", "DIR=", "property"),
+        ("batch", "%~dp0", "property"),
+        ("batch", "sub\"", "string"),
+        ("batch", "%%i in", "property"),
+        ("batch", "copy", "function"),
+        ("batch", "!out!", "property"),
+        ("batch", "exist", "keyword"),
+        ("batch", "goto", "keyword"),
+        ("batch", ":end", "label"),
+        ("batch", "%PATH%", "property"),
+        ("batch", "del x", "function"),
+        ("batch", "^&", "string.escape"),
+        ("batch", ":end tail", "label"),
+        ("batch", "tail", "comment"),
+        ("dockerfile", "# head", "comment"),
+        ("dockerfile", "FROM", "keyword"),
+        ("dockerfile", "AS", "keyword"),
+        ("dockerfile", "VER=", "property"),
+        ("dockerfile", "--mount", "attribute"),
+        ("dockerfile", "# mid", "comment"),
+        ("dockerfile", "\"x ", "string"),
+        ("dockerfile", "${VER}", "property"),
+        ("dockerfile", "'y'", "string"),
+        ("dockerfile", "8080", "number"),
+        ("dockerfile", "<<EOF", "label"),
+        ("dockerfile", "body RUN", "string"),
+        ("dockerfile", "EOF\nCMD", "label"),
+        ("dockerfile", "CMD", "keyword"),
+        ("makefile", "# head", "comment"),
+        ("makefile", "CC", "property"),
+        ("makefile", "# tail", "comment"),
+        ("makefile", "wildcard", "function"),
+        ("makefile", "$(X)", "property"),
+        ("makefile", "ifeq", "keyword"),
+        ("makefile", ".PHONY", "attribute"),
+        ("makefile", "all: $", "function"),
+        ("makefile", "@echo", "attribute"),
+        ("makefile", "\"hi", "string"),
+        ("makefile", "$(CC)\" ", "property"),
+        ("makefile", "$@", "property"),
+        ("makefile", "next", "function"),
+        ("vb", "' head", "comment"),
+        ("vb", "#If", "attribute"),
+        ("vb", "Public", "keyword"),
+        ("vb", "Foo", "type"),
+        ("vb", "Bar", "function"),
+        ("vb", "Integer", "type.builtin"),
+        ("vb", "\"a", "string"),
+        ("vb", "\"\"b", "string.escape"),
+        ("vb", "Rem old", "comment"),
+        ("vb", "&HFF", "number"),
+        ("vb", "Nothing", "constant.builtin"),
+        ("vb", "' tail", "comment"),
     ];
     for (lang, needle, want) in cases {
         let src = SAMPLES.iter().find(|(l, _)| l == lang).expect("見本").1;
@@ -328,6 +512,15 @@ fn samples_have_expected_names() {
         ("bash", "-la"),
         ("php", "if</b>"),
         ("php", " out"),
+        ("sql", "id,"),
+        ("sql", "users"),
+        ("ini", "C:"),
+        ("ini", "01,02"),
+        ("properties", "b=c"),
+        ("batch", "if you"),
+        ("batch", "go &"),
+        ("dockerfile", "cargo"),
+        ("makefile", "more"),
         ("php", "name ?>"),
     ];
     for (lang, needle) in none {
@@ -336,13 +529,24 @@ fn samples_have_expected_names() {
     }
 }
 
+/// 語の表は二分探索で引くので、並んでいて、小文字で、重ならない。
+#[test]
+fn word_tables_are_sorted() {
+    for (name, table) in script::tables() {
+        for w in table.windows(2) {
+            assert!(w[0] < w[1], "{name}: {} {}", w[0], w[1]);
+        }
+        assert!(table.iter().all(|w| *w == w.to_lowercase()), "{name}");
+    }
+}
+
 /// どの言語にも見本があり、どれにも色が付く。
 #[test]
 fn every_language_has_a_sample() {
-    for lang in crate::LANGUAGES {
+    for lang in all_languages() {
         let src = SAMPLES
             .iter()
-            .find(|(l, _)| l == lang)
+            .find(|(l, _)| *l == lang)
             .unwrap_or_else(|| panic!("{lang} の見本がない"))
             .1;
         assert!(!colors(lang, src).is_empty(), "{lang}");
@@ -465,6 +669,9 @@ fn piece() -> impl Strategy<Value = String> {
         Just("\r\n".to_string()),
         Just("\r".to_string()),
         Just("日本".to_string()),
+        Just("\\\n".to_string()),
+        Just("<<EOF /x\n".to_string()),
+        Just("\t@".to_string()),
     ]
 }
 
@@ -510,7 +717,7 @@ proptest! {
     /// 目印を越える長い本文で、見ている範囲を動かしながら確かめる。
     #[test]
     fn incremental_matches_full(
-        lang in prop::sample::select(crate::LANGUAGES),
+        lang in prop::sample::select(all_languages()),
         steps in prop::collection::vec(
             (
                 prop::collection::vec((0usize..200_000, 0usize..12, piece()), 1..4),
@@ -562,7 +769,7 @@ proptest! {
     /// どんな本文でも止まらず、範囲は本文の中で文字の境目にある。
     #[test]
     fn never_panics(
-        lang in prop::sample::select(crate::LANGUAGES),
+        lang in prop::sample::select(all_languages()),
         src in "(\\PC|[\"'`\\\\/*#<>!\\-\\[\\]{}()$@=:|\\n\\r\\t])*",
     ) {
         let mut d = LiteDoc::new(lang, Text::from_str(&src)).expect("言語");
@@ -593,14 +800,15 @@ proptest! {
     /// 字句の始まりになりやすい印と、複数バイトの文字を並べた本文でも止まらない。
     #[test]
     fn never_panics_on_tricky_pieces(
-        lang in prop::sample::select(crate::LANGUAGES),
+        lang in prop::sample::select(all_languages()),
         parts in prop::collection::vec(
             prop::sample::select(&[
                 "<?php", "<?=", "?>", "<<<", "<<<A", "#[", "->", "<<", "<<-", "'", "\"", "`", "#", "@", "$", "${", "$(", "r#", "r\"", "R\"", "@\"",
                 "$\"", "/", "*", "/*", "*/", "//", "\\", "-", "--", "<!--", "-->", "<?", "<![CDATA[",
                 "&", "&#", "```", "~~~", "<#", "#>", "@'", "'@", "\"\"\"", "'''", "|", ">", "[", "]",
                 "{", "}", "(", ")", ":", "=", "!", "\u{FFFD}", "é", "日", "😀", " ", "\t", "\n",
-                "\r\n", "a", "Z", "0", "1e", "x",
+                "\r\n", "a", "Z", "0", "1e", "x", "%", "%~", "%%", "%%~", "^", "RUN ", "ENV ", "echo ", "set ", "set /a ", "$$",
+                "<<A", "rem", "::", "&H",
             ][..]),
             0..40,
         ),

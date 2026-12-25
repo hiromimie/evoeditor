@@ -1015,6 +1015,7 @@ notice-lsp-gave-up = { $language } の言語サーバーが何度も落ちたの
 notice-lsp-failed = { $language } の言語サーバーを起こせません: { $reason }
 notice-lsp-none = 動いている言語サーバーはありません。
 notice-lsp-no-diagnostics = 診断はありません。
+notice-lsp-diagnostics-capped = 診断が多いので、{ $count } 件までを出しています。
 cmd-lsp-complete = 補完の候補を出す
 cmd-lsp-hover = カーソルの位置の説明 (ホバー)
 cmd-lsp-goto-definition = 定義へ移動

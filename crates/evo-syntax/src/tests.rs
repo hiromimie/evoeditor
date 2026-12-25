@@ -48,6 +48,7 @@ fn every_language_builds() {
     }
     for l in evo_core::language::LANGUAGES {
         assert!(has_language(l.id), "{}", l.id);
+        assert_eq!(l.lite_only, LITE_LANGUAGES.contains(&l.id), "{}", l.id);
     }
 }
 
@@ -383,7 +384,7 @@ proptest! {
     #[test]
     fn any_text_does_not_panic(s in "\\PC{0,200}") {
         let t = Text::from_str(&s);
-        for lang in LANGUAGES {
+        for lang in LANGUAGES.iter().chain(LITE_LANGUAGES) {
             Engine::new().handle(update(1, 0, lang, &t, None));
         }
     }

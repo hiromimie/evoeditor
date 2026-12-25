@@ -22,7 +22,12 @@ pub(crate) fn comment_for(language: Option<&str>) -> Option<Comment> {
     match language? {
         "rust" | "c" | "cpp" | "csharp" | "javascript" | "typescript" | "tsx" | "go" | "java"
         | "php" => Some(Comment::Line("//")),
-        "python" | "yaml" | "toml" | "bash" | "powershell" => Some(Comment::Line("#")),
+        "python" | "yaml" | "toml" | "bash" | "powershell" | "dockerfile" | "makefile"
+        | "properties" => Some(Comment::Line("#")),
+        "sql" => Some(Comment::Line("--")),
+        "ini" => Some(Comment::Line(";")),
+        "vb" => Some(Comment::Line("'")),
+        "batch" => Some(Comment::Line("REM")),
         "css" => Some(Comment::Block("/*", "*/")),
         "html" | "xml" | "markdown" => Some(Comment::Block("<!--", "-->")),
         _ => None,
@@ -93,10 +98,16 @@ pub(crate) fn toggle_comment_lines(
         Comment::Block(o, e) => (o, Some(e)),
     };
     let body = |l: usize| text.slice_to_string(indent_end(text, l)..content_end(text, l));
+    // `REM` は大文字と小文字を区別せず、語として読む (`REMOVE` はコメントでない)
+    let word = open.ends_with(|c: char| c.is_ascii_alphabetic());
+    let opened = |b: &str| {
+        b.get(..open.len())
+            .is_some_and(|h| h.eq_ignore_ascii_case(open))
+            && !(word && b[open.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
     let commented = lines.iter().all(|&l| {
         let b = body(l);
-        b.starts_with(open)
-            && close.is_none_or(|e| b.len() >= open.len() + e.len() && b.ends_with(e))
+        opened(&b) && close.is_none_or(|e| b.len() >= open.len() + e.len() && b.ends_with(e))
     });
     let mut edits = Vec::new();
     if commented {

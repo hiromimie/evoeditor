@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    ExternalState, FileChange, FileRecord, FileStamp, JobKind, JobOutcome, JobRequest, LoadError,
+    ExternalState, FileChange, FileHits, FileRecord, FileStamp, Hit, JobKind, JobOutcome, JobRequest, LoadError,
     SaveFailKind, SaveFailure, Saved, ServiceEffect, ServiceEvent, SwapRequest,
 };
 use evo_core::settings::Settings;
@@ -2160,8 +2160,41 @@ fn language_server_gets_documents_and_shows_diagnostics() {
     let d = h.core.document(doc).unwrap();
     let diags = &d.text.to_string_lossless();
     assert!(diags.starts_with("//fn"));
-    h.cmd("lsp.diagnostics");
-    assert!(h.text().contains("b.rs (2)"), "{}", h.text());
+    // 開いていないファイルの診断は係に尋ねる。答えの中の、開いている文書の分は使わない
+    let out = h.cmd("lsp.diagnostics");
+    let [LspRequest::Published] = &lsp_reqs(&out)[..] else {
+        panic!("{:?}", lsp_reqs(&out))
+    };
+    let at = |name: &str, line: usize, preview: &str| FileHits {
+        path: PathBuf::from(wpath(name)),
+        hits: vec![Hit {
+            line,
+            column: 2,
+            preview: preview.into(),
+        }],
+    };
+    let answer = |files: Vec<FileHits>| {
+        CoreEvent::Service(ServiceEvent::Lsp(LspEvent::Published {
+            files,
+            capped: false,
+        }))
+    };
+    h.send(answer(vec![
+        at("a.rs", 6, "E rustc: closed"),
+        at("b.rs", 0, "E stale"),
+    ]));
+    let list = h.text();
+    assert!(list.contains("a.rs (1)\n"), "{list}");
+    assert!(list.contains("E rustc: closed"), "{list}");
+    assert!(list.contains("b.rs (2)"), "{list}");
+    assert!(!list.contains("stale"), "{list}");
+    // F5 で求め直す。尋ねていない答えは使わない
+    let out = h.key(KeyCode::F(5), Modifiers::NONE);
+    assert_eq!(lsp_reqs(&out).len(), 1);
+    h.send(answer(Vec::new()));
+    assert!(!h.text().contains("closed"), "{}", h.text());
+    h.send(answer(vec![at("a.rs", 6, "E late")]));
+    assert!(!h.text().contains("late"));
     // 閉じたら渡すのをやめる (未保存なので捨てる)
     for _ in 0..4 {
         if h.core.document(doc).is_none() {

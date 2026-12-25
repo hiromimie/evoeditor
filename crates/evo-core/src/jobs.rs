@@ -139,6 +139,8 @@ pub enum LspRequest {
     Close(DocId),
     /// 動いている言語サーバーを知らせる (`LspEvent::Status` で返す)
     Status,
+    /// 開いていないファイルの診断を求める (`LspEvent::Published` で返す。v0.6.17。04 §11.3.3)
+    Published,
     /// 言語サーバーを起こし直す (`None` はすべて)
     Restart(Option<DocId>),
     /// 言語サーバーを止める (`None` はすべて)
@@ -500,6 +502,19 @@ pub struct Diag {
     pub message: String,
 }
 
+/// 診断の一覧の件数の上限 (04 §11.3.3)。
+pub const MAX_LISTED_DIAGNOSTICS: usize = 10_000;
+
+/// 診断の一覧の1行 (重さの印と、文の1行目)。
+pub fn diagnostic_line(severity: evo_ui::DiagSeverity, message: &str) -> String {
+    let mark = match severity {
+        evo_ui::DiagSeverity::Error => "E",
+        evo_ui::DiagSeverity::Warning => "W",
+        evo_ui::DiagSeverity::Info => "i",
+    };
+    format!("{mark} {}", message.lines().next().unwrap_or_default())
+}
+
 /// 言語サーバーの状態 (v0.5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LspServerState {
@@ -569,6 +584,13 @@ pub enum LspEvent {
     },
     /// `LspRequest::Status` の答え
     Status(Vec<LspServerInfo>),
+    /// `LspRequest::Published` の答え
+    Published {
+        /// ファイルごとの診断 (パスの順。`preview` は一覧の行)
+        files: Vec<FileHits>,
+        /// 上限を超えたので、残りを省いた
+        capped: bool,
+    },
     /// 使える言語サーバーが PC にある (`LspRequest::Find` の答え)
     Found(DocId),
     /// この文書の言語の言語サーバーがない (組み込みの表にも設定にもない)。渡すのをやめる

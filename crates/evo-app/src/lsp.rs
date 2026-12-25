@@ -3,17 +3,19 @@
 //! 1本のスレッドが、Core からの依頼と言語サーバーから届いたものを順に処理する。
 //! 言語サーバーは、1つの言語と1つの根ごとに1つ起こす。結果は `ServiceEvent::Lsp` で返す。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    CompletionItem, Diag, DocId, LspAnswer, LspCodeAction, LspEvent, LspFileEdit, LspLocation,
-    LspOpen, LspQuery, LspRequest, LspServerInfo, LspServerState, LspSignature, LspTextEdit,
-    MAX_SYMBOLS, ServiceEvent, Symbol, SymbolKind, WorkspaceSymbol,
+    CompletionItem, Diag, DocId, FileHits, Hit, LspAnswer, LspCodeAction, LspEvent, LspFileEdit,
+    LspLocation, LspOpen, LspQuery, LspRequest, LspServerInfo, LspServerState, LspSignature,
+    LspTextEdit, MAX_LISTED_DIAGNOSTICS, MAX_SYMBOLS, ServiceEvent, Symbol, SymbolKind,
+    WorkspaceSymbol, diagnostic_line,
 };
+use evo_core::paths;
 use evo_lsp::coding;
 use evo_lsp::protocol::{self, ServerCaps, Severity, SyncKind};
 use evo_lsp::{Connection, Incoming, servers, uri};
@@ -33,6 +35,10 @@ const HANDLE_WAIT: Duration = Duration::from_secs(2);
 const MAX_COMPLETIONS: usize = 1_000;
 /// プロジェクトのシンボルを渡す数の上限 (04 §11.3.1)。
 const MAX_WORKSPACE_SYMBOLS: usize = 200;
+
+/// 1つの言語サーバーの、診断を持つファイルの数と、全部の件数の上限 (04 §11.3.3)。
+const MAX_PUBLISHED_FILES: usize = 5_000;
+const MAX_PUBLISHED: usize = 50_000;
 
 /// 実行ファイルを探す関数 (名前か絶対パスから)。試験では差し替える。
 pub type Resolver = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
@@ -136,6 +142,48 @@ struct Server {
     stopping: bool,
     /// 起こした回の番号
     generation: u64,
+    /// ファイルごとの、最後に届いた診断
+    published: Published,
+}
+
+/// 言語サーバーがファイルごとに知らせてきた診断 (開いていないファイルも。v0.6.17。04 §11.3.3)。
+#[derive(Default)]
+struct Published {
+    files: HashMap<PathBuf, Vec<PublishedDiag>>,
+    count: usize,
+    /// 上限を超えたので捨てたものがある
+    dropped: bool,
+}
+
+struct PublishedDiag {
+    at: evo_lsp::Position,
+    /// 一覧の行
+    line: String,
+}
+
+impl Published {
+    /// 前に届いた分と入れ替える (空なら消す)。
+    fn put(&mut self, path: PathBuf, items: &[protocol::Diagnostic]) {
+        if let Some(old) = self.files.remove(&path) {
+            self.count -= old.len();
+        }
+        if items.is_empty() {
+            return;
+        }
+        if self.files.len() >= MAX_PUBLISHED_FILES || self.count + items.len() > MAX_PUBLISHED {
+            self.dropped = true;
+            return;
+        }
+        let list: Vec<PublishedDiag> = items
+            .iter()
+            .map(|d| PublishedDiag {
+                at: d.range.start,
+                line: diagnostic_line(severity(d.severity), &diag_message(d)),
+            })
+            .collect();
+        self.count += list.len();
+        self.files.insert(path, list);
+    }
 }
 
 struct DocEntry {
@@ -201,6 +249,14 @@ fn severity(s: Severity) -> DiagSeverity {
         Severity::Error => DiagSeverity::Error,
         Severity::Warning => DiagSeverity::Warning,
         Severity::Info | Severity::Hint => DiagSeverity::Info,
+    }
+}
+
+/// 出どころ (`rustc` など) を前に付けた文。
+fn diag_message(d: &protocol::Diagnostic) -> String {
+    match &d.source {
+        Some(src) if !src.is_empty() => format!("{src}: {}", d.message),
+        _ => d.message.clone(),
     }
 }
 
@@ -352,6 +408,7 @@ impl Manager {
                 list.sort_by(|a, b| (&a.language, &a.root).cmp(&(&b.language, &b.root)));
                 self.emit(LspEvent::Status(list));
             }
+            LspRequest::Published => self.published(),
             LspRequest::Restart(doc) => {
                 let ids = self.server_ids(doc);
                 for id in ids {
@@ -398,6 +455,72 @@ impl Manager {
             }
             _ => {}
         }
+    }
+
+    /// 開いていないファイルの診断を返す (`LspRequest::Published`)。
+    fn published(&self) {
+        let open: HashSet<PathBuf> = self
+            .docs
+            .values()
+            .filter(|e| e.opened)
+            .filter_map(|e| uri::uri_to_path(&e.uri))
+            .map(|p| paths::key(&p))
+            .collect();
+        let mut capped = false;
+        // 同じファイルを、2つの言語サーバーが知らせることがある
+        let mut found: BTreeMap<&PathBuf, Vec<(&Server, &PublishedDiag)>> = BTreeMap::new();
+        for s in self.servers.values() {
+            capped |= s.published.dropped;
+            for (path, list) in &s.published.files {
+                if !open.contains(&paths::key(path)) {
+                    found
+                        .entry(path)
+                        .or_default()
+                        .extend(list.iter().map(|d| (s, d)));
+                }
+            }
+        }
+        let mut left = MAX_LISTED_DIAGNOSTICS;
+        let mut files = Vec::new();
+        for (path, mut list) in found {
+            if left == 0 {
+                capped = true;
+                break;
+            }
+            list.sort_by(|a, b| (a.1.at, &a.1.line).cmp(&(b.1.at, &b.1.line)));
+            list.dedup_by(|a, b| (a.1.at, &a.1.line) == (b.1.at, &b.1.line));
+            capped |= list.len() > left;
+            list.truncate(left);
+            left -= list.len();
+            // 行の頭でなければ、桁をバイトにするために本文が要る。読めなければ行の頭にする
+            let text = list
+                .iter()
+                .any(|(_, d)| d.at.character > 0)
+                .then(|| self.text_of(path))
+                .flatten()
+                .map(|(t, _)| t);
+            let hits = list
+                .into_iter()
+                .map(|(s, d)| {
+                    let mut hit = Hit {
+                        line: d.at.line as usize,
+                        column: 0,
+                        preview: d.line.clone(),
+                    };
+                    if let (Some(t), Some(caps)) = (&text, &s.caps) {
+                        let b = evo_lsp::pos::from_lsp(t, d.at, caps.encoding);
+                        hit.line = t.line_of(b);
+                        hit.column = b - t.line_start(hit.line);
+                    }
+                    hit
+                })
+                .collect();
+            files.push(FileHits {
+                path: path.clone(),
+                hits,
+            });
+        }
+        self.emit(LspEvent::Published { files, capped });
     }
 
     fn answer(&self, id: u64, answer: LspAnswer) {
@@ -933,6 +1056,7 @@ impl Manager {
                         crash_count: 0,
                         stopping: false,
                         generation: 0,
+                        published: Published::default(),
                     },
                 );
                 id
@@ -978,6 +1102,7 @@ impl Manager {
         }
         s.state = LspServerState::Starting;
         s.caps = None;
+        s.published = Published::default();
         s.stopping = false;
         let on_message = Box::new(move |m: Incoming| {
             let _ = me.send(Msg::Incoming(id, generation, m));
@@ -1141,6 +1266,9 @@ impl Manager {
             return;
         };
         let target = uri::uri_to_path(&u);
+        if let (Some(path), Some(s)) = (&target, self.servers.get_mut(&id)) {
+            s.published.put(path.clone(), &items);
+        }
         let raw = params.get("diagnostics").and_then(Value::as_array);
         let mut found = Vec::new();
         for (doc, e) in &mut self.docs {
@@ -1160,14 +1288,10 @@ impl Manager {
                 .map(|d| {
                     let s = evo_lsp::pos::from_lsp(&e.text, d.range.start, enc);
                     let t = evo_lsp::pos::from_lsp(&e.text, d.range.end, enc).max(s);
-                    let message = match &d.source {
-                        Some(src) if !src.is_empty() => format!("{src}: {}", d.message),
-                        _ => d.message.clone(),
-                    };
                     Diag {
                         range: s..t,
                         severity: severity(d.severity),
-                        message,
+                        message: diag_message(d),
                     }
                 })
                 .collect();
@@ -1198,6 +1322,7 @@ impl Manager {
         }
         s.conn = None;
         s.caps = None;
+        s.published = Published::default();
         s.crash_count += 1;
         let now = Instant::now();
         s.crashes.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
@@ -1304,6 +1429,7 @@ fn stop_server(s: &mut Server) {
     s.stopping = true;
     s.caps = None;
     s.init_id = None;
+    s.published = Published::default();
     if let Some(c) = s.conn.take() {
         let _ = c.request("shutdown", Value::Null);
         let _ = c.notify("exit", Value::Null);

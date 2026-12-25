@@ -12,9 +12,9 @@ use crate::core::{Core, Env};
 use crate::document::{DocRole, DocState, Document};
 use crate::jobs::{
     Diag, DocId, FileHits, Hit, LspEvent, LspOpen, LspRequest, LspServerInfo, LspServerState,
-    ServiceEffect,
+    MAX_LISTED_DIAGNOSTICS, ServiceEffect, diagnostic_line,
 };
-use crate::paths::within;
+use crate::paths::{self, within};
 use crate::sanitize::sanitize;
 
 /// 言語サーバーに渡す文書の大きさの上限 (04 §11.2)。
@@ -40,6 +40,8 @@ pub(crate) struct LspCoreState {
     missing: HashMap<String, String>,
     /// 言語サーバーのない言語 (組み込みの表にも設定にもない)
     no_server: HashSet<String>,
+    /// 診断の一覧の答え (`LspEvent::Published`) を待っている
+    listing: bool,
 }
 
 /// 診断の位置を変更セットで写す。始まりは前から並んでいるので1つの窓口で、終わりは
@@ -311,6 +313,11 @@ impl Core {
                 ));
             }
             LspEvent::Status(list) => self.lsp_show_status(list),
+            LspEvent::Published { files, capped } => {
+                if std::mem::take(&mut self.lsp.listing) {
+                    self.lsp_show_list(files, capped);
+                }
+            }
         }
     }
 
@@ -506,47 +513,69 @@ impl Core {
         self.redraw = true;
     }
 
-    /// `lsp.diagnostics`。開いている文書の診断を結果のタブに並べる。
-    fn lsp_list(&mut self) {
+    /// `lsp.diagnostics`。開いていないファイルの診断は係が持っているので、まず尋ねる (04 §11.3.3)。
+    pub(crate) fn lsp_list(&mut self) {
+        self.lsp.listing = true;
+        self.emit(ServiceEffect::Lsp(LspRequest::Published));
+    }
+
+    /// 開いている文書の診断と、係の答えた、ほかのファイルの診断を結果のタブに並べる。
+    fn lsp_show_list(&mut self, others: Vec<FileHits>, mut capped: bool) {
         let mut files = Vec::new();
-        let mut count = 0usize;
-        let mut docs: Vec<&Document> = self
-            .docs
-            .values()
-            .filter(|d| d.lsp.as_ref().is_some_and(|l| !l.diags.is_empty()))
-            .collect();
-        docs.sort_by(|a, b| a.path.cmp(&b.path));
-        for d in docs {
+        // 言語サーバーにつながっている文書は、今の本文の位置を使う
+        let mut open = HashSet::new();
+        for d in self.docs.values() {
             let (Some(path), Some(l)) = (&d.path, &d.lsp) else {
                 continue;
             };
+            open.insert(paths::key(path));
+            if l.diags.is_empty() {
+                continue;
+            }
             let hits: Vec<Hit> = l
                 .diags
                 .iter()
                 .map(|x| {
                     let line = d.text.line_of(x.range.start.min(d.text.len_bytes()));
-                    let mark = match x.severity {
-                        DiagSeverity::Error => "E",
-                        DiagSeverity::Warning => "W",
-                        DiagSeverity::Info => "i",
-                    };
-                    let first = x.message.lines().next().unwrap_or_default();
                     Hit {
                         line,
                         column: x.range.start - d.text.line_start(line),
-                        preview: format!("{mark} {first}"),
+                        preview: diagnostic_line(x.severity, &x.message),
                     }
                 })
                 .collect();
-            count += hits.len();
             files.push(FileHits {
                 path: path.clone(),
                 hits,
             });
         }
-        if files.is_empty() {
+        files.extend(
+            others
+                .into_iter()
+                .filter(|f| !open.contains(&paths::key(&f.path))),
+        );
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        let mut left = MAX_LISTED_DIAGNOSTICS;
+        for f in &mut files {
+            capped |= f.hits.len() > left;
+            f.hits.truncate(left);
+            left -= f.hits.len();
+        }
+        files.retain(|f| !f.hits.is_empty());
+        let count = MAX_LISTED_DIAGNOSTICS - left;
+        if count == 0 {
             self.info("notice-lsp-no-diagnostics");
-            return;
+            // 前の一覧は空にする (F5 で求め直したとき)
+            if !self.project.doc.is_some_and(|d| {
+                let role = self.docs.get(&d).map(|d| &d.role);
+                matches!(role, Some(DocRole::Results(r)) if r.is_diagnostics())
+            }) {
+                return;
+            }
+        } else if capped {
+            self.notify(Notice::info(
+                Message::new("notice-lsp-diagnostics-capped").arg("count", count as u64),
+            ));
         }
         let root = self
             .tree_root()
@@ -555,7 +584,7 @@ impl Core {
         let title = Message::new("lsp-diagnostics-title")
             .arg("count", count as u64)
             .arg("files", files.len() as u64);
-        let results = crate::project::Results::for_list(root, title, files);
+        let results = crate::project::Results::for_diagnostics(root, title, files);
         self.results_tab(results);
     }
 

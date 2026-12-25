@@ -8,10 +8,12 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let Some((&sel, rest)) = data.split_first() else {
         return;
     };
-    let langs = evo_syntax::LANGUAGES;
-    let lang = langs[(sel >> 1) as usize % langs.len()];
+    let trees = evo_syntax::LANGUAGES;
+    let lites = evo_syntax::LITE_LANGUAGES;
+    let i = (sel >> 1) as usize % (trees.len() + lites.len());
+    let lang = *trees.iter().chain(lites).nth(i).expect("範囲の中");
     // 下の 1 ビットで、木の色付けと簡易の色付け (04 §9.5) を選ぶ
-    let lite = sel & 1 == 1;
+    let lite = sel & 1 == 1 || i >= trees.len();
     let text = Text::from_str(&String::from_utf8_lossy(rest));
     let mut e = evo_syntax::Engine::new();
     let len = text.len_bytes();

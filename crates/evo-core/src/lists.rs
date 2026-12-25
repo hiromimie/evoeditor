@@ -173,6 +173,7 @@ impl Core {
             DocRole::CharCheck(_) => self.char_check_refresh(),
             DocRole::Task(_) => self.cmd_task_rerun(),
             DocRole::Results(r) if r.can_refresh() => self.project_search_again(),
+            DocRole::Results(r) if r.is_diagnostics() => self.lsp_list(),
             // 印や並びを付け替えている途中のものは、消さないように求め直さない
             _ => self.info("notice-list-no-refresh"),
         }

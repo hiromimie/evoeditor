@@ -4,6 +4,7 @@
 //! 打った文字であいまいに絞り込む。閉じたら一覧を捨てる (ADR-0039)。
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use crate::core::{Core, Env, JobPurpose};
 use crate::fold::{fold, fold_with_map};
 use crate::jobs::{DocId, JobId, JobKind, JobOutcome, ListFiles};
 use crate::palette::PaletteState;
+use crate::paths::{self, relative, same};
 use crate::sanitize::sanitize;
 
 /// 集めるファイルの数の上限。
@@ -56,7 +58,7 @@ type Ranked = Vec<(usize, Vec<usize>)>;
 struct RankKey {
     query: String,
     files: usize,
-    /// 先に出すファイル (この起動の間に開いた順、続けて開いているもの)
+    /// 先に出すファイル (開いた新しい順、続けて開いているもの)
     recent: Vec<PathBuf>,
     /// `recent` のうち、開いた順のあるものの数
     ordered: usize,
@@ -196,12 +198,19 @@ impl FinderState {
     /// 絞り込んで、よい順に並べる。
     fn rank(&self, key: &RankKey) -> Ranked {
         let toks = tokens(&key.query);
+        // 根の下の、先に出すファイル (相対のパスと順番)
+        let mut order: HashMap<PathBuf, usize> = HashMap::new();
+        for (i, p) in key.recent.iter().enumerate() {
+            if let Some(rel) = relative(p, &self.root) {
+                order.entry(paths::key(&rel)).or_insert(i.min(key.ordered));
+            }
+        }
         let recent = |e: &FileEntry| -> usize {
-            let path = self.root.join(&*e.rel);
-            key.recent
-                .iter()
-                .position(|r| *r == path)
-                .map_or(usize::MAX, |i| i.min(key.ordered))
+            if order.is_empty() {
+                return usize::MAX;
+            }
+            let found = order.get(&paths::key(Path::new(&*e.rel)));
+            found.copied().unwrap_or(usize::MAX)
         };
         let mut found: Vec<(u32, usize, usize, Vec<usize>)> = Vec::new();
         for (i, e) in self.files.iter().enumerate() {
@@ -325,15 +334,17 @@ impl Core {
         let Some(f) = &p.finder else {
             return Arc::default();
         };
-        // 開いている文書と、この起動の間に開いたファイル
+        // この起動の間にここから開いたもの、最近のファイル (前の起動の分を含む)、開いている文書
         let mut recent = self.finder_recent.clone();
+        recent.extend_from_slice(self.recent_files());
+        let ordered = recent.len();
         let open = self.docs.values().filter(|d| d.is_normal());
         recent.extend(open.filter_map(|d| d.path.clone()));
         let key = RankKey {
             query: split_goto(&p.query.text).0.to_owned(),
             files: f.files.len(),
             recent,
-            ordered: self.finder_recent.len(),
+            ordered,
         };
         let mut cache = f.ranked.borrow_mut();
         if let Some((k, r)) = cache.as_ref()
@@ -393,7 +404,7 @@ impl Core {
             return;
         };
         let path = f.root.join(&*f.files[*i].rel);
-        self.finder_recent.retain(|r| *r != path);
+        self.finder_recent.retain(|r| !same(r, &path));
         self.finder_recent.insert(0, path.clone());
         self.finder_recent.truncate(50);
         // ツリーにフォーカスがあっても、開いた文書へ移す

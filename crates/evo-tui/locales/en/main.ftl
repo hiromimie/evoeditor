@@ -1015,6 +1015,7 @@ notice-lsp-gave-up = The { $language } language server crashed too often and was
 notice-lsp-failed = Cannot start the { $language } language server: { $reason }
 notice-lsp-none = No language servers are running.
 notice-lsp-no-diagnostics = No diagnostics.
+notice-lsp-diagnostics-capped = Too many diagnostics. Showing the first { $count }.
 cmd-lsp-complete = Show completions
 cmd-lsp-hover = Show hover information
 cmd-lsp-goto-definition = Go to definition

@@ -16,6 +16,8 @@ fn quotes(language: &str) -> &'static [char] {
     match language {
         // `'` はライフタイムに使う
         "rust" | "json" => &['"'],
+        // `'` はコメントか、値の中の普通の文字
+        "vb" | "batch" | "ini" | "properties" => &['"'],
         // 文章の中の `'` と `"` は組にしない
         "markdown" => &['`'],
         "bash" | "go" | "javascript" | "typescript" | "tsx" => &['"', '\'', '`'],
