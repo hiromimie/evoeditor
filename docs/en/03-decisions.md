@@ -109,7 +109,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0095](#adr-0095-strengths-in-japanese-and-encodings-v0615) | Strengths in Japanese and encodings (v0.6.15) | Confirmed | 2026-12-24 |
 | [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed | 2026-12-24 |
 | [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed | 2026-12-25 |
-| [ADR-0098](#adr-0098-memory-size-speed-and-safety-fixes-v0618) | Memory, size, speed, and safety fixes (v0.6.18) | Confirmed (scope and version), details are a proposal | 2026-12-25 |
+| [ADR-0098](#adr-0098-memory-size-speed-and-safety-fixes-v0618) | Memory, size, speed, and safety fixes (v0.6.18) | Confirmed | 2026-12-25 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1526,7 +1526,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0098 Memory, size, speed, and safety fixes (v0.6.18)
 
-**Confirmed** (the scope and the version number. On 2026-12-25 the user decided to release, as v0.6.18, fixes that put weight on efficient memory use, a lighter program, speed and safety). The details below are a **proposal**. For details see 04 §1.3, §2.2, §2.4, §2.7, §3, §5.5, §7, §7.1 and §10.7.1, 06 §9.2, and 09 §2 and §5.
+**Confirmed** (the scope and the version number. On 2026-12-25 the user decided to release, as v0.6.18, fixes that put weight on efficient memory use, a lighter program, speed and safety). The details below are also **confirmed** (the user approved them on 2026-12-25). For details see 04 §1.3, §2.2, §2.4, §2.7, §3, §5.5, §7, §7.1 and §10.7.1, 06 §9.2, and 09 §2 and §5.
 
 - **Reason**: all targets (09 §5) are met in the scenes measured so far. Scenes that had not been measured were therefore measured, and memory or time grew a lot in these: the diff of large documents, reloading, rewriting a whole document, Markdown with many headings, and searching for a word that is not there. In addition, long random sequences of operations and of input were run to find places that crash and places that use memory without limit.
 - **Decision (diff)**: before comparing, the equal parts at the start and the end of the two texts are taken off. When the differing parts are over 20,000 lines on both sides, a method that does not slow down on texts with many equal lines (Myers) is used. The parts of the left text that equal the right text share its tree. The kind and the number of each line are held in one small value per line.
