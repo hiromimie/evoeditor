@@ -187,7 +187,7 @@ impl<'a> TokenSource for Lines<'a> {
 
 /// index の内容と本文を行単位で比べ、変更行の印を求める。`base` が `None` なら全体が追加。
 pub fn line_marks(base: Option<&Text>, text: &Text) -> Vec<LineMark> {
-    let n = text.line_tokens().count();
+    let n = text.count_line_tokens();
     let Some(base) = base else {
         return if n == 0 {
             Vec::new()
@@ -1275,8 +1275,7 @@ impl Core {
         }
         let dtext = self.cur_doc().text.clone();
         let line = dtext.line_of(view.selection.primary().head);
-        let kinds: Vec<crate::diff::LineKind> = lines.iter().map(|k| k.0).collect();
-        let Some(h) = crate::diff::hunk_at(&kinds, line) else {
+        let Some(h) = crate::diff::hunk_at(&lines, line) else {
             self.notice_info(Message::new("notice-diff-no-hunk"));
             return;
         };
@@ -1348,7 +1347,7 @@ impl Core {
             picked.push(first..last + 1);
         }
         let selected = |l: usize| picked.iter().any(|r| r.contains(&l));
-        if !(0..lines.len()).any(|l| selected(l) && lines[l].0 != crate::diff::LineKind::Same) {
+        if !(0..lines.len()).any(|l| selected(l) && lines[l].kind != crate::diff::LineKind::Same) {
             self.notice_info(Message::new("notice-git-no-lines"));
             return;
         }
@@ -1522,6 +1521,20 @@ mod tests {
 
     fn t(s: &str) -> Text {
         Text::from_str(s)
+    }
+
+    /// 頭に足した分だけ木の塊がずれても、同じ行に印を付けない。
+    #[test]
+    fn marks_do_not_depend_on_chunks() {
+        let body: String = (0..2_000)
+            .map(|i| format!("{i:05} 日本語の行\r\n"))
+            .collect();
+        let m = line_marks(Some(&t(&body)), &t(&format!("first\r\n{body}")));
+        let first = LineMark {
+            lines: 0..1,
+            kind: DiffKind::Added,
+        };
+        assert_eq!(m, vec![first]);
     }
 
     #[test]

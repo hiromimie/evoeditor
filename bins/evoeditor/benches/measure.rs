@@ -913,6 +913,148 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        "diff-50mb" => {
+            let (a, b) = (dir.join("diff-a.txt"), dir.join("diff-b.txt"));
+            for (path, odd) in [(&a, false), (&b, true)] {
+                let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("作れる"));
+                for i in 0..50 * MB / 80 {
+                    let mark = if odd && i % 1000 == 500 { "*" } else { "" };
+                    writeln!(
+                        f,
+                        "{i:08}{mark} 日本語のテキストと ASCII text が混ざった行です。0123456789"
+                    )
+                    .expect("書ける");
+                }
+            }
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&b)]);
+            r.until_loaded();
+            r.until_idle();
+            let before = mem();
+            let t = Instant::now();
+            let _ = r.app.handle(vec![command_with(
+                "diff.with_file",
+                "path",
+                &a.to_string_lossy(),
+            )]);
+            r.until_idle();
+            r.frame();
+            println!(
+                "| 50MB の差分 (1,000 行に1行が違う) | 出るまで {} | 開く前 {before} / 後 {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "reload-100mb" => {
+            let p = dir.join("reload100.txt");
+            let _ = std::fs::remove_file(&p);
+            generate(&p, 100 * MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let before = mem();
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&p)
+                .expect("開ける");
+            f.write_all("足した行\n".as_bytes()).expect("書ける");
+            drop(f);
+            let t = Instant::now();
+            let _ = r
+                .app
+                .handle(vec![command("file.reload", evo_app::ui::Value::Null)]);
+            r.until_idle();
+            r.frame();
+            println!(
+                "| 100MB の読み直し (1行だけ増えた) | 終わるまで {} | 読み直す前 {before} / 後 {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "upper-100mb" => {
+            let p = dir.join("100mb.txt");
+            generate(&p, 100 * MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let t = Instant::now();
+            for id in ["edit.select_all", "edit.to_uppercase"] {
+                let _ = r.app.handle(vec![command(id, evo_app::ui::Value::Null)]);
+            }
+            r.until_idle();
+            r.frame();
+            println!(
+                "| 100MB をすべて大文字に | 終わるまで {} | {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "markdown-8mb" => {
+            let p = dir.join("notes.md");
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&p).expect("作れる"));
+            for i in 0..8 * MB / 110 {
+                writeln!(
+                    f,
+                    "## 見出し {i}\n\n本文の行です。ASCII text 0123456789 abcdefghij と日本語。\n"
+                )
+                .expect("書ける");
+            }
+            drop(f);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            r.frame();
+            let t = Instant::now();
+            for _ in 0..5 {
+                r.frame();
+            }
+            let idle = t.elapsed() / 5;
+            let mut run = |ids: &[&str]| {
+                let t = Instant::now();
+                for id in ids {
+                    let _ = r.app.handle(vec![command(id, evo_app::ui::Value::Null)]);
+                }
+                r.frame();
+                t.elapsed()
+            };
+            let all = run(&["view.fold_all"]);
+            let down = run(&["cursor.down"]);
+            let (_, typing) = frame_and_typing(&mut r, 5);
+            println!(
+                "| 8MB の Markdown (見出しの行) | 変化のない1画面 {} / すべて折りたたむ {} / その後の1行下へ {} / その後の1文字から画面まで {} | {} |",
+                ms(idle),
+                ms(all),
+                ms(down),
+                ms(typing),
+                mem()
+            );
+        }
+        "find-miss-100mb" => {
+            let p = dir.join("100mb.txt");
+            generate(&p, 100 * MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let _ = r
+                .app
+                .handle(vec![command("search.find", evo_app::ui::Value::Null)]);
+            let mut worst = Duration::ZERO;
+            for c in ['z', 'z', 'q', 'x'] {
+                let t = Instant::now();
+                let _ = r.app.handle(vec![key(c)]);
+                r.frame();
+                worst = worst.max(t.elapsed());
+            }
+            println!(
+                "| 100MB で見つからない語を打つ | 1文字から画面まで (最悪) {} | {} |",
+                ms(worst),
+                mem()
+            );
+        }
         other => panic!("知らない場面: {other}"),
     }
 }
@@ -941,6 +1083,11 @@ fn main() {
         "swap-100mb",
         "finder-50k",
         "tabs-200",
+        "diff-50mb",
+        "reload-100mb",
+        "upper-100mb",
+        "markdown-8mb",
+        "find-miss-100mb",
         "lite-10mb-rs",
         "lite-10mb-rs-off",
         "lite-10mb-json",

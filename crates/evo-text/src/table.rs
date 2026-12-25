@@ -215,6 +215,56 @@ impl Grid {
         w
     }
 
+    /// 行の中で、表示桁が `col` 以下で始まる最後のセルの頭と、その表示桁。横に長い表を途中から
+    /// 描くのに使う。囲みの続きの行は `None` (頭から並べる)。
+    pub(crate) fn seek(
+        &self,
+        text: &Text,
+        line: Range<usize>,
+        col: u32,
+        opts: &DisplayOptions,
+        m: &dyn Measure,
+    ) -> Option<(usize, u32)> {
+        if self.is_continued(line.start) {
+            return None;
+        }
+        let start = line.start;
+        let mut w = Walker::RECORD;
+        let mut best = (start, 0);
+        let (mut from, mut from_col, mut odd) = (line.start, 0u32, false);
+        let mut at = line.start;
+        for chunk in text.chunks(line) {
+            for b in chunk.bytes() {
+                let cell = w.cell;
+                if at == from && at > start && !b.is_ascii() && joins_back(text, at) {
+                    // 区切りと1つの書記素になる文字がある行は、頭から並べる
+                    return None;
+                }
+                if w.feed(b, self.delim, || self.is_literal(at)) {
+                    let bytes = u32::try_from(at - from).unwrap_or(u32::MAX);
+                    let line_at = self.stops.get(cell + 1).map(|s| s - self.sep);
+                    from_col = match line_at {
+                        // 測らなくても、列に収まると分かる
+                        Some(x) if !odd && from_col.saturating_add(bytes) <= x => x,
+                        _ => {
+                            let end = from_col + measure(&text.slice_to_string(from..at), opts, m);
+                            line_at.map_or(end + 1, |x| x.max(end))
+                        }
+                    } + self.sep;
+                    (from, odd) = (at + 1, false);
+                    if from_col > col {
+                        return Some(best);
+                    }
+                    best = (from, from_col);
+                } else {
+                    odd |= matches!(b, 0..=0x1f | 0x7f | 0xc2 | 0xcc..=0xcd | 0xd8 | 0xe1..=0xe3 | 0xef..);
+                }
+                at += 1;
+            }
+        }
+        Some(best)
+    }
+
     fn walk(&self, w: &mut Walker, text: &Text, range: Range<usize>) {
         let mut at = range.start;
         for chunk in text.chunks(range) {
@@ -565,6 +615,14 @@ fn grow(
         return;
     }
     widths[cell] = now.max(width().min(cap));
+}
+
+/// `at` の文字が、前の文字に付く (結合文字など) か。
+fn joins_back(text: &Text, at: usize) -> bool {
+    text.char_at(at).is_some_and(|c| {
+        !matches!(c, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fc}' | '\u{4e00}'..='\u{9fff}')
+            && crate::grapheme::grapheme_indices(&format!(",{c}")).len() == 1
+    })
 }
 
 /// セルの中の文字列の幅 (タブは固定の幅)。
@@ -951,6 +1009,36 @@ mod tests {
                     let mut rest = Vec::new();
                     layout_range(&text, g.start..end, g.col, &opts, &M, |g| { rest.push(g); true });
                     prop_assert_eq!(&rest[..], &all[i..]);
+                }
+            }
+        }
+
+        /// 途中のセルから並べ始める所は、頭から並べたときの同じ所と、桁がそろう。
+        #[test]
+        fn seek_agrees_with_the_full_layout(
+            rows in proptest::collection::vec(proptest::collection::vec(
+                "[ab\"\\t\u{0}\u{7f}\u{ad}\u{85}\u{e9}\u{301}\u{3042}\u{3000}\u{3099}\u{200b}\u{202e}\u{61c}\u{e000}\u{fdd0}\u{ff71}\u{2500}\u{1f468}\u{1f1ef}\u{180e}\u{5d0}]{0,6}",
+                1..14), 1..5),
+            wide in proptest::bool::ANY,
+            cap in 1usize..12,
+        ) {
+            let s = rows.iter().map(|r| r.join(",")).collect::<Vec<_>>().join("\n");
+            let text = Text::from_str(&s);
+            let m = CellMeasure { ambiguous_wide: wide };
+            let t = TableOptions { delimiter: b',', max_width: cap as u32, limit: usize::MAX };
+            let grid = build(&text, &t, &DisplayOptions::default(), &m, &|| false).unwrap().grid;
+            let opts = DisplayOptions { table: Some(grid.clone()), ..Default::default() };
+            for l in 0..text.len_lines() {
+                let line = text.line_start(l)..text.line_end(l);
+                let mut all = Vec::new();
+                layout_range(&text, line.clone(), 0, &opts, &m, |g| { all.push((g.start, g.col)); true });
+                let last = all.last().map_or(0, |g| g.1) + 3;
+                for col in 0..last {
+                    let Some((at, c)) = grid.seek(&text, line.clone(), col, &opts, &m) else { continue };
+                    prop_assert!(c <= col, "{} {}", c, col);
+                    if at < line.end {
+                        prop_assert!(all.contains(&(at, c)), "{:?} {} {:?} {:?}", s, col, (at, c), all);
+                    }
                 }
             }
         }

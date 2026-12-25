@@ -253,6 +253,35 @@ pub struct Matches {
     pub capped: bool,
 }
 
+/// 途中でやめられるカーソル。一致のない大きな本文では、正規表現の1回の検索が終わりまで続くので、
+/// 塊を移るたびに確かめる。
+struct StopCursor<'a> {
+    inner: regex_cursor::RopeyCursor<'a>,
+    stop: &'a dyn Fn() -> bool,
+}
+
+impl regex_cursor::Cursor for StopCursor<'_> {
+    fn chunk(&self) -> &[u8] {
+        self.inner.chunk()
+    }
+
+    fn advance(&mut self) -> bool {
+        !(self.stop)() && self.inner.advance()
+    }
+
+    fn backtrack(&mut self) -> bool {
+        self.inner.backtrack()
+    }
+
+    fn total_bytes(&self) -> Option<usize> {
+        self.inner.total_bytes()
+    }
+
+    fn offset(&self) -> usize {
+        self.inner.offset()
+    }
+}
+
 /// 続けて探すための窓口 (キャッシュを使い回す)。
 pub(crate) struct Finder<'a> {
     searcher: &'a Searcher,
@@ -299,11 +328,29 @@ impl Searcher {
         &self,
         text: &Text,
         cache: &mut Cache,
-        mut from: usize,
+        from: usize,
         end: usize,
     ) -> Option<Range<usize>> {
+        self.find_in_until(text, cache, from, end, &|| false)
+    }
+
+    /// `find_in` の、途中でやめられる形。`stop` が真になったら、そこで本文が終わったものとして
+    /// 返すので、呼ぶ側はもう一度 `stop` を見て結果を捨てる。
+    fn find_in_until(
+        &self,
+        text: &Text,
+        cache: &mut Cache,
+        mut from: usize,
+        end: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Range<usize>> {
         while from <= end {
-            let mut input = self.input(text, from..end);
+            let cursor = StopCursor {
+                inner: regex_cursor::RopeyCursor::at(text.as_rope().slice(..), from),
+                stop,
+            };
+            let mut input = Input::new(cursor);
+            input.set_range(from..end);
             let m = self.re.search_with(cache, &mut input)?;
             if m.start() < m.end() {
                 return Some(m.start()..m.end());
@@ -354,6 +401,21 @@ impl Searcher {
         first(from)
             .map(|r| (r, false))
             .or_else(|| first(range.start).map(|r| (r, true)))
+    }
+
+    /// `from` から `span` バイトまでの中の最初の一致。文字の間で終わるときは手前まで見る。
+    /// 見えない先まで続くかもしれない一致 (終わりが端にかかるもの) は返さない。
+    pub(crate) fn find_near(
+        &self,
+        text: &Text,
+        range: Range<usize>,
+        from: usize,
+        span: usize,
+    ) -> Option<Range<usize>> {
+        let from = from.clamp(range.start, range.end);
+        let end = crate::core::snap(text, from.saturating_add(span).min(range.end));
+        let r = self.find_all_in(text, from..end, 1).ranges.pop()?;
+        (r.end < end || end == range.end).then_some(r)
     }
 
     /// 範囲の中での前の一致 (v0.6.9)。範囲の頭まで見つからなければ、範囲の終わりから続ける。
@@ -420,7 +482,7 @@ impl Searcher {
         let mut cache = self.re.create_cache();
         let mut out = Matches::default();
         let mut pos = range.start;
-        while let Some(r) = self.find_in(text, &mut cache, pos, range.end) {
+        while let Some(r) = self.find_in_until(text, &mut cache, pos, range.end, stop) {
             if stop() {
                 return None;
             }
@@ -431,7 +493,8 @@ impl Searcher {
             pos = r.end;
             out.ranges.push(r);
         }
-        Some(out)
+        // 一致のない所を探している間にやめた
+        (!stop()).then_some(out)
     }
 
     /// 1つの一致の置換後の文字列 (`$1`、`${name}`、`$$`。改行は文書の改行に合わせる)。

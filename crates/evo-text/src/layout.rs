@@ -267,6 +267,14 @@ fn is_regional_pair(g: &str) -> bool {
 
 impl Measure for CellMeasure {
     fn width(&self, s: &str) -> u32 {
+        if s.len() == 1 && matches!(s.as_bytes()[0], 0x20..=0x7e) {
+            return 1;
+        }
+        let mut chars = s.chars();
+        if chars.next().is_some() && chars.next().is_none() {
+            // 1文字なら、書記素も1つ
+            return self.grapheme_width(s);
+        }
         s.graphemes(true).map(|g| self.grapheme_width(g)).sum()
     }
 }
@@ -347,9 +355,13 @@ pub fn layout_range(
             buf.push_str(chunk);
         }
         let mut consumed = 0;
-        let mut iter = buf.grapheme_indices(true).peekable();
-        while let Some((i, g)) = iter.next() {
-            if !last_block && iter.peek().is_none() {
+        while consumed < buf.len() {
+            let i = consumed;
+            let g = match plain_char(&buf, i) {
+                Some(n) => &buf[i..i + n],
+                None => buf[i..].graphemes(true).next().unwrap_or(&buf[i..]),
+            };
+            if !last_block && i + g.len() == buf.len() {
                 break;
             }
             let (glyph, width) = place(g, pos + i, col);
@@ -389,6 +401,29 @@ pub fn layout_range(
         }
         pos += consumed;
     }
+}
+
+/// `at` (書記素の境界) の文字が、次の文字とつながらないと分かる普通の文字なら、その長さ。
+/// ほとんどの文字はこれで済むので、書記素の分け方の表を引かない。
+fn plain_char(s: &str, at: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    // かな、漢字、よく使う句読点。後ろに付く濁点 (U+3099、U+309A) は除く
+    let plain = |at: usize| -> Option<usize> {
+        match *b.get(at)? {
+            0x20..=0x7e => Some(1),
+            0xe3..=0xe9 => {
+                let c = s[at..].chars().next()?;
+                matches!(c, '\u{3001}'..='\u{3002}' | '\u{300c}'..='\u{300d}'
+                    | '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fc}'
+                    | '\u{4e00}'..='\u{9fff}')
+                .then_some(3)
+            }
+            _ => None,
+        }
+    };
+    let n = plain(at)?;
+    // 次の文字が ASCII (改行と制御文字も) か、普通の文字なら、間は必ず書記素の境目
+    (b.get(at + n)?.is_ascii() || plain(at + n).is_some()).then_some(n)
 }
 
 /// 行の始まりから `pos` までの表示桁。
@@ -562,5 +597,47 @@ mod tests {
             p = crate::grapheme::next_grapheme_boundary(&t, p);
         }
         assert_eq!(starts, expect);
+    }
+
+    /// 普通の文字を表を引かずに分けても、書記素の分け方の表と同じになる。
+    #[test]
+    fn plain_chars_split_like_the_grapheme_tables() {
+        let after = [
+            '\u{301}',
+            '\u{3099}',
+            '\u{309a}',
+            '\u{200d}',
+            '\u{fe0f}',
+            '\u{302a}',
+            '\u{1f1ef}',
+            '\u{600}',
+            '\u{1f3fb}',
+            '\u{ff9e}',
+            '\u{11a8}',
+            '\u{94d}',
+            '\r',
+            '\n',
+            '\t',
+            '\u{0}',
+            'a',
+            '~',
+            '\u{3042}',
+            '\u{4e9c}',
+            '\u{30fc}',
+            '\u{e9}',
+        ];
+        for c in (' '..='~').chain('\u{3000}'..='\u{9fff}') {
+            for a in after {
+                let s: String = [c, a, 'z'].iter().collect();
+                let want: Vec<&str> = s.graphemes(true).collect();
+                if let Some(n) = plain_char(&s, 0) {
+                    assert_eq!(want[0].len(), n, "{s:?}");
+                }
+                assert_eq!(
+                    CellMeasure::default().width(want[0]),
+                    CellMeasure::default().grapheme_width(want[0])
+                );
+            }
+        }
     }
 }

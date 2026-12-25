@@ -12,6 +12,8 @@ use crate::text::Text;
 pub const MIN_LINE_BYTES: usize = 32 * 1024;
 /// 目印の間隔 (バイト)。
 const STEP: usize = 8 * 1024;
+/// 表の行を、セルを数えて途中から並べる長さの下限。
+const TABLE_SEEK_BYTES: usize = 256;
 /// 目印を持つ行の数の上限。
 const MAX_LINES: usize = 8;
 /// 編集の位置の手前のこれだけのバイトの目印も捨てる (結合文字で書記素の境目が変わるため)。
@@ -238,8 +240,18 @@ impl ColumnCache {
         let start = text.line_start(line);
         let end = text.line_end(line);
         let indent = opts.line_indent(start);
-        if end - start < MIN_LINE_BYTES || col <= indent {
+        if col <= indent {
             return (start, indent);
+        }
+        if end - start < MIN_LINE_BYTES {
+            // 横に長い表は、見える列のセルから並べる
+            let grid = opts
+                .table
+                .as_ref()
+                .filter(|_| end - start >= TABLE_SEEK_BYTES);
+            return grid
+                .and_then(|g| g.seek(text, start..end, col, opts, m))
+                .unwrap_or((start, indent));
         }
         let e = self.entry(start);
         extend(&mut e.marks, text, end, opts, m, |_, c| c > col);

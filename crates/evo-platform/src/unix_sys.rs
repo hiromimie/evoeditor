@@ -84,6 +84,43 @@ pub(crate) fn os_version() -> Option<String> {
     }
 }
 
+/// 先に何もないときだけ名前を変える。確かめてから変えるまでの間に、ほかのプロセスが作ったものを
+/// 黙って置き換えないよう、できるところではカーネルに任せる (06 §9.2)。
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (f, t) = (c(from)?, c(to)?);
+        // SAFETY: どちらも NUL で終わる文字列で、呼び出しの間は生きている。
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                f.as_ptr(),
+                libc::AT_FDCWD,
+                t.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if r == 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        // 対応していないカーネルとファイルシステムでは、確かめてから変える
+        if !matches!(
+            e.raw_os_error(),
+            Some(libc::ENOSYS | libc::EINVAL | libc::EPERM | libc::ENOTSUP)
+        ) {
+            return Err(e);
+        }
+    }
+    if to.symlink_metadata().is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(from, to)
+}
+
 /// プロセスグループ `pgid` の全体に SIGKILL を送る (06 §9.2。子プロセスを止める)。
 pub(crate) fn kill_group(pgid: u32) {
     let Ok(pgid) = libc::pid_t::try_from(pgid) else {
@@ -276,6 +313,25 @@ pub(crate) fn make_private(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 先にあるものは置き換えない。
+    #[test]
+    fn rename_new_keeps_what_is_there() {
+        let dir = std::env::temp_dir().join(format!("evo-rename-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, c) = (dir.join("a"), dir.join("b"), dir.join("c"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        let e = super::rename_new(&a, &b).unwrap_err();
+        let kept = std::fs::read_to_string(&b).unwrap();
+        let moved = super::rename_new(&a, &c);
+        let new = std::fs::read_to_string(&c);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(kept, "b");
+        assert!(moved.is_ok());
+        assert_eq!(new.unwrap(), "a");
+    }
 
     #[test]
     fn base64_matches_rfc() {

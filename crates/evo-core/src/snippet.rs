@@ -26,6 +26,9 @@ impl Snippet {
 const MAX_DEPTH: usize = 16;
 /// 作るときに見る印と文字の並びの数の上限 (同じ番号の写しが重なって増え続けないように)。
 const MAX_STEPS: usize = 10_000;
+/// 作る文字列の大きさの目安 (バイト。選んでいた文字の分は別に足す)。小さな本文でも、長い既定を
+/// 何度も写すと際限なく大きくなるので、超えたらそこでやめる。
+const MAX_TEXT: usize = 1 << 20;
 
 #[derive(Debug, Clone)]
 enum Node {
@@ -301,7 +304,8 @@ impl<'a> Builder<'a> {
         }
         for n in nodes {
             self.steps += 1;
-            if self.steps > MAX_STEPS {
+            if self.steps > MAX_STEPS || self.out.text.len() > MAX_TEXT + 4 * self.p.selected.len()
+            {
                 return;
             }
             match n {
@@ -492,6 +496,16 @@ mod tests {
         }
         src.push_str("${21:x}");
         assert!(expand(&src, true, &place()).text.len() <= MAX_STEPS);
+    }
+
+    /// 小さな本文から、とても大きな文字列を作らない。
+    #[test]
+    fn expansion_is_bounded_by_bytes() {
+        // 30KB ほどの本文: 10KB の既定を、5,000 回写す
+        let src = format!("${{1:{}}}{}", "A".repeat(10_000), "$1".repeat(5_000));
+        assert!(src.len() < 32 << 10);
+        let e = expand(&src, true, &place());
+        assert!(e.text.len() <= 2 * MAX_TEXT, "{}", e.text.len());
     }
 
     proptest! {

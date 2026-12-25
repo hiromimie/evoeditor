@@ -93,7 +93,7 @@ mod tree;
 mod trust;
 mod ui;
 mod update;
-mod words;
+pub mod words;
 mod workspace;
 
 pub use crate::core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};

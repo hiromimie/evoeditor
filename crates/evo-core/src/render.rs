@@ -150,7 +150,7 @@ struct LineCtx<'a> {
     /// その行の装飾の名前。一覧のタブでは、選んでいる行として強く示す (v0.6.10。05 §5.5)
     current_name: &'static str,
     /// 折りたたみで隠れている行 (v0.6.14)
-    hidden: crate::folding::Hidden,
+    hidden: std::sync::Arc<crate::folding::Hidden>,
     core: &'a Core,
     /// 折りたたみの印を出す、カーソルのある行
     fold_line: Option<usize>,
@@ -233,13 +233,16 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let inline: &[std::ops::Range<usize>] = c
         .doc
         .diff()
-        .and_then(|d| d.extra.inline.get(r.line))
+        .and_then(|d| d.extra.inline.get(&r.line))
         .map_or(&[], |v| &v[..]);
-    let inline_kind = c.doc.diff().and_then(|d| match d.lines.get(r.line) {
-        Some((LineKind::Added, _)) => Some(DiffKind::Added),
-        Some((LineKind::Removed, _)) => Some(DiffKind::Removed),
-        _ => None,
-    });
+    let inline_kind = c
+        .doc
+        .diff()
+        .and_then(|d| match d.lines.get(r.line).map(|l| l.kind) {
+            Some(LineKind::Added) => Some(DiffKind::Added),
+            Some(LineKind::Removed) => Some(DiffKind::Removed),
+            _ => None,
+        });
     inline.hash(&mut hasher);
     // 構文の色 (04 §9)。差分のビューでは付けない
     let spans: &[crate::jobs::SyntaxSpan] = if !c.doc.is_diff() {
@@ -482,8 +485,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         Some(kinds) => {
             let (kind, nums) = kinds
                 .get(line)
-                .copied()
-                .unwrap_or((LineKind::Same, (None, None)));
+                .map_or((LineKind::Same, (None, None)), |l| (l.kind, l.numbers()));
             let dk = match kind {
                 LineKind::Same => None,
                 LineKind::Added => Some(DiffKind::Added),
@@ -686,7 +688,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         let right = left + half;
         let mut cols = doc.cols(&opts);
         columns = vec![Vec::new(), Vec::new()];
-        for &(a, b) in extra.rows.iter().skip(first).take(rows) {
+        for (a, b) in extra.rows.iter().skip(first).take(rows).map(|p| p.get()) {
             for (side, l) in [(0u8, a), (1u8, b)] {
                 let dl = match l {
                     Some(line) => {

@@ -270,8 +270,6 @@ pub struct Git {
     program: PathBuf,
     version: String,
     spawner: Arc<dyn ProcessSpawner>,
-    /// 引数の前に足す `-c` の設定
-    config: Vec<String>,
     /// 遠くと通信するとき (fetch と push) だけ足すもの (GitHub のサインイン。06 §6.10)
     remote_auth: RemoteAuth,
     /// `remote_auth` をどの操作にも足すか (部分的な clone では、git がどの操作でも足りない中身を
@@ -399,7 +397,6 @@ impl Git {
             program,
             version: String::new(),
             spawner,
-            config: Vec::new(),
             remote_auth: RemoteAuth::default(),
             lazy_fetch: false,
         };
@@ -425,12 +422,6 @@ impl Git {
     /// `git --version` の文。
     pub fn version(&self) -> &str {
         &self.version
-    }
-
-    /// すべての呼び出しに `-c <設定>` を足す (06 §6.10)。
-    pub fn with_config(mut self, config: Vec<String>) -> Self {
-        self.config = config;
-        self
     }
 
     /// fetch と push のときだけ足す設定と環境変数を決める (06 §6.10)。
@@ -476,9 +467,6 @@ impl Git {
         mut progress: Option<&mut dyn FnMut(String)>,
     ) -> Result<Output> {
         let mut cmd = ProcessCommand::new(&self.program);
-        for c in &self.config {
-            cmd = cmd.arg("-c").arg(c);
-        }
         if self.lazy_fetch {
             for c in &self.remote_auth.config {
                 cmd = cmd.arg("-c").arg(c);

@@ -290,7 +290,7 @@ impl Git {
         let mut args = if switch {
             vec!["switch", "-c", name]
         } else {
-            vec!["branch", name]
+            vec!["branch", "--", name]
         };
         if let Some(s) = start {
             args.push(s);
@@ -301,7 +301,7 @@ impl Git {
     /// 切り替える。`remote` のブランチ (`origin/x`) なら、同じ名前の手元のブランチで追跡する。
     pub fn switch(&self, workdir: &Path, name: &str, remote: bool) -> Result<String> {
         if !remote {
-            return self.run_op(workdir, &["switch", name]);
+            return self.run_op(workdir, &["switch", "--end-of-options", name]);
         }
         let local = name.split_once('/').map_or(name, |(_, b)| b);
         let exists = self
@@ -316,7 +316,7 @@ impl Git {
             )?
             .ok();
         if exists {
-            self.run_op(workdir, &["switch", local])
+            self.run_op(workdir, &["switch", "--end-of-options", local])
         } else {
             self.run_op(workdir, &["switch", "-c", local, "--track", name])
         }
@@ -324,7 +324,7 @@ impl Git {
 
     /// 名前を変える。
     pub fn branch_rename(&self, workdir: &Path, old: &str, new: &str) -> Result<String> {
-        self.run_op(workdir, &["branch", "-m", old, new])
+        self.run_op(workdir, &["branch", "-m", "--", old, new])
     }
 
     /// 今のブランチの upstream を設定する (`origin/main` の形)。
@@ -335,7 +335,10 @@ impl Git {
 
     /// 消す。`force` でマージしていなくても消す。
     pub fn branch_delete(&self, workdir: &Path, name: &str, force: bool) -> Result<String> {
-        self.run_op(workdir, &["branch", if force { "-D" } else { "-d" }, name])
+        self.run_op(
+            workdir,
+            &["branch", if force { "-D" } else { "-d" }, "--", name],
+        )
     }
 
     /// remote のブランチを消す。
@@ -349,7 +352,7 @@ impl Git {
     ) -> Result<String> {
         self.run_remote(
             workdir,
-            &["push", "--progress", remote, "--delete", branch],
+            &["push", "--progress", "--delete", "--", remote, branch],
             progress,
             cancel,
         )
@@ -430,7 +433,7 @@ impl Git {
             MergeMode::NoFf => args.push("--no-ff"),
             MergeMode::Squash => args = vec!["merge", "--squash"],
         }
-        args.push(branch);
+        args.extend(["--end-of-options", branch]);
         self.run_op(workdir, &args)
     }
 

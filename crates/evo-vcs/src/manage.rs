@@ -111,7 +111,7 @@ impl Git {
         if let Some(m) = message {
             args.extend(["-a", "-m", m]);
         }
-        args.push(name);
+        args.extend(["--", name]);
         if let Some(t) = target {
             args.push(t);
         }
@@ -120,7 +120,7 @@ impl Git {
 
     /// タグを消す (手元)。
     pub fn tag_delete(&self, workdir: &Path, name: &str) -> Result<String> {
-        self.run_op(workdir, &["tag", "-d", name])
+        self.run_op(workdir, &["tag", "-d", "--", name])
     }
 
     /// タグを push する。
@@ -135,7 +135,7 @@ impl Git {
         let refspec = format!("refs/tags/{name}");
         self.run_remote(
             workdir,
-            &["push", "--progress", remote, &refspec],
+            &["push", "--progress", "--", remote, &refspec],
             progress,
             cancel,
         )
@@ -153,7 +153,7 @@ impl Git {
         let refspec = format!("refs/tags/{name}");
         self.run_remote(
             workdir,
-            &["push", "--progress", remote, "--delete", &refspec],
+            &["push", "--progress", "--delete", "--", remote, &refspec],
             progress,
             cancel,
         )
@@ -225,12 +225,12 @@ impl Git {
 
     /// remote を消す。
     pub fn remote_remove(&self, workdir: &Path, name: &str) -> Result<String> {
-        self.run_op(workdir, &["remote", "remove", name])
+        self.run_op(workdir, &["remote", "remove", "--", name])
     }
 
     /// remote の名前を変える。
     pub fn remote_rename(&self, workdir: &Path, old: &str, new: &str) -> Result<String> {
-        self.run_op(workdir, &["remote", "rename", old, new])
+        self.run_op(workdir, &["remote", "rename", "--", old, new])
     }
 
     /// remote の URL を変える。資格情報の入った URL は断る。

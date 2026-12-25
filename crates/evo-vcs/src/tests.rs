@@ -619,3 +619,24 @@ fn finds_files_opened_with_another_case() {
     r.g.stage_content(&r.dir, &p, b"two\n").unwrap();
     assert_eq!(git(&r.dir, &["ls-files"]).trim(), "Src/File.txt");
 }
+
+/// `-` で始まる名前 (ほかの人のリポジトリから届くことがある) を、git のオプションとして渡さない。
+#[test]
+fn names_starting_with_a_dash_are_not_options() {
+    let Some(r) = repo("dash") else { return };
+    write(&r.dir, "a.txt", "one\n");
+    git(&r.dir, &["add", "a.txt"]);
+    git(&r.dir, &["commit", "-q", "-m", "first"]);
+    for name in ["refs/tags/-l", "refs/heads/-f", "refs/heads/-c"] {
+        git(&r.dir, &["update-ref", name, "HEAD"]);
+    }
+    let left = || git(&r.dir, &["for-each-ref", "--format=%(refname)"]);
+    r.g.tag_delete(&r.dir, "-l").unwrap();
+    assert!(!left().contains("refs/tags/-l"), "{}", left());
+    r.g.switch(&r.dir, "-f", false).unwrap();
+    assert_eq!(r.g.head(&r.dir).unwrap(), Head::Branch("-f".into()));
+    r.g.switch(&r.dir, "main", false).unwrap();
+    r.g.branch_rename(&r.dir, "-f", "f").unwrap();
+    r.g.branch_delete(&r.dir, "-c", true).unwrap();
+    assert_eq!(left(), "refs/heads/f\nrefs/heads/main\n");
+}

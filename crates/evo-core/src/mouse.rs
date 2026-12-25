@@ -73,6 +73,15 @@ fn unit_at(text: &Text, pos: usize, unit: Unit) -> Range {
     }
 }
 
+impl MouseState {
+    /// 押した後で本文が変わっていても、覚えた位置を本文の中の文字の境目に収める。
+    fn fit(&mut self, text: &Text) {
+        let fix = |p: usize| crate::core::snap(text, p.min(text.len_bytes()));
+        self.origin = Range::new(fix(self.origin.anchor), fix(self.origin.head));
+        self.head = fix(self.head);
+    }
+}
+
 impl Core {
     pub(crate) fn pointer(&mut self, p: PointerEvent, env: &Env<'_>) {
         if p.button != PointerButton::Left || self.context() != Context::Editor {
@@ -203,6 +212,7 @@ impl Core {
             return;
         };
         m.overflow = overflow;
+        m.fit(text);
         let start_timer = overflow != 0 && !m.scrolling;
         // 端を越えて送っている間は、タイマーが位置を進める
         if (overflow == 0 || start_timer)
@@ -251,6 +261,7 @@ impl Core {
         if !on || m.view != active || m.overflow == 0 {
             return;
         }
+        m.fit(&self.docs[&self.views[&active].doc].text);
         let (before, overflow) = (m.head, m.overflow);
         if m.column.is_some() {
             let what = if overflow < 0 { "up" } else { "down" };

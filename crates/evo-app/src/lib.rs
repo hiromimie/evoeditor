@@ -482,18 +482,6 @@ impl App {
         self.cancels.len()
     }
 
-    /// 試験用: 更新の窓口を差し替える。
-    #[doc(hidden)]
-    pub fn set_update_service(&mut self, s: update::UpdateService) {
-        self.update = Arc::new(s);
-    }
-
-    /// 試験用: GitHub のサインインの窓口を差し替える。
-    #[doc(hidden)]
-    pub fn set_github_service(&mut self, s: github::GithubService) {
-        self.github = Arc::new(s);
-    }
-
     /// 試験用: 言語サーバーを起こす手段と、実行ファイルを探す関数を差し替える。
     #[doc(hidden)]
     pub fn set_lsp_spawner(
@@ -822,8 +810,3 @@ pub fn prepare_dirs(fs: &dyn FileSystem, dirs: &Dirs) -> bool {
 
 /// 閉じるときに、渡し済みのスワップを書き終えるまで待つ上限 (06 §6.2)。
 pub const CLOSE_WAIT: Duration = Duration::from_secs(3);
-
-/// 設定の場所のパス (表示用)。
-pub fn config_path(dirs: &Dirs) -> PathBuf {
-    dirs.config.clone()
-}

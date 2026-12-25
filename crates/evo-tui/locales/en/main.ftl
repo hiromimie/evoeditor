@@ -639,6 +639,7 @@ notice-open-failed = Could not open "{ $path }". { $reason }
 notice-save-loading = You can save after loading finishes.
 notice-save-readonly = This document cannot be saved. { $reason }
 notice-save-busy = Will save after the previous save finishes.
+notice-paste-too-big = Not inserted: { $cursors } cursors would add more than { $limit } MB in total. Use fewer cursors.
 notice-saved = Saved.
 notice-suggest-save-as = Use "Save As" to save somewhere else.
 notice-no-file = This document is not tied to a file.

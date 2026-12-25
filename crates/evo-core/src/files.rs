@@ -576,7 +576,12 @@ impl Core {
     fn start_save(&mut self, req: SaveRequest, then: Option<AfterSave>) {
         let doc_id = self.main_id();
         let state = self.main().history.state_id();
-        self.main_mut().last_save = Some((req.clone(), then.clone()));
+        // 本文は出し直すときに今のものにする (`save_with`)。持つと、その後の編集で古い本文が残り続ける
+        let kept = SaveRequest {
+            text: Text::new(),
+            ..req.clone()
+        };
+        self.main_mut().last_save = Some((kept, then.clone()));
         let job = self.start_job(doc_id, JobKind::Save(req), JobPurpose::Save { then });
         self.main_mut().saving = Some((job, state));
         self.redraw = true;
@@ -1286,13 +1291,7 @@ impl Core {
     ) {
         self.close_diff(env);
         let id = self.new_document();
-        let rows = crate::diff::align(&r.view.kinds);
-        let mut row_of = vec![0; r.view.kinds.len()];
-        for (i, (a, b)) in rows.iter().enumerate() {
-            for l in [a, b].into_iter().flatten() {
-                row_of[*l] = i;
-            }
-        }
+        let (rows, row_of) = crate::diff::align(&r.view.lines);
         if let Some(t) = r.right.clone()
             && let Some(d) = self.docs.get_mut(&source)
         {
@@ -1300,7 +1299,7 @@ impl Core {
             d.set_text(t);
         }
         let extra = Box::new(crate::document::DiffExtra {
-            inline: r.view.inline.clone(),
+            inline: r.view.inline,
             rows,
             row_of,
             left: if matches!(other, DiffSource::Document(_)) {
@@ -1311,13 +1310,7 @@ impl Core {
             other,
             ignore_ws: false,
         });
-        let lines: Vec<_> = r
-            .view
-            .kinds
-            .iter()
-            .copied()
-            .zip(r.view.numbers.iter().copied())
-            .collect();
+        let lines = std::sync::Arc::new(r.view.lines);
         let summary = Message::new("notice-diff-summary")
             .arg("added", r.view.added)
             .arg("removed", r.view.removed);
@@ -1485,7 +1478,7 @@ impl Core {
             (JobPurpose::CheckExternal(_), JobOutcome::External(s)) => self.external_checked(s),
             (JobPurpose::Count, JobOutcome::Matches(m)) => {
                 if self.main().count_job == Some(id) {
-                    self.matches_done(version, m);
+                    self.matches_done(version, m, env);
                 }
             }
             (JobPurpose::History(d), JobOutcome::History(v)) => self.history_listed(d, v),
@@ -1592,7 +1585,7 @@ impl Core {
                 if let Some(orig) = original_text {
                     let v = crate::diff::build_view(orig, text);
                     details.push(format!("+{} -{}", v.added, v.removed));
-                    for (i, k) in v.kinds.iter().enumerate() {
+                    for (i, k) in v.lines.iter().map(|l| l.kind).enumerate() {
                         if details.len() > 8 {
                             break;
                         }

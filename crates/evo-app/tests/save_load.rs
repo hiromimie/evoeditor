@@ -559,3 +559,62 @@ fn reload_gives_minimal_changes() {
     cs.apply(&mut t);
     assert_eq!(t.to_string_lossless(), "a\nB\nc\n");
 }
+
+/// 名前の長いファイルも保存でき、残ったバックアップから元の名前が分かる。
+/// 一時ファイルの名前は元の名前より長いので、名前の長さの上限に近いと作れない。
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_long_name_can_be_saved() {
+    let fs = evo_platform::OsFs;
+    let base = std::env::var_os("EVO_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join(format!("long-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 80文字の日本語の名前 (UTF-8 で 244 バイト。上限は 255 バイト)
+    let path = dir.join(format!("{}.txt", "あ".repeat(80)));
+    std::fs::write(&path, "old").unwrap();
+    let l = load_simple(&fs, &path, None).unwrap();
+    let mut r = req("new", Some(l.record));
+    r.path = path.clone();
+    let res = save(&fs, &r, &dir);
+    let now = std::fs::read_to_string(&path).unwrap();
+    let left = evo_app::util::side_file(&path, "bak");
+    std::fs::write(&left, "old").unwrap();
+    let found = |only| evo_app::recovery::scan_leftovers(&fs, &dir, only);
+    let (one, all) = (found(Some(path.as_path())), found(None));
+    let _ = std::fs::remove_dir_all(&dir);
+    for list in [one, all] {
+        assert!(
+            matches!(&list[..], [evo_core::jobs::RecoveryItem::Leftover { original, path: p, backup: true }]
+                if *original == path && *p == left),
+            "{list:?}"
+        );
+    }
+    assert!(res.is_ok(), "{:?}", res.err());
+    assert_eq!(now, "new");
+}
+
+/// 大文字と小文字だけが違う別のファイルの残りを、このファイルのものとしない。
+#[cfg(target_os = "linux")]
+#[test]
+fn leftovers_of_a_name_with_another_case_are_not_mixed_up() {
+    let fs = evo_platform::OsFs;
+    let base = std::env::var_os("EVO_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join(format!("case-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Makefile");
+    std::fs::write(&path, "big").unwrap();
+    std::fs::write(evo_app::util::side_file(&dir.join("makefile"), "bak"), "x").unwrap();
+    let one = evo_app::recovery::scan_leftovers(&fs, &dir, Some(&path));
+    let all = evo_app::recovery::scan_leftovers(&fs, &dir, None);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(one.is_empty(), "{one:?}");
+    assert!(
+        matches!(&all[..], [evo_core::jobs::RecoveryItem::Leftover { original, .. }]
+            if *original == dir.join("makefile")),
+        "{all:?}"
+    );
+}

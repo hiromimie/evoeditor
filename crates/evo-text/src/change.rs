@@ -4,6 +4,7 @@
 //! 元の本文がなくても逆の変更セットを作れる (undo のため)。長さはすべてバイトで数える。
 
 use std::ops::Range as StdRange;
+use std::sync::Arc;
 
 use crate::text::Text;
 
@@ -75,11 +76,15 @@ impl Edit {
     }
 }
 
+/// 短い文字列でも、確保にはこれくらいかかる (たくさんのカーソルの編集で効く)。
+const MIN_ALLOC: usize = 32;
+
 /// 変更セット。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChangeSet {
-    ops: Vec<Op>,
+    /// 履歴と最近の変更で同じものを持つので、写しを作らずに共有する
+    ops: Arc<Vec<Op>>,
     len_before: usize,
     len_after: usize,
     origin: Origin,
@@ -157,7 +162,7 @@ impl ChangeSet {
             .iter()
             .map(|op| match op {
                 Op::Retain(_) => 0,
-                Op::Delete(s) | Op::Insert(s) => s.len(),
+                Op::Delete(s) | Op::Insert(s) => s.capacity().max(MIN_ALLOC),
             })
             .sum::<usize>()
             + self.ops.len() * std::mem::size_of::<Op>()
@@ -173,8 +178,13 @@ impl ChangeSet {
             self.len_before,
             "変更セットと本文の長さが違う"
         );
+        // 直す所が細かく散らばっているときは、木を何度も直すより、頭から組み立て直すほうが速い
+        if self.ops.len() >= REBUILD_OPS && self.len_before / self.ops.len() < REBUILD_BYTES {
+            *text = self.rebuilt(text);
+            return;
+        }
         let mut pos = 0;
-        for op in &self.ops {
+        for op in self.ops.iter() {
             match op {
                 Op::Retain(n) => pos += n,
                 Op::Delete(s) => text.remove(pos..pos + s.len()),
@@ -186,10 +196,50 @@ impl ChangeSet {
         }
     }
 
+    /// 当てた後の本文を、頭から組み立てる。
+    fn rebuilt(&self, text: &Text) -> Text {
+        let mut b = crate::text::TextBuilder::new();
+        let mut buf = String::with_capacity(2 * REBUILD_CHUNK);
+        let mut push = |s: &str| {
+            buf.push_str(s);
+            if buf.len() >= REBUILD_CHUNK {
+                b.append(&buf);
+                buf.clear();
+            }
+        };
+        // 本文の塊の残り
+        let mut chunks = text.chunks(0..text.len_bytes());
+        let mut rest = "";
+        let mut take = |mut n: usize, keep: &mut dyn FnMut(&str)| {
+            while n > 0 {
+                if rest.is_empty() {
+                    let Some(c) = chunks.next() else {
+                        return;
+                    };
+                    rest = c;
+                    continue;
+                }
+                let (a, z) = rest.split_at(n.min(rest.len()));
+                keep(a);
+                n -= a.len();
+                rest = z;
+            }
+        };
+        for op in self.ops.iter() {
+            match op {
+                Op::Retain(n) => take(*n, &mut push),
+                Op::Delete(s) => take(s.len(), &mut |_| {}),
+                Op::Insert(s) => push(s),
+            }
+        }
+        b.append(&buf);
+        b.finish()
+    }
+
     /// 逆の変更セット (当てた後の本文を、当てる前に戻す)。
     pub fn invert(&self) -> ChangeSet {
         let mut b = ChangeSetBuilder::new(self.origin);
-        for op in &self.ops {
+        for op in self.ops.iter() {
             match op {
                 Op::Retain(n) => b.retain(*n),
                 Op::Delete(s) => b.insert(s.clone()),
@@ -368,7 +418,7 @@ impl ChangeSet {
     pub fn edits(&self) -> Vec<Edit> {
         let mut out: Vec<Edit> = Vec::new();
         let mut pos = 0;
-        for op in &self.ops {
+        for op in self.ops.iter() {
             match op {
                 Op::Retain(n) => pos += n,
                 Op::Delete(s) => {
@@ -439,6 +489,12 @@ impl<'a> OpCursor<'a> {
     }
 }
 
+/// 組み立て直す操作の数の下限と、操作1つ当たりの本文の長さの上限 ([`ChangeSet::apply`])。
+const REBUILD_OPS: usize = 1_000;
+const REBUILD_BYTES: usize = 512;
+/// 組み立て直すときに、まとめて渡す長さ。
+const REBUILD_CHUNK: usize = 16 * 1024;
+
 /// 変更セットを順に組み立てる。続く同じ種類の操作はまとめる。
 #[derive(Debug)]
 pub struct ChangeSetBuilder {
@@ -508,7 +564,7 @@ impl ChangeSetBuilder {
     /// 組み立てを終える。
     pub fn finish(self) -> ChangeSet {
         ChangeSet {
-            ops: self.ops,
+            ops: Arc::new(self.ops),
             len_before: self.len_before,
             len_after: self.len_after,
             origin: self.origin,

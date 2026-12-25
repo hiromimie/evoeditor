@@ -10,7 +10,7 @@ use evo_core::jobs::{
 };
 use evo_core::settings::Settings;
 use evo_core::{CoreEffect, CoreEvent, Env};
-use evo_text::{Eol, Text};
+use evo_text::{Eol, Range, Text};
 use evo_ui::{
     ClipboardRequest, Decoration, Effect, Event, ImeEvent, KeyCode, KeyEvent, Message, Modifiers,
     PasteSource, StatusItem, Value, ViewRequest,
@@ -3813,4 +3813,100 @@ fn tree_rereads_are_batched() {
     // 次の読み直しは、前から 500ms あける
     let t2 = timers(&changed(&mut h, "z"));
     assert_eq!(t2[0].1, t[0].1 + Duration::from_millis(500));
+}
+
+/// カーソルの数だけ増えて大きくなりすぎる貼り付けは断り、本文を変えない。カーソルが1つなら入れる。
+#[test]
+fn a_paste_that_would_explode_over_many_cursors_is_refused() {
+    let mut h = H::opened(Settings::default(), "a.txt", &"x\n".repeat(300));
+    let before = h.text();
+    let at: Vec<(usize, usize)> = (0..300).map(|i| (i * 2, i * 2)).collect();
+    h.select(&at);
+    let body = "a".repeat(1 << 20);
+    let paste = |h: &mut H| {
+        h.ui(Event::Paste {
+            text: body.clone(),
+            source: PasteSource::Clipboard,
+        })
+    };
+    paste(&mut h);
+    assert_eq!(h.notice().unwrap().id, "notice-paste-too-big");
+    assert_eq!(h.text(), before);
+    h.select(&[(0, 0)]);
+    paste(&mut h);
+    assert_eq!(h.text().len(), before.len() + body.len());
+}
+
+/// 大きな文書で、近くに一致がなければ、数え終わったときに起点の次の一致へ移る。
+#[test]
+fn a_far_match_is_selected_when_counting_ends() {
+    let far = 6 << 20;
+    let body = format!("{}needle\nneedle\n", "abcdefg\n".repeat(far / 8));
+    let mut h = H::opened(Settings::default(), "a.txt", &body);
+    let find = |h: &mut H| {
+        h.cmd_args(
+            "search.find",
+            Value::object([("query", Value::from("needle"))]),
+        )
+    };
+    let count = |out: &[CoreEffect]| {
+        let job = H::jobs(out).pop().unwrap();
+        let JobKind::Search { text, query, .. } = &job.kind else {
+            panic!()
+        };
+        let m = query.compile(1 << 20).unwrap().find_all(text, 100);
+        (job, m)
+    };
+    let out = find(&mut h);
+    let (job, m) = count(&out);
+    assert_eq!(h.sel().primary(), Range::point(0));
+    h.done(&job, JobOutcome::Matches(m.clone()));
+    assert_eq!(h.sel().primary(), Range::new(far, far + 6));
+    // 数えた一致の中を進む。端では回り込む
+    h.cmd("search.next");
+    assert_eq!(h.sel().primary(), Range::new(far + 7, far + 13));
+    h.cmd("search.next");
+    assert_eq!(h.sel().primary(), Range::new(far, far + 6));
+    h.cmd("search.previous");
+    assert_eq!(h.sel().primary(), Range::new(far + 7, far + 13));
+
+    // 待つ間に先へ進んだら、届いた結果で戻さない
+    let mut h = H::opened(Settings::default(), "a.txt", &body);
+    let out = find(&mut h);
+    let (job, m) = count(&out);
+    h.cmd("search.next");
+    h.cmd("search.next");
+    h.done(&job, JobOutcome::Matches(m));
+    assert_eq!(h.sel().primary(), Range::new(far + 7, far + 13));
+}
+
+/// 編集で写しただけの一致と、一致の途中からの移動では、数えた並びを使わずに探し直す。
+#[test]
+fn counted_matches_are_not_used_after_an_edit_or_inside_a_match() {
+    let open = |body: &str, word: &str| {
+        let mut h = H::opened(Settings::default(), "a.txt", body);
+        let out = h.cmd_args("search.find", Value::object([("query", Value::from(word))]));
+        let job = H::jobs(&out).pop().unwrap();
+        let JobKind::Search { text, query, .. } = &job.kind else {
+            panic!()
+        };
+        let m = query.compile(1 << 20).unwrap().find_all(text, 100);
+        h.done(&job, JobOutcome::Matches(m));
+        h.key(KeyCode::Esc, Modifiers::default());
+        h
+    };
+    let mut h = open("foo foo foo", "foo");
+    h.select(&[(5, 5)]);
+    h.typ("x");
+    // 強調を消すと、もう数え直さない
+    h.key(KeyCode::Esc, Modifiers::default());
+    h.select(&[(0, 0)]);
+    h.cmd("search.next");
+    h.cmd("search.next");
+    assert_eq!(h.sel().primary(), Range::new(9, 12));
+
+    let mut h = open("aaaa", "aa");
+    h.select(&[(1, 1)]);
+    h.cmd("search.next");
+    assert_eq!(h.sel().primary(), Range::new(1, 3));
 }

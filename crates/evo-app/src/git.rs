@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use evo_core::encoding::{TextEncoding, decode_all, encode_all};
+use evo_core::encoding::{TextEncoding, encode_all};
 use evo_core::jobs::{
     DiffResult, GitBisect, GitBisectCommit, GitBisectMark, GitBlameLine, GitBranch, GitChange,
     GitChangeKind, GitCloneMode, GitCmd, GitCommitInfo, GitError, GitHead, GitInfo, GitLfs,
@@ -79,9 +79,23 @@ pub fn status(git: &Git, workdir: &Path) -> Result<GitInfo, String> {
 
 /// 内容を文書の文字コードで読む (BOM は除く)。
 fn decode(bytes: &[u8], encoding: TextEncoding) -> Text {
-    let (s, _) = decode_all(encoding, bytes);
-    let s = s.strip_prefix('\u{feff}').unwrap_or(&s);
-    Text::from_str(s)
+    // 全体の文字列を作らずに、少しずつ本文に入れる
+    const PART: usize = 1 << 20;
+    let mut decoder = evo_core::encoding::StreamDecoder::new(encoding);
+    let mut text = evo_text::TextBuilder::new();
+    let mut part = String::new();
+    let parts = bytes.len().div_ceil(PART).max(1);
+    for i in 0..parts {
+        let chunk = &bytes[i * PART..bytes.len().min((i + 1) * PART)];
+        part.clear();
+        decoder.feed(chunk, i + 1 == parts, &mut part);
+        let s = match i {
+            0 => part.strip_prefix('\u{feff}').unwrap_or(&part),
+            _ => &part,
+        };
+        text.append(s);
+    }
+    text.finish()
 }
 
 /// index にある内容を、文書の文字コードで読む。
@@ -184,7 +198,7 @@ pub fn diff(
     } else {
         (match_eol(index, text), None, "diff-title-git-unstaged")
     };
-    let view = evo_core::diff::build_view(&left, right.as_ref().unwrap_or(text));
+    let (view, left) = evo_core::diff::build_view_sharing(left, right.as_ref().unwrap_or(text));
     JobOutcome::Diff(Box::new(DiffResult {
         view,
         title: Message::new(title).arg("path", show),
@@ -215,7 +229,7 @@ pub fn diff_revision(
         }
     };
     let left = match_eol(left, text);
-    let view = evo_core::diff::build_view(&left, text);
+    let (view, left) = evo_core::diff::build_view_sharing(left, text);
     JobOutcome::Diff(Box::new(DiffResult {
         view,
         title: Message::new("diff-title-git-revision")
