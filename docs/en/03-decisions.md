@@ -1593,14 +1593,14 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0101 Trial version for Macs with Apple silicon (v0.6.20)
 
-**Confirmed** (the target, making it a trial version, no Apple signing or notarization, and the version number. Decided by the user on 2026-12-26). Closes OQ-07. The items marked "Decision (proposal)" below are **Proposed**, including the rest of OQ-20. Details in 06 §9.3.
+**Confirmed** (the target, making it a trial version, no Apple signing or notarization, the version number, the location of the settings, and the supported versions. Decided by the user on 2026-12-26). Closes OQ-07 and the rest of OQ-20. The items marked "Decision (proposal)" below are **Proposed**. Details in 06 §9.3.
 
 - **Reason**: since v0.6 the keys also arrive on a Mac (ADR-0078), but the editor had never been built and run on a Mac.
 - **Decision**: from v0.6.20, an executable for Macs with Apple silicon (arm64) is distributed as tar.gz. Intel Macs are not targeted.
 - **Decision (trial version)**: it is released with automated tests only and is labeled a trial version. The README and the release notes say what was checked and what was not. The Windows and Linux versions are handled as before.
 - **Decision (signing)**: no Apple signing or notarization. When it is downloaded with a browser, macOS stops it from starting, so the README explains how to allow it. Downloads are verified in the same way as on other operating systems (`SHA256SUMS` and the minisign signature).
-- **Decision (proposal. Locations)**: the settings and the per-PC location are the same as on Linux (`~/.config/evoeditor/` and `~/.local/state/evoeditor/`; portable if `evoeditor-config/` is next to the executable). Paths under `~/Library` are hard to type in a terminal and are hidden in Finder. Settings can be shared with Linux as they are.
-- **Decision (proposal. Supported versions)**: macOS 14 or later. The automated tests run on macOS 15 and 26.
+- **Decision (locations)**: the settings and the per-PC location are the same as on Linux (`~/.config/evoeditor/` and `~/.local/state/evoeditor/`; portable if `evoeditor-config/` is next to the executable). Paths under `~/Library` are hard to type in a terminal and are hidden in Finder. Settings can be shared with Linux as they are.
+- **Decision (supported versions)**: macOS 14 or later. The automated tests run on macOS 15 and 26.
 - **Decision (proposal. Comparing names)**: following the default of the Mac file system, upper and lower case are not distinguished. Names given by Finder and others write "が" as "か" plus a voiced mark, so they are treated as the same as the name written with one character. In search and in filtering by file name, a separated voiced or semi-voiced mark is treated as the same as the single character on every OS.
 - **Decision (proposal. Saving)**: replacing a file on save keeps its extended attributes (such as Finder tags), ACL and creation time.
 - **Boundary**: the boundary types do not change, and the contract version stays 0.9. The added dependencies are security-framework for the keychain and unicode-normalization for unifying how names are written. Both are used only on a Mac (07 §3.4).
@@ -1630,5 +1630,5 @@ Until now the keys followed common Windows editors, and other keys were added fo
 | ~~OQ-17~~ | Vulnerability reporting channel → confirmed in ADR-0051 (GitHub private vulnerability reporting) | 07 |
 | ~~OQ-18~~ | rustls root certificates → decided in ADR-0071 to use the OS certificate store (rustls-platform-verifier) | 02, 07 |
 | OQ-19 | Tool for building the installer (WiX, Inno Setup, cargo-dist, etc.) (ADR-0038). On hold while the installer edition is on hold (ADR-0041) | 06 |
-| OQ-20 | Settings locations and portable handling on Linux and macOS (ADR-0038. Linux confirmed in ADR-0054: XDG by default, portable if `evoeditor-config/` is next to it. For macOS, ADR-0101 proposes the same as Linux) | 01, 06 |
+| ~~OQ-20~~ | Settings locations and portable handling on Linux and macOS (ADR-0038. Linux confirmed in ADR-0054: XDG by default, portable if `evoeditor-config/` is next to it. macOS confirmed in ADR-0101: same as Linux) | 01, 06 |
 | OQ-21 | How to split AI integration and external operation features between the free and paid editions (on hold until implementation. ADR-0043) | 01, 02 |

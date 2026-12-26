@@ -478,7 +478,7 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 
 ### 9.3 macOS (v0.6.20)
 
-The target, making it a trial version, and no Apple signing or notarization are **confirmed** (ADR-0101). The rest is **proposed**.
+The target, making it a trial version, no Apple signing or notarization, and the settings and per-PC location are **confirmed** (ADR-0101). The rest is **proposed**.
 
 What is not written here is the same as on Linux (§9.1, §9.2).
 
@@ -533,4 +533,4 @@ What is not written here is the same as on Linux (§9.1, §9.2).
 |---|---|
 | ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). Decided again when the installed version is released (ADR-0038, ADR-0041) |
 | OQ-19 | The tool for building an installer (WiX, Inno Setup, cargo-dist, and so on) (ADR-0038). On hold while the installed version is on hold (ADR-0041) |
-| OQ-20 | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS is proposed in ADR-0101 (§9.3) |
+| ~~OQ-20~~ | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS was confirmed in ADR-0101 (§9.3) |
