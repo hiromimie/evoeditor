@@ -2,7 +2,7 @@
 
 [English](en/06-platform.md) | 日本語
 
-OS に依存する処理はすべて evo-platform に閉じ込め、ほかのクレートは trait だけを見る (ADR-0009)。最初は Windows のみを実装し、Linux (v0.3) と macOS は後から同じ trait の実装を足す (§9)。
+OS に依存する処理はすべて evo-platform に閉じ込め、ほかのクレートは trait だけを見る (ADR-0009)。最初は Windows のみを実装し、Linux (v0.3) と macOS (v0.6.20) は後から同じ trait の実装を足した (§9)。
 
 状態の凡例: **確定** / **提案** / **未着手**。この文書の項目は、特に書かない限り **提案**。
 
@@ -10,8 +10,8 @@ OS に依存する処理はすべて evo-platform に閉じ込め、ほかのク
 
 | 項目 | 内容 |
 |---|---|
-| OS | Windows 11 (x86_64)。Windows 10 は 2025年10月にサポートが終わっているので、動けばよい扱いにする (ADR-0024)。v0.3 から x86_64 の Linux (§9。ADR-0054 で確定) |
-| アーキテクチャ | x86_64。aarch64 は後から |
+| OS | Windows 11 (x86_64)。Windows 10 は 2025年10月にサポートが終わっているので、動けばよい扱いにする (ADR-0024)。v0.3 から x86_64 の Linux (§9。ADR-0054 で確定)。v0.6.20 から Apple シリコンの macOS の試験版 (§9.3、ADR-0101) |
+| アーキテクチャ | x86_64。macOS は aarch64。Windows と Linux の aarch64 は後から |
 | 端末 (TUI) | Windows Terminal のみ。従来のコンソール (conhost) は非対応で、起動時に警告を出して Windows Terminal を勧める (ADR-0025) |
 | ツールチェーン | `x86_64-pc-windows-msvc`。C ランタイムは静的にリンクし、VCRUNTIME の DLL に依存しない (§7) |
 
@@ -27,7 +27,7 @@ trait とその Windows の実装は evo-platform に置き、evo-app と evo-tu
 | `Clock` | 現在時刻、単調時計 | 標準ライブラリ |
 | `ProcessSpawner` | LSP サーバーや外部の git など子プロセスの起動 (v0.4.1 で作る。使うのは v0.5 から) | 標準ライブラリのプロセスの起動＋ジョブオブジェクト (§6.3) |
 | `Watcher` | ファイルの変更の監視。フォルダを再帰なしで監視し、パスと種類 (変更、消えた、名前が変わった、あふれた) を返す。監視できない場所 (ネットワークドライブ、WSL の DrvFs、取り外せるドライブ。`GetDriveTypeW` などで判定) かどうかも答える | notify (v0.2。04 §5.6。v0.1 はフォーカスと保存の前に確かめる) |
-| `SecretStore` | GitHub のトークンなどの保存 | Windows の資格情報マネージャー (windows-sys で直接)、Linux の Secret Service (keyring-core) |
+| `SecretStore` | GitHub のトークンなどの保存 | Windows の資格情報マネージャー (windows-sys で直接)、Linux の Secret Service (keyring-core)、macOS のキーチェーン |
 | `Dirs` | 置き場所を2つに分けて返す。設定の場所 (設定、キー割り当て、テーマ、ワークスペースの信頼の一覧。当面は実行ファイルの隣の `evoeditor-config\`) と、PC ごとの場所 (スワップ、保存中の印、ログ、キャッシュ。動作の種類によらない)。置き場所を決めるのはこの trait だけにし、インストール版を足すときは動作の種類の判定を足すだけで済むようにする (ADR-0038、ADR-0041) | §6.1 |
 | `Trash` | ごみ箱へ送る、送れる場所かの判定 (v0.4。05 §2.7) | trash クレート (§6.7) |
 | `Volumes` | ドライブとマウントの一覧、種類、ラベル (v0.4。05 §2.7) | `GetLogicalDrives` など (§6.7) |
@@ -150,7 +150,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 有償版 | `evoeditor-pro-config\` を使う。PC ごとの場所は `%LOCALAPPDATA%\evoeditor-pro\` |
 | インストール版を足すとき | `Dirs` に動作の種類の判定を足し、設定の場所を `%APPDATA%\evoeditor\` に切り替えられるようにする (ADR-0038) |
 | Linux | §9.1 (ADR-0054 で確定) |
-| macOS | OQ-20 の残り (§9.3) |
+| macOS | Linux と同じ (§9.3。ADR-0101) |
 
 ### 6.2 終了の扱い
 
@@ -379,7 +379,7 @@ v0.6.12 で足すこと (**確定**。ADR-0092):
 **確定** (ADR-0070)。画面は 05 §2.10。
 
 - **調べる**: `https://api.github.com/repos/hiromimie/evoeditor/releases/latest` を読む。下書きとプレリリースは返らない。タグの版 (`vX.Y.Z`) を今の版と semver で比べ、新しいときだけ続ける。
-- **落とす物**: その OS 向けの配布物 (Windows は `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`、Linux は `x86_64-unknown-linux-musl` の tar.gz)、`SHA256SUMS`、`SHA256SUMS.minisig`。設定の場所の下の一時のフォルダ (`update\`) に落とし、終わったら消す。
+- **落とす物**: その OS 向けの配布物 (Windows は `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`、Linux は `x86_64-unknown-linux-musl` の tar.gz、macOS は `aarch64-apple-darwin` の tar.gz)、`SHA256SUMS`、`SHA256SUMS.minisig`。設定の場所の下の一時のフォルダ (`update\`) に落とし、終わったら消す。
 - **確かめる**: `SHA256SUMS.minisig` を exe に埋めた公開鍵 (minisign の形) で確かめ、次に配布物の SHA256 を `SHA256SUMS` の行と比べる。どちらかが合わなければ、何も変えずに知らせる。署名のないリリースは更新しない。
 - **展開**: 配布物の中の `evoeditor.exe` (Linux は `evoeditor`) と添付のファイル (LICENSE、README、THIRD-PARTY-NOTICES) だけを取り出す。パスに `..` や絶対パスを含む項目は断る。`evoeditor-config` には触れない。
 - **入れ替え (Windows)**: 1. 新しい exe を `evoeditor.exe.new` に書いて閉じる。2. 今の exe を `evoeditor.exe.old` に名前を変える (動いている exe も名前は変えられる)。3. `evoeditor.exe.new` を `evoeditor.exe` に名前を変える。3 で失敗したら `.old` を元の名前に戻す。添付のファイルは原子的に書く (§6.1)。
@@ -397,7 +397,7 @@ v0.6.12 で足すこと (**確定**。ADR-0092):
 
 **確定** (ADR-0071)。
 
-- **置き場所**: OS の資格情報ストア。Windows は資格情報マネージャー (汎用の資格情報、名前 `evoeditor:github.com`。windows-sys で直接呼ぶ)。Linux は Secret Service (keyring-core と zbus-secret-service-keyring-store。D-Bus に C のライブラリを使わない)。中身はログイン名とトークンの JSON。`github.status` はこれを読むだけで通信しない。使えなければ保存せず、その起動の間だけ持つ (そのことを知らせる)。ファイルには書かない (ポータブル版の `evoeditor-config\` にも書かない)。
+- **置き場所**: OS の資格情報ストア。Windows は資格情報マネージャー (汎用の資格情報、名前 `evoeditor:github.com`。windows-sys で直接呼ぶ)。Linux は Secret Service (keyring-core と zbus-secret-service-keyring-store。D-Bus に C のライブラリを使わない)。macOS はログインのキーチェーン (security-framework。v0.6.20)。中身はログイン名とトークンの JSON。`github.status` はこれを読むだけで通信しない。使えなければ保存せず、その起動の間だけ持つ (そのことを知らせる)。ファイルには書かない (ポータブル版の `evoeditor-config\` にも書かない)。
 - **device flow**: `https://github.com/login/device/code` にクライアント ID と権限 `repo` を送り、示された間隔で `https://github.com/login/oauth/access_token` を問い合わせる。期限が切れたらやめて知らせる。
 - **クライアント ID**: `Ov23liPN5jq7ipSRXhDa` (hiromimie が登録した OAuth アプリ。device flow はクライアントの秘密を使わないので、ソースに書いてよい)。示すページは応答の URL ではなく、決まった `https://github.com/login/device` にする。
 - **git に渡す**: サインインしているとき、fetch と push の git の引数に `-c credential.helper="!'<evoeditor の絶対パス>' --git-credential"` を足す (Windows ではパスの区切りを `/` にする)。github.com 以外の remote には helper が何も答えない。引数の `-c` は、git の設定にある資格情報の仕組みの後に試される。evoeditor は `--git-credential get` で呼ばれたら、github.com のときだけ `username=x-access-token` と `password=<トークン>` を返す。`store` と `erase` は何もしない。資格情報ストアに置けなかったとき (起動の間だけ持つとき) は、fetch と push の git にだけ環境変数 `EVOEDITOR_GITHUB_TOKEN` でトークンを渡し、helper はそれを先に使う。
@@ -406,7 +406,7 @@ v0.6.12 で足すこと (**確定**。ADR-0092):
 
 ## 7. 配布
 
-Windows は、当面はポータブル版 (zip) だけを出す。インストール版は保留 (ADR-0041)。Linux は tar.gz と、v0.6.12 から deb と rpm を出す (§9.1、§9.4、ADR-0091)。
+Windows は、当面はポータブル版 (zip) だけを出す。インストール版は保留 (ADR-0041)。Linux は tar.gz と、v0.6.12 から deb と rpm を出す (§9.1、§9.4、ADR-0091)。macOS は v0.6.20 から tar.gz の試験版を出す (§9.3、ADR-0101)。
 
 | 項目 | 内容 |
 |---|---|
@@ -427,9 +427,9 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 - Windows の CI で、実際の NTFS に対する保存の試験を回す (CI の項目は 09 §4)。
 - 手で確かめる一覧を持つ: FAT32 / exFAT (USB メモリ)、ネットワークドライブ、WSL のパス、OneDrive のフォルダ、ウイルス対策ソフトが動いている環境。
 
-## 9. Linux (v0.3) と macOS への備え
+## 9. Linux (v0.3) と macOS (v0.6.20)
 
-**確定** (ADR-0054、OQ-20)。Linux は v0.3 で対応する。macOS は OQ-07 で時期を決める。
+**確定** (ADR-0054、OQ-20)。Linux は v0.3 で対応した。macOS は v0.6.20 から試験版を出す (ADR-0101)。
 
 ### 9.1 Linux の対象と置き場所
 
@@ -474,14 +474,39 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 - キーの拡張: 代替画面に入った後、crossterm で端末が対応しているかを問い合わせ、対応していれば `CSI > 1 u` (DISAMBIGUATE_ESCAPE_CODES) を積み、終わるときに `CSI < 1 u` で戻す。代替画面は積み方を別に持つので、異常終了しても代替画面を出れば元に戻る。問い合わせは別のスレッドで行い、最初の画面を待たせない。キーを読み始めるのは、答えが来るか、答えがないと分かってから (答えない端末では約 2 秒。その間に打ったキーは失わない。v0.6.18。**確定**、ADR-0098)。
 - 配布物: release の release-linux のジョブで musl 向けにビルドし、`strip` してから tar.gz にする。SHA256SUMS は Windows の zip と1つにまとめる。
 
-### 9.3 macOS
+### 9.3 macOS (v0.6.20)
 
-**未着手**。対応するときに次を決める。
+対象、試験版にすること、Apple の署名と公証をしないことは **確定** (ADR-0101)。ほかは **提案**。
 
-- 保存: `rename` とフォルダの fsync、拡張属性とパーミッションの保持
-- クリップボード: NSPasteboard、SSH 越しの OSC 52
-- 置き場所: `~/Library` の規則と、ポータブル版の扱い (OQ-20 の残り)
-- シグナル: SIGHUP、SIGTERM でのスワップの書き込み
+ここに書かないことは、Linux (§9.1、§9.2) と同じにする。
+
+| 項目 | 内容 |
+|---|---|
+| 対象 | Apple シリコン (arm64) の Mac。macOS 14 以降。Intel の Mac は対象にしない |
+| 配布物 | `evoeditor-vX.Y.Z-aarch64-apple-darwin.tar.gz`。中身は Linux の tar.gz と同じ。SHA256SUMS に含める |
+| 署名 | Apple の署名と公証はしない。Apple シリコンは署名のない実行ファイルを動かさないので、身元のない署名 (ad-hoc) だけを付ける |
+| ライブラリ | macOS に初めからあるものだけを使う。作るときに `otool` で確かめる |
+| 設定と PC ごとの場所 | Linux と同じ (`~/.config/evoeditor/`、`~/.local/state/evoeditor/`、隣の `evoeditor-config/`、XDG の環境変数) |
+| 確かめ方 | 自動の試験を macOS 15 と 26 で回す (09 §4)。人の手での確認は manual-checks.md §8 |
+
+| 機能 | 内容 |
+|---|---|
+| 保存 | 置き換える前に、元のファイルの拡張属性 (Finder のタグなど)、ACL、作った日時を一時ファイルへ写す。写せなくても保存は続ける |
+| ディスクへの書き込み | `F_FULLFSYNC` を使う。SMB や exFAT など使えない所では `fsync` にする |
+| 置き換えない名前の変更 | `renamex_np` の `RENAME_EXCL` を使う。大文字と小文字だけ、濁点の書き方だけを変えるときは、同じものだと確かめてから変える |
+| 名前の比べ方 | 大文字と小文字を区別しない。濁点などを分けて書いた名前は、合わせた形 (NFC) にして比べる。ディスクの名前は書き換えない。大文字と小文字を区別するボリュームでも同じ (名前だけが違う2つのファイルを、同じとみなすことがある) |
+| 隠しファイル | 名前が `.` で始まるものと、Finder で隠す印 (`UF_HIDDEN`) のあるもの |
+| クラウドだけのファイル | iCloud Drive などで中身が手元にないもの (`SF_DATALESS`) は、Windows のプレースホルダー (§3.2) と同じに扱い、勝手に落とさせない |
+| クリップボード | arboard (NSPasteboard)。SSH の中では、手元の端末のクリップボードに入るように OSC 52 で送る |
+| ごみ箱 | OS の API (`NSFileManager`) で送る。Finder に頼むと許可を求める画面が出るため。Finder の「戻す」は使えないことがある。ネットワークと読み取り専用のボリュームは「ごみ箱がない場所」とする |
+| ドライブの一覧 | `/`、`$HOME`、`/Volumes` の下のうち Finder に出るもの |
+| ファイルの監視 | notify (FSEvents)。ネットワークと FUSE は `statfs` で判定して監視しない |
+| 開く、ファイラーで示す | `open` と `open -R`。`.app`、`.command`、`.pkg`、`.webloc` なども、実行ファイルとして断る |
+| 資格情報 | ログインのキーチェーン (§6.10) |
+| プロセスの識別 | `proc_pidinfo` の起動時刻 |
+| 端末の入力 | 標準入力が管のときは `/dev/tty` から読む。macOS の kqueue は `/dev/tty` を待てないので、select で待つ |
+| git と言語サーバー | `/usr/bin/git` などは、コマンドラインツールが入っていないと、動かしたときに OS がインストールの画面を出す。入っていなければ、ないものとして扱う |
+| 更新 | `--update` は Mac 用の tar.gz を落として入れ替える (§6.9)。evoeditor が落としたものは、macOS に止められない |
 
 ### 9.4 deb と rpm (v0.6.12)
 
@@ -506,4 +531,4 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 |---|---|
 | ~~OQ-15~~ | コード署名 → ADR-0051 で確定 (v0.1 は署名しない)。インストール版を出すときに決め直す (ADR-0038、ADR-0041) |
 | OQ-19 | インストーラーを作る道具 (WiX、Inno Setup、cargo-dist など) (ADR-0038)。インストール版の保留中は保留 (ADR-0041) |
-| OQ-20 | Linux と macOS での設定の置き場所とポータブル版の扱い (ADR-0038)。Linux は ADR-0054 で確定 (§9.1)、macOS は残る |
+| OQ-20 | Linux と macOS での設定の置き場所とポータブル版の扱い (ADR-0038)。Linux は ADR-0054 で確定 (§9.1)、macOS は ADR-0101 の案 (§9.3) |

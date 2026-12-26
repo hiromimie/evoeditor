@@ -6,6 +6,8 @@
 pub mod filer;
 pub mod fs;
 pub mod http;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod open;
 pub mod process;
 pub mod secret;
@@ -16,12 +18,16 @@ pub mod watch;
 
 #[cfg(not(windows))]
 mod unix;
+#[cfg(all(unix, feature = "pty"))]
+mod unix_pty;
 #[cfg(not(windows))]
 mod unix_sys;
 #[cfg(windows)]
 mod win;
 
 /// 疑似コンソールで子プロセスを動かす (試験だけで使う。機能 `pty`)。
+#[cfg(all(unix, feature = "pty"))]
+pub use unix_pty::Pty;
 #[cfg(all(windows, feature = "pty"))]
 pub use win::pty::Pty;
 
@@ -126,7 +132,7 @@ impl Dirs {
     /// 製品の名前から決める (`evoeditor` か `evoeditor-pro`)。
     ///
     /// Windows は実行ファイルの隣の `<product>-config\` と `%LOCALAPPDATA%\<product>\` (ADR-0041)。
-    /// Linux は、実行ファイルの隣に `<product>-config/` があればそこ (ポータブル)、なければ
+    /// Linux と macOS は、実行ファイルの隣に `<product>-config/` があればそこ (ポータブル)、なければ
     /// `$XDG_CONFIG_HOME/<product>/`。PC ごとの場所は `$XDG_STATE_HOME/<product>/` (06 §9.1)。
     pub fn detect(product: &str) -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
@@ -286,7 +292,7 @@ pub fn memory_usage() -> Option<(u64, u64)> {
     }
 }
 
-/// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。Linux では SIGHUP と
+/// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。Linux と macOS では SIGHUP と
 /// SIGTERM で、関数が戻ったら端末を戻して終わる (06 §9.2)。
 /// 渡した関数は別のスレッドで呼ばれ、数秒のうちに戻らなければならない。
 pub fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
@@ -367,6 +373,8 @@ mod tests {
             assert!(v.starts_with("Windows ") && v.contains("(10.0."), "{v}");
         } else if cfg!(target_os = "linux") {
             assert!(v.contains("(Linux "), "{v}");
+        } else if cfg!(target_os = "macos") {
+            assert!(v.starts_with("macOS "), "{v}");
         }
     }
 
@@ -403,8 +411,6 @@ mod tests {
             pid: me.pid,
             created: me.created.wrapping_add(1),
         };
-        if cfg!(any(windows, target_os = "linux")) {
-            assert!(!other.is_alive());
-        }
+        assert!(!other.is_alive());
     }
 }

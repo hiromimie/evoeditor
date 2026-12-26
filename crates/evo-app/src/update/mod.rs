@@ -132,6 +132,8 @@ impl std::fmt::Display for UpdateError {
 fn archive_suffix() -> &'static str {
     if cfg!(windows) {
         "-x86_64-pc-windows-msvc.zip"
+    } else if cfg!(target_os = "macos") {
+        "-aarch64-apple-darwin.tar.gz"
     } else {
         "-x86_64-unknown-linux-musl.tar.gz"
     }

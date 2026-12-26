@@ -20,6 +20,7 @@
 - 構文の色付け (Rust、C、C++、C#、Go、Java、PHP、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。Go、Java、PHP は v0.6.13 から。SQL、INI、Properties (`.conf`、`.env` など)、バッチ、Dockerfile、Makefile、Visual Basic は v0.6.17 から。
 - ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
 - Linux (x86_64) の端末で動きます (v0.3)。
+- Apple シリコンの Mac の端末で動きます (**試験版**、v0.6.20)。
 - ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
 - プロジェクト全体の検索 (Ctrl+Shift+F、Ctrl+K F) (v0.4)。
 - 差分のビューの中で直接編集でき、自動で比べ直します。開いている文書同士も比べられます (v0.4)。
@@ -38,7 +39,7 @@
 - フォルダ単位の文字コードと改行の一括変換: ツリーで選んだフォルダの下のファイルを、決めた文字コードと改行にそろえます。変えるファイルと、表せない文字があって変えられないファイル (`[!]`) を一覧で確かめてから、Ctrl+Enter か Ctrl+D で変えます。前の版はローカルの履歴に残します。メニューの「ファイル」とコマンドパレットから使えます (v0.4.10)。
 - フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
 - Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
-- GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー) に置きます (v0.5)。
+- GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー、Mac はキーチェーン) に置きます (v0.5)。
 - 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K I)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer、Go は gopls、Java は jdtls、PHP は intelephense か phpactor など) を使います。補完の一覧は1文字目から出ます (v0.6.13)。設定の `[lsp.<言語>]` で変えられます (v0.5)。
 - 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+K Shift+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
 - 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
@@ -59,6 +60,7 @@
 - Windows 11 (x86_64) と Windows Terminal。Windows 10 でも動くはずですが、確かめる範囲を絞っています。
 - 従来のコンソール (conhost) では、表示や入力の一部が正しく動かないため、起動時に警告を出します。
 - Linux (x86_64)。静的にリンクした1つの実行ファイルなので、ディストリビューションを選びません。GNOME Terminal、Konsole、WezTerm、kitty、Alacritty などの端末で使えます。
+- Apple シリコンの Mac、macOS 14 以降 (**試験版**、v0.6.20)。Intel の Mac では動きません。下の「Mac 版について」も見てください。
 
 ## 入手と起動
 
@@ -104,6 +106,27 @@ sudo zypper install ./evoeditor-X.Y.Z-1.x86_64.rpm   # openSUSE
 ```
 
 rpm には GPG の署名がないので、dnf は警告を出し、zypper は「Abort, retry, ignore?」と尋ねます (`i` で続けます)。先に上の `sha256sum` で確かめてください。更新は、新しい版を落として同じコマンドで入れます (`evoeditor --update` は新しい版と入れるコマンドを示すだけです)。消しても、設定は `~/.config/evoeditor/` に残ります。
+
+Mac では、ターミナルで tar.gz を展開し、実行ファイルをパスの通った場所に置きます (`~/.local/bin` にパスが通っていなければ、`~/.zshrc` で足します)。`X.Y.Z` は落とした版に置き換えてください。
+
+```sh
+cd ~/Downloads
+shasum -a 256 -c --ignore-missing SHA256SUMS
+tar -xzf evoeditor-vX.Y.Z-aarch64-apple-darwin.tar.gz
+mkdir -p ~/.local/bin
+cp evoeditor-vX.Y.Z-aarch64-apple-darwin/evoeditor ~/.local/bin/
+xattr -d com.apple.quarantine ~/.local/bin/evoeditor
+```
+
+最後の行は、ブラウザーで落としたファイルに macOS が付ける印を外します。evoeditor には Apple の署名と公証がないので、印が付いたままだと macOS が起動を止めます。ハッシュを確かめてから実行してください。「No such xattr」と出たら、印は付いていないので、そのまま進めます。一度起動して止められた後に、「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を選ぶ方法もあります。
+
+### Mac 版について (試験版)
+
+自動の試験は macOS 15 と 26 で全部通っていますが、本物の Mac で人が確かめていないことがあります。端末ごとの画面の見え方、日本語入力、Finder とのやり取りです。うまく動かないときは Issue で知らせてください。
+
+- 消したファイルはごみ箱に入りますが、Finder の「戻す」は使えないことがあります。
+- evoeditor を更新した後、GitHub のトークンを置いたキーチェーンを使ってよいか、macOS が尋ねることがあります。「常に許可」を選ぶと続けられます。
+- Git の機能には git が要ります。入っていなければ `xcode-select --install` で入れてください。
 
 ### Windows の SmartScreen の警告について
 
@@ -175,9 +198,9 @@ macOS では、F キーは Fn と一緒に押します。Ctrl+Space と Ctrl+矢
 
 スワップ (復元用のファイル)、保存中の印、ログは `%LOCALAPPDATA%\evoeditor\` に置きます。
 
-Linux では、新しいファイルの改行の既定は LF です (Windows は CRLF。設定の `editor.eol_default` で変えられます。v0.4.9)。コミットの確定と全体の置換の実行は、Ctrl+Enter が届かない端末でも Ctrl+D で行えます (v0.4.9)。
+Linux と macOS では、新しいファイルの改行の既定は LF です (Windows は CRLF。設定の `editor.eol_default` で変えられます。v0.4.9)。コミットの確定と全体の置換の実行は、Ctrl+Enter が届かない端末でも Ctrl+D で行えます (v0.4.9)。
 
-Linux では、設定を `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`) に置きます。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、そこを使います (ポータブル)。スワップ、保存中の印、ログは `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`) に、本人だけが読める権限で置きます。
+Linux と macOS では、設定を `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`) に置きます。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、そこを使います (ポータブル)。スワップ、保存中の印、ログは `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`) に、本人だけが読める権限で置きます。
 
 ## ライセンス
 

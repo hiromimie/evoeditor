@@ -12,7 +12,7 @@ Do not report vulnerabilities in public issues. Use GitHub's [private vulnerabil
 
 Please include the following in your report. Reports may be written in English or Japanese.
 
-- The affected version and environment (Windows version, terminal)
+- The affected version and environment (OS and its version, terminal)
 - Steps to reproduce (if there is a file that reproduces it, how to create that file)
 - The expected impact
 

@@ -26,6 +26,9 @@ pub struct IgnoreRules {
     global: Option<Gitignore>,
 }
 
+/// Windows と macOS の Git は大文字と小文字を区別しない (core.ignorecase の既定)。
+const IGNORE_CASE: bool = cfg!(any(windows, target_os = "macos"));
+
 impl IgnoreRules {
     /// `dir` とその上のフォルダの規則を読む。上へはリポジトリの一番上 (`.git` がある
     /// フォルダ) まで、リポジトリでなければドライブの一番上までたどる。
@@ -35,8 +38,7 @@ impl IgnoreRules {
         let mut top: Option<PathBuf> = None;
         for a in dir.ancestors() {
             let mut b = GitignoreBuilder::new(a);
-            // Windows の Git は大文字と小文字を区別しない (core.ignorecase の既定)
-            let _ = b.case_insensitive(cfg!(windows));
+            let _ = b.case_insensitive(IGNORE_CASE);
             let mut any = false;
             // 後に足した行が勝つ。.ignore を .gitignore より強くする
             for name in [".gitignore", ".ignore"] {
@@ -62,7 +64,7 @@ impl IgnoreRules {
         let from_file = |path: &Path| -> Option<Gitignore> {
             let src = read(fs, path)?;
             let mut b = GitignoreBuilder::new(&base);
-            let _ = b.case_insensitive(cfg!(windows));
+            let _ = b.case_insensitive(IGNORE_CASE);
             for line in src.lines() {
                 let _ = b.add_line(Some(path.to_path_buf()), line);
             }
@@ -80,7 +82,7 @@ impl IgnoreRules {
     /// 下のフォルダへ降りるときの規則 (そのフォルダの `.gitignore` と `.ignore` を足す)。
     pub fn descend(&self, fs: &dyn FileSystem, dir: &Path) -> Self {
         let mut b = GitignoreBuilder::new(dir);
-        let _ = b.case_insensitive(cfg!(windows));
+        let _ = b.case_insensitive(IGNORE_CASE);
         let mut any = false;
         for name in [".gitignore", ".ignore"] {
             if let Some(src) = read(fs, &dir.join(name)) {
@@ -142,7 +144,7 @@ impl FileFilter {
             return Ok(Self(None));
         }
         let mut b = ignore::overrides::OverrideBuilder::new(root);
-        let _ = b.case_insensitive(cfg!(windows));
+        let _ = b.case_insensitive(IGNORE_CASE);
         for g in globs {
             b.add(g).map_err(|e| e.to_string())?;
         }

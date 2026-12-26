@@ -89,7 +89,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | OS の言語 | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
 | ハッシュ | xxhash-rust | 0.8.21 | BSL-1.0 |
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
-| ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 9.0.0 | CC0-1.0。依存の inotify は ISC、walkdir は Unlicense/MIT。v0.2 は MSRV が 1.88 だったので 8.2.2 を使い、v0.3 で MSRV を 1.91 にして 9.0 に上げた (ADR-0054)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
+| ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 9.0.0 | CC0-1.0。macOS は `macos_fsevent` の機能を使い、objc2-core-services (Zlib OR Apache-2.0 OR MIT) を引く。依存の inotify は ISC、walkdir は Unlicense/MIT。v0.2 は MSRV が 1.88 だったので 8.2.2 を使い、v0.3 で MSRV を 1.91 にして 9.0 に上げた (ADR-0054)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 構文解析 (v0.3。evo-syntax の中だけ) | tree-sitter | 0.27.3 | MIT。Rust 1.90 以上 (2026-12-18 に crates.io で確認) |
 | 文法 (v0.3) | tree-sitter-rust 0.24.2、-c 0.24.2、-cpp 0.23.4、-c-sharp 0.25.0、-python 0.25.0、-javascript 0.25.0、-typescript 0.23.2、-json 0.24.8、-toml-ng 0.7.0、-yaml 0.7.2、-md 0.5.4、-html 0.23.2、-css 0.25.0、-xml 0.7.0、-bash 0.25.1、-powershell 0.26.6 | 左の版 | どれも MIT (2026-12-18 に crates.io で確認)。色付けの規則 (highlights.scm) はクレートに入っているものをそのまま使うので、クレートのライセンスとして cargo-about の一覧に載る。クレートの外から写したファイルはないので、台帳 (§3.3) に足すものはない |
@@ -100,10 +100,14 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | シグナル (v0.3、Windows 以外。evo-platform の中だけ) | signal-hook | 0.3.18 | MIT OR Apache-2.0。crossterm が使う版と同じ |
 | OS の呼び出し (v0.3、Windows 以外。evo-platform の中だけ) | libc | 0.2.191 | MIT OR Apache-2.0。`statfs` に使う。crossterm と signal-hook が使う版と同じ |
 | .gitignore の判定とファイルの一覧 (v0.4。evo-workspace の中だけ) | ignore | 0.4.35 | Unlicense OR MIT。glob の絞り込みも ignore の overrides で行う (依存の globset も同じライセンス) |
-| ごみ箱 (v0.4、Linux。evo-platform の中だけ) | trash | 5.4.2 | MIT。FreeDesktop の方式だけを使う (`default-features = false`、`features = ["freedesktop"]`)。Windows は windows-sys の `SHFileOperationW` を直接呼ぶ (06 §6.7) |
+| ごみ箱 (v0.4、Linux。evo-platform の中だけ) | trash | 5.4.2 | MIT。FreeDesktop の方式だけを使う (`default-features = false`、`features = ["freedesktop"]`)。Windows は windows-sys の `SHFileOperationW` を直接呼ぶ (06 §6.7)。macOS (v0.6.20) は `NSFileManager` の方式を使う |
 | Git (v0.4。evo-vcs の中だけ) | gix | 0.91.0 | MIT OR Apache-2.0。Rust 1.95 以上。機能は `sha1`、`status`、`index` だけ (通信と外部のプロセスの機能は入れない。curl と OpenSSL を引かない)。2026-12-18 に crates.io で確認 |
 | ローカルの履歴の時刻 (v0.4.8。evo-app の中だけ) | jiff | 1.1.1 | Unlicense OR MIT。gix (gix-date) が使う版と同じで、新しいクレートは増えない。履歴の版の時刻を PC の時間帯で表示するのに使う (ADR-0065) |
 | Git (v0.4。evo-vcs の中だけ) | gix-fs | 1.0.0 | MIT OR Apache-2.0。index を書くときの権限の型 (`SharedPermissions`) だけに使う。gix が使う版と同じ |
+| クリップボード (v0.6.20、macOS。evo-platform の中だけ) | arboard | 3.7.0 | Linux と同じ。macOS では objc2、objc2-app-kit、objc2-foundation (MIT、または Zlib OR Apache-2.0 OR MIT) を引く |
+| キーチェーン (v0.6.20、macOS。evo-platform の中だけ) | security-framework | 3.7.0 | MIT OR Apache-2.0。rustls-platform-verifier が使う版と同じ |
+| 名前の書き方をそろえる (v0.6.20、macOS。evo-core と evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0。依存の tinyvec は Zlib OR Apache-2.0 OR MIT |
+| 端末の入力の待ち (v0.6.20、macOS。crossterm から) | filedescriptor | 0.8.3 | MIT。crossterm の `use-dev-tty` が使う (06 §9.3) |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |

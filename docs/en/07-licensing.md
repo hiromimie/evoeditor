@@ -91,7 +91,7 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | OS language | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
 | Hashing | xxhash-rust | 0.8.21 | BSL-1.0 |
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
-| File watching (v0.2. Only inside evo-platform) | notify | 9.0.0 | CC0-1.0. Its dependency inotify is ISC, walkdir is Unlicense/MIT. v0.2 used 8.2.2 because the MSRV was 1.88; v0.3 raised the MSRV to 1.91 and moved to 9.0 (ADR-0054). Pulls in windows-sys 0.61 separately (cargo-deny only warns) |
+| File watching (v0.2. Only inside evo-platform) | notify | 9.0.0 | CC0-1.0. On macOS, the `macos_fsevent` feature is used, which pulls in objc2-core-services (Zlib OR Apache-2.0 OR MIT). Its dependency inotify is ISC, walkdir is Unlicense/MIT. v0.2 used 8.2.2 because the MSRV was 1.88; v0.3 raised the MSRV to 1.91 and moved to 9.0 (ADR-0054). Pulls in windows-sys 0.61 separately (cargo-deny only warns) |
 | Logging | log | 0.4.35 | MIT OR Apache-2.0 |
 | Parsing (v0.3. Only inside evo-syntax) | tree-sitter | 0.27.3 | MIT. Rust 1.90 or later (checked on crates.io on 2026-12-18) |
 | Grammars (v0.3) | tree-sitter-rust 0.24.2, -c 0.24.2, -cpp 0.23.4, -c-sharp 0.25.0, -python 0.25.0, -javascript 0.25.0, -typescript 0.23.2, -json 0.24.8, -toml-ng 0.7.0, -yaml 0.7.2, -md 0.5.4, -html 0.23.2, -css 0.25.0, -xml 0.7.0, -bash 0.25.1, -powershell 0.26.6 | As listed | All MIT (checked on crates.io on 2026-12-18). The highlighting rules (highlights.scm) included in the crates are used as they are, so they appear in the cargo-about list under the crate's license. No files were copied from outside the crates, so nothing needs to be added to the inventory (§3.3) |
@@ -102,10 +102,14 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | Signals (v0.3, non-Windows. Only inside evo-platform) | signal-hook | 0.3.18 | MIT OR Apache-2.0. The same version crossterm uses |
 | OS calls (v0.3, non-Windows. Only inside evo-platform) | libc | 0.2.191 | MIT OR Apache-2.0. Used for `statfs`. The same version crossterm and signal-hook use |
 | .gitignore matching and file listing (v0.4. Only inside evo-workspace) | ignore | 0.4.35 | Unlicense OR MIT. glob filtering is also done with ignore's overrides (its dependency globset has the same license) |
-| Recycle bin (v0.4, Linux. Only inside evo-platform) | trash | 5.4.2 | MIT. Only the FreeDesktop method is used (`default-features = false`, `features = ["freedesktop"]`). On Windows, windows-sys's `SHFileOperationW` is called directly (06 §6.7) |
+| Recycle bin (v0.4, Linux. Only inside evo-platform) | trash | 5.4.2 | MIT. Only the FreeDesktop method is used (`default-features = false`, `features = ["freedesktop"]`). On Windows, windows-sys's `SHFileOperationW` is called directly (06 §6.7). On macOS (v0.6.20), the `NSFileManager` method is used |
 | Git (v0.4. Only inside evo-vcs) | gix | 0.91.0 | MIT OR Apache-2.0. Rust 1.95 or later. Only the `sha1`, `status` and `index` features (no networking or external process features; does not pull in curl or OpenSSL). Checked on crates.io on 2026-12-18 |
 | Timestamps for local history (v0.4.8. Only inside evo-app) | jiff | 1.1.1 | Unlicense OR MIT. The same version gix (gix-date) uses, so no new crate is added. Used to show history version times in the PC's time zone (ADR-0065) |
 | Git (v0.4. Only inside evo-vcs) | gix-fs | 1.0.0 | MIT OR Apache-2.0. Used only for the permission type (`SharedPermissions`) when writing the index. The same version gix uses |
+| Clipboard (v0.6.20, macOS. Only inside evo-platform) | arboard | 3.7.0 | Same as Linux. On macOS it pulls in objc2, objc2-app-kit and objc2-foundation (MIT, or Zlib OR Apache-2.0 OR MIT) |
+| Keychain (v0.6.20, macOS. Only inside evo-platform) | security-framework | 3.7.0 | MIT OR Apache-2.0. The same version that rustls-platform-verifier uses |
+| Unifying how names are written (v0.6.20, macOS. evo-core and evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0. Its dependency tinyvec is Zlib OR Apache-2.0 OR MIT |
+| Waiting for terminal input (v0.6.20, macOS. From crossterm) | filedescriptor | 0.8.3 | MIT. Used by `use-dev-tty` of crossterm (06 §9.3) |
 | Tests (development) | insta | 1.49.0 | Apache-2.0 |
 | Tests (development) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | Tests (development) | vt100 | 0.18.1 | MIT (checked on crates.io on 2026-12-16. ADR-0050) |

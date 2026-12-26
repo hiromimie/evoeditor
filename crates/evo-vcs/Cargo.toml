@@ -14,6 +14,10 @@ evo-platform.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
+# macOS の名前の比べ方 (06 §9.3、ADR-0101)
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization = "0.1.25"
+
 [dev-dependencies]
 
 [lints]

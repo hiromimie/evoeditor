@@ -179,6 +179,8 @@
 | ~~check-linux~~ (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
 | test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054)。v0.5 から rust-analyzer を入れ、本物の言語サーバーで診断、定義へ移動、名前の変更を1回ずつ試す (04 §11.4。入っていない環境の試験では飛ばす) |
 | package-linux | Linux | push と PR ごと (v0.6.12 から) | musl の静的なビルドから deb と rpm を作り、5つのディストリビューションのコンテナで、入れる、起動する、消す、を試す (06 §9.4、ADR-0091) |
+| test-macos | macOS 15 と 26 (arm64) | push と PR ごと (v0.6.20 から) | clippy、全試験、実ファイルの試験 (APFS)。クリップボード、ごみ箱、キーチェーンの試験は、環境変数 `EVO_DESKTOP_TESTS` があるときだけ動く (手元の環境に触らないため) (ADR-0101) |
+| package-macos | macOS 15 (arm64) | push と PR ごと (v0.6.20 から) | 配布と同じ tar.gz を作り、展開して、署名、使うライブラリ、動く macOS の下限、起動を確かめる (06 §9.3) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |
@@ -190,6 +192,7 @@
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
 | release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
 | release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)、deb と rpm (v0.6.12 から。package-linux と同じ確認をする。06 §9.4)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
+| release-macos | macOS 15 (arm64) | タグ `vX.Y.Z` (v0.6.20 から) | 全試験、`aarch64-apple-darwin` のビルド、tar.gz (package-macos と同じ確認をする。06 §9.3)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0101) |
 
 - private のリポジトリでは GitHub Actions の無料枠に分数の上限があり、Windows のジョブは Linux の2倍の分数として数える。v0.1 までは test-windows を軽く保ち、重いもの (fuzz-long、bench) は回数を絞る。
 - 有償版のリポジトリでは、公開側の開発ブランチの先端に対する夜間ビルドと、ライセンス境界の検査 (07 §3.2) を足す。
@@ -240,7 +243,7 @@ v0.1 を出す前に、`docs/manual-checks.md` の一覧を一通り確かめる
 
 ### 6.2 自動にした確認 (ADR-0050)
 
-`docs/manual-checks.md` の項目のうち、端末の側から入力を送って画面とファイルで確かめられるものは、`bins/evoeditor/tests/terminal.rs` の試験にした。どの項目を自動にしたかは manual-checks.md の各項目に書く。手元では `cargo test -p evoeditor --test terminal` で回す。
+`docs/manual-checks.md` の項目のうち、端末の側から入力を送って画面とファイルで確かめられるものは、`bins/evoeditor/tests/terminal.rs` の試験にした。どの項目を自動にしたかは manual-checks.md の各項目に書く。手元では `cargo test -p evoeditor --test terminal` で回す。Linux と macOS では、疑似端末で動かす短い試験 `terminal_unix` を回す (v0.6.20、ADR-0101)。
 
 ## 7. 試験に使う依存
 

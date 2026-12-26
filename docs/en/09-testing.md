@@ -181,6 +181,8 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | ~~check-linux~~ (up to v0.2) | Linux | Every push and PR | Only `cargo check` (to see that no Windows-only assumptions have crept in). Tests are not run on Linux |
 | test-linux | Linux | Every push and PR (from v0.3; replaces check-linux) | Build, all tests, real file tests (ext4). Also checks the C build of tree-sitter (ADR-0054). From v0.5, installs rust-analyzer and tests diagnostics, go to definition and rename once each with a real language server (04 §11.4. Skipped in environments where it is not installed) |
 | package-linux | Linux | Every push and PR (from v0.6.12) | Makes the deb and rpm from the static musl build, and tries installing, starting and removing them in containers of five distributions (06 §9.4, ADR-0091) |
+| test-macos | macOS 15 and 26 (arm64) | Every push and PR (from v0.6.20) | clippy, all tests, tests with real files (APFS). The clipboard, trash and keychain tests run only when the environment variable `EVO_DESKTOP_TESTS` is set (so that they do not touch a local environment) (ADR-0101) |
+| package-macos | macOS 15 (arm64) | Every push and PR (from v0.6.20) | Makes the same tar.gz as the distribution, extracts it, and checks the signature, the libraries used, the minimum macOS version, and that it starts (06 §9.3) |
 | layers | Linux | Every push and PR | Check of layer dependencies (xtask reads `cargo metadata`. 02 §4) |
 | platform-only | Linux | Every push and PR | Check that windows-sys and crossterm are not used outside evo-platform (ADR-0035) |
 | crt-static | Windows | Every push and PR | Inspect the executable's DLL dependencies, and fail if it depends on VCRUNTIME (06 §7) |
@@ -192,6 +194,7 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | bench | Windows | Manually and once a week | The benchmarks in §5. Records the difference from the previous run |
 | release | Windows | Tag `vX.Y.Z` (ADR-0037) | `+crt-static` build, zip (executable, empty `evoeditor-config\`, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README), SHA256SUMS. v0.1 is not code-signed (ADR-0051) |
 | release-linux | Linux | Tag `vX.Y.Z` (from v0.3) | Static build for `x86_64-unknown-linux-musl`, tar.gz (06 §9.1), deb and rpm (from v0.6.12, with the same checks as package-linux. 06 §9.4). SHA256SUMS is combined into one with release (ADR-0054) |
+| release-macos | macOS 15 (arm64) | Tag `vX.Y.Z` (from v0.6.20) | All tests, build for `aarch64-apple-darwin`, tar.gz (with the same checks as package-macos. 06 §9.3). SHA256SUMS is combined into one with release (ADR-0101) |
 
 - For private repositories, GitHub Actions' free tier has a limit on minutes, and Windows jobs count as twice the minutes of Linux. Up to v0.1, test-windows is kept light, and heavy jobs (fuzz-long, bench) are run less often.
 - The paid repository adds a nightly build against the tip of the public development branch, and the license boundary check (07 §3.2).
@@ -242,7 +245,7 @@ Before releasing v0.1, go through the list in `docs/manual-checks.md`. In additi
 
 ### 6.2 Checks that were automated (ADR-0050)
 
-Of the items in `docs/manual-checks.md`, those that can be checked by sending input from the terminal side and looking at the screen and files were turned into tests in `bins/evoeditor/tests/terminal.rs`. Which items were automated is written on each item in manual-checks.md. Run them locally with `cargo test -p evoeditor --test terminal`.
+Of the items in `docs/manual-checks.md`, those that can be checked by sending input from the terminal side and looking at the screen and files were turned into tests in `bins/evoeditor/tests/terminal.rs`. Which items were automated is written on each item in manual-checks.md. Run them locally with `cargo test -p evoeditor --test terminal`. On Linux and macOS, the short tests in `terminal_unix` run the executable in a pseudo terminal (v0.6.20, ADR-0101).
 
 ## 7. Dependencies used in tests
 

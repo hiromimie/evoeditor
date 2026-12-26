@@ -1,6 +1,7 @@
 //! OS の資格情報ストア (v0.5。06 §6.10、ADR-0071)。
 //!
-//! GitHub のトークンを置く。Windows は資格情報マネージャー、Linux は Secret Service。
+//! GitHub のトークンを置く。Windows は資格情報マネージャー、Linux は Secret Service、
+//! macOS はキーチェーン。
 //! 使えない環境では [`io::ErrorKind::Unsupported`] を返す (呼ぶ側は起動の間だけ持つ)。
 //! ファイルには書かない。
 
@@ -28,7 +29,11 @@ pub fn os_secret_store() -> Arc<dyn SecretStore> {
     {
         Arc::new(linux::SecretService::default())
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(crate::mac::Keychain)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Arc::new(Unsupported)
     }

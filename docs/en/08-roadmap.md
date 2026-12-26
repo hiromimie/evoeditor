@@ -462,13 +462,25 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria**: every scene listed in ADR-0099 has a test. When Japanese prose is converted line by line to Shift_JIS and EUC-JP and detected, no line opens in a wrong encoding without asking. The rate of taking files in other languages as Japanese does not change from the previous version. All earlier tests pass as they are. CI passes on Windows and Linux.
 
+### 6.10.16 Contents of v0.6.20 (trial version for Mac)
+
+**Confirmed** (the target, trial version, signing and version number. Decided by the user on 2026-12-26. ADR-0101). The details are **proposed**. See 06 §9.3.
+
+- Distribute an executable that runs on Macs with Apple silicon as tar.gz. No Apple signing or notarization.
+- Make the clipboard, trash, keychain, saving, drive list, file watching and updates work on a Mac.
+- Find names and text written with separated voiced marks in search and filtering (on every OS).
+- No new keys or settings. The boundary types do not change.
+- Distribution through winget is not included in this version either (on hold).
+
+**Exit criteria**: the existing tests also pass on a Mac as they are. There are tests of the real clipboard, trash and keychain of a Mac, and tests that run the executable in a pseudo terminal (typing, saving, standard input, recovery). The same tar.gz as the distribution can be extracted and started. CI passes on Windows, Linux and macOS.
+
 ### 6.11 Assignment after v0.6
 
 | Version | Contents | Requirements | To decide first |
 |---|---|---|---|
 | After v0.6 | Nothing assigned. (LSP code actions and formatting, and column selection, went into v0.6.14. §6.10.10. The rest of Git went into v0.6.7. §6.10.2) | — | — |
 
-- The timing of macOS is decided in OQ-07.
+- A trial version for macOS was released in v0.6.20 (ADR-0101). When to end the trial, Apple signing, and distribution through Homebrew are decided from the reports of users.
 - AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.
 
 ## 7. First paid version

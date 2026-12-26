@@ -46,10 +46,14 @@ fn imp(url: &str) -> io::Result<()> {
 fn imp(url: &str) -> io::Result<()> {
     use std::process::{Command, Stdio};
     let program = crate::find_program(
-        std::ffi::OsStr::new("xdg-open"),
+        std::ffi::OsStr::new(if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        }),
         std::env::var_os("PATH").as_deref(),
     )
-    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "xdg-open not found"))?;
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no command to open a URL"))?;
     let child = Command::new(program)
         .arg(url)
         .stdin(Stdio::null())

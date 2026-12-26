@@ -4,7 +4,7 @@
 
 > This is an English translation of the Japanese document [../06-platform.md](../06-platform.md). If the two differ, the Japanese version is correct (ADR-0073).
 
-All OS-dependent processing is confined to evo-platform, and other crates see only traits (ADR-0009). At first only Windows is implemented; Linux (v0.3) and macOS add implementations of the same traits later (§9).
+All OS-dependent processing is confined to evo-platform, and other crates see only traits (ADR-0009). At first only Windows was implemented; Linux (v0.3) and macOS (v0.6.20) added implementations of the same traits later (§9).
 
 Status legend: **Confirmed** / **Proposed** / **Not started**. Items in this document are **Proposed** unless stated otherwise.
 
@@ -12,7 +12,7 @@ Status legend: **Confirmed** / **Proposed** / **Not started**. Items in this doc
 
 | Item | Content |
 |---|---|
-| OS | Windows 11 (x86_64). Windows 10 reached end of support in October 2025, so it is treated as "should just work" (ADR-0024). From v0.3, x86_64 Linux (§9. Confirmed in ADR-0054) |
+| OS | Windows 11 (x86_64). Windows 10 reached end of support in October 2025, so it is treated as "should just work" (ADR-0024). From v0.3, x86_64 Linux (§9. Confirmed in ADR-0054). From v0.6.20, a trial version for macOS on Apple silicon (§9.3, ADR-0101) |
 | Architecture | x86_64. aarch64 later |
 | Terminal (TUI) | Windows Terminal only. The legacy console (conhost) is not supported; a warning is shown at startup recommending Windows Terminal (ADR-0025) |
 | Toolchain | `x86_64-pc-windows-msvc`. The C runtime is linked statically, with no dependency on the VCRUNTIME DLL (§7) |
@@ -29,7 +29,7 @@ The traits and their Windows implementations live in evo-platform, and evo-app a
 | `Clock` | Current time, monotonic clock | Standard library |
 | `ProcessSpawner` | Starting child processes such as LSP servers and an external git (made in v0.4.1, used from v0.5) | Standard library process spawning plus job objects (§6.3) |
 | `Watcher` | Watching files for changes. Watches folders non-recursively and returns the path and kind (changed, removed, renamed, overflowed). Also answers whether a location cannot be watched (network drives, WSL's DrvFs, removable drives; judged with `GetDriveTypeW` and so on) | notify (v0.2. 04 §5.6. v0.1 checks on focus and before saving) |
-| `SecretStore` | Storing GitHub tokens and the like | Windows Credential Manager (directly with windows-sys), Linux Secret Service (keyring-core) |
+| `SecretStore` | Storing GitHub tokens and the like | Windows Credential Manager (directly with windows-sys), Linux Secret Service (keyring-core), macOS keychain |
 | `Dirs` | Returns locations split in two. The settings location (settings, key bindings, themes, the list of trusted workspaces; for now `evoeditor-config\` next to the executable) and the per-PC location (swap files, save-in-progress markers, logs, caches; independent of the kind of installation). Only this trait decides locations, so that adding an installed version only needs a check for the kind of installation (ADR-0038, ADR-0041) | §6.1 |
 | `Trash` | Sending to the recycle bin, and checking whether a location supports it (v0.4. 05 §2.7) | The trash crate (§6.7) |
 | `Volumes` | List of drives and mounts, their kinds and labels (v0.4. 05 §2.7) | `GetLogicalDrives` and others (§6.7) |
@@ -152,7 +152,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | Paid version | Uses `evoeditor-pro-config\`. The per-PC location is `%LOCALAPPDATA%\evoeditor-pro\` |
 | When adding an installed version | Add a check for the kind of installation to `Dirs`, so that the settings location can be switched to `%APPDATA%\evoeditor\` (ADR-0038) |
 | Linux | §9.1 (confirmed in ADR-0054) |
-| macOS | The rest of OQ-20 (§9.3) |
+| macOS | Same as Linux (§9.3. ADR-0101) |
 
 ### 6.2 Handling exit
 
@@ -381,7 +381,7 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 **Confirmed** (ADR-0070). The screens are in 05 §2.10.
 
 - **Checking**: read `https://api.github.com/repos/hiromimie/evoeditor/releases/latest`. Drafts and pre-releases are not returned. Compare the tag's version (`vX.Y.Z`) with the current version by semver, and continue only if it is newer.
-- **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done.
+- **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz, on macOS the `aarch64-apple-darwin` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done.
 - **Verification**: verify `SHA256SUMS.minisig` with the public key embedded in the exe (minisign format), then compare the distribution's SHA256 with the line in `SHA256SUMS`. If either does not match, change nothing and report it. Releases without a signature are not installed.
 - **Extraction**: extract only `evoeditor.exe` (`evoeditor` on Linux) and the accompanying files (LICENSE, README, THIRD-PARTY-NOTICES) from the distribution. Entries whose paths contain `..` or are absolute are refused. `evoeditor-config` is not touched.
 - **Replacement (Windows)**: 1. Write the new exe to `evoeditor.exe.new` and close it. 2. Rename the current exe to `evoeditor.exe.old` (a running exe can be renamed). 3. Rename `evoeditor.exe.new` to `evoeditor.exe`. If step 3 fails, rename `.old` back to the original name. Accompanying files are written atomically (§6.1).
@@ -399,7 +399,7 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 
 **Confirmed** (ADR-0071).
 
-- **Location**: the OS credential store. On Windows, Credential Manager (a generic credential named `evoeditor:github.com`, called directly with windows-sys). On Linux, Secret Service (keyring-core and zbus-secret-service-keyring-store; no C library for D-Bus). The content is JSON with the login name and the token. `github.status` only reads this and does not communicate. If the store cannot be used, the token is not saved and is kept only for that run (this is reported). It is never written to a file (not even to `evoeditor-config\` of the portable version).
+- **Location**: the OS credential store. On Windows, Credential Manager (a generic credential named `evoeditor:github.com`, called directly with windows-sys). On Linux, Secret Service (keyring-core and zbus-secret-service-keyring-store; no C library for D-Bus). On macOS, the login keychain (security-framework. v0.6.20). The content is JSON with the login name and the token. `github.status` only reads this and does not communicate. If the store cannot be used, the token is not saved and is kept only for that run (this is reported). It is never written to a file (not even to `evoeditor-config\` of the portable version).
 - **Device flow**: send the client ID and the `repo` scope to `https://github.com/login/device/code`, and poll `https://github.com/login/oauth/access_token` at the given interval. If it expires, stop and report it.
 - **Client ID**: `Ov23liPN5jq7ipSRXhDa` (an OAuth app registered by hiromimie. The device flow does not use a client secret, so it may be written in the source). The page shown is the fixed `https://github.com/login/device`, not the URL in the response.
 - **Passing it to git**: when signed in, add `-c credential.helper="!'<absolute path of evoeditor>' --git-credential"` to git's arguments for fetch and push (on Windows, use `/` as the path separator). The helper answers nothing for remotes other than github.com. The `-c` argument is tried after the credential mechanisms in git's configuration. When evoeditor is called with `--git-credential get`, it returns `username=x-access-token` and `password=<token>` only for github.com. `store` and `erase` do nothing. When the token could not be put in the credential store (and is kept only for the run), it is passed only to the fetch and push git processes through the environment variable `EVOEDITOR_GITHUB_TOKEN`, and the helper uses it first.
@@ -408,7 +408,7 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 
 ## 7. Distribution
 
-On Windows, only the portable version (zip) is released for now. The installed version is on hold (ADR-0041). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091).
+On Windows, only the portable version (zip) is released for now. The installed version is on hold (ADR-0041). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091). For macOS, a trial version is released as tar.gz from v0.6.20 (§9.3, ADR-0101).
 
 | Item | Content |
 |---|---|
@@ -429,9 +429,9 @@ On Windows, only the portable version (zip) is released for now. The installed v
 - On Windows CI, run save tests against a real NTFS (the CI items are in 09 §4).
 - Keep a list of manual checks: FAT32 / exFAT (USB memory), network drives, WSL paths, OneDrive folders, environments with antivirus software running.
 
-## 9. Linux (v0.3) and preparing for macOS
+## 9. Linux (v0.3) and macOS (v0.6.20)
 
-**Confirmed** (ADR-0054, OQ-20). Linux is supported in v0.3. The timing of macOS is decided in OQ-07.
+**Confirmed** (ADR-0054, OQ-20). Linux has been supported since v0.3. A trial version for macOS is released from v0.6.20 (ADR-0101).
 
 ### 9.1 Linux targets and locations
 
@@ -476,14 +476,39 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 - Key extension: after entering the alternate screen, ask the terminal through crossterm whether it supports the extension; if so, push `CSI > 1 u` (DISAMBIGUATE_ESCAPE_CODES), and pop it with `CSI < 1 u` on exit. The alternate screen keeps its own stack, so even after an abnormal exit, leaving the alternate screen restores the state. The terminal is asked on another thread, so the first screen does not wait. Reading keys starts after the answer comes, or after it is clear that there is none (about 2 seconds in terminals that do not answer. Keys typed in the meantime are not lost. v0.6.18. **Confirmed**, ADR-0098).
 - Distribution: the release-linux job builds for musl, runs `strip`, then makes the tar.gz. SHA256SUMS is combined into one with the Windows zip.
 
-### 9.3 macOS
+### 9.3 macOS (v0.6.20)
 
-**Not started**. Decide the following when supporting it.
+The target, making it a trial version, and no Apple signing or notarization are **confirmed** (ADR-0101). The rest is **proposed**.
 
-- Saving: `rename` and fsync of the folder, keeping extended attributes and permissions
-- Clipboard: NSPasteboard, OSC 52 over SSH
-- Locations: the `~/Library` conventions, and how to handle the portable version (the rest of OQ-20)
-- Signals: writing the swap on SIGHUP and SIGTERM
+What is not written here is the same as on Linux (§9.1, §9.2).
+
+| Item | Content |
+|---|---|
+| Target | Macs with Apple silicon (arm64). macOS 14 or later. Intel Macs are not targeted |
+| Distribution | `evoeditor-vX.Y.Z-aarch64-apple-darwin.tar.gz`. The contents are the same as the Linux tar.gz. Included in SHA256SUMS |
+| Signing | No Apple signing or notarization. Apple silicon does not run executables without a signature, so only a signature without an identity (ad-hoc) is added |
+| Libraries | Only those that come with macOS. Checked with `otool` when it is built |
+| Settings and per-PC location | Same as Linux (`~/.config/evoeditor/`, `~/.local/state/evoeditor/`, `evoeditor-config/` next to the executable, the XDG environment variables) |
+| How it is checked | The automated tests run on macOS 15 and 26 (09 §4). Checks by hand are in manual-checks.md §8 |
+
+| Feature | Content |
+|---|---|
+| Saving | Before replacing, the extended attributes (such as Finder tags), ACL and creation time of the original are copied to the temporary file. If they cannot be copied, saving continues |
+| Writing to the disk | `F_FULLFSYNC` is used. Where it is not available, such as SMB and exFAT, `fsync` is used |
+| Renaming without replacing | `RENAME_EXCL` of `renamex_np` is used. When only the case or the way voiced marks are written changes, the file is renamed after checking that it is the same one |
+| Comparing names | Upper and lower case are not distinguished. Names written with separated voiced marks and the like are compared in the combined form (NFC). Names on the disk are not rewritten. The same applies on volumes that distinguish case (two files that differ only in this way may be treated as the same) |
+| Hidden files | Names that start with `.`, and files with the mark that hides them in Finder (`UF_HIDDEN`) |
+| Files only in the cloud | Files whose content is not on the Mac, such as in iCloud Drive (`SF_DATALESS`), are treated like Windows placeholders (§3.2) and are not downloaded without being asked |
+| Clipboard | arboard (NSPasteboard). Inside SSH, OSC 52 is used so that the content reaches the clipboard of the local terminal |
+| Trash | Sent with the OS API (`NSFileManager`), because asking Finder shows a permission prompt. "Put Back" in Finder may not be available. Network and read-only volumes are treated as "no trash" |
+| Drive list | `/`, `$HOME`, and the volumes under `/Volumes` that Finder shows |
+| File watching | notify (FSEvents). Network and FUSE file systems are detected with `statfs` and not watched |
+| Open, show in the file manager | `open` and `open -R`. `.app`, `.command`, `.pkg`, `.webloc` and others are also refused as executables |
+| Credentials | The login keychain (§6.10) |
+| Process identity | The start time from `proc_pidinfo` |
+| Terminal input | When standard input is a pipe, keys are read from `/dev/tty`. kqueue on macOS cannot wait for `/dev/tty`, so select is used |
+| git and language servers | When the command line tools are not installed, running `/usr/bin/git` and others makes the OS show an installation window. If they are not installed, they are treated as missing |
+| Updates | `--update` downloads the tar.gz for Mac and replaces the executable (§6.9). What evoeditor downloads is not stopped by macOS |
 
 ### 9.4 deb and rpm (v0.6.12)
 
@@ -508,4 +533,4 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 |---|---|
 | ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). Decided again when the installed version is released (ADR-0038, ADR-0041) |
 | OQ-19 | The tool for building an installer (WiX, Inno Setup, cargo-dist, and so on) (ADR-0038). On hold while the installed version is on hold (ADR-0041) |
-| OQ-20 | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS remains |
+| OQ-20 | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS is proposed in ADR-0101 (§9.3) |
