@@ -3933,7 +3933,8 @@ fn tabs_menu_palette_confirm_and_status_are_clicked() {
     h.key(Key::Esc, NO);
     h.click_on("LF");
     let confirm = h.app.core().shell().confirm.unwrap();
-    assert_eq!(confirm.choices.len(), 4, "{confirm:?}");
+    // CRLF、LF、CR、新しい改行だけ、やめる (ADR-0100)
+    assert_eq!(confirm.choices.len(), 5, "{confirm:?}");
     h.key(Key::Esc, NO);
     // 確認: 外は何もしない。選択肢を押すとそれを選ぶ
     h.typ("z");
