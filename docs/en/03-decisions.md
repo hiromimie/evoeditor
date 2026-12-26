@@ -1583,7 +1583,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0100 The line break kind applies to the whole file (v0.6.19)
 
-**Confirmed** (on 2026-12-26 the user decided that changing the line break kind applies to the whole file by default). This replaces "ask whether to unify existing line breaks" of ADR-0048. The place of "New lines only" and how undo restores the kind are **proposed**. For details see 04 §8.5 and 05 §3.3.
+**Confirmed** (on 2026-12-26 the user decided that changing the line break kind applies to the whole file by default). This replaces "ask whether to unify existing line breaks" of ADR-0048. The place of "New lines only" and how undo restores the kind are also **confirmed** (the user approved them on the same day). For details see 04 §8.5 and 05 §3.3.
 
 - **Reason**: when changing the line break kind, one almost always wants the whole file unified. Being asked again after choosing a kind is extra work, and choosing "New lines only" makes a file with mixed line breaks.
 - **Decision**: choosing a kind with `file.set_eol` unifies all line breaks of the file without asking. As before, it is one edit and can be undone with one undo.
