@@ -40,16 +40,16 @@ hiromimie/evoeditor (to be published, MIT OR Apache-2.0)
                    evo-automation may use. Re-exports the boundary types of evo-ui, the extension points
                    of evo-app, the change sets of evo-text, evo-diff, evo-vcs, the traits of evo-platform,
                    and so on. Checked by cargo-semver-checks (ADR-0045)
-    evo-ai         (candidate) AI connection targets and mediation of completion and generation. Depends only on evo-api. Paid version only (ADR-0102)
-    evo-automation (candidate) Entry point, permissions and JSON-RPC for external control. Depends only on evo-api. Paid version only (ADR-0102)
   bins/evoeditor   The TUI executable. Assembles the platform, evo-app and evo-tui.
-                   The loop for `--headless` also lives here (it does not use evo-tui)
 
 hiromimie/evoeditor-pro (private)
   crates/
     evo-gui        GUI frontend (GPUI, iced as the alternative). Uses only `Host`
     evo-pro-*      Paid-only features (three-way merge, PR review, issues, and so on). Depend only on evo-api and register with the evo-app extension points
+    evo-ai         (candidate) AI connection targets and mediation of completion and generation. Depends only on evo-api (ADR-0102)
+    evo-automation (candidate) Entry point, permissions and JSON-RPC for external control. Depends only on evo-api (ADR-0102)
   bins/evoeditor-pro  The paid executable. Does the assembly and registers extensions
+                      The loop for `--headless` also lives here (it uses no screen. ADR-0102)
 ```
 
 ### 1.1 Role of each crate
@@ -62,7 +62,7 @@ hiromimie/evoeditor-pro (private)
 | evo-tui, evo-gui | Have the loop, collect input and pass it to `Host`, and draw the view model. They do not know evo-core or evo-app | ADR-0035 |
 | evo-platform | Traits for OS-dependent processing and their implementations (06 §2). The traits for listening for external connections (named pipes, stdio) are here too | ADR-0009, ADR-0019, ADR-0045 |
 | evo-api (tentative name) | The entry point that re-exports the public API that the paid version, evo-ai and evo-automation may use. These crates depend only on evo-api. cargo-semver-checks targets evo-api | ADR-0045, ADR-0040 |
-| bins | Only assemble: connect the platform implementation, the frontend's measurement and capabilities, evo-app and the registrations to extension points, and start the loop. The loop for `--headless` is in bins (it does not use evo-tui) | ADR-0035, ADR-0045 |
+| bins | Only assemble: connect the platform implementation, the frontend's measurement and capabilities, evo-app and the registrations to extension points, and start the loop. The loop for `--headless` is in bins/evoeditor-pro (it does not use evo-tui) | ADR-0035, ADR-0045 |
 | evo-testkit | Used only in tests. Headless frontend, fake evo-platform implementation, fixed-width measurement | 09 §2 |
 
 ### 1.2 Where things live before they are split out
@@ -201,7 +201,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | 7 | evo-tui | evo-ui, evo-layout, evo-platform, evo-i18n | none (crossterm and windows-sys only through evo-platform) | evo-core, evo-app, layer 3 |
 | 7 | evo-gui (paid version) | only the frontend crates re-exported by evo-api (evo-ui, evo-layout, evo-platform, evo-i18n). Does not use the evo-app extension points | gpui | evo-core, evo-app, layer 3 |
 | 7 | evo-pro-* (paid version) | evo-api only (§5) | — | evo-tui, evo-gui, internals of evo-core |
-| 8 | bins/evoeditor | evo-app, evo-tui, evo-platform (builds that include evo-ai and evo-automation also use those) | lexopt (arguments), log | evo-gui |
+| 8 | bins/evoeditor | evo-app, evo-tui, evo-platform | lexopt (arguments), log | evo-gui |
 | 8 | bins/evoeditor-pro | evo-app, evo-gui, evo-pro-*, evo-ai, evo-automation, evo-platform | — | evo-tui |
 | Tests | evo-testkit | layers 0–4 | proptest, insta | evo-tui, evo-gui. Not used as a normal dependency (`[dependencies]`); only in `[dev-dependencies]` |
 
@@ -230,7 +230,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | Namespace | The paid version's command IDs and settings keys are `pro.*`. The free version does not warn about `pro.*` settings keys (ADR-0040) | Confirmed |
 | Boundary compatibility | The contract version number `CONTRACT_VERSION` is split into major and minor; major is raised for changes that break compatibility, minor for additions (ADR-0037). Only the boundary types for frontends are covered (ADR-0035) | Confirmed |
 | Compatibility checks | Boundary enums carry `#[non_exhaustive]`. The public CI (09 §4; enabled after v0.1 is published) runs cargo-semver-checks on evo-api, and the paid version's nightly build detects breakage (ADR-0040) | Confirmed |
-| AI and external control | The features are separate crates (candidates: evo-ai, evo-automation) built in through the evo-app extension points. They depend only on evo-api (like the paid version). The loop for `--headless` is in bins, the listening traits in evo-platform, and the value type for command arguments in evo-ui (ADR-0045). All of them go only into the paid version and are not built into the free executable (ADR-0102). Placing the crates in the evoeditor-pro repository is proposed | Confirmed (the repository to place them in is proposed) |
+| AI and external control | The features are separate crates (candidates: evo-ai, evo-automation) built in through the evo-app extension points. They depend only on evo-api (like the paid version). The loop for `--headless` is in bins/evoeditor-pro, the listening traits in evo-platform, and the value type for command arguments in evo-ui (ADR-0045). All of them go only into the paid version and are not built into the free executable (ADR-0102). The crates are placed only in the evoeditor-pro repository | Confirmed |
 | Settings location | The paid version uses `evoeditor-pro-config\` next to the executable. The installed version is on hold, as for the free version (ADR-0038, ADR-0041) | Confirmed |
 | License key | Checked only in the paid executable. In a form that can be verified offline | Proposed |
 

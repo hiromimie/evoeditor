@@ -113,7 +113,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0099](#adr-0099-preventing-garbled-text-in-japanese-files-v0619) | Preventing garbled text in Japanese files (v0.6.19) | Confirmed | 2026-12-26 |
 | [ADR-0100](#adr-0100-the-line-break-kind-applies-to-the-whole-file-v0619) | The line break kind applies to the whole file (v0.6.19) | Confirmed | 2026-12-26 |
 | [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
-| [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed (the location of the crates is proposed) | 2026-12-26 |
+| [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1613,7 +1613,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0102 AI integration is paid only, and the basics of folder comparison are free
 
-**Confirmed** (the split. Decided by the user on 2026-12-26). Only the repository that holds the crates is **Proposed**. Closes OQ-21.
+**Confirmed** (the split and the location of the crates. Decided by the user on 2026-12-26). Closes OQ-21.
 
 - **Decision (AI)**: All AI integration goes only into the paid edition. The free edition gets neither the screens nor the entry points for connecting. This covers all of FR-701–706 in 01: completion, generating and changing code, operation from external agents (MCP), running agents (ACP), starting without a screen (`--headless`), and choosing the connection target.
 - **Decision (folder comparison)**: The basics are free and advanced diff is paid (FR-505).
@@ -1621,7 +1621,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
   - Paid: detection of moved lines, and the overview map of differences.
 - **Reason**: FR-505 still said that folder comparison was paid, which did not match what the free edition already has (ADR-0084).
 - **Unchanged**: The generic types already on the public side (origin of edits, the `Suggestion` decoration, semantic queries, argument schemas of commands. ADR-0043) stay. The paid edition uses them through the extension points. The current features of the free edition and the boundary types do not change.
-- **Proposed (location)**: evo-ai and evo-automation are placed in the evoeditor-pro repository. On the public side they would be distributed under MIT OR Apache-2.0 and would not be paid-only features.
+- **Decision (location)**: evo-ai and evo-automation are placed only in the evoeditor-pro repository. On the public side they would be distributed under MIT OR Apache-2.0 and would not be paid-only features.
 - **Not decided yet**: "Sync", which makes folders match, and exporting comparison results remain candidates for the paid edition (ADR-0084).
 
 ## Open questions
