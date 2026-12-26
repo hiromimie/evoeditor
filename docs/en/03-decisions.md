@@ -112,6 +112,8 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0098](#adr-0098-memory-size-speed-and-safety-fixes-v0618) | Memory, size, speed, and safety fixes (v0.6.18) | Confirmed | 2026-12-25 |
 | [ADR-0099](#adr-0099-preventing-garbled-text-in-japanese-files-v0619) | Preventing garbled text in Japanese files (v0.6.19) | Confirmed | 2026-12-26 |
 | [ADR-0100](#adr-0100-the-line-break-kind-applies-to-the-whole-file-v0619) | The line break kind applies to the whole file (v0.6.19) | Confirmed | 2026-12-26 |
+| [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
+| [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -186,6 +188,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 
 - **Decision**: Diffs are computed with imara-diff (Apache-2.0) in evo-diff, which has no I/O. The basic comparison screen is in the free edition; three-way merge and folder comparison are in the paid edition.
 - **Details**: FR-5xx in [01-requirements.md](01-requirements.md). The core handles the comparison screen as a "diff document", and taking hunks is done as normal edits (undo / redo work).
+- **Addendum** (2026-12-26): For folder comparison, the basics are in the free edition and advanced diff is in the paid edition (ADR-0102).
 
 ## ADR-0012 Multilingual menus
 
@@ -536,6 +539,7 @@ The user's request of 2026-12-15 (AI code completion and code generation, and op
   - AI and external operation features are independent crates (candidates: evo-ai = connection targets and mediation of completion and generation, evo-automation = entry point, permissions, JSON-RPC), built in through evo-app's extension points (ADR-0040).
   - These crates depend only on the public API the paid edition may use (ADR-0040). Then the crates can be placed in either the public or the paid repository without changing their contents, and inclusion is decided only by whether bins registers them.
   - Screens are expressed with generic elements (named decorations, panels, floating elements, blocks between lines), and AI concepts are not put into the public side's types.
+- **Addendum** (2026-12-26): The hold on how to split is lifted. AI integration and external operation all go only into the paid edition (ADR-0102). The four types above stay on the public side.
 
 ## ADR-0044 Safety reinforcements (consistency re-review G1)
 
@@ -1607,6 +1611,19 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Remaining limits**: the screen of a real Mac, Japanese input, and working together with Finder have not been checked by hand. After a GitHub token is stored in the keychain and evoeditor is updated, macOS may ask for permission when the token is read (because there is no Apple signature).
 - Not adopted: distributing for Intel Macs too (all new Macs have Apple silicon, and there would be more environments to check). Homebrew (one way of updating is enough during the trial). An application bundle (`.app`) (not needed, because it runs in a terminal).
 
+## ADR-0102 AI integration is paid only, and the basics of folder comparison are free
+
+**Confirmed** (the split and the location of the crates. Decided by the user on 2026-12-26). Closes OQ-21.
+
+- **Decision (AI)**: All AI integration goes only into the paid edition. The free edition gets neither the screens nor the entry points for connecting. This covers all of FR-701–706 in 01: completion, generating and changing code, operation from external agents (MCP), running agents (ACP), starting without a screen (`--headless`), and choosing the connection target.
+- **Decision (folder comparison)**: The basics are free and advanced diff is paid (FR-505).
+  - Free: the list comparing two folders, and viewing the diff of each file. What was released in v0.6.5 (ADR-0084) stays as it is.
+  - Paid: detection of moved lines, and the overview map of differences.
+- **Reason**: FR-505 still said that folder comparison was paid, which did not match what the free edition already has (ADR-0084).
+- **Unchanged**: The generic types already on the public side (origin of edits, the `Suggestion` decoration, semantic queries, argument schemas of commands. ADR-0043) stay. The paid edition uses them through the extension points. The current features of the free edition and the boundary types do not change.
+- **Decision (location)**: evo-ai and evo-automation are placed only in the evoeditor-pro repository. On the public side they would be distributed under MIT OR Apache-2.0 and would not be paid-only features.
+- **Not decided yet**: "Sync", which makes folders match, and exporting comparison results remain candidates for the paid edition (ADR-0084).
+
 ## Open questions
 
 | Number | Subject | Related documents |
@@ -1631,4 +1648,4 @@ Until now the keys followed common Windows editors, and other keys were added fo
 | ~~OQ-18~~ | rustls root certificates → decided in ADR-0071 to use the OS certificate store (rustls-platform-verifier) | 02, 07 |
 | OQ-19 | Tool for building the installer (WiX, Inno Setup, cargo-dist, etc.) (ADR-0038). On hold while the installer edition is on hold (ADR-0041) | 06 |
 | ~~OQ-20~~ | Settings locations and portable handling on Linux and macOS (ADR-0038. Linux confirmed in ADR-0054: XDG by default, portable if `evoeditor-config/` is next to it. macOS confirmed in ADR-0101: same as Linux) | 01, 06 |
-| OQ-21 | How to split AI integration and external operation features between the free and paid editions (on hold until implementation. ADR-0043) | 01, 02 |
+| ~~OQ-21~~ | How to split AI integration and external operation features between the free and paid editions → confirmed in ADR-0102 (all in the paid edition only) | 01, 02 |

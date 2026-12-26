@@ -36,16 +36,16 @@ hiromimie/evoeditor (公開予定、MIT OR Apache-2.0)
     evo-api        (仮名) 有償版、evo-ai、evo-automation が使ってよい公開 API の窓口。evo-ui の境界型、
                    evo-app の拡張点、evo-text の変更セット、evo-diff、evo-vcs、evo-platform の trait などを
                    再公開する。cargo-semver-checks の対象 (ADR-0045)
-    evo-ai         (候補) AI の接続先と補完・生成の調停。evo-api だけに依存する (OQ-21)
-    evo-automation (候補) 外部からの操作の窓口、権限、JSON-RPC。evo-api だけに依存する (OQ-21)
   bins/evoeditor   TUI 版の実行ファイル。プラットフォーム、evo-app、evo-tui を組み立てる。
-                   `--headless` のときの繰り返し (ループ) もここに置く (evo-tui は使わない)
 
 hiromimie/evoeditor-pro (非公開)
   crates/
     evo-gui        GUI のフロントエンド (GPUI、代わりは iced)。`Host` だけを使う
     evo-pro-*      有償版だけの機能 (3方向マージ、PR レビュー、Issue など)。evo-api だけに依存し、evo-app の拡張点に登録する
+    evo-ai         (候補) AI の接続先と補完・生成の調停。evo-api だけに依存する (ADR-0102)
+    evo-automation (候補) 外部からの操作の窓口、権限、JSON-RPC。evo-api だけに依存する (ADR-0102)
   bins/evoeditor-pro  有償版の実行ファイル。組み立てと拡張の登録を行う
+                      `--headless` のときの繰り返し (ループ) もここに置く (画面は使わない。ADR-0102)
 ```
 
 ### 1.1 各クレートの役割
@@ -58,7 +58,7 @@ hiromimie/evoeditor-pro (非公開)
 | evo-tui、evo-gui | ループを持ち、入力を集めて `Host` に渡し、表示モデルを描く。evo-core と evo-app を知らない | ADR-0035 |
 | evo-platform | OS に依存する処理の trait とその実装 (06 §2)。外部からの接続を待ち受ける trait (名前付きパイプ、stdio) もここに置く | ADR-0009、ADR-0019、ADR-0045 |
 | evo-api (仮名) | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口。これらのクレートは evo-api だけに依存する。cargo-semver-checks は evo-api を対象にする | ADR-0045、ADR-0040 |
-| bins | 組み立てだけを行う: プラットフォームの実装、フロントエンドの計測と能力、evo-app、拡張点への登録をつないでループを始める。`--headless` のときの繰り返しは bins に置く (evo-tui は使わない) | ADR-0035、ADR-0045 |
+| bins | 組み立てだけを行う: プラットフォームの実装、フロントエンドの計測と能力、evo-app、拡張点への登録をつないでループを始める。`--headless` のときの繰り返しは bins/evoeditor-pro に置く (evo-tui は使わない) | ADR-0035、ADR-0045 |
 | evo-testkit | 試験だけで使う。ヘッドレスのフロントエンド、偽の evo-platform の実装、固定幅の計測 | 09 §2 |
 
 ### 1.2 切り出す前の置き場所
@@ -197,7 +197,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 7 | evo-tui | evo-ui、evo-layout、evo-platform、evo-i18n | なし (crossterm と windows-sys は evo-platform 経由だけ) | evo-core、evo-app、層3 |
 | 7 | evo-gui (有償版) | evo-api が再公開するフロントエンド用のクレート (evo-ui、evo-layout、evo-platform、evo-i18n) だけ。evo-app の拡張点は使わない | gpui | evo-core、evo-app、層3 |
 | 7 | evo-pro-* (有償版) | evo-api だけ (§5) | — | evo-tui、evo-gui、evo-core の内部 |
-| 8 | bins/evoeditor | evo-app、evo-tui、evo-platform (evo-ai、evo-automation を載せる版は、それらも) | lexopt (引数)、log | evo-gui |
+| 8 | bins/evoeditor | evo-app、evo-tui、evo-platform | lexopt (引数)、log | evo-gui |
 | 8 | bins/evoeditor-pro | evo-app、evo-gui、evo-pro-*、evo-ai、evo-automation、evo-platform | — | evo-tui |
 | 試験 | evo-testkit | 層0〜4 | proptest、insta | evo-tui、evo-gui。通常の依存 (`[dependencies]`) として使わず、`[dev-dependencies]` だけで使う |
 
@@ -226,7 +226,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 名前空間 | 有償版のコマンド ID と設定のキーは `pro.*`。無償版は `pro.*` の設定のキーを警告しない (ADR-0040) | 確定 |
 | 境界の互換 | 契約の版番号 `CONTRACT_VERSION` は major と minor に分け、互換を壊す変更で major、追加で minor を上げる (ADR-0037)。守る対象はフロントエンド向けの境界型だけ (ADR-0035) | 確定 |
 | 互換の検査 | 境界の列挙に `#[non_exhaustive]` を付ける。公開側の CI (09 §4。v0.1 の公開後に有効にする) で evo-api を対象に cargo-semver-checks を回し、有償版の夜間ビルドで破壊を検出する (ADR-0040) | 確定 |
-| AI と外部からの操作 | 機能は独立したクレート (候補: evo-ai、evo-automation) にし、evo-app の拡張点から組み込む。これらは evo-api だけに依存する (有償版と同じ)。`--headless` のときの繰り返しは bins に置き、待ち受けの trait は evo-platform、コマンドの引数の値の型は evo-ui に置く (ADR-0045)。このため、公開側と有償版のどちらのリポジトリに置いても中身を変えずに済む。分け方は OQ-21 (ADR-0043) | 確定 |
+| AI と外部からの操作 | 機能は独立したクレート (候補: evo-ai、evo-automation) にし、evo-app の拡張点から組み込む。これらは evo-api だけに依存する (有償版と同じ)。`--headless` のときの繰り返しは bins/evoeditor-pro に置き、待ち受けの trait は evo-platform、コマンドの引数の値の型は evo-ui に置く (ADR-0045)。どれも有償版だけに入れ、無償版の実行ファイルには組み込まない (ADR-0102)。クレートは evoeditor-pro のリポジトリだけに置く | 確定 |
 | 設定の置き場所 | 有償版は実行ファイルの隣の `evoeditor-pro-config\` を使う。インストール版は無償版と同じく保留 (ADR-0038、ADR-0041) | 確定 |
 | ライセンスキー | 有償版の実行ファイルだけで確認する。オフラインで検証できる形 | 提案 |
 
@@ -274,5 +274,5 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 番号 | 件名 |
 |---|---|
 | OQ-05 | GPUI の安定性、Windows の IME、アクセシビリティを試作で確かめる (§7) |
-| OQ-21 | AI 連携と外部からの操作の機能を、無償版と有償版でどう分けるか (ADR-0043、§5) |
+| ~~OQ-21~~ | AI 連携と外部からの操作の分け方 → ADR-0102 で確定 (すべて有償版だけ。§5) |
 | ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) に決めた |
