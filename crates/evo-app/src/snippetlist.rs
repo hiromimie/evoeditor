@@ -38,8 +38,7 @@ pub(crate) fn add(
         bad("config-parse-error", format!("> {} KB", FILE_MAX >> 10));
         return;
     };
-    let src = String::from_utf8_lossy(&bytes);
-    let table: Table = match src.strip_prefix('\u{feff}').unwrap_or(&src).parse() {
+    let table: Table = match evo_core::encoding::decode_guess(&bytes).parse() {
         Ok(t) => t,
         Err(e) => {
             bad("config-parse-error", e.to_string());

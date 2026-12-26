@@ -134,7 +134,7 @@ fn collect(
         if !previewed && since.is_some_and(|t| t.elapsed() >= PREVIEW_AFTER) {
             // ゆっくり届くときは、そろう前に見せる
             previewed = true;
-            let enc = encoding.unwrap_or_else(|| detect(&head, false).encoding);
+            let enc = encoding.unwrap_or_else(|| detect(&head, false).quiet());
             let bom = if enc.supports_bom() && head.starts_with(enc.bom_bytes()) {
                 enc.bom_bytes().len()
             } else {
@@ -179,10 +179,14 @@ fn begin(head: &[u8], encoding: Option<TextEncoding>, whole: bool) -> (Decoding,
         }
         None => {
             let d = detect(head, whole);
-            (
-                Decoding::new(d.encoding, d.bom),
-                (d.low_confidence || d.needs_confirm, d.binary),
-            )
+            let enc = d.quiet();
+            let decoding = Decoding::new(enc, d.bom);
+            let decoding = if d.ascii {
+                decoding.undecided(Some(enc))
+            } else {
+                decoding
+            };
+            (decoding, (d.low_confidence || d.needs_confirm, d.binary))
         }
     }
 }

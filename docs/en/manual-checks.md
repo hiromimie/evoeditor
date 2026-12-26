@@ -86,6 +86,8 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: opening an ISO-2022-JP file, editing it, undoing and saving gives the same bytes (`iso_2022_jp_roundtrips`).
 - [x] Auto: `--encoding shift_jis` opens without detection and saves in the same encoding (`encoding_option_skips_detection`).
 - [x] Auto: when detection is uncertain (few non-ASCII characters), this is reported in the status bar and a notice (`low_confidence_is_reported`).
+- [x] Auto: text is not garbled when Japanese appears only near the end of the file, is short, is partly broken, or when the encoding changed after opening (`tests/save_load.rs` and `tests/git_encoding.rs` in evo-app, `tests/encodings.rs` in evo-core. v0.6.19).
+- [ ] Manual: open Shift_JIS and EUC-JP files made with other editors and spreadsheet programs, and files with user-defined characters, and check that they read correctly and that the original program can still read them after editing and saving. Reason: tests cannot reproduce all the habits of files in real use (v0.6.19).
 
 ## 7. Linux (v0.3, 06 §9, ADR-0054)
 

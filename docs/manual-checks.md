@@ -84,6 +84,8 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 - [x] 自動: ISO-2022-JP のファイルを開いて、編集して元に戻して保存するとバイト列が同じ (`iso_2022_jp_roundtrips`)。
 - [x] 自動: `--encoding shift_jis` で、判定をせずに開き、同じ文字コードで保存する (`encoding_option_skips_detection`)。
 - [x] 自動: 判定が確かでないとき (非 ASCII の文字が少ない) に、状態表示と知らせで伝える (`low_confidence_is_reported`)。
+- [x] 自動: 日本語がファイルの後ろにしかない、短い、一部が壊れている、開いた後に文字コードが変わった、の場面で化けない (evo-app の `tests/save_load.rs`、`tests/git_encoding.rs`、evo-core の `tests/encodings.rs`。v0.6.19)。
+- [ ] 手: ほかのエディタや表計算ソフトで作った Shift_JIS と EUC-JP のファイル、外字のあるファイルを開き、正しく読めることと、編集して保存した後も元のソフトで読めることを確かめる。理由: 実際に使っているファイルの癖は試験で作りきれない (v0.6.19)。
 
 ## 7. Linux (v0.3、06 §9、ADR-0054)
 

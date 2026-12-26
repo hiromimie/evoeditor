@@ -288,6 +288,7 @@ impl Core {
                 title,
                 left: l,
                 right: None,
+                right_encoding: None,
             },
         );
     }
@@ -378,6 +379,9 @@ impl Core {
         {
             // HEAD と index の差分: 右の index の内容を入れ替える
             d.set_text(t);
+            if let Some((enc, bom)) = r.right_encoding {
+                (d.encoding, d.bom) = (enc, bom);
+            }
         }
         // 空白を無視しているなら、ここで比べ直す (v0.6.1。04 §10.7.8)
         let ignore_ws = self.docs[&ddoc].diff().is_some_and(|d| d.extra.ignore_ws);
@@ -407,9 +411,10 @@ impl Core {
             _ => None,
         };
         let (rows, row_of) = crate::diff::align(&r.view.lines);
-        let other = self.docs[&ddoc]
+        let mut other = self.docs[&ddoc]
             .diff()
             .map_or(DiffSource::Document(right), |d| d.extra.other.clone());
+        other.set_index_encoding(r.right_encoding);
         let extra = Box::new(DiffExtra {
             inline: r.view.inline,
             rows,

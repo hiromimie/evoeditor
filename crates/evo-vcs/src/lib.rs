@@ -231,6 +231,17 @@ struct Output {
     code: Option<i32>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
+    decode: TextDecoder,
+}
+
+/// git の出力の文を読む関数。
+///
+/// ふつうは UTF-8 だが、文字コードの印のない古いコミットのメッセージや、フックの出力は違うことが
+/// ある。evo-vcs は文字コードの判定を持たないので、使う側が渡す ([`Git::with_text_decoder`])。
+pub type TextDecoder = fn(&[u8]) -> String;
+
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 impl Output {
@@ -240,7 +251,7 @@ impl Output {
 
     /// 標準エラー出力の最後の数行 (失敗を知らせるとき)。
     fn tail(&self) -> String {
-        tail(&String::from_utf8_lossy(&self.stderr), 20)
+        tail(&(self.decode)(&self.stderr), 20)
     }
 
     fn fail(&self) -> Error {
@@ -275,6 +286,8 @@ pub struct Git {
     /// `remote_auth` をどの操作にも足すか (部分的な clone では、git がどの操作でも足りない中身を
     /// remote から取ることがある。v0.6.7)
     lazy_fetch: bool,
+    /// 出力の文を読む関数
+    decode: TextDecoder,
 }
 
 /// 遠くと通信するときだけ git に足すもの (06 §6.10)。
@@ -399,6 +412,7 @@ impl Git {
             spawner,
             remote_auth: RemoteAuth::default(),
             lazy_fetch: false,
+            decode: lossy,
         };
         let out = g
             .run_raw(None, &[OsString::from("--version")], None, &[], None)
@@ -412,6 +426,12 @@ impl Git {
         }
         g.version = text;
         Ok(g)
+    }
+
+    /// 出力の文を読む関数を決める。
+    pub fn with_text_decoder(mut self, decode: TextDecoder) -> Self {
+        self.decode = decode;
+        self
     }
 
     /// 実行ファイルの場所。
@@ -467,6 +487,11 @@ impl Git {
         mut progress: Option<&mut dyn FnMut(String)>,
     ) -> Result<Output> {
         let mut cmd = ProcessCommand::new(&self.program);
+        // 利用者が別の文字コードに決めていても、出力とコミットのメッセージは UTF-8 でやり取りする
+        // (04 §10.7)。読む側の設定なので、リポジトリの中身は変わらない
+        for c in ["i18n.logOutputEncoding=UTF-8", "i18n.commitEncoding=UTF-8"] {
+            cmd = cmd.arg("-c").arg(c);
+        }
         if self.lazy_fetch {
             for c in &self.remote_auth.config {
                 cmd = cmd.arg("-c").arg(c);
@@ -531,7 +556,7 @@ impl Git {
                 got = true;
             }
             if got && let Some(p) = progress.as_mut() {
-                let line = tail(&String::from_utf8_lossy(err), 1);
+                let line = tail(&(self.decode)(err), 1);
                 if line != *last {
                     *last = line.clone();
                     p(line);
@@ -559,6 +584,7 @@ impl Git {
             code,
             stdout,
             stderr: err,
+            decode: self.decode,
         })
     }
 

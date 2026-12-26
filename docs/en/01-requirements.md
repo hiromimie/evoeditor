@@ -69,6 +69,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-303 | Compute character width per grapheme, and let the East Asian ambiguous width be switched in the settings | Free | Proposed |
 | FR-304 | Show the IME's uncommitted text in place at the cursor (in the TUI, this is met by the terminal's own display. 06 §4.2) | Free | Confirmed |
 | FR-305 | Character check. List characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters and look-alike characters, and fix the chosen ones (v0.6.15. ADR-0095, 04 §7.4) | Free | Confirmed |
+| FR-306 | Files that contain Japanese open without garbled text, even if the Japanese is short or only near the end. When it cannot be decided, show the results of reading and let the user pick (v0.6.19. ADR-0099, 04 §4.2) | Free | Scope confirmed, details proposed |
 
 ### 2.4 Development support (FR-4xx)
 

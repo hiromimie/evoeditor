@@ -926,10 +926,10 @@ pub fn keymap_listing(fs: &dyn FileSystem, dir: &Path) -> String {
     km.to_toml()
 }
 
-/// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。
+/// 設定の場所のファイルを文字列で読む (BOM は外す)。読めなければ `None`。UTF-8 で書くものだが、
+/// 日本語のコメントなどを別の文字コードで保存していても読む (04 §4.2)。
 pub(crate) fn read_text(fs: &dyn FileSystem, path: &Path) -> Option<String> {
-    let s = String::from_utf8_lossy(&read_small(fs, path)?).into_owned();
-    Some(s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s))
+    Some(evo_core::encoding::decode_guess(&read_small(fs, path)?))
 }
 
 /// 設定の場所のファイルをそのまま読む。設定とテーマは小さいので、大きすぎるものは読まない。

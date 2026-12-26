@@ -38,8 +38,7 @@ pub(crate) fn list(
 /// 小さなテキストのファイルを読む。ないか、読めなければ `None`。
 fn read(fs: &dyn FileSystem, path: &Path, max: usize) -> Option<String> {
     let bytes = evo_platform::read_file(fs, path, max).ok()??;
-    let text = String::from_utf8_lossy(&bytes);
-    Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+    Some(evo_core::encoding::decode_guess(&bytes))
 }
 
 /// `tasks.toml` を読む。`inside` なら、`cwd` は `root` の外を指せない。

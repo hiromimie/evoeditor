@@ -95,6 +95,7 @@ impl GitSlot {
                     std::env::var_os("PATH").as_deref(),
                     self.spawner.clone(),
                 )
+                .map(|g| g.with_text_decoder(crate::git::output_text))
             })
             .as_ref()
     }
@@ -212,7 +213,7 @@ fn read_editorconfig(fs: &dyn FileSystem, path: &Path) -> Option<String> {
         return None;
     }
     let out = evo_platform::read_file(fs, path, MAX_BYTES).ok()??;
-    Some(String::from_utf8_lossy(&out).into_owned())
+    Some(evo_core::encoding::decode_guess(&out))
 }
 
 /// ジョブを実行する (試験では直接呼ぶ)。
@@ -433,6 +434,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             title: title.clone(),
             left: left.clone(),
             right: None,
+            right_encoding: None,
         })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
@@ -584,6 +586,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                                 title: Message::new("diff-title-history").arg("when", when.clone()),
                                 left,
                                 right: None,
+                                right_encoding: None,
                             }))
                         }
                         Err(None) => JobOutcome::Cancelled,
@@ -602,6 +605,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
                         title: Message::new(title).arg("path", show(&path)),
                         left,
                         right: None,
+                        right_encoding: None,
                     }))
                 }
                 Err(None) => JobOutcome::Cancelled,
@@ -794,11 +798,12 @@ fn file_info(
         head.truncate(n);
         let det = detect(&head, (n as u64) >= d.size);
         if !det.binary {
-            let (text, _) = decode_all(det.encoding, &head);
+            let encoding = det.quiet();
+            let (text, _) = decode_all(encoding, &head);
             let name = if det.bom {
-                format!("{} BOM", det.encoding.name())
+                format!("{} BOM", encoding.name())
             } else {
-                det.encoding.name().to_string()
+                encoding.name().to_string()
             };
             info.text = Some((name, evo_core::encoding::newline_kind(&text).to_string()));
         }

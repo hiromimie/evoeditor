@@ -448,7 +448,8 @@ impl Core {
         };
         let req = LoadRequest {
             path,
-            encoding: Some(d.encoding),
+            encoding: None,
+            hint: Some(d.encoding),
             allow_binary: true,
             allow_other_encoding: true,
             reload_from: None,

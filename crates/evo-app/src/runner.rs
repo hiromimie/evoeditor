@@ -12,7 +12,7 @@ use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use evo_core::LONG_LINE_BYTES;
-use evo_core::encoding::{decode_all, detect};
+use evo_core::encoding::{decode_all, decode_guess, detect};
 use evo_core::filter::{FilterFailure, FilterRequest, ShellCommand};
 use evo_core::locate::{Target, places};
 use evo_core::output::{last_overwrite, strip_escapes};
@@ -30,8 +30,6 @@ const LINGER: Duration = Duration::from_millis(500);
 const FILTER_MAX: usize = 10 << 20;
 /// 覚えておく標準エラー出力の量。
 const STDERR_MAX: usize = 8 << 10;
-/// 文字コードの判定に使う量。
-const DETECT_MAX: usize = 1 << 20;
 
 /// 出力をまとめて送る間隔と量。
 const SEND_EVERY: Duration = Duration::from_millis(100);
@@ -180,20 +178,6 @@ fn drive(
     }
 }
 
-/// 出力を文字にする。正しい UTF-8 ならそのまま、違えば判定で決める。
-fn decode(bytes: &[u8]) -> String {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_owned(),
-        Err(e) => {
-            // 初めの方が ASCII だけでも決められるように、ASCII でない所から見る
-            let from = e.valid_up_to();
-            let to = bytes.len().min(from + DETECT_MAX);
-            decode_all(detect(&bytes[from..to], to == bytes.len()).encoding, bytes).0
-        }
-    }
-}
-
 /// 範囲を1つずつコマンドに通す (04 §2.6)。`None` は、止めた。
 pub(crate) fn filter(
     spawner: &dyn ProcessSpawner,
@@ -208,7 +192,7 @@ pub(crate) fn filter(
         match filter_one(spawner, &cmd, &given, FILTER_MAX - total, cancel) {
             Ok(Some(bytes)) => {
                 total += bytes.len();
-                out.push(fit(&decode(&bytes), &given, req.eol));
+                out.push(fit(&decode_guess(&bytes), &given, req.eol));
             }
             Ok(None) => return None,
             Err(e) => return Some(Err(e)),
@@ -246,7 +230,7 @@ fn filter_one(
         Ended::Refused => Err(FilterFailure::TooLarge),
         Ended::Exit(Some(0)) => Ok(Some(out)),
         Ended::Exit(code) => {
-            let text = decode(&err);
+            let text = decode_guess(&err);
             let text = strip_escapes(&text);
             let first = text.lines().map(str::trim).find(|l| !l.is_empty());
             Err(FilterFailure::Exit {
@@ -345,11 +329,12 @@ impl Guess {
                 .extend_from_slice(&bytes[..bytes.len().min(room)]);
             self.sample.push(b'\n');
         }
-        match decode_all(detect(&self.sample, false).encoding, bytes) {
-            (s, None) => s,
+        let (s, _) = decode_all(detect(&self.sample, false).quiet(), bytes);
+        if s.contains('\u{FFFD}') {
             // ほかの行と違う文字コード
-            _ => decode(bytes),
+            return decode_guess(bytes);
         }
+        s
     }
 }
 
@@ -420,7 +405,7 @@ impl Lines<'_> {
         self.rows = 0;
         Some(TaskChunk {
             text: std::mem::take(&mut self.text),
-            tail: shown(&decode(&self.rest)),
+            tail: shown(&decode_guess(&self.rest)),
             targets: std::mem::take(&mut self.targets),
             ticket: ticket.clone(),
         })
@@ -603,8 +588,8 @@ mod tests {
         let text = "ファイルが見つかりません。\n";
         let sjis = TextEncoding::from_label("shift_jis").expect("知っている");
         let bytes = encode_all(&Text::from_str(text), sjis, false).expect("表せる");
-        assert_eq!(decode(&bytes), text);
-        assert_eq!(decode(text.as_bytes()), text);
+        assert_eq!(decode_guess(&bytes), text);
+        assert_eq!(decode_guess(text.as_bytes()), text);
     }
 
     fn lines<'a>(fs: &'a FakeFs, dir: &'a Path) -> Lines<'a> {

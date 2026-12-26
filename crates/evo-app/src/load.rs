@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use evo_core::encoding::{DETECT_HEAD_BYTES, StreamDecoder, TextEncoding, detect};
+use evo_core::encoding::{
+    DETECT_HEAD_BYTES, StreamDecoder, TextEncoding, detect, detect_with_hint, first_hint, previews,
+};
 use evo_core::jobs::{FileRecord, FileStamp, LoadError, LoadRequest, Loaded};
 use evo_platform::{ContentHasher, FileSystem, FsErrorKind, ReadHandle};
 use evo_text::{EolCounts, Origin, Text, TextBuilder};
@@ -68,6 +70,16 @@ pub(crate) struct Decoding {
     skip: usize,
     /// 直前の塊の本文
     decoded: String,
+    /// ここまで ASCII だけなので、文字コードがまだ決まっていない (04 §4.2)
+    undecided: bool,
+    /// 前から知っている文字コードか、ファイルの中の宣言
+    hint: Option<TextEncoding>,
+    /// 決めるのに足りないので、次の塊まで取っておくバイト
+    held: Vec<u8>,
+    /// 途中で決めた文字コードの確信が低い
+    late_low: bool,
+    /// 途中で決めようとしてはっきりしなかったときの、確かめる候補
+    unclear: Option<Vec<(TextEncoding, String)>>,
 }
 
 impl Decoding {
@@ -85,6 +97,48 @@ impl Decoding {
             cur_line: 0,
             skip: if bom { encoding.bom_bytes().len() } else { 0 },
             decoded: String::new(),
+            undecided: false,
+            hint: None,
+            held: Vec::new(),
+            late_low: false,
+            unclear: None,
+        }
+    }
+
+    /// ここまで ASCII だけだったので、ほかの文字が出てきた所で決め直す。
+    pub(crate) fn undecided(mut self, hint: Option<TextEncoding>) -> Self {
+        self.undecided = !self.bom;
+        self.hint = hint.filter(|h| !matches!(h, TextEncoding::Utf8));
+        self
+    }
+
+    /// 途中で決めようとして、はっきりしなかったか。確かめる候補を返す。
+    fn take_unclear(&mut self) -> Option<Vec<(TextEncoding, String)>> {
+        self.unclear.take()
+    }
+
+    /// 残り (ASCII でないバイトで始まる) を見て、文字コードを決める。
+    fn settle(&mut self, rest: &[u8], last: bool) {
+        self.undecided = false;
+        let encoding = match self.hint {
+            Some(h) => detect_with_hint(rest, last, h).0,
+            None => {
+                let d = detect(rest, last);
+                if d.binary {
+                    return;
+                }
+                self.late_low = d.low_confidence;
+                if d.needs_confirm {
+                    self.unclear = Some(previews(rest, last));
+                }
+                d.quiet()
+            }
+        };
+        // それまでが ASCII なので、UTF-16 にはならない
+        let wide = matches!(encoding, TextEncoding::Utf16Le | TextEncoding::Utf16Be);
+        if encoding != self.encoding && !wide {
+            self.encoding = encoding;
+            self.decoder.switch(encoding);
         }
     }
 
@@ -92,11 +146,15 @@ impl Decoding {
     pub(crate) fn feed(&mut self, chunk: &[u8], last: bool) -> &str {
         self.hasher.update(chunk);
         self.decoded.clear();
-        self.decoder.feed(
-            &chunk[self.skip.min(chunk.len())..],
-            last,
-            &mut self.decoded,
-        );
+        if self.undecided {
+            self.feed_undecided(chunk, last);
+        } else {
+            self.decoder.feed(
+                &chunk[self.skip.min(chunk.len())..],
+                last,
+                &mut self.decoded,
+            );
+        }
         self.skip = self.skip.saturating_sub(chunk.len());
         self.eols
             .scan(self.decoded.as_bytes(), &mut self.pending_cr);
@@ -110,6 +168,29 @@ impl Decoding {
         }
         self.builder.append(&self.decoded);
         &self.decoded
+    }
+
+    fn feed_undecided(&mut self, chunk: &[u8], last: bool) {
+        let mut held = std::mem::take(&mut self.held);
+        let all = if held.is_empty() {
+            chunk
+        } else {
+            held.extend_from_slice(chunk);
+            &held
+        };
+        let at = first_hint(all).unwrap_or(all.len());
+        let (ascii, rest) = all.split_at(at);
+        self.decoder
+            .feed(ascii, last && rest.is_empty(), &mut self.decoded);
+        if rest.is_empty() {
+            return;
+        }
+        if rest.len() < DETECT_HEAD_BYTES && !last {
+            self.held = rest.to_vec();
+            return;
+        }
+        self.settle(rest, last);
+        self.decoder.feed(rest, last, &mut self.decoded);
     }
 
     /// 読み終えた本文にする。`stamp` はファイルの記録 (標準入力では空)。
@@ -126,7 +207,7 @@ impl Decoding {
                 stamp,
                 hash: self.hasher.finish(),
             },
-            low_confidence,
+            low_confidence: low_confidence || self.late_low,
             roundtrip_error: self.decoder.first_error(),
             other_process: false,
             max_line_len: self.max_line.max(self.cur_line),
@@ -154,31 +235,53 @@ pub fn load(
     let mut buf = vec![0u8; CHUNK_BYTES.max(DETECT_HEAD_BYTES)];
     let first = read_full(h.as_mut(), &mut buf).map_err(Some)?;
     let whole = (first as u64) >= total || first < buf.len();
-    let head = &buf[..first.min(DETECT_HEAD_BYTES)];
-    let (encoding, bom, low_confidence) = match req.encoding {
-        Some(enc) => {
+    // ASCII でない文字が塊の終わりの近くで始まるときは、足りない分だけで決めずに次の塊を待つ
+    let head = match first_hint(&buf[..first]) {
+        Some(at) if !whole && first - at < DETECT_HEAD_BYTES => &buf[..at],
+        _ => &buf[..first],
+    };
+    let (mut decoding, low_confidence) = match (req.encoding, req.hint) {
+        (Some(enc), _) => {
             let bom = enc.supports_bom() && head.starts_with(enc.bom_bytes());
-            (enc, bom, false)
+            (Decoding::new(enc, bom), false)
         }
-        None => {
-            let d = detect(head, whole && first <= DETECT_HEAD_BYTES);
+        (None, Some(hint)) => {
+            let (enc, bom) = detect_with_hint(head, whole, hint);
+            let d = Decoding::new(enc, bom);
+            let ascii = first_hint(head).is_none();
+            (if ascii { d.undecided(Some(hint)) } else { d }, false)
+        }
+        (None, None) => {
+            let d = detect(head, whole);
             if d.binary && !req.allow_binary {
                 return Err(Some(LoadError::Binary));
             }
             if d.needs_confirm && !req.allow_other_encoding {
-                return Err(Some(LoadError::ConfirmEncoding(d.encoding)));
+                return Err(Some(LoadError::ConfirmEncoding(previews(head, whole))));
             }
-            (d.encoding, d.bom, d.low_confidence)
+            let enc = d.quiet();
+            let decoding = Decoding::new(enc, d.bom);
+            let decoding = if d.ascii {
+                decoding.undecided(Some(enc))
+            } else {
+                decoding
+            };
+            (decoding, d.low_confidence)
         }
     };
 
-    let mut decoding = Decoding::new(encoding, bom);
     let mut done = 0u64;
     let mut chunk_len = first;
     let mut sent_preview = false;
     loop {
         done += chunk_len as u64;
         let decoded = decoding.feed(&buf[..chunk_len], chunk_len == 0);
+        let preview = (!sent_preview && done < total).then(|| Text::from_str(decoded));
+        if let Some(list) = decoding.take_unclear()
+            && !req.allow_other_encoding
+        {
+            return Err(Some(LoadError::ConfirmEncoding(list)));
+        }
         if chunk_len == 0 {
             break;
         }
@@ -190,12 +293,7 @@ pub fn load(
         if m.size != meta0.size || m.modified != meta0.modified {
             return Err(Some(LoadError::ChangedDuringLoad));
         }
-        let preview = if !sent_preview && done < total {
-            sent_preview = true;
-            Some(Text::from_str(decoded))
-        } else {
-            None
-        };
+        sent_preview |= preview.is_some();
         progress.progress(done, total, preview);
         chunk_len = read_full(h.as_mut(), &mut buf).map_err(Some)?;
     }
@@ -212,11 +310,13 @@ pub fn load(
     Ok(loaded)
 }
 
-/// 試験や差分のための、まとめて読む版。
-pub fn load_simple(fs: &dyn FileSystem, path: &Path, encoding: Option<TextEncoding>) -> LoadResult {
+/// 検索や差分のための、まとめて読む版。文字コードがはっきりしなくても尋ねない。`hint` は、
+/// 同じファイルの文字コードを前から知っているとき。
+pub fn load_simple(fs: &dyn FileSystem, path: &Path, hint: Option<TextEncoding>) -> LoadResult {
     let req = LoadRequest {
         path: path.to_path_buf(),
-        encoding,
+        encoding: None,
+        hint,
         allow_binary: false,
         allow_other_encoding: true,
         reload_from: None,

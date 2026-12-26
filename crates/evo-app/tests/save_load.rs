@@ -492,6 +492,7 @@ fn load_errors() {
     let r = LoadRequest {
         path: at("bin"),
         encoding: None,
+        hint: None,
         allow_binary: false,
         allow_other_encoding: false,
         reload_from: None,
@@ -534,6 +535,7 @@ fn load_aborts_when_changed() {
     let r = LoadRequest {
         path: at("big.txt"),
         encoding: None,
+        hint: None,
         allow_binary: false,
         allow_other_encoding: false,
         reload_from: None,
@@ -549,6 +551,7 @@ fn reload_gives_minimal_changes() {
     let r = LoadRequest {
         path: PathBuf::from(FILE),
         encoding: None,
+        hint: None,
         allow_binary: false,
         allow_other_encoding: false,
         reload_from: Some(Text::from_str("a\nb\nc\n")),
@@ -617,4 +620,124 @@ fn leftovers_of_a_name_with_another_case_are_not_mixed_up() {
             if *original == dir.join("makefile")),
         "{all:?}"
     );
+}
+
+// ---- 日本語の文字コード (04 §4.2、ADR-0099) ----
+
+fn enc(label: &str) -> TextEncoding {
+    TextEncoding::from_label(label).expect("知っている")
+}
+
+fn bytes_of(label: &str, s: &str) -> Vec<u8> {
+    evo_core::encoding::encode_all(&Text::from_str(s), enc(label), false).expect("表せる")
+}
+
+fn request(name: &str) -> LoadRequest {
+    LoadRequest {
+        path: at(name),
+        encoding: None,
+        hint: None,
+        allow_binary: false,
+        allow_other_encoding: false,
+        reload_from: None,
+    }
+}
+
+/// 日本語が、読み込みの塊 (2MB) のどこから始まっていても読める。
+#[test]
+fn japanese_far_from_the_start_is_decoded() {
+    const LINE: &str = "INSERT INTO t VALUES (1, 'abc');\r\n";
+    let fs = FakeFs::new();
+    let tail = "-- 日本語のコメントです。ここから先に本文があります。\r\n";
+    // 塊の中ほど、塊の境目のすぐ前、最後の1文字だけ
+    for size in [
+        100_000,
+        (2 << 20) - 5,
+        (2 << 20) - 1,
+        3 << 20,
+        (4 << 20) - 2,
+    ] {
+        let mut head = LINE.repeat(size / LINE.len() + 1);
+        head.truncate(size);
+        for label in ["utf-8", "shift_jis", "euc-jp", "iso-2022-jp"] {
+            let want = format!("{head}{tail}{LINE}");
+            let data = bytes_of(label, &want);
+            fs.put(at("late.sql"), &data);
+            let l = load(&fs, &request("late.sql"), &AtomicBool::new(false), &mut ()).unwrap();
+            assert_eq!(l.encoding, enc(label), "{size}");
+            assert_eq!(l.roundtrip_error, None, "{size} {label}");
+            assert!(l.text.to_string_lossless() == want, "{size} {label}");
+            assert_eq!(l.eols.crlf + l.eols.lf, want.matches('\n').count());
+        }
+    }
+    // 終わりまで ASCII だけなら UTF-8
+    fs.put(at("ascii.txt"), &vec![b'a'; 5 << 20]);
+    let l = load_simple(&fs, &at("ascii.txt"), None).unwrap();
+    assert_eq!(l.encoding, TextEncoding::Utf8);
+    assert_eq!(l.text.len_bytes(), 5 << 20);
+}
+
+/// はっきりしないときは、候補とその読み方を付けて尋ねる。後ろの塊で分かったときも同じ。
+#[test]
+fn unclear_encodings_are_asked_with_previews() {
+    let fs = FakeFs::new();
+    let ask = |name: &str| match load(&fs, &request(name), &AtomicBool::new(false), &mut ()) {
+        Err(Some(LoadError::ConfirmEncoding(list))) => list,
+        r => panic!("{r:?}"),
+    };
+    fs.put(at("short.txt"), &bytes_of("euc-jp", "氏名\n"));
+    let list = ask("short.txt");
+    assert_eq!(list[0], (enc("euc-jp"), "氏名".to_owned()));
+    let mut data = vec![b'a'; 3 << 20];
+    data.extend(bytes_of("euc-jp", "\n氏名\n"));
+    fs.put(at("late.txt"), &data);
+    assert_eq!(ask("late.txt")[0], (enc("euc-jp"), "氏名".to_owned()));
+    // 検索などの尋ねられない場面では、日本語として読む
+    for name in ["short.txt", "late.txt"] {
+        let l = load_simple(&fs, &at(name), None).unwrap();
+        assert!(l.text.to_string_lossless().ends_with("氏名\n"), "{name}");
+    }
+}
+
+/// 開いている間に、ほかの道具が文字コードを変えたファイルの読み直し。
+#[test]
+fn reload_follows_a_changed_encoding() {
+    let fs = FakeFs::new();
+    let s = "設定の説明です。\n名前と住所を書きます。\n";
+    for was in ["shift_jis", "euc-jp", "utf-8"] {
+        for now in ["utf-8", "shift_jis", "euc-jp", "utf-16le"] {
+            fs.put(FILE, &bytes_of(now, s));
+            let mut r = request("a.txt");
+            r.hint = Some(enc(was));
+            r.allow_binary = true;
+            r.allow_other_encoding = true;
+            r.reload_from = Some(Text::from_str(s));
+            let l = load(&fs, &r, &AtomicBool::new(false), &mut ()).unwrap();
+            assert_eq!(l.encoding, enc(now), "{was} だったもの");
+            assert_eq!(l.text.to_string_lossless(), s);
+        }
+    }
+    // 判定では決まらない短いものは、前の文字コードのまま
+    fs.put(FILE, &bytes_of("euc-jp", "氏名\n"));
+    let l = load_simple(&fs, &at("a.txt"), Some(enc("euc-jp"))).unwrap();
+    assert_eq!(l.text.to_string_lossless(), "氏名\n");
+}
+
+/// 外字のある Shift_JIS を編集して保存しても、ほかのバイトが変わらない。
+#[test]
+fn user_defined_characters_are_editable() {
+    let mut data = bytes_of("shift_jis", "氏名: ");
+    data.extend(b"\xF0\x40\xF9\xFC");
+    data.extend(bytes_of("shift_jis", "田さん\r\n"));
+    let (fs, rec) = setup(&data);
+    let l = load_simple(&fs, &at("a.txt"), None).unwrap();
+    assert_eq!(l.roundtrip_error, None);
+    let mut text = l.text.clone();
+    text.insert(text.len_bytes(), "追記\r\n");
+    let mut r = req("", Some(rec));
+    r.text = text;
+    r.encoding = l.encoding;
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    data.extend(bytes_of("shift_jis", "追記\r\n"));
+    assert_eq!(fs.get(FILE), Some(data));
 }
