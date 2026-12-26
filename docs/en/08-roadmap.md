@@ -464,7 +464,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.16 Contents of v0.6.20 (trial version for Mac)
 
-**Confirmed** (the target, trial version, signing, version number and settings location. Decided by the user on 2026-12-26. ADR-0101). The details are **proposed**. See 06 §9.3.
+**Confirmed** (the target, trial version, signing, version number, settings location, how names are compared, and saving. Decided by the user on 2026-12-26. ADR-0101). See 06 §9.3.
 
 - Distribute an executable that runs on Macs with Apple silicon as tar.gz. No Apple signing or notarization.
 - Make the clipboard, trash, keychain, saving, drive list, file watching and updates work on a Mac.
