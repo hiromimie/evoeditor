@@ -659,7 +659,7 @@ Commands without keys (ADR-0046): the following commands have no default key. Th
 | Change the save encoding | `file.set_save_encoding` | The arguments are the encoding and whether to use a BOM. The text does not change (04 §4.5) |
 | Reload | `file.reload` | Re-reads external changes. Can be undone with one undo (04 §3) |
 | Cancel loading | `file.cancel_load` | Cancels and closes a document that is loading (04 §4.4) |
-| Change the line break kind | `file.set_eol` | The argument is `crlf`, `lf` or `cr`. Changes the line break for new input and asks "Also unify existing line breaks / Change only new line breaks / Cancel". Unifying can be undone with one undo (04 §8.5, ADR-0048) |
+| Change the line break kind | `file.set_eol` | The argument is `eol` (`crlf`, `lf` or `cr`; without it, a box asks). Unifies the line breaks of the whole file without asking, and changes the line break for new input too. It can be undone with one undo. "New Lines Only..." in the box, or the argument `align = false`, keeps the existing line breaks (04 §8.5, ADR-0048, and ADR-0100 in v0.6.19) |
 | Enable editing | `file.enable_editing` | Makes a document that was opened read-only because of characters that cannot round-trip editable, at the user's judgment. Saving replaces the original file (04 §4.2) |
 | Diff with saved | `diff.with_saved` | Shows a line-level diff in a read-only temporary view (04 §7.1) |
 | Diff with another file | `diff.with_file` | The argument is a path. If missing, asked in an input field |

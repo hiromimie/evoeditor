@@ -13,12 +13,16 @@ impl Core {
             return;
         }
         let doc = self.main_mut();
+        let from = doc.history.state_id();
         let Some((cs, sel)) = doc.history.undo() else {
             self.info("notice-nothing-to-undo");
             return;
         };
         doc.apply(&cs);
         doc.last_edit = Some(env.now);
+        if let Some((eol, mixed)) = doc.history.eol_after_move(from) {
+            (doc.eol, doc.eol_mixed) = (eol, mixed);
+        }
         self.after_change(&cs, sel, env);
         self.after_history_move();
     }
@@ -29,12 +33,16 @@ impl Core {
             return;
         }
         let doc = self.main_mut();
+        let from = doc.history.state_id();
         let Some((cs, sel)) = doc.history.redo() else {
             self.info("notice-nothing-to-redo");
             return;
         };
         doc.apply(&cs);
         doc.last_edit = Some(env.now);
+        if let Some((eol, mixed)) = doc.history.eol_after_move(from) {
+            (doc.eol, doc.eol_mixed) = (eol, mixed);
+        }
         self.after_change(&cs, sel, env);
         self.after_history_move();
     }

@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use evo_text::{ChangeSet, Selection};
+use evo_text::{ChangeSet, Eol, Selection};
 
 /// トランザクションのまとめ方の種類。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,17 @@ pub struct History {
     max_bytes: u64,
     /// 入力のまとまりを切るか (カーソルを動かしたなど)
     seal: bool,
+    /// 改行をそろえた変更。undo と redo で、文書の改行の種類も戻すため
+    eol_switches: Vec<EolSwitch>,
+}
+
+/// ファイル全体の改行をそろえた変更 (ADR-0100)。
+#[derive(Debug, Clone, Copy)]
+struct EolSwitch {
+    /// 変更の前の状態の番号と、改行の種類、混ざっていたか
+    before: (u64, Eol, bool),
+    /// 変更の後の状態の番号と、改行の種類
+    after: (u64, Eol),
 }
 
 impl History {
@@ -72,6 +83,7 @@ impl History {
             max_entries: max_entries.max(1),
             max_bytes,
             seal: false,
+            eol_switches: Vec::new(),
         }
     }
 
@@ -87,6 +99,28 @@ impl History {
     /// 次の入力を、前の入力とまとめないようにする。
     pub fn seal(&mut self) {
         self.seal = true;
+    }
+
+    /// 今の状態が、改行をそろえた変更の直後だと覚える。`before` は、その前の状態の番号、
+    /// 改行の種類、混ざっていたか。
+    pub(crate) fn note_eol(&mut self, before: (u64, Eol, bool), eol: Eol) {
+        let after = (self.state_id(), eol);
+        self.eol_switches.push(EolSwitch { before, after });
+    }
+
+    /// 状態 `from` から今の状態へ undo か redo で移ったときに、文書の改行の種類も変わるなら、
+    /// その種類と、混ざっているか。
+    pub(crate) fn eol_after_move(&self, from: u64) -> Option<(Eol, bool)> {
+        let to = self.state_id();
+        self.eol_switches.iter().find_map(|s| {
+            if (s.after.0, s.before.0) == (from, to) {
+                Some((s.before.1, s.before.2))
+            } else if (s.before.0, s.after.0) == (from, to) {
+                Some((s.after.1, false))
+            } else {
+                None
+            }
+        })
     }
 
     /// 件数。

@@ -782,7 +782,7 @@ These defaults are used both when opening a path that does not exist (§8.3) and
 | Existing file with no line endings | The same default as for new files (CRLF) |
 | Pasted strings | Line endings in the string are converted to the document's line ending decided by the rules above (supplement to ADR-0022) |
 
-Existing line endings are not rewritten (§1.1). However, when the user chooses "Also align existing line endings" with `file.set_eol` (05 §3.3), they are aligned as one edit that changes only line endings (undoable with one undo. Confirmed, ADR-0048).
+Existing line endings are not rewritten (§1.1). However, when the user chooses a line ending with `file.set_eol` (05 §3.3), the whole file is aligned as one edit that changes only line endings (undoable with one undo. **Confirmed**, ADR-0048, ADR-0100). Undo and redo also restore the line ending kind of the document and the "mixed" mark (v0.6.19. **Proposed**, ADR-0100).
 
 ### 8.6 Exit
 

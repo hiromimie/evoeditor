@@ -956,38 +956,38 @@ impl Core {
 
     // ---- 改行 (04 §8.5、ADR-0048) ----
 
+    /// `file.set_eol`。ファイル全体の改行をそろえる。`align` が偽なら、新しく入れる改行だけを変える
+    /// (ADR-0100)。
     pub(crate) fn cmd_set_eol(&mut self, args: &Value, env: &Env<'_>) {
         let eol = args
             .get("eol")
             .and_then(Value::as_str)
             .and_then(Eol::from_name);
-        let align = args.get("align").and_then(Value::as_bool);
-        match (eol, align) {
-            (Some(e), Some(a)) => self.set_eol(e, a, env),
-            (Some(e), None) => self.ask_eol_align(e),
-            (None, _) => {
-                self.push_confirm(ConfirmState::new(
-                    Message::new("confirm-choose-eol"),
-                    vec![
-                        ("choice-eol-crlf", ConfirmAction::ChooseEol(Eol::CrLf)),
-                        ("choice-eol-lf", ConfirmAction::ChooseEol(Eol::Lf)),
-                        ("choice-eol-cr", ConfirmAction::ChooseEol(Eol::Cr)),
-                        ("choice-cancel", ConfirmAction::Cancel),
-                    ],
-                ));
-            }
+        let align = args.get("align").and_then(Value::as_bool).unwrap_or(true);
+        match eol {
+            Some(e) => self.set_eol(e, align, env),
+            None => self.ask_eol(align),
         }
     }
 
-    pub(crate) fn ask_eol_align(&mut self, eol: Eol) {
-        self.push_confirm(ConfirmState::new(
-            Message::new("confirm-eol-align").arg("eol", eol.name()),
-            vec![
-                ("choice-eol-align-all", ConfirmAction::SetEol(eol, true)),
-                ("choice-eol-new-only", ConfirmAction::SetEol(eol, false)),
-                ("choice-cancel", ConfirmAction::Cancel),
-            ],
-        ));
+    /// 改行の種類を選んでもらう。
+    pub(crate) fn ask_eol(&mut self, align: bool) {
+        let (message, more) = if align {
+            (
+                "confirm-choose-eol",
+                Some(("choice-eol-new-only", ConfirmAction::ChooseNewEol)),
+            )
+        } else {
+            ("confirm-choose-new-eol", None)
+        };
+        let mut choices = vec![
+            ("choice-eol-crlf", ConfirmAction::SetEol(Eol::CrLf, align)),
+            ("choice-eol-lf", ConfirmAction::SetEol(Eol::Lf, align)),
+            ("choice-eol-cr", ConfirmAction::SetEol(Eol::Cr, align)),
+        ];
+        choices.extend(more);
+        choices.push(("choice-cancel", ConfirmAction::Cancel));
+        self.push_confirm(ConfirmState::new(Message::new(message), choices));
     }
 
     pub(crate) fn set_eol(&mut self, eol: Eol, align: bool, env: &Env<'_>) {
@@ -1011,15 +1011,24 @@ impl Core {
             if !edits.is_empty() {
                 let cs = ChangeSet::from_edits(&text, Origin::User, edits);
                 let sel = self.cur_view().selection.map(&cs);
-                self.main_mut().history.seal();
+                let d = self.main_mut();
+                d.history.seal();
+                let before = (d.history.state_id(), d.eol, d.eol_mixed);
                 // 改行だけを変える1回の編集 (undo 1回で戻せる。ADR-0048)
                 self.apply_change(cs, sel, GroupKind::Other, env);
-                self.main_mut().history.seal();
+                let d = self.main_mut();
+                d.history.note_eol(before, eol);
+                d.history.seal();
             }
             self.main_mut().eol_mixed = false;
         }
         self.main_mut().eol = eol;
-        self.notice_info(Message::new("notice-eol-set").arg("eol", eol.name()));
+        let id = if align {
+            "notice-eol-aligned"
+        } else {
+            "notice-eol-set"
+        };
+        self.notice_info(Message::new(id).arg("eol", eol.name().to_uppercase()));
     }
 
     // ---- 読み込みの取り消し、編集の許可 ----
