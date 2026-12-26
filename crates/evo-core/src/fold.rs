@@ -29,6 +29,21 @@ fn semi_voiced(c: char) -> Option<char> {
     }
 }
 
+/// かなと、結合する濁点 (U+3099) か半濁点 (U+309A) を合わせた字。
+fn join_mark(c: char, mark: char) -> Option<char> {
+    let join = match mark {
+        '\u{3099}' => voiced,
+        '\u{309A}' => semi_voiced,
+        _ => return None,
+    };
+    // ひらがなはカタカナで引く
+    let base = match c {
+        'ぁ'..='ゖ' => char::from_u32(c as u32 + 0x60)?,
+        c => c,
+    };
+    join(base)
+}
+
 /// 1文字を正規化する (半角カタカナの濁点の結合は [`fold_with_map`] が行う)。
 fn fold_one(c: char) -> char {
     let c = match c as u32 {
@@ -70,6 +85,13 @@ pub fn fold_with_map(s: &str) -> (Vec<char>, Vec<usize>) {
                 i += 2;
                 continue;
             }
+        }
+        // 分けて書いた濁点と半濁点 (macOS のファイル名など) も1文字にする
+        if let Some(j) = src.get(i + 1).and_then(|&n| join_mark(c, n)) {
+            out.push(fold_one(j));
+            map.push(i);
+            i += 2;
+            continue;
         }
         out.push(fold_one(c));
         map.push(i);
@@ -186,6 +208,12 @@ fn variants_table() -> &'static std::collections::HashMap<char, Vec<String>> {
             add(format!("{c}ﾞ"));
             add(format!("{c}ﾟ"));
         }
+        // かなと、結合する濁点、半濁点の組
+        for u in 0x3041..=0x30FA {
+            let c = char::from_u32(u).unwrap_or(' ');
+            add(format!("{c}\u{3099}"));
+            add(format!("{c}\u{309A}"));
+        }
         // 1つの書き方しかないものは持たない
         t.retain(|_, v| v.len() > 1);
         t
@@ -259,6 +287,18 @@ mod tests {
     }
 
     use super::*;
+
+    /// 分けて書いた濁点は、合わせて書いたものと同じ。
+    #[test]
+    fn combining_voiced_marks_are_joined() {
+        assert_eq!(fold("フ\u{309A}ロク\u{3099}ラム"), fold("プログラム"));
+        assert_eq!(fold("か\u{3099}"), fold("ガ"));
+        let (_, map) = fold_with_map("か\u{3099}b");
+        assert_eq!(map, [0, 2]);
+        assert!(variants('が').is_some_and(|v| v.iter().any(|s| s == "か\u{3099}")));
+        // かなでないものには合わせない
+        assert_eq!(fold("a\u{3099}"), "a\u{3099}");
+    }
 
     #[test]
     fn folds_width_kana_and_case() {

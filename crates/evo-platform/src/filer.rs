@@ -40,6 +40,19 @@ const LAUNCHABLE: &[&str] = &[
     "app",
     "appimage",
     "run",
+    // macOS: 端末やほかのアプリの中で動くもの、別の場所を開くもの
+    "tool",
+    "terminal",
+    "workflow",
+    "action",
+    "scpt",
+    "scptd",
+    "pkg",
+    "mpkg",
+    "prefpane",
+    "webloc",
+    "inetloc",
+    "fileloc",
 ];
 
 /// 画面のある環境か (OS のファイラーやアプリを出せるか)。SSH の中は偽。
@@ -151,7 +164,9 @@ pub fn details(path: &Path) -> io::Result<Details> {
         let a = lmeta.file_attributes();
         (a & 0x2 != 0, a & (0x1000 | 0x4_0000 | 0x40_0000) != 0)
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let (hidden, offline) = crate::mac::flags(&lmeta);
+    #[cfg(not(any(windows, target_os = "macos")))]
     let (hidden, offline) = (false, false);
     Ok(Details {
         is_dir: meta.is_dir(),

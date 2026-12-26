@@ -13,7 +13,7 @@ accepted = [
     "BSL-1.0",
     "CC0-1.0",
 ]
-targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 ignore-dev-dependencies = true
 ignore-build-dependencies = false
 private = { ignore = true }

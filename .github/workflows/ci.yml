@@ -47,6 +47,45 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  # Apple シリコンの Mac でも全試験を回す (ADR-0101)。クリップボード、ごみ箱、キーチェーンの
+  # 試験は、使い捨ての CI の環境だけで動かす (EVO_DESKTOP_TESTS)
+  test-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    env:
+      EVO_DESKTOP_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  # 配布と同じ形の tar.gz を作り、展開して起動できるかを確かめる (06 §9.3)
+  package-macos:
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p evoeditor --locked
+      - run: |
+          ver=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "evoeditor") | .version')
+          # ライセンスの一覧は deny のジョブで作れるかを確かめている
+          echo "(CI)" > THIRD-PARTY-NOTICES
+          .github/package/macos.sh target/release/evoeditor THIRD-PARTY-NOTICES "$ver" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-check
+          path: dist/*.tar.gz
+          retention-days: 7
+
   # deb と rpm を作り、各ディストリビューションのコンテナに入れて確かめる (06 §9.4、ADR-0091)
   package-linux:
     runs-on: ubuntu-latest

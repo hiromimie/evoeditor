@@ -359,7 +359,14 @@ impl WriteHandle for OsFile {
     }
 
     fn flush(&mut self) -> FsResult<()> {
-        Ok(self.file.sync_all()?)
+        #[cfg(not(windows))]
+        {
+            Ok(crate::unix_sys::sync_file(&self.file)?)
+        }
+        #[cfg(windows)]
+        {
+            Ok(self.file.sync_all()?)
+        }
     }
 
     fn truncate_here(&mut self) -> FsResult<()> {
@@ -601,16 +608,18 @@ impl FileSystem for OsFs {
                 e.metadata()
                     .is_ok_and(|m| m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0)
             };
-            #[cfg(not(windows))]
-            let offline = false;
             #[cfg(windows)]
             let hidden = {
                 use std::os::windows::fs::MetadataExt;
                 // FILE_ATTRIBUTE_HIDDEN
                 e.metadata().is_ok_and(|m| m.file_attributes() & 0x2 != 0)
             };
-            #[cfg(not(windows))]
-            let hidden = false;
+            #[cfg(target_os = "macos")]
+            let (hidden, offline) = e
+                .metadata()
+                .map_or((false, false), |m| crate::mac::flags(&m));
+            #[cfg(not(any(windows, target_os = "macos")))]
+            let (hidden, offline) = (false, false);
             out.push(DirEntry {
                 name: e.file_name().to_string_lossy().into_owned(),
                 is_dir,
@@ -779,6 +788,8 @@ fn copy_in_parts(from: &Path, to: &Path, progress: &mut dyn FnMut(u64) -> bool) 
             }
             done += n;
         }
+        #[cfg(target_os = "macos")]
+        crate::mac::copy_attributes(from, to);
         dst.set_permissions(src.metadata()?.permissions())?;
         Ok(())
     };

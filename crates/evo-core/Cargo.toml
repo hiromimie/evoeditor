@@ -17,6 +17,10 @@ encoding_rs = "0.8.44"
 chardetng = "1.0.0"
 imara-diff = "0.2.0"
 
+# macOS の名前の比べ方 (06 §9.3、ADR-0101)
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization = "0.1.25"
+
 [dev-dependencies]
 proptest = "1.12.0"
 insta = "1.49.0"

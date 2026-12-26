@@ -14,30 +14,24 @@ fn start_time(pid: u32) -> Option<u64> {
     rest.split_ascii_whitespace().nth(19)?.parse().ok()
 }
 
+#[cfg(target_os = "macos")]
+use crate::mac::start_time;
+
+/// 起動時刻の分からない OS。
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn start_time(pid: u32) -> Option<u64> {
+    (pid == std::process::id()).then_some(0)
+}
+
 /// (番号、起動時刻)。
 pub(crate) fn current() -> (u32, u64) {
     let pid = std::process::id();
-    #[cfg(target_os = "linux")]
-    {
-        (pid, start_time(pid).unwrap_or(0))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        (pid, 0)
-    }
+    (pid, start_time(pid).unwrap_or(0))
 }
 
 /// まだ動いているか。番号が再利用されていても、起動時刻が違えば偽。
 pub(crate) fn is_alive(pid: u32, created: u64) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        start_time(pid) == Some(created)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = created;
-        pid == std::process::id()
-    }
+    start_time(pid) == Some(created)
 }
 
 /// (常駐の最大値 VmHWM、匿名の常駐 RssAnon) をバイトで返す。Windows のワーキングセットの最大値と
@@ -58,13 +52,17 @@ pub(crate) fn memory() -> Option<(u64, u64)> {
         };
         Some((field("VmHWM:")?, field("RssAnon:")?))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::memory()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         None
     }
 }
 
-/// `Ubuntu 24.04 LTS (Linux 6.8.0)` の形。
+/// `Ubuntu 24.04 LTS (Linux 6.8.0)`、`macOS 15.5 (Darwin 24.5.0)` の形。
 pub(crate) fn os_version() -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -78,7 +76,11 @@ pub(crate) fn os_version() -> Option<String> {
             .unwrap_or("Linux");
         Some(format!("{name} (Linux {})", kernel.trim()))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::os_version()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         Some(std::env::consts::OS.to_owned())
     }
@@ -114,6 +116,10 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         ) {
             return Err(e);
         }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(r) = crate::mac::rename_excl(from, to) {
+        return r;
     }
     if to.symlink_metadata().is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
@@ -160,12 +166,13 @@ pub(crate) fn set_close_handler(f: Box<dyn Fn() + Send + Sync>) -> bool {
 /// OSC 52 で送る上限 (base64 にした後のバイト数)。多くの端末はこれより大きいものを捨てる。
 const OSC52_MAX: usize = 1 << 20;
 
-/// Linux のクリップボード。画面があれば arboard、なければ OSC 52 とエディタの中の写し (06 §9.2)。
+/// Linux と macOS のクリップボード。画面があれば arboard、なければ OSC 52 とエディタの中の写し
+/// (06 §9.2)。macOS は、SSH の中なら手元の端末へ OSC 52 で送る (06 §9.3)。
 #[derive(Default)]
 pub(crate) struct Clip {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     os: Option<arboard::Clipboard>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     tried: bool,
     mem: Option<String>,
 }
@@ -176,15 +183,26 @@ impl std::fmt::Debug for Clip {
     }
 }
 
+/// OS のクリップボードを使えるか。
+#[cfg(target_os = "linux")]
+fn has_display() -> bool {
+    ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
+}
+
+/// SSH の中では、相手の Mac ではなく手元の端末のクリップボードに入れる。
+#[cfg(target_os = "macos")]
+fn has_display() -> bool {
+    crate::filer::has_desktop()
+}
+
 impl Clip {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn os(&mut self) -> Option<&mut arboard::Clipboard> {
         if !self.tried {
             self.tried = true;
-            let has_display = ["DISPLAY", "WAYLAND_DISPLAY"]
-                .iter()
-                .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
-            if has_display {
+            if has_display() {
                 self.os = arboard::Clipboard::new().ok();
             }
         }
@@ -192,7 +210,7 @@ impl Clip {
     }
 
     pub(crate) fn get(&mut self) -> Option<String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(c) = self.os()
             && let Ok(s) = c.get_text()
         {
@@ -203,7 +221,7 @@ impl Clip {
 
     pub(crate) fn set(&mut self, text: &str) -> bool {
         self.mem = Some(text.to_owned());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(c) = self.os()
             && c.set_text(text).is_ok()
         {
@@ -271,7 +289,11 @@ pub(crate) fn is_network_fs(path: &Path) -> bool {
                 | 0x564C // NCP
         )
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::is_network_fs(path)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = path;
         false
@@ -285,6 +307,11 @@ pub(crate) fn copy_mode_owner(from: &Path, to: &Path) -> io::Result<()> {
     let m = std::fs::metadata(from)?;
     let file = std::fs::OpenOptions::new().write(true).open(to)?;
     let _ = std::os::unix::fs::fchown(&file, Some(m.uid()), Some(m.gid()));
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::copy_attributes(from, to);
+        crate::mac::copy_created(&m, &file);
+    }
     // 所有者を変えると setuid などが落ちるので、パーミッションは後で付ける
     file.set_permissions(m.permissions())
 }
@@ -298,8 +325,20 @@ pub(crate) fn sync_dir(path: &Path) {
             dir
         };
         if let Ok(f) = std::fs::File::open(dir) {
-            let _ = f.sync_all();
+            let _ = sync_file(&f);
         }
+    }
+}
+
+/// ファイルをディスクまで書く。
+pub(crate) fn sync_file(file: &std::fs::File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::full_sync(file)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        file.sync_all()
     }
 }
 
@@ -348,7 +387,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn identity_uses_start_time() {
         let (pid, created) = current();

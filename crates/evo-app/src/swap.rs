@@ -22,14 +22,10 @@ pub const SWAP_EXT: &str = "swp";
 /// 「このプロセスが開いている」印の拡張子 (中身は空。ADR-0044)。
 pub const OPEN_EXT: &str = "open";
 
-/// パスからスワップの名前の頭を作る。大文字と小文字を区別しない OS では、違いをならす。
+/// パスからスワップの名前の頭を作る。同じファイルを指す書き方の違いは、OS に合わせてならす。
 pub fn path_key(path: &Path) -> String {
-    let s = path.to_string_lossy();
-    let s = if cfg!(any(windows, target_os = "macos")) {
-        s.to_lowercase()
-    } else {
-        s.into_owned()
-    };
+    let key = evo_core::paths::key(path);
+    let s = key.to_string_lossy();
     format!("{:016x}", ContentHasher::hash(s.as_bytes()))
 }
 

@@ -1,6 +1,7 @@
 # リリース (09 §4 の release、06 §7、ADR-0037、ADR-0047)。
 # タグ vX.Y.Z (数字だけ。v0.1.0-alpha.N などの印のタグでは動かない) で、
-# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、deb と rpm (v0.6.12 から。06 §9.4)、SHA256SUMS を作り、
+# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、deb と rpm (v0.6.12 から。06 §9.4)、
+# macOS の tar.gz (v0.6.20 から。06 §9.3)、SHA256SUMS を作り、
 # GitHub Releases に下書きを作る。
 # 公開は、手元で zip を確かめてから人が行う。v0.1 はコード署名をしない (ADR-0051)。
 name: release
@@ -63,8 +64,37 @@ jobs:
             dist/*.rpm
           if-no-files-found: error
 
+  # Apple シリコンの Mac の tar.gz (試験版。09 §4 の release-macos、06 §9.3、ADR-0101)
+  release-macos:
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: タグとクレートの版が同じかを確かめる
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "evoeditor") | .version')
+          test "$tag" = "$ver" || { echo "タグ $tag とクレートの版 $ver が違う"; exit 1; }
+      - run: cargo test --workspace --locked
+        env:
+          EVO_DESKTOP_TESTS: "1"
+      - run: cargo build --release -p evoeditor --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
+      - run: .github/package/macos.sh target/release/evoeditor THIRD-PARTY-NOTICES "${GITHUB_REF_NAME#v}" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   release:
-    needs: release-linux
+    needs: [release-linux, release-macos]
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -88,6 +118,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: linux
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
           path: dist
       - name: zip と SHA256SUMS を作る
         shell: pwsh

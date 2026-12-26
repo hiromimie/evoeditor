@@ -1,25 +1,39 @@
 //! パスの比べ方 (04 §1.5、ADR-0057)。
 //!
-//! Core の中でパスを比べるときは、ここの関数だけを使う。Windows は大文字と小文字を区別せずに
-//! 比べ、ほかの OS はそのまま比べる。どちらも部品 (フォルダの名前) の単位で比べる。
+//! Core の中でパスを比べるときは、ここの関数だけを使う。Windows と macOS は大文字と小文字を区別せずに
+//! 比べ、ほかの OS はそのまま比べる。macOS では、濁点などを分けて書いた名前 (Finder で付けた名前) と
+//! 合わせて書いた名前も同じとみなす (06 §9.3)。どちらも部品 (フォルダの名前) の単位で比べる。
 //! 同じファイルかどうかの厳密な判定 (ファイル ID。06 §3.1) は evo-app と evo-platform が行う。
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
+/// 名前の書き方の違いをならして比べる OS か。
+const FOLDS: bool = cfg!(any(windows, target_os = "macos"));
+
 /// 比べるための形。
 pub fn key(p: &Path) -> PathBuf {
-    if cfg!(windows) {
-        PathBuf::from(p.to_string_lossy().to_lowercase())
+    if FOLDS {
+        PathBuf::from(compose(&p.to_string_lossy()).to_lowercase())
     } else {
         p.to_path_buf()
     }
 }
 
+/// macOS では、分けて書いた濁点などを合わせる (NFC)。ほかの OS ではそのまま。
+pub fn compose(s: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(target_os = "macos")]
+    if !s.is_ascii() {
+        use unicode_normalization::UnicodeNormalization;
+        return s.nfc().collect::<String>().into();
+    }
+    s.into()
+}
+
 /// 同じパスか。
 pub fn same(a: &Path, b: &Path) -> bool {
-    if cfg!(windows) {
-        key(a) == key(b)
+    if FOLDS {
+        a == b || key(a) == key(b)
     } else {
         a == b
     }
@@ -28,7 +42,7 @@ pub fn same(a: &Path, b: &Path) -> bool {
 /// `path` が `base` と同じか、その下にあるか。
 #[expect(clippy::disallowed_methods, reason = "ここが比べ方の1か所")]
 pub fn within(path: &Path, base: &Path) -> bool {
-    if cfg!(windows) {
+    if FOLDS {
         key(path).starts_with(key(base))
     } else {
         path.starts_with(base)
@@ -200,6 +214,17 @@ mod tests {
         );
         assert_eq!(relative(Path::new("/a/b"), base), Some(PathBuf::new()));
         assert_eq!(relative(Path::new("/x"), base), None);
+    }
+
+    /// 大文字と小文字、濁点の書き方が違っても同じとみなす。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_ignores_case_and_decomposition() {
+        let base = Path::new("/Users/me/プログラム");
+        let nfd = Path::new("/users/me/フ\u{309A}ロク\u{3099}ラム/カ\u{3099}.txt");
+        assert!(within(nfd, base));
+        assert!(same(nfd, &base.join("ガ.TXT")));
+        assert_eq!(relative(nfd, base), Some(PathBuf::from("カ\u{3099}.txt")));
     }
 
     #[cfg(windows)]

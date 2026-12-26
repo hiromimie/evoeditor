@@ -61,8 +61,17 @@ zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-i
 # X11 と Wayland のクリップボード (06 §9.2)。画像は使わない
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSPasteboard のクリップボード (06 §9.3)。画像は使わない
+arboard = { version = "3.7.0", default-features = false }
+# キーが標準入力でなく /dev/tty から届くとき、macOS の kqueue は待てないので select で待つ (06 §9.3)
+crossterm = { version = "0.29.0", default-features = false, features = ["use-dev-tty"] }
+notify = { version = "9.0.0", default-features = false, features = ["macos_fsevent"] }
+# キーチェーン (06 §6.10)。rustls-platform-verifier が使う版と同じ
+security-framework = "3.7.0"
+
 [target.'cfg(not(windows))'.dependencies.trash]
-# ごみ箱 (freedesktop.org の仕様、06 §6.7)
+# ごみ箱 (Linux は freedesktop.org の仕様、macOS は NSFileManager。06 §6.7)
 version = "5.4.2"
 default-features = false
 features = ["freedesktop"]

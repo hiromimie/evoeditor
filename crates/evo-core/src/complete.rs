@@ -46,7 +46,9 @@ pub fn matching_names(
     prefix: &str,
     folders_only: bool,
 ) -> Vec<(String, bool)> {
+    let prefix = &*crate::paths::compose(prefix);
     let starts = |name: &str| {
+        let name = crate::paths::compose(name);
         let mut n = name.chars();
         prefix.chars().all(|c| {
             n.next()

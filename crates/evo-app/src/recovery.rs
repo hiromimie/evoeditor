@@ -127,14 +127,8 @@ pub fn scan_swaps(
 /// フォルダの中の、残った一時ファイルとバックアップを探す (04 §5.5)。`only` を渡すと、
 /// そのファイルのものだけにする。
 pub fn scan_leftovers(fs: &dyn FileSystem, dir: &Path, only: Option<&Path>) -> Vec<RecoveryItem> {
-    // 大文字と小文字を区別しない OS だけ、そろえて比べる
-    let fold = |s: String| {
-        if cfg!(any(windows, target_os = "macos")) {
-            s.to_lowercase()
-        } else {
-            s
-        }
-    };
+    // 名前の書き方の違いは、OS に合わせてならす
+    let fold = |s: String| evo_core::paths::key(Path::new(&s));
     let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
     let stem = |p: &Path| name_of(p).map(|n| fold(side_stem(&n)));
     // 縮めた名前なら、元のファイルの名前と違う

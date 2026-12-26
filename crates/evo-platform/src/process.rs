@@ -124,6 +124,10 @@ pub fn find_program(name: &OsStr, path_var: Option<&OsStr>) -> Option<PathBuf> {
             let mut file = name.to_os_string();
             file.push(e);
             let cand = dir.join(&file);
+            #[cfg(target_os = "macos")]
+            if crate::mac::is_empty_shim(&cand) {
+                continue;
+            }
             if cand.is_file() {
                 return Some(cand);
             }

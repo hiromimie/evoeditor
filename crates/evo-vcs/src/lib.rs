@@ -348,14 +348,33 @@ fn join(workdir: &Path, rel: &[u8]) -> PathBuf {
 
 /// 作業ツリーからの相対のパス (区切りは `/`)。git に渡すパスは、どれもここで作る。
 ///
-/// evo-vcs は Core に頼らないので、`evo_core::paths` と同じ決まり (Windows では大文字と小文字を
+/// evo-vcs は Core に頼らないので、`evo_core::paths` と同じ決まり (Windows と macOS では大文字と小文字を
 /// 区別しない。04 §1.5) をここに持つ。
 fn rela(workdir: &Path, path: &Path) -> Result<String> {
-    let rel = relative(workdir, path, cfg!(windows))
+    let rel = relative(workdir, path, cfg!(any(windows, target_os = "macos")))
         .ok_or_else(|| Error::Other(format!("outside of the repository: {}", path.display())))?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let rel = on_disk_case(path, &rel).unwrap_or(rel);
-    Ok(rel.to_string_lossy().replace('\\', "/"))
+    let rel = rel.to_string_lossy();
+    // macOS の git は、濁点などを合わせて書いた名前で記録する (core.precomposeUnicode の既定)
+    #[cfg(target_os = "macos")]
+    let rel = compose(&rel);
+    Ok(rel.replace('\\', "/"))
+}
+
+/// 分けて書いた濁点などを合わせる (NFC)。
+#[cfg(target_os = "macos")]
+fn compose(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfc().collect()
+}
+
+/// 名前を比べるための形。
+fn low(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    #[cfg(target_os = "macos")]
+    let s = compose(&s);
+    s.to_lowercase()
 }
 
 /// `workdir` から見た `path`。下になければ `None`。`fold` なら大文字と小文字を区別しない。
@@ -363,10 +382,7 @@ fn relative(workdir: &Path, path: &Path, fold: bool) -> Option<PathBuf> {
     let mut parts = path.components();
     for w in workdir.components() {
         let p = parts.next()?;
-        let same = p == w
-            || (fold
-                && p.as_os_str().to_string_lossy().to_lowercase()
-                    == w.as_os_str().to_string_lossy().to_lowercase());
+        let same = p == w || (fold && low(p.as_ref()) == low(w.as_ref()));
         if !same {
             return None;
         }
@@ -377,13 +393,12 @@ fn relative(workdir: &Path, path: &Path, fold: bool) -> Option<PathBuf> {
 /// ディスクにある名前の大文字と小文字にそろえる。git は index と履歴の名前を区別して探すので、
 /// 違う書き方で開いたファイルでは見つからない (04 §10.6.1)。リンクなどで別の場所を指す
 /// ときと、ファイルがないときは `None`。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn on_disk_case(path: &Path, rel: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(path).ok()?;
     let n = rel.components().count();
     let all: Vec<_> = real.components().collect();
     let tail: PathBuf = all[all.len().checked_sub(n)?..].iter().collect();
-    let low = |p: &Path| p.to_string_lossy().to_lowercase();
     (low(&tail) == low(rel)).then_some(tail)
 }
 

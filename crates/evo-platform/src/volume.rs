@@ -56,7 +56,8 @@ pub fn label(root: &Path) -> Option<String> {
     }
 }
 
-/// ごみ箱へ送れる場所か。Windows は固定のディスク、Linux はホームのごみ箱と同じファイルシステム。
+/// ごみ箱へ送れる場所か。Windows は固定のディスク、Linux はホームのごみ箱と同じファイルシステム、
+/// macOS はネットワークでも読み取り専用でもないボリューム。
 pub fn can_trash(path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -76,7 +77,11 @@ pub fn trash(path: &Path) -> FsResult<()> {
     }
     #[cfg(not(windows))]
     {
-        trash::delete(path).map_err(|e| FsError {
+        #[cfg(target_os = "macos")]
+        let r = crate::mac::trash(path);
+        #[cfg(not(target_os = "macos"))]
+        let r = trash::delete(path);
+        r.map_err(|e| FsError {
             kind: FsErrorKind::Other,
             code: None,
             message: e.to_string(),
@@ -145,6 +150,7 @@ fn unsupported() -> FsError {
 #[cfg(not(windows))]
 mod unix {
     use super::{Volume, VolumeKind, existing};
+    #[cfg(not(target_os = "macos"))]
     use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
 
@@ -162,6 +168,20 @@ mod unix {
                 kind: VolumeKind::Fixed,
             });
         }
+        out.extend(mounted());
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|v| seen.insert(v.root.clone()));
+        out
+    }
+
+    #[cfg(target_os = "macos")]
+    fn mounted() -> Vec<Volume> {
+        crate::mac::volumes()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn mounted() -> Vec<Volume> {
+        let mut out = Vec::new();
         let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
         for line in mounts.lines() {
             let mut it = line.split_whitespace();
@@ -187,13 +207,12 @@ mod unix {
                 VolumeKind::Fixed
             };
             let root = PathBuf::from(dir);
-            if !out.iter().any(|v| v.root == root) {
-                out.push(Volume { root, kind });
-            }
+            out.push(Volume { root, kind });
         }
         out
     }
 
+    #[cfg(any(not(target_os = "macos"), test))]
     fn unescape(s: &str) -> String {
         let b = s.as_bytes();
         let mut out = Vec::with_capacity(b.len());
@@ -214,6 +233,12 @@ mod unix {
         String::from_utf8_lossy(&out).into_owned()
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn can_trash(path: &Path) -> bool {
+        existing(path).is_some_and(crate::mac::can_trash)
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn can_trash(path: &Path) -> bool {
         let data = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
