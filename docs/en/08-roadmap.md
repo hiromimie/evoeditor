@@ -37,7 +37,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed |
 | v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
 | v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
-| v0.6.19 | Fixes that remove garbled text in files that contain Japanese (ADR-0099) | §6.10.15 | Confirmed |
+| v0.6.19 | Fixes that remove garbled text in files that contain Japanese. The line break kind applies to the whole file (ADR-0099, ADR-0100) | §6.10.15 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -456,6 +456,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Asking: each choice shows one line read in that encoding.
 - After detection: reloading, session restore, the history, comparison, Git, configuration files, and command output.
 - Saving: files with user-defined characters and JIS X 0212 characters can be edited.
+- Changing the line break kind unifies the whole file without asking (added by the user on 2026-12-26. ADR-0100).
 - No new keys or settings. The boundary types and dependencies do not change.
 - Distribution through winget is not in this version either (on hold).
 

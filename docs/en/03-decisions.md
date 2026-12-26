@@ -111,6 +111,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed | 2026-12-25 |
 | [ADR-0098](#adr-0098-memory-size-speed-and-safety-fixes-v0618) | Memory, size, speed, and safety fixes (v0.6.18) | Confirmed | 2026-12-25 |
 | [ADR-0099](#adr-0099-preventing-garbled-text-in-japanese-files-v0619) | Preventing garbled text in Japanese files (v0.6.19) | Confirmed | 2026-12-26 |
+| [ADR-0100](#adr-0100-the-line-break-kind-applies-to-the-whole-file-v0619) | The line break kind applies to the whole file (v0.6.19) | Confirmed | 2026-12-26 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -611,6 +612,7 @@ On 2026-12-16, before starting implementation, the user approved these as recomm
   - Options not chosen: 10,000 (not enough for large files such as logs). No limit for replace all (the change set and memory would grow without bound).
 - **Decision (changing the line break kind, `file.set_eol`)**: Change the line break for new input and ask "Also unify existing line breaks / Change only new line breaks / Cancel" (as in 05 §3.3). Unifying is one edit that changes only line breaks and can be undone with one undo. 04 §8.5's "existing line breaks are not rewritten" excludes the case where the user chooses to unify with `file.set_eol`.
   - Option not chosen: Leave existing line breaks and change only new ones (there would be no way to fix files with mixed line breaks).
+  - Addition (2026-12-26): the question was replaced by ADR-0100. Choosing a kind unifies the whole file without asking.
 - **Decision (where settings and argument parsing live)**: No new crate is created.
   - evo-core: types and defaults of settings and key bindings, parsing key strings such as `"ctrl+s"` (no external crates).
   - evo-app: reading the TOML of `config.toml` and `keymap.toml`, warnings for unknown keys and invalid values, writing the initial template (toml, serde).
@@ -1578,6 +1580,16 @@ Until now the keys followed common Windows editors, and other keys were added fo
   - UTF-32, and JIS X 0212 characters in ISO-2022-JP, cannot be read. Half-width katakana in ISO-2022-JP, and Shift_JIS characters that have two codes (such as the NEC selection of IBM extensions), are shown correctly but the file is read-only.
   - On Linux, names of files that are not UTF-8.
 - Not adopted: replacing the detection library (for Japanese, adding the check above to the current one is more certain and adds no dependency). Always taking an unclear file as Shift_JIS (files in other languages would be garbled without asking). Always examining the whole file (opening large files becomes slow).
+
+## ADR-0100 The line break kind applies to the whole file (v0.6.19)
+
+**Confirmed** (on 2026-12-26 the user decided that changing the line break kind applies to the whole file by default). This replaces "ask whether to unify existing line breaks" of ADR-0048. The place of "New lines only" and how undo restores the kind are also **confirmed** (the user approved them on the same day). For details see 04 §8.5 and 05 §3.3.
+
+- **Reason**: when changing the line break kind, one almost always wants the whole file unified. Being asked again after choosing a kind is extra work, and choosing "New lines only" makes a file with mixed line breaks.
+- **Decision**: choosing a kind with `file.set_eol` unifies all line breaks of the file without asking. As before, it is one edit and can be undone with one undo.
+- **Decision (new lines only)**: this is kept, but as "New Lines Only..." near the end of the box that asks for the kind. Choosing it asks for the kind once more. The command argument is `align = false`.
+- **Decision (undo)**: when undo or redo restores the line breaks of the text, the line break kind of the document and the "mixed" mark are restored too. Otherwise, LF would be typed into a file that went back to CRLF.
+- Not adopted: removing "New lines only" (there would be no way to avoid adding to the diff of existing lines). Asking as before with "unify" as the first choice (that would not make it the default).
 
 ## Open questions
 

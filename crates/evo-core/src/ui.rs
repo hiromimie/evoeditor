@@ -285,7 +285,8 @@ pub(crate) enum ConfirmAction {
     SaveReplaceExisting(PathBuf, Option<AfterSave>),
     Reload,
     IgnoreExternal(FileStamp),
-    ChooseEol(Eol),
+    /// 新しく入れる改行だけを変える種類を選ぶ (ADR-0100)
+    ChooseNewEol,
     SetEol(Eol, bool),
     Recovery(RecoveryAction),
     RestoreSwap(Box<RecoveryItem>),
@@ -798,7 +799,7 @@ impl Core {
             ConfirmAction::SaveReplaceExisting(path, then) => self.save_to(path, then, true, env),
             ConfirmAction::Reload => self.cmd_reload(),
             ConfirmAction::IgnoreExternal(stamp) => self.main_mut().ignored_external = Some(stamp),
-            ConfirmAction::ChooseEol(eol) => self.ask_eol_align(eol),
+            ConfirmAction::ChooseNewEol => self.ask_eol(false),
             ConfirmAction::SetEol(eol, align) => self.set_eol(eol, align, env),
             ConfirmAction::Recovery(action) => {
                 self.emit(crate::jobs::ServiceEffect::Recovery(action));

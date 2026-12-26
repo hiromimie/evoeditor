@@ -273,8 +273,9 @@ fn loading_is_read_only_and_save_is_refused() {
     assert_eq!(h.text(), "xfirst chunk and more");
 }
 
+/// 改行の種類は、尋ねずにファイル全体に当てる (ADR-0100)。
 #[test]
-fn set_eol_align_is_one_undo() {
+fn set_eol_changes_the_whole_file_in_one_undo() {
     let mut h = H::new();
     h.cmd_args(
         "file.open",
@@ -283,11 +284,54 @@ fn set_eol_align_is_one_undo() {
     let load = H::jobs(&h.effects).pop().unwrap();
     h.done(&load, loaded("a\r\nb\nc\rd"));
     h.cmd_args("file.set_eol", Value::object([("eol", Value::from("lf"))]));
-    assert_eq!(h.confirm_message().as_deref(), Some("confirm-eol-align"));
-    h.choose(0);
+    assert_eq!(h.confirm_message(), None);
     assert_eq!(h.text(), "a\nb\nc\nd");
+    let notice = h.notice().unwrap();
+    assert_eq!(notice.id, "notice-eol-aligned");
+    assert_eq!(notice.args, evo_ui::Message::new("x").arg("eol", "LF").args);
+    // undo と redo で、文書の改行の種類と「混在」の表示も戻る
+    let eol = |h: &H| (h.doc().eol, h.doc().eol_mixed);
+    assert_eq!(eol(&h), (evo_text::Eol::Lf, false));
     h.cmd("edit.undo");
     assert_eq!(h.text(), "a\r\nb\nc\rd");
+    assert_eq!(eol(&h), (evo_text::Eol::CrLf, true));
+    h.cmd("edit.redo");
+    assert_eq!(h.text(), "a\nb\nc\nd");
+    assert_eq!(eol(&h), (evo_text::Eol::Lf, false));
+    // ほかの編集を挟んだ後の undo では、その編集だけが戻る
+    h.typ("x");
+    h.cmd("edit.undo");
+    assert_eq!(eol(&h), (evo_text::Eol::Lf, false));
+}
+
+/// 種類を渡さなければ選んでもらう。新しい改行だけを変えるのは、その先で選ぶ。
+#[test]
+fn set_eol_for_new_lines_only_is_a_separate_choice() {
+    let open = |h: &mut H| {
+        let path = Value::object([("path", Value::from(&*wp("C:\\a.txt")))]);
+        h.cmd_args("file.open", path);
+        let load = H::jobs(&h.effects).pop().unwrap();
+        h.done(&load, loaded("a\r\nb\r\n"));
+    };
+    let mut h = H::new();
+    open(&mut h);
+    h.cmd("file.set_eol");
+    assert_eq!(h.confirm_message().as_deref(), Some("confirm-choose-eol"));
+    h.choose(1);
+    assert_eq!(h.text(), "a\nb\n");
+
+    let mut h = H::new();
+    open(&mut h);
+    h.cmd("file.set_eol");
+    h.choose(3);
+    assert_eq!(
+        h.confirm_message().as_deref(),
+        Some("confirm-choose-new-eol")
+    );
+    h.choose(1);
+    assert_eq!(h.text(), "a\r\nb\r\n");
+    assert_eq!(h.doc().eol, evo_text::Eol::Lf);
+    assert_eq!(h.notice().unwrap().id, "notice-eol-set");
 }
 
 #[test]
