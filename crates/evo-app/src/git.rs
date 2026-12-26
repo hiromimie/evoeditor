@@ -77,28 +77,42 @@ pub fn status(git: &Git, workdir: &Path) -> Result<GitInfo, String> {
     })
 }
 
-/// 内容を文書の文字コードで読む (BOM は除く)。
-fn decode(bytes: &[u8], encoding: TextEncoding) -> Text {
+/// Git にある内容を読む (BOM は除く)。返すのは、本文と、読んだ文字コードと BOM の有無。
+///
+/// `hint` は文書の文字コード。開いていないファイルや、コミットの後で文字コードを変えた
+/// ファイルでは違うことがあるので、内容から確かめる (04 §4.2)。
+fn decode(bytes: &[u8], hint: TextEncoding) -> (Text, (TextEncoding, bool)) {
     // 全体の文字列を作らずに、少しずつ本文に入れる
     const PART: usize = 1 << 20;
+    let (encoding, bom) = evo_core::encoding::detect_with_hint(bytes, true, hint);
+    let body = if bom {
+        &bytes[encoding.bom_bytes().len()..]
+    } else {
+        bytes
+    };
     let mut decoder = evo_core::encoding::StreamDecoder::new(encoding);
     let mut text = evo_text::TextBuilder::new();
     let mut part = String::new();
-    let parts = bytes.len().div_ceil(PART).max(1);
-    for i in 0..parts {
-        let chunk = &bytes[i * PART..bytes.len().min((i + 1) * PART)];
+    let mut chunks = body.chunks(PART).peekable();
+    while let Some(chunk) = chunks.next() {
         part.clear();
-        decoder.feed(chunk, i + 1 == parts, &mut part);
-        let s = match i {
-            0 => part.strip_prefix('\u{feff}').unwrap_or(&part),
-            _ => &part,
-        };
-        text.append(s);
+        decoder.feed(chunk, chunks.peek().is_none(), &mut part);
+        text.append(&part);
     }
-    text.finish()
+    (text.finish(), (encoding, bom))
 }
 
-/// index にある内容を、文書の文字コードで読む。
+/// 読んだ本文だけが要るとき。内容がなければ空。
+fn decoded(bytes: Option<Vec<u8>>, hint: TextEncoding) -> Text {
+    bytes.map(|b| decode(&b, hint).0).unwrap_or_default()
+}
+
+/// git の出力の文を読む。古いコミットのメッセージやフックの出力は、UTF-8 とは限らない。
+pub fn output_text(bytes: &[u8]) -> String {
+    evo_core::encoding::decode_lines(bytes)
+}
+
+/// index にある内容を読む。`encoding` は文書の文字コード。
 pub fn base(
     git: &Git,
     workdir: &Path,
@@ -111,7 +125,7 @@ pub fn base(
     if bytes.len() > evo_core::git::MARKS_MAX {
         return Err("too large".into());
     }
-    Ok(Some(decode(&bytes, encoding)))
+    Ok(Some(decode(&bytes, encoding).0))
 }
 
 fn error(e: evo_vcs::Error) -> GitError {
@@ -185,13 +199,13 @@ pub fn diff(
                 .arg("reason", evo_core::sanitize::sanitize(&e.to_string())),
         )
     };
-    let index = match git.index_blob(workdir, path) {
-        Ok(b) => b.map(|b| decode(&b, encoding)).unwrap_or_default(),
+    let (index, index_encoding) = match git.index_blob(workdir, path) {
+        Ok(b) => decode(&b.unwrap_or_default(), encoding),
         Err(e) => return fail(e),
     };
     let (left, right, title) = if staged {
         let head = match git.head_blob(workdir, path) {
-            Ok(b) => b.map(|b| decode(&b, encoding)).unwrap_or_default(),
+            Ok(b) => decoded(b, index_encoding.0),
             Err(e) => return fail(e),
         };
         (head, Some(index), "diff-title-git-staged")
@@ -203,6 +217,7 @@ pub fn diff(
         view,
         title: Message::new(title).arg("path", show),
         left,
+        right_encoding: right.is_some().then_some(index_encoding),
         right,
     }))
 }
@@ -219,7 +234,7 @@ pub fn diff_revision(
     let rel = evo_core::paths::relative(path, workdir).unwrap_or_else(|| path.to_path_buf());
     let show = evo_core::sanitize::sanitize(&rel.to_string_lossy());
     let left = match git.blob_at(workdir, rev, path) {
-        Ok(b) => b.map(|b| decode(&b, encoding)).unwrap_or_default(),
+        Ok(b) => decoded(b, encoding),
         Err(e) => {
             return JobOutcome::DiffFailed(
                 Message::new("diff-failed")
@@ -237,6 +252,7 @@ pub fn diff_revision(
             .arg("rev", evo_core::sanitize::sanitize(rev)),
         left,
         right: None,
+        right_encoding: None,
     }))
 }
 
@@ -521,7 +537,7 @@ pub fn run(
         } => {
             let read = |rev: &str| -> Result<Text, GitError> {
                 let b = git.blob_at(workdir, rev, path).map_err(error)?;
-                Ok(b.map(|b| decode(&b, *encoding)).unwrap_or_default())
+                Ok(decoded(b, *encoding))
             };
             Ok(GitReply::Texts(read(left)?, read(right)?))
         }

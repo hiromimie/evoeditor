@@ -149,14 +149,14 @@ pub struct BlameLine {
 pub(super) const SEP: char = '\u{1f}';
 
 pub(super) fn text(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    (out.decode)(&out.stdout)
 }
 
 /// 標準エラー出力と標準出力をまとめた文 (git はどちらにも書くことがある)。
 pub(super) fn all_text(out: &Output) -> String {
-    let mut s = String::from_utf8_lossy(&out.stderr).into_owned();
+    let mut s = (out.decode)(&out.stderr);
     s.push('\n');
-    s.push_str(&String::from_utf8_lossy(&out.stdout));
+    s.push_str(&(out.decode)(&out.stdout));
     s
 }
 

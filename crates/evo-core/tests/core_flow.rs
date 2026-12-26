@@ -665,6 +665,7 @@ fn diff_view_is_read_only_and_closes() {
             title: Message::new("diff-title-saved"),
             left: Text::from_str("a\nb\n"),
             right: None,
+            right_encoding: None,
         })),
     );
     let shell = h.core.shell();
@@ -891,6 +892,7 @@ fn diff_of(h: &mut H, before: &str) {
             title: Message::new("diff-title-saved"),
             left: Text::from_str(before),
             right: None,
+            right_encoding: None,
         })),
     );
 }
@@ -1382,6 +1384,7 @@ fn diff_view_edits_go_to_the_document() {
             title,
             left,
             right: None,
+            right_encoding: None,
         })),
     );
     // カーソルは同じ位置のまま。続けて入れられる
@@ -1424,6 +1427,7 @@ fn diff_with_open_document_takes_both_ways() {
             title,
             left,
             right: None,
+            right_encoding: None,
         })),
     );
     assert_eq!(diff_text(&h), "same\nleft\nright\n");

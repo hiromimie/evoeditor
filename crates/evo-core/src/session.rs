@@ -185,8 +185,9 @@ impl Core {
             encoding: d
                 .last_load
                 .as_ref()
-                .and_then(|r| r.encoding)
-                .map(TextEncoding::label),
+                .and_then(|r| r.encoding.or(r.hint))
+                // 選んだ後で保存の文字コードを変えたかもしれないので、今のものを残す
+                .map(|_| d.encoding.label()),
             line,
             column: head - d.text.line_start(line),
             top: v.scroll_line,
@@ -357,7 +358,8 @@ impl Core {
             let t = def.tab;
             let req = LoadRequest {
                 path: t.path.clone(),
-                encoding: t.encoding.as_deref().and_then(TextEncoding::from_label),
+                encoding: None,
+                hint: t.encoding.as_deref().and_then(TextEncoding::from_label),
                 allow_binary: false,
                 allow_other_encoding: false,
                 reload_from: None,

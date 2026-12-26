@@ -104,13 +104,16 @@ fn try_poll(
 /// 読み始める所と文字コードを決める。前の部分を省いたら `true`。
 fn begin(h: &mut dyn ReadHandle, r: &mut FollowReader, size: u64, cap: u64) -> FsResult<bool> {
     let head = read_up_to(h, DETECT_HEAD_BYTES)?;
-    let encoding = match r.encoding {
-        Some(e) => e,
-        None => detect(&head, (head.len() as u64) >= size).encoding,
+    let (encoding, ascii) = match r.encoding {
+        Some(e) => (e, e == TextEncoding::Utf8),
+        None => {
+            let d = detect(&head, (head.len() as u64) >= size);
+            (d.quiet(), d.ascii)
+        }
     };
     r.encoding = Some(encoding);
     r.bom = encoding.supports_bom() && head.starts_with(encoding.bom_bytes());
-    r.ascii_only = !r.fixed && encoding == TextEncoding::Utf8 && !r.bom;
+    r.ascii_only = !r.fixed && ascii && !r.bom;
     r.decoder = Some(StreamDecoder::new(encoding));
     r.offset = if r.bom {
         encoding.bom_bytes().len() as u64
@@ -130,8 +133,9 @@ fn begin(h: &mut dyn ReadHandle, r: &mut FollowReader, size: u64, cap: u64) -> F
     r.offset = from + skip as u64;
     if r.ascii_only && head.is_ascii() {
         // 先頭が ASCII だけなら、読む所で決める
-        r.encoding = Some(detect(&near[skip..], false).encoding);
-        r.ascii_only = r.encoding == Some(TextEncoding::Utf8);
+        let d = detect(&near[skip..], false);
+        r.encoding = Some(d.quiet());
+        r.ascii_only = d.ascii;
         r.decoder = None;
     }
     Ok(true)
@@ -182,10 +186,11 @@ fn settle_encoding(r: &mut FollowReader, bytes: &mut Vec<u8>, size: u64) {
     r.ascii_only = false;
     r.waited = None;
     let found = detect(bytes, false);
-    if !found.binary && Some(found.encoding) != r.encoding {
-        r.encoding = Some(found.encoding);
+    let encoding = found.quiet();
+    if !found.binary && Some(encoding) != r.encoding {
+        r.encoding = Some(encoding);
         // それまでは ASCII だけなので、変換の途中の状態は残っていない
-        r.decoder = Some(StreamDecoder::new(found.encoding));
+        r.decoder = Some(StreamDecoder::new(encoding));
     }
 }
 

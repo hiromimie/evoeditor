@@ -2311,6 +2311,9 @@ pub struct LoadRequest {
     pub path: PathBuf,
     /// 利用者が指定した文字コード (判定の段 0)
     pub encoding: Option<TextEncoding>,
+    /// 前から知っている文字コード (読み直し、前の起動で開いていたタブなど)。判定と合わせて決める
+    /// (04 §4.2)。`encoding` があれば使わない
+    pub hint: Option<TextEncoding>,
     /// テキストでないと判断しても開く (利用者が「テキストとして開く」を選んだ)
     pub allow_binary: bool,
     /// 日本語以外の文字コードと判定しても開く (利用者が確認した)
@@ -2368,7 +2371,7 @@ pub struct HistoryVersion {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum DiffSource {
-    /// 保存済みの内容 (同じ文字コードで読む)
+    /// 保存済みの内容 (文字コードは、文書のものを手がかりに決める)
     Saved {
         /// パス
         path: PathBuf,
@@ -2381,7 +2384,7 @@ pub enum DiffSource {
     Document(DocId),
     /// クリップボードの中身 (v0.4.7。ADR-0064。左は読み取り専用)
     Clipboard,
-    /// ローカルの履歴の版 (v0.4.8。ADR-0065。文書と同じ文字コードで読む)
+    /// ローカルの履歴の版 (v0.4.8。ADR-0065。文字コードは文書のものを手がかりに決める)
     History {
         /// 履歴のファイル
         file: PathBuf,
@@ -2412,6 +2415,24 @@ pub enum DiffSource {
         /// ステージした変更か
         staged: bool,
     },
+}
+
+impl DiffSource {
+    /// HEAD と index の比較で、index の内容を読んだ文字コードに合わせる。ステージの取り消しで
+    /// index に書き戻すときも、これを使う。
+    pub(crate) fn set_index_encoding(&mut self, read: Option<(TextEncoding, bool)>) {
+        if let (
+            DiffSource::Git {
+                encoding,
+                staged: true,
+                ..
+            },
+            Some((e, _)),
+        ) = (self, read)
+        {
+            *encoding = e;
+        }
+    }
 }
 
 /// スワップ用のスレッドへの依頼。
@@ -2855,8 +2876,8 @@ pub enum LoadError {
     NotRegular,
     /// テキストでない (04 §4.3)
     Binary,
-    /// 日本語以外の文字コードと判定した。開いてよいか確かめる
-    ConfirmEncoding(TextEncoding),
+    /// 文字コードがはっきりしない。どれで開くかを確かめる。候補と、それで読んだ最初の行
+    ConfirmEncoding(Vec<(TextEncoding, String)>),
     /// 読み込み中に外部で変更された (04 §4.4)
     ChangedDuringLoad,
     /// その他 (OS の文)
@@ -2924,6 +2945,8 @@ pub struct DiffResult {
     pub left: Text,
     /// 右の本文を読み直したとき (HEAD と index の比較の index)。`None` なら右は文書の本文
     pub right: Option<Text>,
+    /// `right` を読んだ文字コードと BOM の有無
+    pub right_encoding: Option<(TextEncoding, bool)>,
 }
 
 /// 目印を前もって作る行の長さの下限 (これより短い行は、その場で数えても 16ms に収まる)。

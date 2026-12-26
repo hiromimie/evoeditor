@@ -110,6 +110,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0096](#adr-0096-strengths-in-the-terminal-v0616) | Strengths in the terminal (v0.6.16) | Confirmed | 2026-12-24 |
 | [ADR-0097](#adr-0097-local-completion-snippets-the-error-list-and-highlighted-languages-v0617) | Local completion, snippets, the error list, and highlighted languages (v0.6.17) | Confirmed | 2026-12-25 |
 | [ADR-0098](#adr-0098-memory-size-speed-and-safety-fixes-v0618) | Memory, size, speed, and safety fixes (v0.6.18) | Confirmed | 2026-12-25 |
+| [ADR-0099](#adr-0099-preventing-garbled-text-in-japanese-files-v0619) | Preventing garbled text in Japanese files (v0.6.19) | Confirmed | 2026-12-26 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1546,6 +1547,37 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change. The contract version stays 0.9. No dependencies are added.
 - **Not decided here (considered for later versions)**: moving up and down with 10,000 cursors (about 30 ms), line operations with several MB all selected, the wait when moving to the end of a very long line, and how the end of a git process is waited for. All of them stay within the targets in ordinary use.
 - Alternatives not taken: changing the memory allocator (operations in the distributed Linux build become 2 to 3 times faster, but memory use grows by 10 to 20 MB, and searching the whole project went from 13 MB to 90 MB. ADR-0039, which keeps the standard allocator, stands). Reducing the grammars for highlighting (they are about half of the executable, but fewer languages could be used). Building every part for size (the screen and editing become slower).
+
+## ADR-0099 Preventing garbled text in Japanese files (v0.6.19)
+
+**Confirmed** (the scope and the version number. On 2026-12-26 the user decided to release, as v0.6.19, fixes that remove as far as possible the garbled text in files that contain Japanese in Shift_JIS, EUC-JP, UTF-8 and so on). The details below are also **confirmed** (the user approved them on 2026-12-26). For details see 04 §2.6, §4.1–§4.3, §4.5, §5.6, §5.7, §8.7, §8.9, §10.4 and §10.7.1, and 09 §2.4.
+
+- **Reason**: this was examined from nine viewpoints: reading, detection, reloading, restoring, comparing, Git, configuration files, the output of external commands, and saving. Long Shift_JIS and UTF-8 files were read correctly, but text was garbled or read-only in these scenes.
+  - Japanese appears only after the first 64 KB of the file.
+  - The Japanese is short (a few characters of EUC-JP, a single kanji, only half-width katakana). The question offered only an encoding for a European language or Chinese.
+  - UTF-16 without BOM, with text that is almost all Japanese.
+  - Some bytes of a UTF-8 file are broken, or it is cut off. The whole file was read in another encoding.
+  - The encoding changed after the file was opened (another tool changed it to UTF-8, or the user saved it in another encoding). Reloading, session restore, the history and the comparison with the saved version read it in the old encoding.
+  - In Git, comparing a Shift_JIS file that is not open. Unstaging from the diff of staged changes could write garbled text to the index.
+  - Settings, tasks, snippets and `.editorconfig` written in Shift_JIS. Commit messages in Shift_JIS.
+  - Shift_JIS with user-defined characters, and EUC-JP with JIS X 0212 characters. They were shown correctly but could not be edited.
+- **Decision (read Japanese wherever it starts)**: if the first 64 KB does not decide, lines with non-ASCII characters are gathered from the rest of the chunk that was read. If the whole chunk is ASCII, reading goes on without an encoding, and it is decided where the first non-ASCII character appears.
+- **Decision (how Japanese it looks)**: when chardetng returns a non-Japanese encoding, and when the bytes can be read as both Shift_JIS and EUC-JP, the text is read in each and compared by the share of common kanji, kana and symbols. If it is clearly Japanese, it opens without asking. The table of common kanji (about 1,300) is our own.
+- **Decision (declarations in the file)**: `charset` in HTML, `encoding` in XML, `@charset` in CSS, `coding:` and `fileencoding=` are used as clues. They are followed only when the whole text can be read in the declared encoding.
+- **Decision (how to ask)**: when it is not clear, the encodings that can be read as Japanese come first, each with one line read in it, and the user picks one. Until now there was only one choice, and the result could not be seen.
+- **Decision (places that cannot ask)**: search, replace, batch conversion, comparison, Git and command output do not ask, and choose the encoding that can be read as Japanese.
+- **Decision (the earlier encoding is a clue)**: reloading, restoring, the history, comparison and Git use the encoding of the document as a clue, not as a fixed choice. If the file can no longer be read in it, detection runs again, and the change is reported. The encoding chosen with "Reopen with encoding" and `--encoding` is always followed, as before.
+- **Decision (broken UTF-8)**: a file that is mostly valid UTF-8 is UTF-8. Only the unreadable bytes become `�`, and it opens read-only as before.
+- **Decision (Git)**: the contents on the two sides are detected separately. Writing back to the index uses the encoding and BOM of the index. Git output is received in UTF-8, and lines that are not UTF-8 are detected and read. The text is not garbled even if the user's Git settings (`i18n.*`) differ.
+- **Decision (user-defined and JIS X 0212 characters)**: user-defined characters in Shift_JIS (F040–F9FC) and JIS X 0212 characters in EUC-JP can be written back to the original bytes. Files with them can be edited.
+- **Decision (names)**: `cp932`, `sjis-win`, `eucjp-win`, `cp51932`, `jis` and others are accepted as names of encodings.
+- **Boundary**: the boundary types do not change. The contract version stays 0.9. No dependencies, keys or settings are added.
+- **Remaining limits**: these may still be garbled or not editable.
+  - A file of only a few characters sometimes cannot be decided. Opening asks. Search and similar places may read short Korean or Chinese as Japanese.
+  - If one file mixes encodings, one of them is garbled (it opens read-only if some bytes cannot be read, and otherwise saves the original bytes, so saving does not break it).
+  - UTF-32, and JIS X 0212 characters in ISO-2022-JP, cannot be read. Half-width katakana in ISO-2022-JP, and Shift_JIS characters that have two codes (such as the NEC selection of IBM extensions), are shown correctly but the file is read-only.
+  - On Linux, names of files that are not UTF-8.
+- Not adopted: replacing the detection library (for Japanese, adding the check above to the current one is more certain and adds no dependency). Always taking an unclear file as Shift_JIS (files in other languages would be garbled without asking). Always examining the whole file (opening large files becomes slow).
 
 ## Open questions
 

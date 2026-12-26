@@ -221,6 +221,7 @@ impl Core {
         let req = LoadRequest {
             path,
             encoding: enc,
+            hint: None,
             allow_binary: false,
             allow_other_encoding: false,
             reload_from: None,
@@ -378,20 +379,26 @@ impl Core {
                     ));
                 }
             }
-            LoadError::ConfirmEncoding(enc) => {
+            LoadError::ConfirmEncoding(candidates) => {
                 self.reset_failed_load();
-                if let Some(mut r) = req {
-                    r.allow_other_encoding = true;
-                    r.encoding = Some(enc);
-                    self.push_confirm(ConfirmState::new(
-                        Message::new("confirm-other-encoding")
-                            .arg("path", name)
-                            .arg("encoding", enc.name()),
-                        vec![
-                            ("choice-open", ConfirmAction::LoadWith(Box::new(r))),
-                            ("choice-dont-open", ConfirmAction::Cancel),
-                        ],
-                    ));
+                if let Some(r) = req {
+                    let mut c = ConfirmState::new(
+                        Message::new("confirm-other-encoding").arg("path", name),
+                        vec![("choice-dont-open", ConfirmAction::Cancel)],
+                    );
+                    let open = candidates.into_iter().map(|(enc, sample)| {
+                        let mut r = r.clone();
+                        r.allow_other_encoding = true;
+                        r.encoding = Some(enc);
+                        (
+                            Message::new("choice-open-encoding")
+                                .arg("encoding", enc.name())
+                                .arg("sample", sanitize(&sample)),
+                            ConfirmAction::LoadWith(Box::new(r)),
+                        )
+                    });
+                    c.choices.splice(0..0, open);
+                    self.push_confirm(c);
                 }
             }
             LoadError::ChangedDuringLoad => {
@@ -779,7 +786,8 @@ impl Core {
         }
         let req = LoadRequest {
             path,
-            encoding: Some(doc.encoding),
+            encoding: None,
+            hint: Some(doc.encoding),
             allow_binary: true,
             allow_other_encoding: true,
             reload_from: Some(doc.text.clone()),
@@ -822,8 +830,10 @@ impl Core {
         d.saved_state = Some(d.history.state_id());
         d.ignored_external = None;
         d.external_pending = None;
+        let changed = (d.encoding != l.encoding).then(|| l.encoding.name());
         d.encoding = l.encoding;
         d.bom = l.bom;
+        d.low_confidence &= changed.is_none();
         d.read_only = roundtrip.map(|(line, column)| ReadOnly::RoundTrip { line, column });
         let (id, v) = (d.id, d.version);
         self.delete_swap(id, v);
@@ -833,7 +843,14 @@ impl Core {
                 .file_name()
                 .map(|n| sanitize(&n))
                 .unwrap_or_default();
-            self.notice_info(Message::new("notice-auto-reloaded").arg("name", name));
+            self.notice_info(match changed {
+                Some(e) => Message::new("notice-auto-reloaded-encoding")
+                    .arg("name", name)
+                    .arg("encoding", e),
+                None => Message::new("notice-auto-reloaded").arg("name", name),
+            });
+        } else if let Some(e) = changed {
+            self.notice_info(Message::new("notice-reloaded-encoding").arg("encoding", e));
         } else {
             self.notice_info(Message::new("notice-reloaded"));
         }
@@ -886,6 +903,7 @@ impl Core {
         let req = LoadRequest {
             path,
             encoding: Some(enc),
+            hint: None,
             allow_binary: true,
             allow_other_encoding: true,
             reload_from: None,
@@ -1285,7 +1303,7 @@ impl Core {
         &mut self,
         source: DocId,
         r: DiffResult,
-        other: DiffSource,
+        mut other: DiffSource,
         keep_line: Option<usize>,
         env: &Env<'_>,
     ) {
@@ -1295,9 +1313,14 @@ impl Core {
         if let Some(t) = r.right.clone()
             && let Some(d) = self.docs.get_mut(&source)
         {
-            // HEAD と index の差分: 右は index の内容
+            // HEAD と index の差分: 右は index の内容。改行も合わせる (取り消しで足す改行に使う)
+            d.eol = t.count_eols().dominant(d.eol);
             d.set_text(t);
+            if let Some((enc, bom)) = r.right_encoding {
+                (d.encoding, d.bom) = (enc, bom);
+            }
         }
+        other.set_index_encoding(r.right_encoding);
         let extra = Box::new(crate::document::DiffExtra {
             inline: r.view.inline,
             rows,

@@ -244,7 +244,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 **Confirmed** (ADR-0096, FR-120). `edit.filter_command` (Ctrl+K Shift+P).
 
 - A field asks for a one-line command. The selection is passed to standard input and replaced with standard output. With no selection, the whole document is passed. Several selections (including a column selection) are passed one by one in order, and one undo takes them all back. Up to 100 selections.
-- The text is passed as UTF-8, with line endings to match the OS (CRLF on Windows, LF elsewhere). Output that is valid UTF-8 is used as is; otherwise it is read in the encoding found by detection (§4.2). Line endings are aligned to the document. Color sequences starting with ESC are removed.
+- The text is passed as UTF-8, with line endings to match the OS (CRLF on Windows, LF elsewhere). Output that is valid UTF-8 is used as is; otherwise it is read in the encoding found by detection (§4.2) (from v0.6.19, line by line, even if UTF-8 lines and Shift_JIS lines are mixed). Line endings are aligned to the document. Color sequences starting with ESC are removed.
 - The final newline follows the range that was passed. If the range does not end with a newline, one final newline is removed from the output. If the range ends with a newline and the output is not empty, a final newline is added.
 - If the exit code is not 0, the text is not changed, and the exit code and the first line of standard error are reported. The text is not changed either when the output exceeds 10 MB. After replacing, the replaced parts stay selected (so another command can follow). When the whole document was passed, the cursor stays on the same line. Characters that the encoding of the document cannot represent are replaced all the same, and are reported on save as before (§5.3).
 - If the document changes while the command runs, nothing is replaced and this is reported. `task.stop` (Ctrl+K Shift+Q) stops it. There is no time limit.
@@ -314,7 +314,7 @@ fn ${1:name}($2) {
 ### 4.1 Procedure
 
 1. Open the file. The share mode allows read, write and delete (06 §3.2). From the opened handle, record the modification time, size and file ID (the comparison values in §5.1).
-2. Read the first part (64 KB; the whole file if it is smaller) and detect the encoding (§4.2). If it is judged not to be text, stop opening and ask the user (§4.3).
+2. Read the first chunk and detect the encoding from its first 64 KB (the whole file if it is smaller) (§4.2). If that does not decide, the rest of the chunk is also examined (v0.6.19). If it is judged not to be text, stop opening and ask the user (§4.3).
 3. Read the rest **in chunks (1–4 MB)**. For each chunk, do the following.
    - Convert to UTF-8 with encoding_rs's Decoder, and append to ropey's `RopeBuilder`.
    - **Round-trip check**: convert the converted string back to the original encoding and compare it with the original bytes. Characters split at chunk boundaries, and intermediate state of stateful encodings (ISO-2022-JP), are carried over to the next chunk and compared there.
@@ -328,28 +328,35 @@ fn ${1:name}($2) {
 - The aim is to show the first screen once the first chunk has been read (NFR-203). RopeBuilder does not hand over the text until reading is done, so the first screen is built from the first chunk by a path separate from assembling the text. In v0.1 the document is read-only until loading finishes (ADR-0046, ADR-0051). Editing while loading is decided in v0.2 or later. Progress is shown while the rest is read.
 - encoding_rs's encoders do not output UTF-16 (per the WHATWG specification they output UTF-8), so encoding to UTF-16 (for the round-trip check and saving) is implemented in evo-encoding.
 - Shift_JIS is handled per the WHATWG definition (equivalent to Windows-31J). Some characters such as "〜" map differently from other implementations, so the round-trip check also serves to detect them.
+- User-defined characters and JIS X 0212 characters (v0.6.19. **Confirmed**, ADR-0099): encoding_rs can read the user-defined characters of Shift_JIS (F040–F9FC, U+E000–U+E757) and the JIS X 0212 characters of EUC-JP, but cannot write them. evo-core writes them, so that files with them can also be turned back into the original bytes.
 - The "file size" used as the basis for memory targets is the size after conversion to UTF-8 (ADR-0032, ADR-0039).
 
 ### 4.2 Encoding detection
 
-**Confirmed** (ADR-0032). Looking at the first 64 KB, decide in the following order. Once a stage decides, later stages are not consulted.
+**Confirmed** (ADR-0032). What v0.6.19 adds is also **confirmed** (ADR-0099). Looking at the first 64 KB, decide in the following order. Once a stage decides, later stages are not consulted.
 
 | Order | Stage | How it is decided |
 |---|---|---|
 | 0 | User's choice | If specified with `--encoding` (§8.1) or "Reopen with another encoding" (§4.5), use it without detection |
 | 1 | BOM | If there is a UTF-8, UTF-16LE or UTF-16BE BOM, use that |
-| 2 | UTF-16 without BOM | Guess from the pattern of NULs. Looking in 2-byte units, if NULs are concentrated at either even or odd positions (proposal: 20% or more NULs at one position and less than 1% at the other. Review at M1), it is UTF-16, and the side of the concentration decides LE or BE |
-| 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8) |
-| 4 | chardetng | Detect from the first part. If it returns an encoding other than the Japanese ones (Shift_JIS, EUC-JP, ISO-2022-JP), check whether it is a short Shift_JIS text (see the list below), and if not, ask the user whether to open with that encoding |
+| 2 | UTF-16 without BOM | Looking in 2-byte units, if NULs are concentrated at either even or odd positions (20% or more NULs at one position and less than 1% at the other), it is UTF-16, and the side of the concentration decides LE or BE. Without such a concentration, the bytes are read as UTF-16, and it is UTF-16 if almost all of the text is kana, common kanji and symbols (v0.6.19. Text written only in Japanese has almost no NULs) |
+| 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8). Even with invalid bytes, if there are at least four times as many valid UTF-8 characters (and at least four), it is taken as partly broken UTF-8 (v0.6.19) |
+| 4 | Declaration in the file (v0.6.19) | `charset` in HTML, `encoding` in XML and `@charset` in CSS within the first 1,024 bytes, and `coding:` and `fileencoding=` in the first two lines. Followed only when the whole text can be read in that encoding. If it is a non-Japanese encoding, the user is asked |
+| 5 | chardetng and how Japanese it looks | Detect with chardetng and check with "how Japanese it looks" below. If it is not clearly Japanese, the user is asked which encoding to open with |
 
-- **Short Shift_JIS** (**confirmed**. v0.6.16, ADR-0096): with only a few Japanese characters, chardetng may return an encoding for a European or other language (Shift_JIS with only "みかん" and "りんご" becomes windows-1252). When a non-Japanese encoding is returned and both of the following hold, the text is taken as Shift_JIS and opened without asking. If there are few non-ASCII bytes, the warning under "When confidence is low" below is shown.
-  - All the bytes used for detection are valid as Shift_JIS.
-  - At least half of the non-ASCII characters are kana (one or more hiragana, or two or more katakana), or are full-width characters (symbols, kana, JIS level 1 kanji) with two or more in a row somewhere. When chardetng returned IBM866, which overlaps with uppercase Russian, only a text with kana in a row counts.
-  - A document with a single kanji ("10時" and so on), only half-width katakana, or short EUC-JP cannot be told apart from European languages, Chinese or Korean, so it asks as before.
+- **How Japanese it looks** (v0.6.19): the bytes are read in Shift_JIS and in EUC-JP, and the share of kana, common kanji (the kanji taught in primary school and those common in names and business text, about 1,300) and Japanese symbols among the characters is found.
+  - Even if chardetng returns Shift_JIS or EUC-JP, the other one is used when it looks clearly more Japanese.
+  - Even if chardetng returns a non-Japanese encoding, the text opens as Japanese without asking when it looks very Japanese and has two or more such characters in a row somewhere. Text in other languages can look Japanese by chance, so the check is stricter when there are fewer characters.
+  - This replaces the "short Shift_JIS" rule of v0.6.16 (ADR-0096).
+- **How to ask** (v0.6.19): the choices are the encodings that can be read as Japanese (most Japanese-looking first), then the one chardetng returned. Each shows the first line with non-ASCII characters read in that encoding (up to 24 characters). The user picks the one that reads correctly.
+- **Places that cannot ask** (search, replace, batch conversion, comparison, Git, command output, configuration files) use an encoding that can be read as Japanese if there is one, even when it is not clear. Otherwise they use the one chardetng returned.
+- **When the first 64 KB does not decide** (v0.6.19): if it was only ASCII or confidence is low, up to 64 KB of lines with non-ASCII characters are gathered from the rest of the first chunk, and detection runs again. If the first chunk is all ASCII, reading goes on undecided, and the encoding is decided from where the first non-ASCII character appears. Everything before it is ASCII, so the encoding can be switched without reading again. If the file is ASCII to the end, it is UTF-8 (or the declared encoding if that is a Japanese one).
+- **Using the earlier encoding as a clue** (v0.6.19): reloading (§5.6), session restore (§8.7), the history, comparison with the saved version or commits, and Git (§10.4) pass the encoding of the document as a clue. The detected encoding is used only in these cases, and otherwise the clue is kept: there is a BOM; the bytes are valid UTF-8; more bytes are unreadable in the clue than in the detected encoding; the detected one looks clearly more Japanese.
 - A character cut off at the end of the first 64 KB is not considered invalid in the UTF-8 check.
 - If the beginning is valid UTF-8 but invalid bytes appear in a later chunk, they are detected by the round-trip check and the file is opened read-only (step 4 of §4.1). In this case, "Reopen with another encoding" is suggested.
-- **When confidence is low**, a warning is shown in the status bar after opening, guiding the user to "Reopen with another encoding". Confidence is low in three cases: chardetng returned no confidence, chardetng returned a non-Japanese encoding and the user chose to open it, or stage 2 guessed UTF-16. chardetng does not return a degree of confidence, so v0.1 treats "guessed a Japanese encoding, but fewer than 32 non-ASCII bytes in the bytes used for detection" as "no confidence" (proposal; check with local files and review).
-- For UTF-16 without BOM with almost no ASCII (text written only in Japanese, for example), stage 2 cannot tell. The user specifies it with `--encoding` or by reopening.
+- **When confidence is low**, a warning is shown in the status bar after opening, guiding the user to "Reopen with another encoding". Confidence is low when a Japanese encoding was guessed from fewer than 32 non-ASCII bytes, when a non-Japanese encoding was returned and the user chose to open it, when stage 2 guessed UTF-16, and when the file was taken as partly broken UTF-8.
+- Small texts (configuration files, commit messages, command output) can have a different encoding on each line. Lines that are valid UTF-8 are read as they are, and the other lines are detected together (v0.6.19).
+- **Names**: besides the WHATWG names, `cp932`, `sjis-win`, `eucjp-win`, `cp51932`, `jis`, `cp50221` and others are accepted (v0.6.19).
 
 ### 4.3 Conditions for judging a file not to be text
 
@@ -558,7 +565,7 @@ How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
 | Removed, renamed | Report with a Notice as in v0.1. The document is not closed and is not marked unsaved. Saving follows "Loss of the original file" in §5.1 | The same |
 
 - Prompts for documents in background tabs are shown when that tab is brought to the front (05 §2.5.3). The tab gets a mark.
-- Automatic reload uses the load procedure (§4) as is. The encoding from opening is used, without detecting it again. If the round-trip check fails, the file is not reloaded and a prompt is shown.
+- Automatic reload uses the load procedure (§4) as is. The encoding from opening is used as a clue (§4.2. Changed in v0.6.19 from "not detected again". **Confirmed**, ADR-0099). If it has changed, the encoding of the document changes too and a Notice reports it. If the round-trip check fails, the file is not reloaded and a prompt is shown. Reloading by hand (`file.reload`) works the same way.
 - Documents being loaded ignore watch notifications and are checked once after loading finishes (ADR-0032's "cancel on external change" stays as is).
 - Folders in the tree (v0.6.11. **Confirmed**, ADR-0090): do not reread on every notification; collect the folders that changed. Read them together 100 ms after the first notification, and while notifications continue, leave 500 ms after the previous read. It does not wait for notifications to stop, so the list does not stay old even when they continue for a long time, as in a build.
 
@@ -800,7 +807,7 @@ Existing line endings are not rewritten (§1.1). However, when the user chooses 
 | When it is saved | On normal exit (with `app.quit`, after the unsaved-changes prompts). Not saved on console close or abnormal exit (the previous one remains) |
 | When it is restored | When neither files nor folders are passed at startup, and `session.restore` is true. When they are passed, nothing is restored (on exit, the state of that run overwrites it) |
 | Location | `session.toml` in the per-PC location (06 §6.1). Written atomically (06 §3.3). Readable only by the user (the same as swap files. NFR-108). It has a format version (`version = 1`); if it cannot be read or the version is newer, show a warning and do not restore |
-| What is saved | The tree's root path and whether it is shown. The split tree (orientation and order of panes). For each pane, the order of tabs and the front tab. For each tab, the file path, the encoding the user specified (only when `file.reopen_with_encoding` was used), the cursor position (line and column), the top line shown, and the soft wrap and whitespace display toggles. The front pane |
+| What is saved | The tree's root path and whether it is shown. The split tree (orientation and order of panes). For each pane, the order of tabs and the front tab. For each tab, the file path, the encoding the user specified (only when `file.reopen_with_encoding` was used. From v0.6.19, the encoding of the document at the end is written, and it is used as a clue when restoring. §4.2), the cursor position (line and column), the top line shown, and the soft wrap and whitespace display toggles. The front pane |
 | What is not saved | Unsaved changes (asked about in §8.6). New documents without a name. Diff view, search results, change list, commit document and index content tabs. Search conditions, undo history |
 | Loading | For each pane, only the front tab is loaded at once; other tabs show only their names and are loaded when first brought to the front (§4). The first screen appears within NFR-201's time regardless of how many tabs are restored |
 | Files not found | Not restored; the count is reported once. If all tabs of a pane are gone, an empty document is placed there (05 §2.5.3) |
@@ -954,11 +961,12 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 ### 10.4 Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18)
 
 - No external programs are run: gix may run `filter.<name>.clean`, `smudge` and `process` (Git LFS and the like) in the repository's configuration as external commands. Every time it opens a repository, evo-vcs removes the `filter` sections of the configuration in memory, and uses only built-in processing such as line-ending conversion (`core.autocrlf`, `text` and `eol` in `.gitattributes`). For files that need filters (Git LFS and the like), changed lines and diffs may look different from an external git.
-- Changed lines are compared without the line endings of each line (so even in repositories where `core.autocrlf` changes line endings, the whole file does not look changed). The index content is read in the document's encoding, and a leading BOM is removed.
+- Changed lines are compared without the line endings of each line (so even in repositories where `core.autocrlf` changes line endings, the whole file does not look changed). The index content is read with the document's encoding as a clue (§4.2. v0.6.19), and a leading BOM is removed.
 - The diff view between the index and the working content also does not treat line-ending differences as changes. The index content is read in working-tree form (after conversion by `core.autocrlf` and the like), so when the document uses one kind of line ending, the index content's line endings are aligned to the document's before comparing.
 - Watching looks non-recursively at the `.git` and `.git/refs/heads` folders, and only changes to `index`, `HEAD` and under `refs/heads/` count as Git status changes. Notifications are coalesced for 300 ms before rereading.
 - If a new reason to compute the status arises while it is being computed, it is computed once more after it finishes.
-- Staging a hunk applies it to the index content (read in the document's encoding) and writes it back in the document's encoding and BOM. If there are characters that cannot be represented, it refuses.
+- Staging a hunk applies it to the index content and writes it back in the document's encoding and BOM. If there are characters that cannot be represented, it refuses. Unstaging from the staged changes writes it back in the encoding and BOM of the index (v0.6.19).
+- The encodings of the two sides being compared (HEAD, the index, commits, both sides of a conflict, the working file) are decided separately (v0.6.19. **Confirmed**, ADR-0099). A file changed from Shift_JIS to UTF-8 in some commit can still be compared by its characters.
 - One line ending is added at the end of the commit message. Repositories with signing enabled (`commit.gpgsign`) and repositories without a name and email are refused, and this is reported.
 
 ### 10.5 Tests
@@ -984,7 +992,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | fetch | `git fetch --progress` (the current branch's remote) |
 | push | `git push --progress` (if there is no upstream, ask whether to push to `origin` with the same name and set up tracking, then `git push -u origin <branch>`) |
 
-- **Common**: children are started with `ProcessSpawner` (06 §6.3), with the repository root as the working folder. `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0` (for status) are added to the environment. Output is read in `-z` form, and paths are treated as UTF-8. On failure, the last 20 lines of standard error are reported.
+- **Common**: children are started with `ProcessSpawner` (06 §6.3), with the repository root as the working folder. `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0` (for status) are added to the environment. Output is read in `-z` form, and paths are treated as UTF-8. Commit messages are received and written with `i18n.logOutputEncoding` and `i18n.commitEncoding` set to UTF-8. Lines that are not UTF-8, such as hook output and old commits made without recording their encoding, are detected and read (§4.2. v0.6.19). On failure, the last 20 lines of standard error are reported.
 - **Jobs**: in one repository, operations that write the index (stage, commit), fetch and push are done one at a time in order. Status operations can run in the meantime. fetch and push show their progress (`--progress` output) in the status bar as job progress; Esc does not stop them, `git.cancel` does.
 - **Changed lines**: the index content is read once when a document is opened and on Git status changes. During editing, comparison is done locally (as in §10.2). `--filters` gives working-tree form, so the line-ending alignment in §10.4 is no longer needed.
 - **Status bar**: next to the branch name, show how many commits it is ahead of and behind upstream in the form `↑2 ↓1` (not shown when 0). Updated after fetch.

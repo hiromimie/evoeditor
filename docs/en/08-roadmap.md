@@ -37,6 +37,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed |
 | v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
 | v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
+| v0.6.19 | Fixes that remove garbled text in files that contain Japanese (ADR-0099) | §6.10.15 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -446,6 +447,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Distribution with winget is not in this version either (on hold).
 
 **Done when**: in the newly measured scenes, neither time nor memory is worse than in the previous version. The targets in the existing scenes (09 §5) are kept. Tests with random sequences of operations and random terminal input are added and do not crash. The existing tests all pass unchanged. CI passes on Windows and Linux.
+
+### 6.10.15 Contents of v0.6.19 (preventing garbled text)
+
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-26. ADR-0099). The details are also **confirmed** (the user approved them on the same day). For details see 04 §4.2, §4.5 and §10.4.
+
+- Detection: files with Japanese only near the end, short Japanese, UTF-16 without BOM, partly broken UTF-8, and declarations in the file.
+- Asking: each choice shows one line read in that encoding.
+- After detection: reloading, session restore, the history, comparison, Git, configuration files, and command output.
+- Saving: files with user-defined characters and JIS X 0212 characters can be edited.
+- No new keys or settings. The boundary types and dependencies do not change.
+- Distribution through winget is not in this version either (on hold).
+
+**Exit criteria**: every scene listed in ADR-0099 has a test. When Japanese prose is converted line by line to Shift_JIS and EUC-JP and detected, no line opens in a wrong encoding without asking. The rate of taking files in other languages as Japanese does not change from the previous version. All earlier tests pass as they are. CI passes on Windows and Linux.
 
 ### 6.11 Assignment after v0.6
 

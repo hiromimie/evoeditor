@@ -7,7 +7,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 ## Features
 
 - Japanese input and display: IME input, display of wide characters and combining characters, and a setting for ambiguous-width characters.
-- Character encodings: detects and opens UTF-8 (with or without BOM), UTF-16, Shift_JIS, EUC-JP, ISO-2022-JP and more. If you save without changes, you get back the same bytes as the original. Files with characters that cannot be written back are opened read-only.
+- Character encodings: detects and opens UTF-8 (with or without BOM), UTF-16, Shift_JIS, EUC-JP, ISO-2022-JP and more. If you save without changes, you get back the same bytes as the original. Files with characters that cannot be written back are opened read-only. Files whose Japanese text is short or only near the end are also detected, and when it cannot be decided, you choose by seeing the text read in each encoding (v0.6.19).
 - Safe saving: writes to a temporary file first, then replaces the original. If saving fails partway, the editor tells you what happened to the original file. Unsaved edits are written to a swap file, so you can recover them after a crash.
 - Search and replace (regular expressions), and diffs against the saved content or another file.
 - Control characters in the text (ESC, bidirectional control characters, and so on) are shown as symbols and are never sent to the terminal as is.
