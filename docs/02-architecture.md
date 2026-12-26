@@ -184,7 +184,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 |---|---|---|---|---|
 | 0 | evo-text | なし | ropey、unicode-segmentation | ほかの evo-* すべて |
 | 0 | evo-ui | なし | なし (serde は任意) | ほかの evo-* すべて、画面と OS のクレート |
-| 0 | evo-platform | なし | windows-sys、crossterm、keyring-core (Linux)、notify、sys-locale、xxhash-rust | ほかの evo-* すべて (特に evo-core) |
+| 0 | evo-platform | なし | windows-sys、crossterm、keyring-core (Linux)、security-framework (macOS)、notify、sys-locale、xxhash-rust | ほかの evo-* すべて (特に evo-core) |
 | 1 | evo-layout | evo-text | unicode-segmentation、unicode-width | evo-core、OS と画面のクレート |
 | 1 | evo-diff | evo-text | imara-diff | evo-core、I/O |
 | 1 | evo-encoding | evo-text | encoding_rs、chardetng | evo-core、I/O |
@@ -245,9 +245,9 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | Git | gix (v0.4 まで)。v0.5 から PC の git を子プロセスで呼ぶ (ADR-0069) | MIT OR Apache-2.0 | evo-vcs |
 | HTTP と TLS | ureq、rustls (ring)、rustls-platform-verifier (v0.5。ADR-0071) | MIT/Apache 系 (ring は Apache-2.0 AND ISC)。webpki-roots は入れない | evo-platform |
 | Win32 API | windows-sys | MIT OR Apache-2.0 | evo-platform |
-| 資格情報 | keyring-core、zbus-secret-service-keyring-store (Linux。Windows は windows-sys) | MIT OR Apache-2.0 | evo-platform |
+| 資格情報 | keyring-core、zbus-secret-service-keyring-store (Linux。Windows は windows-sys)、security-framework (macOS) | MIT OR Apache-2.0 | evo-platform |
 | ファイル監視 | notify | CC0-1.0 | evo-platform |
-| クリップボード (Linux) | arboard | MIT OR Apache-2.0 | evo-platform |
+| クリップボード (Linux、macOS) | arboard | MIT OR Apache-2.0 | evo-platform |
 | 多言語 | fluent-bundle、unic-langid (evo-i18n)、sys-locale (evo-platform の Locale) | Apache-2.0 OR MIT | evo-i18n、evo-platform |
 | コマンドラインの引数 | lexopt | MIT | bins |
 | ログ | log (出力は自前のファイル出力。`--log` のときだけ) | MIT OR Apache-2.0 | evo-app、bins |

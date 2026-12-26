@@ -104,3 +104,20 @@ Check by extracting the distributed tar.gz. Terminals: GNOME Terminal, Konsole, 
 - [ ] Manual: saving files with permission 0600 or owned by another user (when opened with sudo) does not change the permissions or the owner. Opening and saving a symbolic link rewrites the link target and leaves the link as is. Reason: changing the owner needs root.
 - [ ] Manual: files on NFS or sshfs are not watched, and are checked when returning to the screen and just before saving. Reason: needs a network share.
 - [ ] Manual: the README correctly explains that Ctrl+B is taken by tmux inside tmux.
+
+## 8. macOS (v0.6.20, 06 §9.3, ADR-0101)
+
+Extract the distributed tar.gz and check it. Terminals: Terminal, iTerm2, WezTerm, kitty, Ghostty. **Nothing has been checked on a real Mac yet** (trial version).
+
+- [x] Auto: all tests run on macOS 15 and 26 (CI's test-macos).
+- [x] Auto: typing Japanese and saving, opening from standard input and operating with keys, and recovering after the terminal is closed or the process is killed (`terminal_unix`).
+- [x] Auto: exchanging data with the OS clipboard, trash and keychain (the `mac` tests of evo-platform).
+- [x] Auto: saving keeps the extended attributes and the creation time (`replace_keeps_attributes_and_the_created_time`).
+- [ ] Manual: a tar.gz downloaded with a browser can be extracted and started as the README says. Reason: the mark that makes macOS stop it is added only when it is downloaded with a browser or similar.
+- [ ] Manual: text can be converted and entered with the standard Japanese input and Google Japanese Input. The text being converted appears in the right place. Reason: conversion happens in the terminal and OS screens.
+- [ ] Manual: colors, box-drawing lines and the width of full-width characters are correct in Terminal. The key after Ctrl+K, Fn+F1 to F12, and Ctrl+D arrive. Reason: differs per terminal.
+- [ ] Manual: a folder made in Finder with "ガ" or "パ" in its name appears correctly in the tree, is found with Ctrl+P, and shows Git marks. Reason: to check the names that Finder really gives.
+- [ ] Manual: Ctrl+K E in the tree opens Finder with that item selected. Items deleted in the tree appear in the Trash of Finder. Reason: needs the Finder screen.
+- [ ] Manual: after signing in to GitHub and updating evoeditor, fetch and push still work. If the keychain asks for permission, choose "Always Allow". Reason: needs the keychain of a real user.
+- [ ] Manual: files in iCloud Drive that are not on the Mac are not downloaded just by opening the tree. Reason: needs an iCloud account.
+- [ ] Manual: files can be saved on an exFAT USB drive and an SMB share. Reason: needs the media and a share.

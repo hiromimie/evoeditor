@@ -188,7 +188,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 |---|---|---|---|---|
 | 0 | evo-text | none | ropey, unicode-segmentation | any other evo-* |
 | 0 | evo-ui | none | none (serde optional) | any other evo-*, screen and OS crates |
-| 0 | evo-platform | none | windows-sys, crossterm, keyring-core (Linux), notify, sys-locale, xxhash-rust | any other evo-* (especially evo-core) |
+| 0 | evo-platform | none | windows-sys, crossterm, keyring-core (Linux), security-framework (macOS), notify, sys-locale, xxhash-rust | any other evo-* (especially evo-core) |
 | 1 | evo-layout | evo-text | unicode-segmentation, unicode-width | evo-core, OS and screen crates |
 | 1 | evo-diff | evo-text | imara-diff | evo-core, I/O |
 | 1 | evo-encoding | evo-text | encoding_rs, chardetng | evo-core, I/O |
@@ -249,9 +249,9 @@ All licenses were checked against the crates.io registry (2026-12-13 to 15. The 
 | Git | gix (up to v0.4). From v0.5, the PC's git is called as a child process (ADR-0069) | MIT OR Apache-2.0 | evo-vcs |
 | HTTP and TLS | ureq, rustls (ring), rustls-platform-verifier (v0.5. ADR-0071) | MIT/Apache family (ring is Apache-2.0 AND ISC). webpki-roots is not included | evo-platform |
 | Win32 API | windows-sys | MIT OR Apache-2.0 | evo-platform |
-| Credentials | keyring-core, zbus-secret-service-keyring-store (Linux. windows-sys on Windows) | MIT OR Apache-2.0 | evo-platform |
+| Credentials | keyring-core, zbus-secret-service-keyring-store (Linux. windows-sys on Windows), security-framework (macOS) | MIT OR Apache-2.0 | evo-platform |
 | File watching | notify | CC0-1.0 | evo-platform |
-| Clipboard (Linux) | arboard | MIT OR Apache-2.0 | evo-platform |
+| Clipboard (Linux, macOS) | arboard | MIT OR Apache-2.0 | evo-platform |
 | Localization | fluent-bundle, unic-langid (evo-i18n), sys-locale (evo-platform's Locale) | Apache-2.0 OR MIT | evo-i18n, evo-platform |
 | Command-line arguments | lexopt | MIT | bins |
 | Logging | log (output is our own file output; only with `--log`) | MIT OR Apache-2.0 | evo-app, bins |

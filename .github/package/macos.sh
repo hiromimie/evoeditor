@@ -33,4 +33,14 @@ min=$(otool -l "$bin" | awk '$1 == "minos" { print $2; exit }')
 test "$min" = "${MACOSX_DEPLOYMENT_TARGET:?}" || { echo "動く macOS の下限が $min になっている" >&2; exit 1; }
 HOME="$work" "$bin" --version | tee /dev/stderr | grep -qF "evoeditor $version"
 HOME="$work" "$bin" --version | grep -qF ".config/evoeditor"
+# README に書いた入れ方のとおりに進められるか。ブラウザーで落としたときに付く印は、ここで付ける
+(cd "$out" && shasum -a 256 "$name.tar.gz") > "$work/SHA256SUMS"
+echo "$(printf '0%.0s' {1..64})  evoeditor-other.zip" >> "$work/SHA256SUMS"
+cp "$out/$name.tar.gz" "$work/"
+xattr -w com.apple.quarantine "0083;00000000;Safari;" "$work/$name.tar.gz"
+(cd "$work" && shasum -a 256 -c --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz")
+xattr "$bin" || true
+xattr -p com.apple.quarantine "$bin" > /dev/null 2>&1 || xattr -w com.apple.quarantine "0083;00000000;Safari;" "$bin"
+xattr -d com.apple.quarantine "$bin"
+HOME="$work" "$bin" --version > /dev/null
 echo "ok: $out/$name.tar.gz"

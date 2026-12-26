@@ -20,6 +20,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Syntax highlighting (Rust, C, C++, C#, Go, Java, PHP, Python, JavaScript, TypeScript, JSON, TOML, YAML, Markdown, HTML, CSS, XML, Bash, PowerShell) and themes (v0.3). Go, Java, and PHP since v0.6.13. SQL, INI, Properties (`.conf`, `.env` and so on), batch files, Dockerfile, Makefile, and Visual Basic since v0.6.17.
 - File tree: open a folder to view, open, create and rename files (v0.3).
 - Runs in Linux (x86_64) terminals (v0.3).
+- Runs in terminals on Macs with Apple silicon (**trial version**, v0.6.20).
 - In the file tree: delete (to the recycle bin), move and copy, and a list of drives. Files matched by .gitignore are shown dimmed (v0.4).
 - Project-wide search (Ctrl+Shift+F, Ctrl+K F) (v0.4).
 - Edit directly inside the diff view, with automatic re-comparison. You can also compare two open documents (v0.4).
@@ -38,7 +39,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Batch conversion of encoding and line endings per folder: converts the files under the folder selected in the tree to the chosen encoding and line ending. Check the list of files that will change, and of files that cannot be converted because they contain characters that cannot be represented (`[!]`), then press Ctrl+Enter or Ctrl+D. The previous version is kept in the local history. Available from the "File" menu and the command palette (v0.4.10).
 - Folder trust prompt: the first time you open a folder, the editor asks whether you trust it. git and language servers run only in trusted folders (v0.5).
 - Git now uses the git installed on the PC (2.30 or later). Commit hooks run too (use `git.commit_no_verify` to skip them). If git is not installed, Git features show "not supported". Fetch and push are supported (git's own credentials are used as is) (v0.5).
-- Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows) (v0.5).
+- Sign in to GitHub (`github.sign_in`): enter the displayed code in your browser, and the token is used for fetch and push. The token is stored in the OS credential store (Credential Manager on Windows, the keychain on a Mac) (v0.5).
 - Language servers (LSP): diagnostics (F8 for the next one), completion (Ctrl+Space), hover (Ctrl+K I), go to definition (F12, Ctrl+K B to go back), references (Shift+F12), and rename (F2). Uses the language servers installed on the PC (rust-analyzer for Rust, gopls for Go, jdtls for Java, intelephense or phpactor for PHP, and so on). The completion list appears from the first character (v0.6.13). Configure them with `[lsp.<language>]` in the settings (v0.5).
 - Multiple cursors: Ctrl+D adds the next match to the selection, Ctrl+Shift+L selects all matches, Ctrl+K Shift+↑ / ↓ adds a cursor above / below, and Alt+click (v0.5).
 - Updates: "Check for updates" in the "Help" menu, or `evoeditor --update`, downloads the new version and replaces the current one. The signature and hashes in `SHA256SUMS` are verified before replacing. The editor does not check on its own (set `check_on_start = true` under `[update]` in the settings to check once a day at startup) (v0.5).
@@ -59,6 +60,7 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Windows 11 (x86_64) and Windows Terminal. Windows 10 should also work, but it is tested less.
 - The legacy console (conhost) does not handle some display and input correctly, so the editor shows a warning at startup.
 - Linux (x86_64). It is a single statically linked executable, so it works on any distribution. You can use it in terminals such as GNOME Terminal, Konsole, WezTerm, kitty and Alacritty.
+- Mac with Apple silicon, macOS 14 or later (**trial version**, v0.6.20). Intel Macs are not supported. See "About the Mac version" below.
 
 ## Download and run
 
@@ -104,6 +106,27 @@ sudo zypper install ./evoeditor-X.Y.Z-1.x86_64.rpm   # openSUSE
 ```
 
 The rpm has no GPG signature, so dnf shows a warning and zypper asks "Abort, retry, ignore?" (`i` continues). Check it first with `sha256sum` as above. To update, download the new version and install it with the same command (`evoeditor --update` only shows the new version and the command). Your settings stay in `~/.config/evoeditor/` after removal.
+
+On a Mac, extract the tar.gz in Terminal and put the executable in a directory on your PATH (if `~/.local/bin` is not on your PATH, add it in `~/.zshrc`). Replace `X.Y.Z` with the version you downloaded.
+
+```sh
+cd ~/Downloads
+shasum -a 256 -c --ignore-missing SHA256SUMS
+tar -xzf evoeditor-vX.Y.Z-aarch64-apple-darwin.tar.gz
+mkdir -p ~/.local/bin
+cp evoeditor-vX.Y.Z-aarch64-apple-darwin/evoeditor ~/.local/bin/
+xattr -d com.apple.quarantine ~/.local/bin/evoeditor
+```
+
+The last line removes the mark that macOS puts on files downloaded with a browser. evoeditor is not signed or notarized by Apple, so macOS does not start it while the mark is there. Run this line only after checking the hash. If it says "No such xattr", there was no mark, and you can go on. You can also start it once, let macOS stop it, and then choose "Open Anyway" in System Settings under "Privacy & Security".
+
+### About the Mac version (trial version)
+
+All automated tests pass on macOS 15 and 26, but the following have not been checked by hand on a real Mac: how the screen looks in each terminal, Japanese input, and working together with Finder. Please report problems in Issues.
+
+- Deleted files go to the Trash, but "Put Back" in Finder may not be available.
+- After you update evoeditor, macOS may ask whether it can use the keychain where the GitHub token is stored. Choose "Always Allow" to continue.
+- Git features need git. If it is not installed, run `xcode-select --install`.
 
 ### About the Windows SmartScreen warning
 
@@ -175,9 +198,9 @@ Settings are stored in `evoeditor-config\` next to the executable (`config.toml`
 
 Swap files (for recovery), save-in-progress markers and logs are stored in `%LOCALAPPDATA%\evoeditor\`.
 
-On Linux, the default line ending for new files is LF (CRLF on Windows; change it with `editor.eol_default` in the settings; v0.4.9). On terminals where Ctrl+Enter does not arrive, you can confirm a commit and run a project-wide replace with Ctrl+D (v0.4.9).
+On Linux and macOS, the default line ending for new files is LF (CRLF on Windows; change it with `editor.eol_default` in the settings; v0.4.9). On terminals where Ctrl+Enter does not arrive, you can confirm a commit and run a project-wide replace with Ctrl+D (v0.4.9).
 
-On Linux, settings are stored in `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`). If there is an `evoeditor-config/` folder next to the executable, that folder is used instead (portable). Swap files, save-in-progress markers and logs are stored in `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`), readable only by you.
+On Linux and macOS, settings are stored in `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`). If there is an `evoeditor-config/` folder next to the executable, that folder is used instead (portable). Swap files, save-in-progress markers and logs are stored in `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`), readable only by you.
 
 ## License
 

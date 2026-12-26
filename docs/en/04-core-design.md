@@ -595,7 +595,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 
 | Item | Design |
 |---|---|
-| Location | Per-PC `%LOCALAPPDATA%\evoeditor\swap\`. The portable version uses the same place, and swap files **do not travel** (confirmed, ADR-0038). On Linux, `$XDG_STATE_HOME/evoeditor/swap/` (06 §9.1, ADR-0054). macOS is decided when supported (OQ-20) |
+| Location | Per-PC `%LOCALAPPDATA%\evoeditor\swap\`. The portable version uses the same place, and swap files **do not travel** (confirmed, ADR-0038). On Linux, `$XDG_STATE_HOME/evoeditor/swap/` (06 §9.1, ADR-0054). macOS is the same as Linux (06 §9.3, ADR-0101) |
 | File name | A hash of the original path plus a per-process identifier (process ID and creation time). The path is never shown in plain text in the file name (ADR-0030, ADR-0044). Unnamed documents get a random name. After save as, the old swap is deleted. If the new name matches a confidential pattern, the swap is deleted at once and not written again |
 | Permissions | Swap files and their folder are created with an explicit DACL readable only by the user (inheritance broken). If the original file is EFS-encrypted, the swap is also created as an EFS-encrypted file (ADR-0044; replaces the DPAPI of ADR-0030). If the swap cannot be written, this is reported in the status bar |
 | Files not written | No swap is written for files matching patterns in the settings. The default is `.env`, `*.pem`, `*.key`, `*.kdbx`, and so on (ADR-0030, ADR-0036) |
@@ -627,7 +627,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
   - fancy-regex is not included in v0.1 (backreferences and lookahead cannot be used).
 - **Search ignoring full-width/half-width and similar differences** (FR-203) uses a copy normalized for search and a map back to the original positions. The copy is **made and discarded per chunk**, not for the whole text (confirmed, ADR-0039). Chunks are split at line boundaries. The handling of matches across chunks and the details of the normalization rules are not started.
   - **v0.2 implementation** (2026-12-17, proposal. The memory goal of ADR-0039 is unchanged): make neither a copy nor a map; instead, expand each character of the pattern into an alternation of "equivalent spellings" (for example `が` → `が|ガ|ｶﾞ`) and search the text as is with regex-cursor. Positions stay those of the original text, so the chunk-boundary problem does not arise, and memory does not grow.
-  - What is treated as equivalent: full-width and half-width letters, digits and symbols, full-width and normal spaces, hiragana, katakana and half-width katakana (including half-width voiced and semi-voiced mark pairs), and full-width and half-width forms of the long vowel mark, punctuation and corner brackets. Upper and lower case follow the "case sensitive" toggle.
+  - What is treated as equivalent: full-width and half-width letters, digits and symbols, full-width and normal spaces, hiragana, katakana and half-width katakana (including half-width voiced and semi-voiced mark pairs), kana followed by a combining voiced or semi-voiced mark (U+3099, U+309A) and the single character (v0.6.20, proposed), and full-width and half-width forms of the long vowel mark, punctuation and corner brackets. Upper and lower case follow the "case sensitive" toggle.
   - In regex search, only non-ASCII characters outside character classes (`[...]`), repetition counts (`{...}`) and right after `(?` are expanded. ASCII characters cannot be told apart from syntax, so they are not expanded (to also match full-width letters, use plain-text search).
   - Toggled with Ctrl+K K (`search.toggle_width_insensitive`) in the input field.
 - **Fewer steps to enter a search** (v0.6.9. **Confirmed**, ADR-0088):
@@ -1008,7 +1008,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - After an operation that changes the history or branches, such as commit, integration, or moving a branch, the open history and branch lists are reread. Staging files and hunks is often done many times in a row, so only the status and the diff are reread.
 - Turning the text into the bytes of a file (encoding, BOM, line endings) is one function. Saving, staging a hunk, and blame give the same result.
 - The nature of an operation (what changes, whether it rewrites the working tree, whether it talks to a remote, whether it only reads) is decided in one function that lists every operation. Forgetting it when adding an operation does not build.
-- Paths returned by git and paths held by the editor are compared with the functions of §1.5. On Windows, paths that differ only in case are treated as the same file. git looks up names in the index and the history with case, so names passed to git are given the case of the names on disk.
+- Paths returned by git and paths held by the editor are compared with the functions of §1.5. On Windows, paths that differ only in case are treated as the same file. git looks up names in the index and the history with case, so names passed to git are given the case of the names on disk. macOS works the same way, and voiced marks are passed combined into one character, following the default of git (v0.6.20, ADR-0101).
 
 ### 10.7 Adding Git operations (v0.6)
 

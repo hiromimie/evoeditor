@@ -14,7 +14,7 @@ Status legend: **Confirmed** / **Proposed** / **Not started**. The grounds for e
 |---|---|---|
 | Purpose | An editor whose top priorities are the quality of Japanese editing (character width, IME, encodings) and saving that never breaks files | Confirmed |
 | Target users | Developers who work with Japanese documents and code. The free version (TUI) for people who use a terminal, and the paid version for people who want a GUI | Confirmed |
-| Target OS | Windows only at first. Linux and macOS are supported later (ADR-0009) | Confirmed |
+| Target OS | Windows only at first. Linux and macOS are supported later (ADR-0009). Linux from v0.3, and macOS from v0.6.20 as a trial version for Apple silicon (ADR-0101) | Confirmed |
 | UI language | Japanese and English. The default follows the OS setting and can be chosen with the setting `ui.language`. Strings are embedded in evo-i18n, and fall back to English if not found (ADR-0012, ADR-0046) | Confirmed |
 
 ## 2. Functional requirements
@@ -207,8 +207,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 
 Those related to this document. The full list is in [03-decisions.md](03-decisions.md#open-questions).
 
-- OQ-07: In which version to support macOS
-- OQ-20: Settings location on macOS and how to handle the portable version (ADR-0038. Linux was confirmed in ADR-0054)
+- OQ-20: Settings location on macOS and how to handle the portable version (ADR-0038. Linux was confirmed in ADR-0054. macOS is proposed in ADR-0101)
 - OQ-21: How to split AI integration and external control features between the free and paid versions (ADR-0043)
 
-Decided: OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
+Decided: OQ-07 (the version that supports macOS, ADR-0101), OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
