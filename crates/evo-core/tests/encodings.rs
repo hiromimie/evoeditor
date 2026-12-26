@@ -145,7 +145,10 @@ fn unstaging_writes_back_in_the_encoding_of_the_index() {
     h.select(&[(at, at)]);
     let out = h.cmd("git.open_change");
     let job = job_of(&out, |k| matches!(k, JobKind::Diff { .. })).expect("差分");
-    let (left, right) = (Text::from_str("名前\n"), Text::from_str("氏名\n"));
+    let (left, right) = (
+        Text::from_str("一行\r\n名前\r\n"),
+        Text::from_str("一行\r\n氏名\r\n"),
+    );
     h.done(
         &job,
         JobOutcome::Diff(Box::new(DiffResult {
@@ -156,6 +159,11 @@ fn unstaging_writes_back_in_the_encoding_of_the_index() {
             right_encoding: Some((TextEncoding::Utf16Le, true)),
         })),
     );
+    // 差分の右 (index の内容) は、改行も index のもの
+    let right = h.core.view_state(h.core.active_view()).unwrap().source;
+    let right = h.core.document(right.unwrap()).unwrap();
+    assert_eq!(right.eol, evo_text::Eol::CrLf);
+    h.key(evo_ui::KeyCode::Down, evo_ui::Modifiers::NONE);
     let out = h.cmd("git.unstage_hunk");
     let run = job_of(&out, |k| matches!(k, JobKind::GitRun { .. })).expect("取り消し");
     let JobKind::GitRun { cmd, .. } = run.kind else {
@@ -170,6 +178,6 @@ fn unstaging_writes_back_in_the_encoding_of_the_index() {
     else {
         panic!("{cmd:?}")
     };
-    assert_eq!(text.to_string_lossless(), "名前\n");
+    assert_eq!(text.to_string_lossless(), "一行\r\n名前\r\n");
     assert_eq!((encoding, bom), (TextEncoding::Utf16Le, true));
 }

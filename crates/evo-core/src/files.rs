@@ -1313,7 +1313,8 @@ impl Core {
         if let Some(t) = r.right.clone()
             && let Some(d) = self.docs.get_mut(&source)
         {
-            // HEAD と index の差分: 右は index の内容
+            // HEAD と index の差分: 右は index の内容。改行も合わせる (取り消しで足す改行に使う)
+            d.eol = t.count_eols().dominant(d.eol);
             d.set_text(t);
             if let Some((enc, bom)) = r.right_encoding {
                 (d.encoding, d.bom) = (enc, bom);

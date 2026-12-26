@@ -145,7 +145,10 @@ fn a_file_converted_after_the_commit() {
 #[test]
 fn working_tree_encoding_is_respected() {
     let Some(r) = Repo::new("wte") else { return };
-    r.write(".gitattributes", b"*.txt text working-tree-encoding=SJIS\n");
+    r.write(
+        ".gitattributes",
+        b"*.txt text eol=lf working-tree-encoding=SJIS\n",
+    );
     let p = r.write("a.txt", &bytes("shift_jis", OLD));
     r.run(&["add", "."]);
     assert_eq!(r.run(&["cat-file", "-p", ":a.txt"]), OLD.as_bytes());
