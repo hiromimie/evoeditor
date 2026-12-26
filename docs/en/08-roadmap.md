@@ -481,14 +481,14 @@ Batch conversion of encoding and line endings per folder is deferred until after
 | After v0.6 | Nothing assigned. (LSP code actions and formatting, and column selection, went into v0.6.14. §6.10.10. The rest of Git went into v0.6.7. §6.10.2) | — | — |
 
 - A trial version for macOS was released in v0.6.20 (ADR-0101). When to end the trial, Apple signing, and distribution through Homebrew are decided from the reports of users.
-- AI integration and external control (FR-7xx) come after v0.5. The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 (ADR-0043). How to split them between the free and paid versions (OQ-21) is decided before implementation starts.
+- AI integration and external control (FR-7xx) go only into the paid version and are not assigned to any free version (ADR-0102). The types (edit origins, `Suggestion` decorations, semantic queries, command schemas) were added in M2 and stay on the public side (ADR-0043).
 
 ## 7. First paid version
 
 - First, do the GUI prototype moved from M1 (step 3 of §3, OQ-05), and make the boundary types 1.0 (ADR-0048).
 - Build evo-gui in evoeditor-pro on top of the boundary types decided in M1 (ADR-0010).
 - Start after the free version has released v0.1 and the boundary types are stable. Until then, keep only the results of the M1 prototype.
-- Scope of the first version: the GUI, with the same editing features as the free version (01 §4). Paid-only features (FR-902) are added from the next version.
+- Scope of the first version: the GUI, with the same editing features as the free version (01 §4). Paid-only features (FR-902, including AI integration) are added from the next version.
 - Preparing for sales: the sales site, the EULA, license key checking (FR-903), and a similar-code check before release (ADR-0015).
 
 ## 8. Open questions

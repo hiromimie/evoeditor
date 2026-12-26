@@ -95,7 +95,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-502 | Compare files with each other and buffers with each other. Side-by-side and inline display (v0.2. ADR-0046). v0.1 shows, line by line in a read-only temporary view, two files or a buffer against its saved content (ADR-0046, 04 §7.1) | Free | Confirmed |
 | FR-503 | In-line diff (one character at a time for Japanese by default), moving between differences, taking in and reverting by hunk (v0.2. v0.1 is line-level only. ADR-0046) | Free | Confirmed |
 | FR-504 | Three-way merge (a screen to resolve conflicts) | Paid | Confirmed |
-| FR-505 | Folder comparison, detection of moved lines, overview map of differences | Paid | Confirmed |
+| FR-505 | Folder comparison and advanced diff. The basics (the list comparing two folders, and viewing the diff of each file. v0.6.5. ADR-0084) are free. Advanced diff (detection of moved lines, overview map of differences) is paid (ADR-0102) | Basics free, advanced diff paid | Confirmed |
 
 ### 2.6 Git and GitHub (FR-6xx, ADR-0014)
 
@@ -114,23 +114,23 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 
 ### 2.7 AI integration and external control (FR-7xx, ADR-0043)
 
-None of these are built in v0.1. v0.1 only includes the types (ADR-0043). How to split them between the free and paid versions is OQ-21 (on hold).
+None of these are built in v0.1. v0.1 only includes the types (ADR-0043). All of them go only into the paid version and not into the free version (confirmed in ADR-0102). "Status" in the table below is about the content of each requirement.
 
 | ID | Requirement | Free / Paid | Status |
 |---|---|---|---|
-| FR-701 | AI inline completion. Show candidates faintly in the text, and allow accepting, accepting word by word, and discarding | OQ-21 | Proposed |
-| FR-702 | Code generation and changes by AI. Results are shown as a diff and accepted by hunk. The text is never rewritten directly | OQ-21 | Proposed |
-| FR-703 | Control from external agents (MCP). Disabled by default. Has levels of permission | OQ-21 | Proposed |
-| FR-704 | Run agents from the editor (ACP) | OQ-21 | Proposed |
-| FR-705 | Start without a screen (`--headless`) and open only the entry point for external control | OQ-21 | Proposed |
-| FR-706 | Choose where AI connects to (cloud API, local LLM). No communication by default | OQ-21 | Proposed |
+| FR-701 | AI inline completion. Show candidates faintly in the text, and allow accepting, accepting word by word, and discarding | Paid | Proposed |
+| FR-702 | Code generation and changes by AI. Results are shown as a diff and accepted by hunk. The text is never rewritten directly | Paid | Proposed |
+| FR-703 | Control from external agents (MCP). Disabled by default. Has levels of permission | Paid | Proposed |
+| FR-704 | Run agents from the editor (ACP) | Paid | Proposed |
+| FR-705 | Start without a screen (`--headless`) and open only the entry point for external control | Paid | Proposed |
+| FR-706 | Choose where AI connects to (cloud API, local LLM). No communication by default | Paid | Proposed |
 
 ### 2.8 Paid-only features (FR-9xx)
 
 | ID | Requirement | Status |
 |---|---|---|
 | FR-901 | GUI (GPUI; iced as the alternative) (ADR-0010) | Confirmed |
-| FR-902 | FR-504, FR-505, FR-603, FR-604 | Confirmed |
+| FR-902 | FR-504, the advanced diff of FR-505, FR-603, FR-604, FR-701–706 (AI integration and external control. ADR-0102) | Confirmed (the content of FR-701–706 is proposed) |
 | FR-903 | License key check. Must be verifiable offline | Proposed |
 
 ## 3. Non-functional requirements
@@ -207,6 +207,6 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 
 Those related to this document. The full list is in [03-decisions.md](03-decisions.md#open-questions).
 
-- OQ-21: How to split AI integration and external control features between the free and paid versions (ADR-0043)
+None at present.
 
-Decided: OQ-07 (the version that supports macOS, ADR-0101), OQ-20 (settings locations, ADR-0054, ADR-0101), OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
+Decided: OQ-21 (how to split AI integration and external control, ADR-0102), OQ-07 (the version that supports macOS, ADR-0101), OQ-20 (settings locations, ADR-0054, ADR-0101), OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
