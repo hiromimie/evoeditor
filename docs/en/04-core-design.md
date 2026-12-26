@@ -328,12 +328,12 @@ fn ${1:name}($2) {
 - The aim is to show the first screen once the first chunk has been read (NFR-203). RopeBuilder does not hand over the text until reading is done, so the first screen is built from the first chunk by a path separate from assembling the text. In v0.1 the document is read-only until loading finishes (ADR-0046, ADR-0051). Editing while loading is decided in v0.2 or later. Progress is shown while the rest is read.
 - encoding_rs's encoders do not output UTF-16 (per the WHATWG specification they output UTF-8), so encoding to UTF-16 (for the round-trip check and saving) is implemented in evo-encoding.
 - Shift_JIS is handled per the WHATWG definition (equivalent to Windows-31J). Some characters such as "〜" map differently from other implementations, so the round-trip check also serves to detect them.
-- User-defined characters and JIS X 0212 characters (v0.6.19. **Proposed**, ADR-0099): encoding_rs can read the user-defined characters of Shift_JIS (F040–F9FC, U+E000–U+E757) and the JIS X 0212 characters of EUC-JP, but cannot write them. evo-core writes them, so that files with them can also be turned back into the original bytes.
+- User-defined characters and JIS X 0212 characters (v0.6.19. **Confirmed**, ADR-0099): encoding_rs can read the user-defined characters of Shift_JIS (F040–F9FC, U+E000–U+E757) and the JIS X 0212 characters of EUC-JP, but cannot write them. evo-core writes them, so that files with them can also be turned back into the original bytes.
 - The "file size" used as the basis for memory targets is the size after conversion to UTF-8 (ADR-0032, ADR-0039).
 
 ### 4.2 Encoding detection
 
-**Confirmed** (ADR-0032). What v0.6.19 adds is **proposed** (ADR-0099). Looking at the first 64 KB, decide in the following order. Once a stage decides, later stages are not consulted.
+**Confirmed** (ADR-0032). What v0.6.19 adds is also **confirmed** (ADR-0099). Looking at the first 64 KB, decide in the following order. Once a stage decides, later stages are not consulted.
 
 | Order | Stage | How it is decided |
 |---|---|---|
@@ -565,7 +565,7 @@ How results of the check are handled (§5.1 and NFR-106. Changes from v0.1):
 | Removed, renamed | Report with a Notice as in v0.1. The document is not closed and is not marked unsaved. Saving follows "Loss of the original file" in §5.1 | The same |
 
 - Prompts for documents in background tabs are shown when that tab is brought to the front (05 §2.5.3). The tab gets a mark.
-- Automatic reload uses the load procedure (§4) as is. The encoding from opening is used as a clue (§4.2. Changed in v0.6.19 from "not detected again". **Proposed**, ADR-0099). If it has changed, the encoding of the document changes too and a Notice reports it. If the round-trip check fails, the file is not reloaded and a prompt is shown. Reloading by hand (`file.reload`) works the same way.
+- Automatic reload uses the load procedure (§4) as is. The encoding from opening is used as a clue (§4.2. Changed in v0.6.19 from "not detected again". **Confirmed**, ADR-0099). If it has changed, the encoding of the document changes too and a Notice reports it. If the round-trip check fails, the file is not reloaded and a prompt is shown. Reloading by hand (`file.reload`) works the same way.
 - Documents being loaded ignore watch notifications and are checked once after loading finishes (ADR-0032's "cancel on external change" stays as is).
 - Folders in the tree (v0.6.11. **Confirmed**, ADR-0090): do not reread on every notification; collect the folders that changed. Read them together 100 ms after the first notification, and while notifications continue, leave 500 ms after the previous read. It does not wait for notifications to stop, so the list does not stay old even when they continue for a long time, as in a build.
 
@@ -966,7 +966,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - Watching looks non-recursively at the `.git` and `.git/refs/heads` folders, and only changes to `index`, `HEAD` and under `refs/heads/` count as Git status changes. Notifications are coalesced for 300 ms before rereading.
 - If a new reason to compute the status arises while it is being computed, it is computed once more after it finishes.
 - Staging a hunk applies it to the index content and writes it back in the document's encoding and BOM. If there are characters that cannot be represented, it refuses. Unstaging from the staged changes writes it back in the encoding and BOM of the index (v0.6.19).
-- The encodings of the two sides being compared (HEAD, the index, commits, both sides of a conflict, the working file) are decided separately (v0.6.19. **Proposed**, ADR-0099). A file changed from Shift_JIS to UTF-8 in some commit can still be compared by its characters.
+- The encodings of the two sides being compared (HEAD, the index, commits, both sides of a conflict, the working file) are decided separately (v0.6.19. **Confirmed**, ADR-0099). A file changed from Shift_JIS to UTF-8 in some commit can still be compared by its characters.
 - One line ending is added at the end of the commit message. Repositories with signing enabled (`commit.gpgsign`) and repositories without a name and email are refused, and this is reported.
 
 ### 10.5 Tests

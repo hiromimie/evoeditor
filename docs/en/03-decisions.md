@@ -1550,7 +1550,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0099 Preventing garbled text in Japanese files (v0.6.19)
 
-**Confirmed** (the scope and the version number. On 2026-12-26 the user decided to release, as v0.6.19, fixes that remove as far as possible the garbled text in files that contain Japanese in Shift_JIS, EUC-JP, UTF-8 and so on). The details below are **proposed**. For details see 04 §2.6, §4.1–§4.3, §4.5, §5.6, §5.7, §8.7, §8.9, §10.4 and §10.7.1, and 09 §2.4.
+**Confirmed** (the scope and the version number. On 2026-12-26 the user decided to release, as v0.6.19, fixes that remove as far as possible the garbled text in files that contain Japanese in Shift_JIS, EUC-JP, UTF-8 and so on). The details below are also **confirmed** (the user approved them on 2026-12-26). For details see 04 §2.6, §4.1–§4.3, §4.5, §5.6, §5.7, §8.7, §8.9, §10.4 and §10.7.1, and 09 §2.4.
 
 - **Reason**: this was examined from nine viewpoints: reading, detection, reloading, restoring, comparing, Git, configuration files, the output of external commands, and saving. Long Shift_JIS and UTF-8 files were read correctly, but text was garbled or read-only in these scenes.
   - Japanese appears only after the first 64 KB of the file.

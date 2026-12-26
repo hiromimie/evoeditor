@@ -37,7 +37,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.16 | Strengths in the terminal: running tasks and going from the results, passing through an external command, opening from standard input, following the end of a log (ADR-0096) | §6.10.12 | Confirmed |
 | v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
 | v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
-| v0.6.19 | Fixes that remove garbled text in files that contain Japanese (ADR-0099) | §6.10.15 | Scope confirmed, details proposed |
+| v0.6.19 | Fixes that remove garbled text in files that contain Japanese (ADR-0099) | §6.10.15 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -450,7 +450,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.15 Contents of v0.6.19 (preventing garbled text)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-26. ADR-0099). The details are **proposed**. For details see 04 §4.2, §4.5 and §10.4.
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-26. ADR-0099). The details are also **confirmed** (the user approved them on the same day). For details see 04 §4.2, §4.5 and §10.4.
 
 - Detection: files with Japanese only near the end, short Japanese, UTF-16 without BOM, partly broken UTF-8, and declarations in the file.
 - Asking: each choice shows one line read in that encoding.
