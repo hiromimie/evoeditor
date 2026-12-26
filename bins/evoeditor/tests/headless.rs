@@ -2301,7 +2301,8 @@ fn git_tags_remotes_identity_init_clone_and_submodule() {
     git(&repo, &["add", "a.txt"]);
     git(&repo, &["commit", "-q", "-m", "first"]);
 
-    let mut h = Harness::os(&base, 120, 30);
+    // 一時フォルダのパスが長い OS (macOS) でも、一覧の行の終わりまで見えるように広くする
+    let mut h = Harness::os(&base, 200, 30);
     h.command(
         "file.open_folder",
         Value::object([("path", Value::from(repo.to_string_lossy().as_ref()))]),
@@ -2805,7 +2806,8 @@ fn git_reflog_worktrees_and_bisect() {
     }
     more_commit(&repo, "lost.txt", "x\n", "lost");
     git(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
-    let mut h = Harness::os(&base, 160, 30);
+    // 一時フォルダのパスが長い OS (macOS) でも、一覧の行の終わりまで見えるように広くする
+    let mut h = Harness::os(&base, 200, 30);
     open_folder(&mut h, &repo);
 
     // reflog: 消えたコミットの行で N を押して、ブランチとして戻す
