@@ -207,7 +207,6 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 
 Those related to this document. The full list is in [03-decisions.md](03-decisions.md#open-questions).
 
-- OQ-20: Settings location on macOS and how to handle the portable version (ADR-0038. Linux was confirmed in ADR-0054. macOS is proposed in ADR-0101)
 - OQ-21: How to split AI integration and external control features between the free and paid versions (ADR-0043)
 
-Decided: OQ-07 (the version that supports macOS, ADR-0101), OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
+Decided: OQ-07 (the version that supports macOS, ADR-0101), OQ-20 (settings locations, ADR-0054, ADR-0101), OQ-02 (v0.1 scope, ADR-0020), OQ-04 (line-breaking rules, ADR-0052), OQ-03 (speed targets, confirmed in ADR-0026).
