@@ -1593,7 +1593,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0101 Trial version for Macs with Apple silicon (v0.6.20)
 
-**Confirmed** (the target, making it a trial version, no Apple signing or notarization, the version number, the location of the settings, and the supported versions. Decided by the user on 2026-12-26). Closes OQ-07 and the rest of OQ-20. The items marked "Decision (proposal)" below are **Proposed**. Details in 06 §9.3.
+**Confirmed** (the target, making it a trial version, no Apple signing or notarization, the version number, the location of the settings, the supported versions, how names are compared, and saving. Decided by the user on 2026-12-26). Closes OQ-07 and the rest of OQ-20. Details in 06 §9.3.
 
 - **Reason**: since v0.6 the keys also arrive on a Mac (ADR-0078), but the editor had never been built and run on a Mac.
 - **Decision**: from v0.6.20, an executable for Macs with Apple silicon (arm64) is distributed as tar.gz. Intel Macs are not targeted.
@@ -1601,8 +1601,8 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (signing)**: no Apple signing or notarization. When it is downloaded with a browser, macOS stops it from starting, so the README explains how to allow it. Downloads are verified in the same way as on other operating systems (`SHA256SUMS` and the minisign signature).
 - **Decision (locations)**: the settings and the per-PC location are the same as on Linux (`~/.config/evoeditor/` and `~/.local/state/evoeditor/`; portable if `evoeditor-config/` is next to the executable). Paths under `~/Library` are hard to type in a terminal and are hidden in Finder. Settings can be shared with Linux as they are.
 - **Decision (supported versions)**: macOS 14 or later. The automated tests run on macOS 15 and 26.
-- **Decision (proposal. Comparing names)**: following the default of the Mac file system, upper and lower case are not distinguished. Names given by Finder and others write "が" as "か" plus a voiced mark, so they are treated as the same as the name written with one character. In search and in filtering by file name, a separated voiced or semi-voiced mark is treated as the same as the single character on every OS.
-- **Decision (proposal. Saving)**: replacing a file on save keeps its extended attributes (such as Finder tags), ACL and creation time.
+- **Decision (comparing names)**: following the default of the Mac file system, upper and lower case are not distinguished. Names given by Finder and others write "が" as "か" plus a voiced mark, so they are treated as the same as the name written with one character. In search and in filtering by file name, a separated voiced or semi-voiced mark is treated as the same as the single character on every OS.
+- **Decision (saving)**: replacing a file on save keeps its extended attributes (such as Finder tags), ACL and creation time.
 - **Boundary**: the boundary types do not change, and the contract version stays 0.9. The added dependencies are security-framework for the keychain and unicode-normalization for unifying how names are written. Both are used only on a Mac (07 §3.4).
 - **Remaining limits**: the screen of a real Mac, Japanese input, and working together with Finder have not been checked by hand. After a GitHub token is stored in the keychain and evoeditor is updated, macOS may ask for permission when the token is read (because there is no Apple signature).
 - Not adopted: distributing for Intel Macs too (all new Macs have Apple silicon, and there would be more environments to check). Homebrew (one way of updating is enough during the trial). An application bundle (`.app`) (not needed, because it runs in a terminal).

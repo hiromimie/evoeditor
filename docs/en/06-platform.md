@@ -478,7 +478,7 @@ Implementation details (decided in the v0.3 implementation. **Confirmed**, check
 
 ### 9.3 macOS (v0.6.20)
 
-The target, making it a trial version, no Apple signing or notarization, and the settings and per-PC location are **confirmed** (ADR-0101). The rest is **proposed**.
+The target, making it a trial version, no Apple signing or notarization, the settings and per-PC location, how names are compared, and what saving keeps are **confirmed** (ADR-0101). The other rows describe how these are implemented.
 
 What is not written here is the same as on Linux (§9.1, §9.2).
 
