@@ -4580,6 +4580,8 @@ fn language_server_coding_features_are_drawn() {
             .iter()
             .any(|m| m["method"] == "textDocument/didOpen")
     });
+    // 本文を送った後で、準備ができたことが届く。届くまで、言語の名前に「…」が付く
+    wait(&mut h, &|h| !h.notice("Rust…"));
     // 整形しても、改行は文書のまま
     h.chord(Key::Char('e'), NO);
     wait(&mut h, &|h| h.text() == "\r\n\r\nx = 1;\r\n");

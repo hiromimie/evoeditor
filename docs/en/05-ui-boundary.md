@@ -513,7 +513,7 @@ Selecting and copying work as in other read-only documents.
 | Recording, playing | "Recording (Shift+F9 to stop)" and "Playing 3/100" in the status bar. Shown with the general item (`Job`) |
 | Field for the number of times | One field in the same form as the name field. It starts with 10 selected |
 | Notice when it stops | In the form "Stopped after 12 times: Reached the edge of the document.", with the number of times it finished and the reason |
-| The same name | Only the background color changes (decoration `word.match`). In the 16-color theme, an underline |
+| The same name | Only the background color changes (decoration `word.match`). The color is a blue-green that each theme holds for this purpose. A test checks that it can be told from the text background, the line with the cursor, the selection and search matches. There is no underline, because it would be confused with those of diagnostics. In the 16-color theme, an underline |
 | List of implementations and type definitions | The same results tab as when there are several definitions |
 
 - The boundary types do not change (contract 0.9).

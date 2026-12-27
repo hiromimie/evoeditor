@@ -618,6 +618,11 @@ mod tests {
                 assert!(chroma(on2) < 0.03, "{name}: {on:06x} が {on2:06x} になる");
             }
             assert_ne!(to256(p.ground), to256(p.panel), "{name}: フォーカスの面");
+            for other in [p.ground, p.line, p.select] {
+                assert_ne!(to256(p.word), to256(other), "{name}: 同じ名前の地");
+            }
+            let c = contrast(hex(to256(p.text)), hex(to256(p.word)));
+            assert!(c >= 4.5, "{name}: 同じ名前の上の本文 {c:.2}");
             let c = contrast(hex(to256(p.focus)), hex(to256(p.ground)));
             assert!(c >= 3.0, "{name}: フォーカスと地 {c:.2}");
             let c = contrast(hex(to256(p.on_focus)), hex(to256(p.focus)));
@@ -640,6 +645,26 @@ mod tests {
             }
             let d = (oklab(linear(p.ground))[0] - oklab(linear(p.panel))[0]).abs();
             assert!(d >= 0.055, "{name}: 面の明るさの差 {d:.3}");
+        }
+    }
+
+    /// 同じ名前の地は、本文の地、カーソルのある行、選択、検索の一致と見分けられる (05 §5.4)。
+    #[test]
+    fn same_names_are_visible() {
+        let far = |a: u32, b: u32| {
+            let (a, b) = (oklab(linear(a)), oklab(linear(b)));
+            (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+        };
+        for (name, p) in PALETTES {
+            for (on, color, min) in [
+                ("本文の地", p.ground, 0.12),
+                ("カーソルのある行", p.line, 0.10),
+                ("選択", p.select, 0.05),
+                ("検索の一致", p.found, 0.09),
+            ] {
+                let d = far(p.word, color);
+                assert!(d >= min, "{name}: 同じ名前と{on}の差 {d:.3} < {min}");
+            }
         }
     }
 

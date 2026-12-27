@@ -84,7 +84,7 @@ version = 1
 # show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
 # current_line = true       # カーソルのある行を薄く示す / tint the line with the cursor
 # match_brackets = true     # 対応する括弧を示す / show the matching bracket
-# highlight_word = true     # カーソルのある名前と同じ名前を薄く示す / tint other uses of the name at the cursor
+# highlight_word = true     # カーソルのある名前と同じ名前を示す / tint other uses of the name at the cursor
 # theme = "default"         # 配色 (Ctrl+K Y で見ながら選べる) / color theme (pick with a live preview: Ctrl+K Y)
 
 [table]
