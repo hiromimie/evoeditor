@@ -7,9 +7,9 @@ use std::path::Path;
 use evo_text::{Edit, Text};
 use lsp_types::{
     CodeActionProviderCapability, Documentation, GotoDefinitionResponse, Hover, HoverContents,
-    InitializeResult, InsertTextFormat, Location, MarkedString, OneOf, Position,
-    PublishDiagnosticsParams, Range, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
-    WorkspaceEdit,
+    ImplementationProviderCapability, InitializeResult, InsertTextFormat, Location, MarkedString,
+    OneOf, Position, PublishDiagnosticsParams, Range, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextEdit, TypeDefinitionProviderCapability, WorkspaceEdit,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,6 +46,10 @@ pub struct ServerCaps {
     pub hover: bool,
     /// 定義へ移動
     pub definition: bool,
+    /// 実装へ移動 (v0.6.21)
+    pub implementation: bool,
+    /// 型の定義へ移動 (v0.6.21)
+    pub type_definition: bool,
     /// 参照
     pub references: bool,
     /// 名前の変更
@@ -99,6 +103,8 @@ pub fn initialize_params(root: &Path, init_options: Option<Value>, snippets: boo
                 },
                 "hover": {"contentFormat": ["plaintext", "markdown"]},
                 "definition": {"linkSupport": false},
+                "implementation": {"linkSupport": false},
+                "typeDefinition": {"linkSupport": false},
                 "references": {},
                 "rename": {"prepareSupport": false},
                 "formatting": {},
@@ -179,6 +185,14 @@ pub fn parse_capabilities(result: &Value) -> ServerCaps {
             None => false,
         },
         definition: on(&c.definition_provider),
+        implementation: !matches!(
+            c.implementation_provider,
+            None | Some(ImplementationProviderCapability::Simple(false))
+        ),
+        type_definition: !matches!(
+            c.type_definition_provider,
+            None | Some(TypeDefinitionProviderCapability::Simple(false))
+        ),
         references: on(&c.references_provider),
         rename: on(&c.rename_provider),
         format: on(&c.document_formatting_provider),
@@ -525,11 +539,14 @@ mod tests {
             "completionProvider": {"triggerCharacters": [".", ":"]},
             "hoverProvider": true,
             "definitionProvider": {},
+            "implementationProvider": {"workDoneProgress": false},
+            "typeDefinitionProvider": false,
             "renameProvider": false,
         }}));
         assert_eq!(caps.encoding, PosEncoding::Utf8);
         assert_eq!(caps.sync, SyncKind::Incremental);
         assert!(caps.save && caps.completion && caps.hover && caps.definition);
+        assert!(caps.implementation && !caps.type_definition);
         assert!(!caps.references && !caps.rename);
         assert_eq!(caps.triggers, vec![".", ":"]);
         let full = parse_capabilities(&json!({"capabilities": {"textDocumentSync": 1}}));

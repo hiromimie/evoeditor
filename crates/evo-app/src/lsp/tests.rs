@@ -384,6 +384,12 @@ fn queries_are_answered_in_byte_positions() {
             Some("textDocument/definition") => {
                 json!([{"uri": other_uri.clone(), "range": r(1, 3, 4)}])
             }
+            Some("textDocument/implementation") => {
+                json!([{"uri": uri.clone(), "range": r(1, 1, 3)}])
+            }
+            Some("textDocument/typeDefinition") => {
+                json!({"uri": other_uri.clone(), "range": r(0, 0, 1)})
+            }
             Some("textDocument/references") => json!([
                 {"uri": uri.clone(), "range": r(1, 1, 3)},
                 {"uri": other_uri.clone(), "range": r(0, 0, 1)}]),
@@ -456,6 +462,22 @@ fn queries_are_answered_in_byte_positions() {
     assert_eq!(list.len(), 2);
     assert_eq!((list[0].line, list[0].column), (1, 3));
     assert_eq!(list[0].preview, "あfo");
+    for (id, kind, path, at) in [
+        (
+            6,
+            LspQuery::Implementation,
+            root().join("src").join("main.rs"),
+            (1, 3),
+        ),
+        (7, LspQuery::TypeDefinition, other.clone(), (0, 0)),
+    ] {
+        ask(id, kind);
+        let LspAnswer::Locations(list) = answer(&r.rx, id) else {
+            panic!("場所の答え");
+        };
+        assert_eq!((list[0].line, list[0].column), at);
+        assert!(evo_core::paths::same(&list[0].path, &path), "{list:?}");
+    }
     ask(5, LspQuery::Rename("zz".into()));
     let LspAnswer::Rename(mut files) = answer(&r.rx, 5) else {
         panic!("名前の変更の答え");
@@ -764,6 +786,33 @@ fn real_rust_analyzer_diagnoses_finds_and_renames() {
     let edits: usize = files.iter().map(|f| f.edits.len()).sum();
     assert_eq!(edits, 2, "{files:?}");
     assert!(files[0].edits.iter().all(|e| e.old == "helper"));
+    r.close();
+}
+
+/// 実装と型の定義 (04 §11.3、ADR-0103)。
+#[test]
+fn real_rust_analyzer_goes_to_implementations_and_types() {
+    let text = "trait Shape {\n    fn area(&self) -> i32;\n}\n\nstruct Square;\n\nimpl Shape for Square {\n    fn area(&self) -> i32 {\n        1\n    }\n}\n\nfn main() {\n    let s = Square;\n    s.area();\n}\n";
+    let Some(r) = Real::open("goto", text) else {
+        return;
+    };
+    let mut id = 0;
+    let mut first = |pos: usize, kind: LspQuery| {
+        let found = r.ask_until(
+            &mut id,
+            pos,
+            kind,
+            |a| matches!(a, LspAnswer::Locations(l) if !l.is_empty()),
+        );
+        match found {
+            LspAnswer::Locations(l) => (l.len(), l[0].line, l[0].column),
+            _ => unreachable!(),
+        }
+    };
+    let method = text.find("area").unwrap();
+    assert_eq!(first(method, LspQuery::Implementation), (1, 7, 7));
+    let var = text.find("s.area").unwrap();
+    assert_eq!(first(var, LspQuery::TypeDefinition), (1, 4, 7));
     r.close();
 }
 

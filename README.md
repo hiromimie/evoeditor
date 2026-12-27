@@ -54,6 +54,9 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Features for Japanese text and encodings (v0.6.15). View and edit CSV and TSV as a table with aligned columns (Tab and Enter move between cells; Ctrl+K Shift+V toggles it). The text itself is not changed, so everything you did not edit keeps its original bytes, including Shift_JIS, CRLF, and quoting. The character check (Ctrl+K Shift+C) lists characters that cannot be saved, separated voicing marks, half-width katakana, vendor-specific characters, and look-alikes (such as `力` and `カ`), and fixes only the ones you mark. You can also remove duplicate lines (Ctrl+K Shift+X) and extract the lines that match a condition (Ctrl+K Shift+F).
 - Work with the other tools in your terminal (v0.6.16). Run tasks such as builds and tests (Ctrl+K Shift+R) and go from a line of the output to the file and line it names (F4). Common commands are offered from `Cargo.toml`, `package.json` and so on, and you can write your own in `.evoeditor\tasks.toml`. Pass the selection through an external command and replace it with the result (Ctrl+K Shift+P; for example `sort`). Open the output of another command with `git log | evoeditor -`. Follow the end of a log as it grows (Ctrl+K Shift+L, or `--follow`), also in Shift_JIS. Tasks and external commands run only in trusted folders.
 - Even without a language server, words in the open documents are offered as completions (v0.6.17; type two characters or press Ctrl+Space; turn it off with the setting `completion.words`). Snippets let you move through the places to fill in with Tab. They come from language servers and from your own `snippets.toml` (pick one with Ctrl+K Shift+S). Errors reported by language servers are shown in one list, including those in files that are not open (Ctrl+K Shift+M). Ctrl+P puts the files you opened before first, even after a restart.
+- Shift_JIS files with vendor-specific characters such as "髙" and "﨑" can be edited (v0.6.21). Characters that have two codes are saved with the code used in that file. If one file mixes both codes, it opens read-only.
+- Record key operations and repeat them (v0.6.21). Ctrl+K Shift+K starts and stops recording, Ctrl+K Shift+G plays it, and Ctrl+K Shift+H plays it a chosen number of times. It stops at the edge of the document or when there is no next match, and one undo takes all of it back. There is only one recording, and it is gone when you close evoeditor.
+- Add and delete columns in the table view of CSV and TSV (Ctrl+K +, Ctrl+K -), see other uses of the name at the cursor (turn it off with the setting `display.highlight_word`), and with a language server, go to the implementation (Ctrl+K Shift+J) and the type definition (Ctrl+K Shift+Y) (v0.6.21).
 
 ## Requirements
 
@@ -166,6 +169,7 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K Shift+V | Toggle the table view of CSV and TSV (v0.6.15) |
 | Tab / Shift+Tab / Enter (table) | Next cell / Previous cell / Cell below (v0.6.15) |
 | Ctrl+K Enter / F7 (table) | Add a row below / Go to a row with a different number of columns (v0.6.15) |
+| Ctrl+K + / Ctrl+K - (table) | Add a column to the right / delete the column (v0.6.21) |
 | Ctrl+K Shift+X / Ctrl+K Shift+F | Remove duplicate lines / Extract matching lines (v0.6.15) |
 | Ctrl+K Shift+R / Ctrl+K Shift+A | Run a task / Run it again (v0.6.16) |
 | Ctrl+K Shift+O / Ctrl+K Shift+Q | Show the output of the task / Stop it (v0.6.16) |
@@ -174,6 +178,9 @@ The keys are the same on Windows, Linux and macOS (v0.6). Besides Ctrl+letter an
 | Ctrl+K Shift+L | Follow the end of the file, or stop following (v0.6.16) |
 | Ctrl+K Shift+S | Choose and insert a snippet (v0.6.17). Tab goes to the next place to fill in, Shift+Tab to the previous one, and Esc leaves the snippet |
 | Ctrl+K Shift+M | List diagnostics (errors and warnings) (v0.6.17) |
+| Ctrl+K Shift+K / Ctrl+K Shift+G | Start or stop recording key operations / play them (v0.6.21). Also Shift+F9 / F9 |
+| Ctrl+K Shift+H | Play the recording a chosen number of times (v0.6.21) |
+| Ctrl+K Shift+J / Ctrl+K Shift+Y | Go to implementation / go to type definition (v0.6.21) |
 | F6 / Shift+F6 | Next pane / Previous pane (split the screen from the menu) |
 | Ctrl+K . / Ctrl+K , | Make the pane wider / narrower (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | Make the pane taller / shorter / equalize panes (v0.6.9) |

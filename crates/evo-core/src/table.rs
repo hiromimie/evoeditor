@@ -445,6 +445,12 @@ impl Core {
 
     // ---- 移動 ----
 
+    /// カーソルのあるセルの始まり。
+    pub(crate) fn table_cell_start(&self) -> Option<usize> {
+        self.table_here()
+            .map(|(_, _, rec, i)| rec.cells[i].inner.start)
+    }
+
     /// 位置のレコードとセルの番号。
     fn table_here(&self) -> Option<(Text, Arc<Grid>, Record, usize)> {
         let grid = self.active_table()?.grid().clone();
@@ -522,6 +528,108 @@ impl Core {
         let cs = ChangeSet::from_edits(&text, Origin::User, [Edit::new(rec.end..rec.end, new)]);
         self.main_mut().history.seal();
         self.apply_change(cs, Selection::point(rec.end + lead), GroupKind::Other, env);
+        self.main_mut().history.seal();
+    }
+
+    /// 列の操作の前に、本文の全体から求め直したセルの分け方。裏で求め直している間の、
+    /// 古いものは使わない。
+    fn table_exact(&mut self) -> Option<(Text, Arc<Grid>, Record, usize)> {
+        let Some(t) = self.active_table() else {
+            self.info("notice-table-needed");
+            return None;
+        };
+        let delim = t.delimiter();
+        if !self.cur_doc().is_editable() {
+            self.read_only_notice();
+            return None;
+        }
+        let text = self.main().text.clone();
+        let grid = evo_text::table::split(&text, delim, &|| false)?;
+        let head = self.cur_view().selection.primary().head;
+        let rec = grid.record(&text, grid.record_start(&text, head));
+        let i = rec.cell_at(head);
+        Some((text, grid, rec, i))
+    }
+
+    /// `table.insert_column_right`、`table.insert_column_left` (04 §2.5、ADR-0103)。
+    pub(crate) fn table_insert_column(&mut self, right: bool, env: &Env<'_>) {
+        let Some((text, grid, here, i)) = self.table_exact() else {
+            return;
+        };
+        let delim = char::from(grid.delimiter()).to_string();
+        let mut edits = Vec::new();
+        let mut short = 0u64;
+        let mut cursor = 0;
+        for rec in records(&text, &grid) {
+            let Some(c) = rec.cells.get(i) else {
+                short += 1;
+                continue;
+            };
+            let at = if right { c.range.end } else { c.range.start };
+            if rec.start == here.start {
+                cursor = at + edits.len() + usize::from(right);
+            }
+            edits.push(Edit::new(at..at, delim.clone()));
+        }
+        if edits.is_empty() {
+            return;
+        }
+        if here.is_blank() {
+            // 空の行には足さないので、カーソルはその行に残す
+            cursor = here.start + edits.iter().filter(|e| e.range.start < here.start).count();
+        }
+        self.table_edit_columns(&text, edits, cursor, env);
+        self.notice_info(if short > 0 {
+            Message::new("notice-table-column-added-short").arg("rows", short)
+        } else {
+            Message::new("notice-table-column-added")
+        });
+    }
+
+    /// `table.delete_column`。1つの行の中で2つ以上のセルにかかる選択なら、そのどれも消す。
+    pub(crate) fn table_delete_column(&mut self, env: &Env<'_>) {
+        let Some((text, grid, here, i)) = self.table_exact() else {
+            return;
+        };
+        let sel = self.cur_view().selection.primary();
+        let (lo, hi) = if here.start <= sel.start() && sel.end() <= here.end {
+            (here.cell_at(sel.start()), here.cell_at(sel.end()))
+        } else {
+            (i, i)
+        };
+        if lo == 0 && hi + 1 >= grid.record(&text, 0).cells.len() {
+            self.info("notice-table-last-column");
+            return;
+        }
+        let mut edits = Vec::new();
+        let mut short = 0u64;
+        for rec in records(&text, &grid) {
+            if rec.cells.len() <= lo {
+                short += 1;
+                continue;
+            }
+            edits.push(without_cells(&rec, lo, hi));
+        }
+        let cs = ChangeSet::from_edits(&text, Origin::User, edits.clone());
+        // 消した所の次の列。なければ、前の列の終わり
+        let cursor = match here.cells.get(hi + 1) {
+            Some(c) => cs.map_pos(c.inner.start, evo_text::Assoc::After),
+            None => cs.map_pos(here.cells[lo].range.start, evo_text::Assoc::Before),
+        };
+        self.table_edit_columns(&text, edits, cursor, env);
+        let m = if short > 0 {
+            Message::new("notice-table-column-deleted-short").arg("rows", short)
+        } else {
+            Message::new("notice-table-column-deleted")
+        };
+        self.notice_info(m.arg("columns", (hi - lo + 1) as u64));
+    }
+
+    /// 列の操作の編集を、undo 1回で戻せる形で当てる。
+    fn table_edit_columns(&mut self, text: &Text, edits: Vec<Edit>, cursor: usize, env: &Env<'_>) {
+        let cs = ChangeSet::from_edits(text, Origin::User, edits);
+        self.main_mut().history.seal();
+        self.apply_change(cs, Selection::point(cursor), GroupKind::Other, env);
         self.main_mut().history.seal();
     }
 
@@ -731,6 +839,40 @@ impl Core {
         for (id, delim) in open {
             self.table_start(id, delim, env);
         }
+    }
+}
+
+/// 空の行を除いた、すべてのレコード。
+fn records(text: &Text, grid: &Grid) -> impl Iterator<Item = Record> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        while at < text.len_bytes() {
+            let r = grid.record(text, at);
+            at = r.next;
+            if !r.is_blank() {
+                return Some(r);
+            }
+        }
+        None
+    })
+}
+
+/// レコードから、`lo` から `hi` までのセルを区切りごと消す編集。`lo` のセルはある。
+fn without_cells(rec: &Record, lo: usize, hi: usize) -> Edit {
+    let cells = &rec.cells;
+    let hi = hi.min(cells.len() - 1);
+    let range = if lo > 0 {
+        cells[lo - 1].range.end..cells[hi].range.end
+    } else if let Some(next) = cells.get(hi + 1) {
+        cells[0].range.start..next.range.start
+    } else {
+        cells[0].range.start..cells[hi].range.end
+    };
+    // 何も残らない行は、空の行 (1件と数えない) にならないように、空の囲みを書く
+    if range.len() == rec.end - rec.start {
+        Edit::new(range, "\"\"")
+    } else {
+        Edit::new(range, "")
     }
 }
 

@@ -180,6 +180,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Full-width characters and tabs**: when an edge comes in the middle of a character, it is moved to the start of that character. A character on the left edge is included, and one on the right edge is not. Rectangles next to each other do not overlap and leave no gap.
 - **Short lines**: lines that do not reach the left edge are skipped. No spaces are added. Lines hidden by folding are also skipped.
 - **Copy and paste**: copying joins the parts of the lines with line endings (the same as §2.2). For lines skipped because they are short, an empty line is put in so that the order of lines is kept. When contents copied as a rectangle are pasted with one cursor, they go in one line at a time, downward from the column of the cursor. Spaces are added to lines that do not reach it, and in lines with text after it, the gap is filled with spaces up to the width of the rectangle so that the columns that follow stay aligned. If there are not enough lines, they are added. This is one undo. Whether the contents were copied as a rectangle is judged without the spaces and empty lines at the end (terminals can remove them when pasting). What was copied in another app, and after a copy that is not a rectangle, is pasted as before.
+- **Adding and deleting columns** (v0.6.21. Confirmed, ADR-0103): the whole text is read again, and the change is applied to the column with the same number in every row as one edit (one undo). Other cells do not change, down to whether they have quotes. Rows without a column of that number and empty rows are not changed, and their number is reported. A column can be added before the first column and after the last one. Not all columns can be deleted. The added column is empty, and you type its heading yourself.
 - In views that wrap too, selection is by the columns of the logical line. The limit is 10,000 lines, the same as §2.2. Beyond that, the lines up to there are selected and this is reported.
 - It cannot be used in diff views and list tabs.
 - **Tests**: with text that includes full-width characters, tabs, short lines and folded lines, test that the selected ranges do not cut a character in the middle, the columns after pasting, and undo.
@@ -226,6 +227,8 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 | `table.next_cell`, `table.previous_cell` | Tab, Shift+Tab | Move to the next or previous cell and select its contents. At the end of a row, go to the next or previous row. Empty lines are skipped |
 | `table.cell_below` | Enter | Move to the same column of the row below and select its contents |
 | `table.insert_row` | Ctrl+K Enter | Add an empty row with the same number of columns below |
+| `table.insert_column_right`, `table.insert_column_left` | Ctrl+K +, none | Add an empty column to the right or left of the column at the cursor (v0.6.21. ADR-0103. Confirmed) |
+| `table.delete_column` | Ctrl+K - | Delete the column at the cursor. If the selection is inside one row, delete all the columns it covers (same) |
 | `table.next_irregular`, `table.previous_irregular` | F7, Shift+F7 | Move to a row whose number of columns differs from the first row. At the end, continue from the other end |
 
 - **Typing**: typing a delimiter first surrounds the cell with `"`. `"` is inserted as `""` inside the surrounded cell. If it is already surrounded, the text is just inserted inside. When the cursor is outside the surrounding `"`, the text goes inside. IME commits and pasting are the same.
@@ -295,6 +298,44 @@ fn ${1:name}($2) {
 - The completion list shows those whose `prefix` matches the typed characters (setting `completion.snippets`). They are not shown after `.` (a member name is being typed). A `prefix` with spaces or symbols does not match as you keep typing, so choose it from the frame. `snippet.insert` (Ctrl+K Shift+S) lists those usable in the current language in a frame. When text is selected first, the snippet replaces it, and it goes into `$TM_SELECTED_TEXT`.
 - `snippet.edit` opens `snippets.toml` at the settings location. If there is none, it shows an unsaved document with examples.
 
+### 2.8 Recording and playing key operations (v0.6.21)
+
+**Confirmed** (ADR-0103, FR-126. The details are also **confirmed**). `macro.toggle_record` (Ctrl+K Shift+K, Shift+F9), `macro.play` (Ctrl+K Shift+G, F9), `macro.play_times` (Ctrl+K Shift+H).
+
+- **What is remembered**: not the pressed keys but the commands that ran and the characters that were entered are remembered as "steps", so that their meaning does not change with the key assignments or the frame that is shown. Commands chosen from the menu or the palette are remembered in the same way. There is only one recording. A new one replaces it, and it is gone when evoeditor closes. Up to 10,000 steps.
+
+| Operation while recording | Handling |
+|---|---|
+| Moving the cursor and selecting, characters, committed Japanese input, pasting, editing, table operations, folding, the search and replace fields, go to line | Recorded |
+| Undo | The steps it took back are removed from the recording. It cannot go back past the start of the recording |
+| Redo, replace all, passing through an external command, snippets, completion, formatting, code actions, rename, resolving conflicts, fixes in the character check, following the end | Cannot be used (reported), because they wait for an answer or do not always give the same result |
+| Other commands such as files, tabs, the screen and Git, the mouse, back and forward | Work, but are not recorded (reported) |
+| Opening and closing the menu, the palette and help | Work, and are not recorded (not reported) |
+
+- **Where it can start**: the text of a normal document. It cannot start in a diff view, a list, the tree or an input field. It can also be stopped inside the search field.
+- **Playing**: the steps run one by one in the usual way. `macro.play_times` asks for the number of times (1 to 10,000; full-width digits also work). It can also be given as the argument `times`.
+- **When it stops**: in any of these cases it stops there, and reports how many times it finished and why.
+  - It cannot go on: moving up or down does not move at the edge of the document, there is no next match or the search passed the edge, there is no next cell, there is no matching bracket, the document is read-only, or a warning appeared.
+  - One round finished and neither the text nor the selection changed. Or there is a step that moves down, and it reached the empty line at the end of the document.
+  - A confirmation opened, or another tab came to the front.
+  - A key or a mouse button was pressed. The key is used only to stop, and is not entered as a character.
+- **Undo**: one undo takes back one playback, including its repeats. The same goes for what was done before it stopped partway.
+- **Giving the same result**: while recording and playing, the completion list and the parameter hints are not shown automatically, and automatic closing of quotes does not look at the syntax colors (which arrive later). Searching goes to the end at once even in large documents. Switches of the search conditions are remembered as on or off. States left halfway, such as column selection, are cleared at the start.
+- **Clipboard**: text copied while playing is held inside and used for pasting, and only the last one is written to the clipboard at the end. A step that pastes text copied before playing waits for the clipboard to be read (up to 3 seconds). Text entered with the paste key of the terminal is remembered as "paste" if it is the same as what was copied while recording, and as that text if not.
+- **Long playback**: it pauses every 200 steps to draw the screen and accept a key to stop. The status bar shows "Recording" and the key to stop while recording, and the current round and the total while playing.
+- **Not included**: saving, managing by name, and running over many files (candidates for the paid edition).
+- **Tests**: choose steps at random, play them from the same place, and check that the text is the same as when recorded and that one undo takes it back. Each case of stopping, pausing and interrupting, the limit of the history, copy and paste, and undo while recording.
+
+### 2.9 Marking the same name (v0.6.21)
+
+**Confirmed** (ADR-0103, FR-127. The details are also **confirmed**).
+
+- The same name as the one just to the right or left of the cursor is marked in the visible lines (including the place of the cursor). A name is a run of letters, digits and `_` that does not start with a digit, up to 400 bytes. Case matters, and matches of only part of a name are not marked.
+- Only the visible lines are searched, each time they are drawn. Neither the language server nor a background job is asked. For long lines, up to 64 KB per screen row.
+- Nothing is marked when there is a selection, when there are two or more cursors, while search matches are shown, during Japanese input, in lists and diff views, and in panes that are not in front.
+- Places colored as keywords, strings and comments are not marked, whether the cursor or the same characters are there. Japanese text is not marked either.
+- The decoration is `word.match` (05 §5.4). The colors of the selection and search take priority. The setting `display.highlight_word` (default true) turns it off (06 §6.4).
+
 ## 3. Undo / redo
 
 | Item | Design |
@@ -329,6 +370,8 @@ fn ${1:name}($2) {
 - encoding_rs's encoders do not output UTF-16 (per the WHATWG specification they output UTF-8), so encoding to UTF-16 (for the round-trip check and saving) is implemented in evo-encoding.
 - Shift_JIS is handled per the WHATWG definition (equivalent to Windows-31J). Some characters such as "〜" map differently from other implementations, so the round-trip check also serves to detect them.
 - User-defined characters and JIS X 0212 characters (v0.6.19. **Confirmed**, ADR-0099): encoding_rs can read the user-defined characters of Shift_JIS (F040–F9FC, U+E000–U+E757) and the JIS X 0212 characters of EUC-JP, but cannot write them. evo-core writes them, so that files with them can also be turned back into the original bytes.
+- Characters that have two codes (v0.6.21. Confirmed, ADR-0103): in Shift_JIS and EUC-JP, some characters have two or more codes ("髙" is FBFC and EEE0; the NEC selection of IBM extensions and others). The encoder writes only one of them. While reading, the code used for each character is remembered, and writing uses the same code. Characters that are not in the file are written with the code of the encoder (the same as Windows). What is remembered is held as part of the encoding of the document, and is used for saving, the swap, and writing back to the Git index. It is forgotten when the document is saved in another encoding.
+- Files that mix the codes (same): if the same character appears with two codes, it does not round-trip, so the file opens read-only and the first position where the second code appears is shown. "Enable Editing" makes it editable, and saving uses the code that appeared first for all of them.
 - The "file size" used as the basis for memory targets is the size after conversion to UTF-8 (ADR-0032, ADR-0039).
 
 ### 4.2 Encoding detection
@@ -601,7 +644,7 @@ The swap format writes the whole text (confirmed, ADR-0027). How it is written a
 | Files not written | No swap is written for files matching patterns in the settings. The default is `.env`, `*.pem`, `*.key`, `*.kdbx`, and so on (ADR-0030, ADR-0036) |
 | When it is written | When there are unsaved changes, after a fixed time (proposal: 2 seconds) once editing stops (NFR-105). Nothing is written if the version number has not changed since the last write. Deleted when saved. Deleted only when the saved version is the same as or newer than the version written to the swap, and the deletion is also requested from the swap thread, in order with the writes (never delete while writing, never write an old version after deleting. ADR-0044). Not written until loading finishes (§4.4). For files over the limit, the interval is lengthened (§4.6) |
 | How it is written | ropey's O(1) clone of the text and the version number are passed to the swap thread to write (§1.4). The previous good swap is not overwritten; write under another name, then replace (atomic write). The text is written in order, chunk by chunk, without making a full copy (v0.6.12. ADR-0092) |
-| Content | The original path, records such as the encoding, the hash of the original content, the version number, and the whole text (ADR-0027) |
+| Content | The original path, records such as the encoding (from v0.6.21, also the codes of characters that have two codes. §4.1), the hash of the original content, the version number, and the whole text (ADR-0027) |
 | On panic or console close | Only finish writing the clone already handed to the swap thread. Do not go and read a possibly broken state (the core's text) (ADR-0030). For large files, writing is not guaranteed |
 | At startup | If remaining swap files are found, show the diff against the original file and let the user choose to recover or discard. **If declined, delete at once**. Swap files of living processes are excluded from the recovery candidates (ADR-0044) |
 | Old swap files | Those past a time limit (proposal: 30 days) are reported at startup and deleted |
@@ -1215,6 +1258,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). Files that are not open are in §11.3.3. After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
 | Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted so that Tab moves through the places to fill in (v0.6.17. §2.7. Confirmed. Up to v0.6.16, as strings with the marks removed). `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
 | Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Ctrl+K B) returns to it |
+| Go to implementation, go to type definition (v0.6.21. Confirmed, ADR-0103) | `textDocument/implementation` and `textDocument/typeDefinition`. `lsp.goto_implementation` (Ctrl+K Shift+J, Ctrl+F12), `lsp.goto_type_definition` (Ctrl+K Shift+Y). How it moves, and the list when there are several, are the same as go to definition. If the language server does not support it, this is reported |
 | References | Listed in a results tab (the same form as project-wide search) |
 | Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
 | Rename | Ask for the new name, and list the `WorkspaceEdit` in a results tab. Space excludes a line, and Ctrl+Enter or Ctrl+D performs it. Open documents have their text changed (one undo per document), and files not open are written with the save procedure, keeping the previous version in the local history (the same as project-wide replace. ADR-0065). If it includes file renames (`RenameFile`), it is refused |

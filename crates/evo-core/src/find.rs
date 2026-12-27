@@ -289,13 +289,23 @@ impl Core {
             };
             // 大きな文書では、近くだけをその場で探す。なければ、数えるジョブの結果から選ぶ
             // (打つたびに文書の終わりまで探して、入力を止めないように)
-            let found = if bounds.len() > SYNC_SEARCH {
+            // 記録した操作の再生では待てないので、その場で終わりまで探す (04 §2.8)
+            let playing = self.macros.stepping();
+            let found = if bounds.len() > SYNC_SEARCH && !playing {
                 s.find_near(&text, bounds, origin, SYNC_SEARCH)
             } else {
                 s.find_next_in(&text, bounds, origin).map(|(r, _)| r)
             };
+            if playing {
+                self.macro_searched(match &found {
+                    None => Some("notice-search-not-found"),
+                    Some(r) if r.start < origin => Some("notice-search-wrapped-top"),
+                    Some(_) => None,
+                });
+            }
             match found {
                 Some(r) => self.incremental_select(origin, r, env),
+                None if playing => {}
                 None => self.search.await_from = Some((self.cur_doc().id, origin)),
             }
         }
@@ -384,7 +394,8 @@ impl Core {
     /// 一致を数えるジョブを出す。
     pub(crate) fn recount(&mut self) {
         let id = self.shown_id();
-        if self.search.searcher.is_none() || !self.highlighting(id) {
+        // 再生の間は数えず、終わってから数える (04 §2.8)
+        if self.macros.stepping() || self.search.searcher.is_none() || !self.highlighting(id) {
             return;
         }
         if let Some(j) = self.shown_mut().count_job.take() {

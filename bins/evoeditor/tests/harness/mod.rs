@@ -34,7 +34,7 @@ pub fn roundtrip(data: &[u8]) {
     let Ok(l) = evo_app::load::load_simple(&fs, path, None) else {
         return;
     };
-    if l.roundtrip_error.is_some() {
+    if !l.is_faithful() {
         return;
     }
     let req = evo_app::SaveRequest {

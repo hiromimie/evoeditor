@@ -42,7 +42,9 @@ impl KeyChord {
         let mut mods = Modifiers::NONE;
         let parts: Vec<&str> = s.split('+').collect();
         // "ctrl++" のように最後が + のとき
-        let (mod_parts, key) = if s.ends_with("++") {
+        let (mod_parts, key) = if s == "+" {
+            (&parts[..0], "+")
+        } else if s.ends_with("++") {
             (&parts[..parts.len() - 2], "+")
         } else {
             (&parts[..parts.len() - 1], parts[parts.len() - 1])
@@ -307,6 +309,8 @@ mod tests {
             "f10",
             "ctrl+/",
             "space",
+            "ctrl+k +",
+            "ctrl+k -",
         ] {
             assert_eq!(KeySeq::parse(s).unwrap().to_config(), s);
         }

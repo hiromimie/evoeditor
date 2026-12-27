@@ -214,6 +214,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `table.max_column_width` | 40 | 表の1つの列の幅の上限 (桁。8〜200)。超えたセルははみ出す (v0.6.15。04 §2.5。確定) |
 | `display.current_line` | true | カーソルのある行を薄く示す (v0.6.9。05 §2.13。確定) |
 | `display.match_brackets` | true | カーソルの所の括弧と、対応する括弧を示す (v0.6.9。04 §2.1.2。確定) |
+| `display.highlight_word` | true | カーソルのある名前と同じ名前を、見えている範囲で、地の色を変えて示す (v0.6.21。04 §2.9。確定) |
 | `display.ambiguous_width` | `"narrow"` | 東アジアの曖昧幅の文字の幅 (`"narrow"` か `"wide"`。§4.5、FR-303) |
 | `display.show_bidi_controls` | true | 双方向テキストの制御文字を `<U+202E>` の形で見せる (05 §4.4) |
 | `display.show_zero_width` | true | 単独のゼロ幅の文字を `<U+200B>` の形で見せる (05 §4.4) |

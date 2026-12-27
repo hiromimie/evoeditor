@@ -504,6 +504,20 @@ Selecting and copying work as in other read-only documents.
 
 - The boundary types do not change (contract 0.9).
 
+### 2.18 Screens for recording and playing, the same name, and table columns (v0.6.21)
+
+**Confirmed** (ADR-0103). How they work is in 04 §2.5, §2.8, §2.9 and §11.3.
+
+| Item | Content |
+|---|---|
+| Recording, playing | "Recording (Shift+F9 to stop)" and "Playing 3/100" in the status bar. Shown with the general item (`Job`) |
+| Field for the number of times | One field in the same form as the name field. It starts with 10 selected |
+| Notice when it stops | In the form "Stopped after 12 times: Reached the edge of the document.", with the number of times it finished and the reason |
+| The same name | Only the background color changes (decoration `word.match`). The color is a blue-green that each theme holds for this purpose. A test checks that it can be told from the text background, the line with the cursor, the selection and search matches. There is no underline, because it would be confused with those of diagnostics. In the 16-color theme, an underline |
+| List of implementations and type definitions | The same results tab as when there are several definitions |
+
+- The boundary types do not change (contract 0.9).
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -878,6 +892,13 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Next place to fill in, previous place, leave | Tab, Shift+Tab, Esc (context `snippet`) | `snippet.next`, `snippet.previous`, `snippet.end` | Only inside a snippet |
 | Diagnostic list | Ctrl+K Shift+M | `lsp.diagnostics` | 04 §11.3.3 |
 | Completion in documents without a language server | Ctrl+Space, Ctrl+K Space | `lsp.complete` | 04 §11.3.2 |
+| Start or stop recording key operations | Ctrl+K Shift+K, Shift+F9 (contexts `editor` and `input`) | `macro.toggle_record` | v0.6.21 (ADR-0103. **Confirmed**). 04 §2.8. The next 6 rows in this table are the same |
+| Play the recording | Ctrl+K Shift+G, F9 | `macro.play` | |
+| Play a chosen number of times | Ctrl+K Shift+H | `macro.play_times` | The argument is `times`. Without it, the field is shown |
+| Go to implementation | Ctrl+K Shift+J, Ctrl+F12 | `lsp.goto_implementation` | 04 §11.3 |
+| Go to type definition | Ctrl+K Shift+Y | `lsp.goto_type_definition` | 04 §11.3 |
+| Add a table column to the right, to the left | Ctrl+K + (context `table`), none | `table.insert_column_right`, `table.insert_column_left` | 04 §2.5 |
+| Delete the table column | Ctrl+K - (context `table`) | `table.delete_column` | 04 §2.5 |
 | "Run" in the menu | R (after opening the menu) | `menu.open_run` | §7.1.1 |
 | Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
 | Fold, close all, open all | Ctrl+K [, Ctrl+K 0, Ctrl+K 9 | `view.toggle_fold`, `view.fold_all`, `view.unfold_all` | 04 §2.4 |
@@ -1224,7 +1245,7 @@ A theme decides only the colors of the following roles. The assignment to style 
 | Search matches, the current match | `#5d4a29`, `#edbb64` (text on it is `#201a10`) | `search.match`, `search.current` |
 | Scrollbar thumb | `#5d5769` | `ui.scrollbar.thumb` |
 
-The style names of the screen parts are as follows (v0.6.17 adds the decoration `snippet.stop`. v0.6.15 adds the decoration `table.separator`. v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
+The style names of the screen parts are as follows (v0.6.21 adds the decoration `word.match`. v0.6.17 adds the decoration `snippet.stop`. v0.6.15 adds the decoration `table.separator`. v0.6.14 adds `ui.popup.active` and `ui.gutter.fold`, plus the decoration `fold.summary`. v0.6.10 adds `ui.text.inactive`, `ui.tab.focused`, `ui.panel`, `ui.title`, `ui.disabled`, `ui.field.active` and `ui.field.label`, plus the decorations `list.current`, `list.current.inactive` and `tree.marked`): `ui.text`, `ui.text.inactive`, `ui.gutter`, `ui.gutter.current`, `ui.gutter.blame`, `ui.gutter.fold`, `ui.nontext`, `ui.separator`, `ui.tabbar`, `ui.tab.active`, `ui.tab.focused`, `ui.statusbar`, `ui.menubar`, `ui.menubar.open`, `ui.menu`, `ui.menu.selected`, `ui.palette`, `ui.palette.selected`, `ui.popup`, `ui.popup.selected`, `ui.popup.active`, `ui.popup.detail`, `ui.popup.code`, `ui.tree`, `ui.tree.focused`, `ui.tree.title`, `ui.tree.title.focused`, `ui.tree.selected`, `ui.tree.selected.inactive`, `ui.tree.dim`, `ui.panel`, `ui.title`, `ui.hint`, `ui.key`, `ui.disabled`, `ui.field`, `ui.field.active`, `ui.field.label`, `ui.choice.selected`, `ui.notice.error`, `ui.notice.warning`, `ui.scrollbar`, `ui.scrollbar.thumb`, `ui.cursor.secondary`.
 
 `terminal` does not have the `ui.*` names and draws with the look of §5.1 (reverse video, underline, the terminal's 16 colors).
 
@@ -1355,6 +1376,8 @@ Added in v0.6.16 (ADR-0096. Confirmed): a heading "Run (R)" to the left of "Git"
 
 Added in v0.6.17 (ADR-0097. **Confirmed**): "Insert Snippet" and "Open Snippet Settings (snippets.toml)" in "Edit", and "List Diagnostics" in "View".
 
+Added in v0.6.21 (ADR-0103. **Confirmed**): "Start/Stop Recording Macro", "Play Macro" and "Play Macro Multiple Times" in "Edit", and "Insert Table Column Right", "Insert Table Column Left", "Delete Table Column", "Go to Implementation" and "Go to Type Definition" in "View".
+
 ### 7.2 Generic elements
 
 The paid edition's screens and future extensions are expressed only with the following generic elements, without adding dedicated types to the public side (ADR-0040, Confirmed). The content is worked out before v0.2 (Not started).
@@ -1384,6 +1407,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 | Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
 | Running | The task or external command that is running (§2.16. ADR-0096. Confirmed) | v0.6.16 |
+| Recording, playing | Recording or playing key operations (§2.18. ADR-0103. Confirmed) | v0.6.21 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

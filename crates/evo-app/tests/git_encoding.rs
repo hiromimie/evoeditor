@@ -218,3 +218,31 @@ fn mixed_output_lines() {
         "確かめています\nエラー: 行の終わりに空白があります\n"
     );
 }
+
+/// 「髙」を既定と違う番号で書いたファイルの一部だけをステージしても、ほかの行の番号が変わらない
+/// (ADR-0103)。
+#[test]
+fn codes_of_both_sides_are_kept_in_the_index() {
+    let Some(r) = Repo::new("codes") else { return };
+    let mut old = b"\xEE\xE0\r\n".to_vec(); // 髙
+    old.extend(bytes("shift_jis", OLD));
+    let p = r.write("a.txt", &old);
+    r.run(&["add", "a.txt"]);
+    r.run(&["commit", "-q", "-m", "x"]);
+    // 作業ツリーでは「髙」の行を消した
+    let d = r.diff(&p, "shift_jis", false, NEW);
+    let (e, _) = d.right_encoding.expect("ある");
+    assert_eq!(
+        encode_all(&Text::from_str("髙"), e, false).unwrap(),
+        b"\xEE\xE0"
+    );
+    // index で消した行を HEAD から戻すときも同じ
+    r.write("a.txt", &bytes("shift_jis", NEW));
+    r.run(&["add", "a.txt"]);
+    let d = r.diff(&p, "shift_jis", true, "");
+    let (e, _) = d.right_encoding.expect("ある");
+    assert_eq!(
+        encode_all(&Text::from_str("髙"), e, false).unwrap(),
+        b"\xEE\xE0"
+    );
+}

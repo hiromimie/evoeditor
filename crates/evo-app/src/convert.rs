@@ -2,7 +2,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
     ConvertItem, ConvertTarget, FolderConvert, FolderScan, JobOutcome, Loaded, ReplaceSkip,
     ReplaceSummary, SaveFailKind, SaveRequest, ScanSummary,
@@ -27,7 +26,7 @@ fn needs(l: &Loaded, t: ConvertTarget) -> bool {
 /// 新しい文字コードで表せない文字があるか。
 fn unencodable(text: &Text, t: ConvertTarget, cancel: &AtomicBool) -> bool {
     match t.encoding {
-        Some((enc, _)) if matches!(enc, TextEncoding::Legacy(_)) => {
+        Some((enc, _)) if enc.is_legacy() => {
             evo_core::chars::find_unencodable_from(text, enc, 0, &|| cancel.load(Ordering::Relaxed))
                 .is_some()
         }
@@ -61,7 +60,7 @@ pub fn scan(env: &JobEnv, p: &FolderScan, cancel: &AtomicBool) -> JobOutcome {
             return true;
         }
         let l = match load_simple(fs, path, None) {
-            Ok(l) if l.roundtrip_error.is_none() => l,
+            Ok(l) if l.is_faithful() => l,
             _ => {
                 sum.skipped += 1;
                 return true;
@@ -98,7 +97,7 @@ pub fn convert(env: &JobEnv, p: &FolderConvert, cancel: &AtomicBool) -> JobOutco
             break;
         }
         let l = match load_simple(fs, path, None) {
-            Ok(l) if l.roundtrip_error.is_none() => l,
+            Ok(l) if l.is_faithful() => l,
             _ => {
                 sum.skipped.push((path.clone(), ReplaceSkip::Unreadable));
                 continue;
@@ -119,7 +118,10 @@ pub fn convert(env: &JobEnv, p: &FolderConvert, cancel: &AtomicBool) -> JobOutco
         {
             cs.apply(&mut text);
         }
-        let (encoding, bom) = p.target.encoding.unwrap_or((l.encoding, l.bom));
+        let (encoding, bom) = match p.target.encoding {
+            Some((enc, bom)) => (l.encoding.changed_to(enc), bom),
+            None => (l.encoding, l.bom),
+        };
         let req = SaveRequest {
             path: path.clone(),
             text,

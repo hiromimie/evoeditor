@@ -61,6 +61,8 @@ pub struct Settings {
     pub current_line: bool,
     /// `display.match_brackets` (対応する括弧を示す。v0.6.9)
     pub match_brackets: bool,
+    /// `display.highlight_word` (カーソルのある名前と同じ名前を示す。v0.6.21)
+    pub highlight_word: bool,
     /// `session.recent_files` (残す最近のファイルの数。v0.6.9。04 §8.8)
     pub session_recent_files: usize,
     /// `display.ambiguous_width`
@@ -248,6 +250,7 @@ impl Default for Settings {
             table_max_column_width: 40,
             current_line: true,
             match_brackets: true,
+            highlight_word: true,
             session_recent_files: 50,
             ambiguous_width: AmbiguousWidth::Narrow,
             show_bidi_controls: true,

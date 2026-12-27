@@ -150,6 +150,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("help.show", |c, _, _| c.toggle_help()),
     ("list.close", |c, _, e| c.list_close(e)),
     ("list.refresh", |c, _, _| c.list_refresh()),
+    ("macro.play", |c, _, e| c.cmd_macro_play(e)),
+    ("macro.play_times", |c, r, e| {
+        c.cmd_macro_play_times(&r.args, e)
+    }),
+    ("macro.toggle_record", |c, _, _| c.cmd_macro_record()),
     ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.extract_lines", |c, _, _| c.cmd_extract_lines()),
@@ -279,6 +284,13 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("palette.", |c, r, e| c.palette_command(&r.id, &r.args, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
     ("table.cell_below", |c, _, e| c.table_below(e)),
+    ("table.delete_column", |c, _, e| c.table_delete_column(e)),
+    ("table.insert_column_left", |c, _, e| {
+        c.table_insert_column(false, e)
+    }),
+    ("table.insert_column_right", |c, _, e| {
+        c.table_insert_column(true, e)
+    }),
     ("table.insert_row", |c, _, e| c.table_insert_row(e)),
     ("table.next_cell", |c, _, e| c.table_step(true, e)),
     ("table.next_irregular", |c, _, e| c.table_irregular(true, e)),

@@ -54,6 +54,9 @@
 - 日本語と文字コードの機能を足しました (v0.6.15)。CSV と TSV は、列をそろえた表で見て直せます (Tab と Enter でセルを移り、Ctrl+K Shift+V で切り替え)。本文は変えないので、直していない所は Shift_JIS、CRLF、引用符の有無まで元のバイト列のままです。文字の点検 (Ctrl+K Shift+C) は、保存できない文字、分かれた濁点、半角カナ、機種依存文字、見分けにくい文字 (`力` と `カ` など) を一覧にし、印を付けたものだけを直します。重複した行の削除 (Ctrl+K Shift+X) と、条件に合う行の抜き出し (Ctrl+K Shift+F) もあります。
 - 端末のほかの道具とつなげて使えます (v0.6.16)。ビルドや試験などのタスクを動かし (Ctrl+K Shift+R)、出力の行からそのファイルの場所へ移れます (F4)。`Cargo.toml` や `package.json` などから決まったコマンドが候補に出て、自分のタスクは `.evoeditor\tasks.toml` に書けます。選んだ範囲を `sort` などの外部コマンドに通して、結果で置き換えられます (Ctrl+K Shift+P)。`git log | evoeditor -` で、ほかのコマンドの出力を開けます。書き足されていくログの末尾を追えます (Ctrl+K Shift+L か `--follow`。Shift_JIS のログも文字化けしません)。タスクと外部コマンドは、信頼したフォルダでだけ動きます。
 - 言語サーバーのない文書でも、開いている文書の中の単語を補完に出します (v0.6.17。2文字打つか Ctrl+Space。設定 `completion.words` で切れます)。スニペットは、埋める所を Tab で順に移りながら入れられます。言語サーバーの補完のほか、自分の定型文を `snippets.toml` に書いて使えます (Ctrl+K Shift+S で選ぶ)。言語サーバーが知らせたエラーは、開いていないファイルの分も1つの一覧で見られます (Ctrl+K Shift+M)。Ctrl+P は、前に開いたファイルを次の起動でも先に出します。
+- 「髙」や「﨑」などの機種依存文字を含む Shift_JIS のファイルも編集できます (v0.6.21)。同じ文字に番号が2つあるものは、そのファイルで使われていた番号のまま保存します。1つのファイルに両方の番号が混ざっているときは、読み取り専用で開きます。
+- キー操作を記録して、同じ操作を繰り返せます (v0.6.21)。Ctrl+K Shift+K で記録を始めて終え、Ctrl+K Shift+G で再生、Ctrl+K Shift+H で回数を決めて再生します。文書の端に着くか、次の一致がなくなると止まり、1回の「元に戻す」で全部戻せます。記録は1つだけで、閉じると消えます。
+- CSV と TSV の表で列を足す、消す (Ctrl+K +、Ctrl+K -)、カーソルのある名前と同じ名前の強調 (設定 `display.highlight_word` で切れます)、言語サーバーでの実装へ移動 (Ctrl+K Shift+J) と型の定義へ移動 (Ctrl+K Shift+Y) もできます (v0.6.21)。
 
 ## 動く環境
 
@@ -166,6 +169,7 @@ xattr -d com.apple.quarantine ~/.local/bin/evoeditor
 | Ctrl+K Shift+V | CSV と TSV の表の表示の切り替え (v0.6.15) |
 | Tab / Shift+Tab / Enter (表) | 次のセル / 前のセル / 下のセル (v0.6.15) |
 | Ctrl+K Enter / F7 (表) | 下に行を足す / 列の数が合わない行へ (v0.6.15) |
+| Ctrl+K + / Ctrl+K - (表) | 右に列を足す / 列を消す (v0.6.21) |
 | Ctrl+K Shift+X / Ctrl+K Shift+F | 重複した行を削除 / 条件に合う行を抜き出す (v0.6.15) |
 | Ctrl+K Shift+R / Ctrl+K Shift+A | タスクを動かす / もう一度動かす (v0.6.16) |
 | Ctrl+K Shift+O / Ctrl+K Shift+Q | タスクの出力を出す / 止める (v0.6.16) |
@@ -174,6 +178,9 @@ xattr -d com.apple.quarantine ~/.local/bin/evoeditor
 | Ctrl+K Shift+L | ファイルの末尾を追う / やめる (v0.6.16) |
 | Ctrl+K Shift+S | 定型文を選んで入れる (v0.6.17)。埋める所は Tab で次、Shift+Tab で前、Esc で終わり |
 | Ctrl+K Shift+M | 診断 (エラーと警告) の一覧 (v0.6.17) |
+| Ctrl+K Shift+K / Ctrl+K Shift+G | キー操作の記録を始める、終える / 再生する (v0.6.21)。Shift+F9 / F9 でも |
+| Ctrl+K Shift+H | 記録した操作を、回数を決めて再生する (v0.6.21) |
+| Ctrl+K Shift+J / Ctrl+K Shift+Y | 実装へ移動 / 型の定義へ移動 (v0.6.21) |
 | F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
 | Ctrl+K . / Ctrl+K , | 区画を広く / 狭く (v0.6.9) |
 | Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | 区画を高く / 低く / 等分に (v0.6.9) |

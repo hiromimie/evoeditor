@@ -99,7 +99,7 @@ fn decode(bytes: &[u8], hint: TextEncoding) -> (Text, (TextEncoding, bool)) {
         decoder.feed(chunk, chunks.peek().is_none(), &mut part);
         text.append(&part);
     }
-    (text.finish(), (encoding, bom))
+    (text.finish(), (decoder.encoding(), bom))
 }
 
 /// 読んだ本文だけが要るとき。内容がなければ空。
@@ -203,21 +203,24 @@ pub fn diff(
         Ok(b) => decode(&b.unwrap_or_default(), encoding),
         Err(e) => return fail(e),
     };
-    let (left, right, title) = if staged {
-        let head = match git.head_blob(workdir, path) {
-            Ok(b) => decoded(b, index_encoding.0),
+    // index には両側の行が混ざるので、片側にしかない文字の番号はその側に合わせる (04 §4.1)
+    let (left, right, title, write_encoding) = if staged {
+        let (head, head_encoding) = match git.head_blob(workdir, path) {
+            Ok(b) => decode(&b.unwrap_or_default(), index_encoding.0),
             Err(e) => return fail(e),
         };
-        (head, Some(index), "diff-title-git-staged")
+        let enc = index_encoding.0.filled_from(&index, head_encoding.0);
+        (head, Some(index), "diff-title-git-staged", enc)
     } else {
-        (match_eol(index, text), None, "diff-title-git-unstaged")
+        let enc = encoding.filled_from(text, index_encoding.0);
+        (match_eol(index, text), None, "diff-title-git-unstaged", enc)
     };
     let (view, left) = evo_core::diff::build_view_sharing(left, right.as_ref().unwrap_or(text));
     JobOutcome::Diff(Box::new(DiffResult {
         view,
         title: Message::new(title).arg("path", show),
         left,
-        right_encoding: right.is_some().then_some(index_encoding),
+        right_encoding: Some((write_encoding, index_encoding.1)),
         right,
     }))
 }

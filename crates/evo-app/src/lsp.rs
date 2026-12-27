@@ -549,6 +549,8 @@ impl Manager {
             LspQuery::Completion { .. } => caps.completion,
             LspQuery::Hover => caps.hover,
             LspQuery::Definition => caps.definition,
+            LspQuery::Implementation => caps.implementation,
+            LspQuery::TypeDefinition => caps.type_definition,
             LspQuery::References => caps.references,
             LspQuery::Rename(_) => caps.rename,
             LspQuery::Format { range: None, .. } => caps.format,
@@ -580,6 +582,8 @@ impl Manager {
             }
             LspQuery::Hover => "textDocument/hover",
             LspQuery::Definition => "textDocument/definition",
+            LspQuery::Implementation => "textDocument/implementation",
+            LspQuery::TypeDefinition => "textDocument/typeDefinition",
             LspQuery::References => {
                 params["context"] = json!({"includeDeclaration": true});
                 "textDocument/references"
@@ -758,7 +762,10 @@ impl Manager {
                 }
             }
             LspQuery::Hover => LspAnswer::Hover(protocol::parse_hover(result)),
-            LspQuery::Definition | LspQuery::References => {
+            LspQuery::Definition
+            | LspQuery::Implementation
+            | LspQuery::TypeDefinition
+            | LspQuery::References => {
                 let mut out = Vec::new();
                 let mut cache: HashMap<PathBuf, Option<Text>> = HashMap::new();
                 for (u, r) in protocol::parse_locations(result) {

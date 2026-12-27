@@ -291,9 +291,7 @@ impl Core {
         let default_eol = self.settings.for_language(lang.map(|x| x.id)).eol_default;
         let large = l.text.len_bytes() > crate::LARGE_FILE_BYTES;
         let long_lines = l.max_line_len > LONG_LINE_BYTES;
-        let roundtrip = l
-            .roundtrip_error
-            .map(|pos| crate::render::line_col(&l.text, pos));
+        let unfaithful = ReadOnly::of_loaded(&l);
         let indent = crate::indent::detect(&l.text);
         let d = self.main_mut();
         d.indent = indent;
@@ -308,13 +306,9 @@ impl Core {
         d.syntax.too_large = large;
         d.syntax.long_lines = long_lines;
         d.ignored_external = None;
-        d.read_only = if let Some((line, column)) = roundtrip {
-            Some(ReadOnly::RoundTrip { line, column })
-        } else if l.other_process {
-            Some(ReadOnly::OtherProcess)
-        } else {
-            None
-        };
+        d.read_only = unfaithful
+            .clone()
+            .or(l.other_process.then_some(ReadOnly::OtherProcess));
         self.set_language(main, lang);
         for v in self.views.values_mut().filter(|v| v.doc == main) {
             v.selection = Selection::point(0);
@@ -322,9 +316,15 @@ impl Core {
             v.scroll_off = 0;
             v.scroll_col = 0;
         }
-        if let Some((line, column)) = roundtrip {
+        if let Some(ReadOnly::RoundTrip { line, column }) = unfaithful {
             self.warn(
                 Message::new("notice-roundtrip-failed")
+                    .arg("line", line)
+                    .arg("column", column),
+            );
+        } else if let Some(ReadOnly::MixedCodes { line, column }) = unfaithful {
+            self.warn(
+                Message::new("notice-mixed-codes")
                     .arg("line", line)
                     .arg("column", column),
             );
@@ -808,7 +808,7 @@ impl Core {
             }
             return;
         }
-        if auto && l.roundtrip_error.is_some() {
+        if auto && !l.is_faithful() {
             // 往復の確認に失敗したら読み直さず、確認を出す (04 §5.6)
             self.confirm_external(l.record.stamp);
             return;
@@ -816,9 +816,7 @@ impl Core {
         let Some(cs) = l.reload_changes.clone() else {
             return;
         };
-        let roundtrip = l
-            .roundtrip_error
-            .map(|pos| crate::render::line_col(&l.text, pos));
+        let unfaithful = ReadOnly::of_loaded(&l);
         let sel = self.main_selection().map(&cs);
         self.main_mut().history.seal();
         // 1回のトランザクションにし、undo で戻せる (04 §3)
@@ -834,7 +832,7 @@ impl Core {
         d.encoding = l.encoding;
         d.bom = l.bom;
         d.low_confidence &= changed.is_none();
-        d.read_only = roundtrip.map(|(line, column)| ReadOnly::RoundTrip { line, column });
+        d.read_only = unfaithful;
         let (id, v) = (d.id, d.version);
         self.delete_swap(id, v);
         if auto {
@@ -944,7 +942,7 @@ impl Core {
 
     pub(crate) fn set_save_encoding(&mut self, enc: TextEncoding, bom: Option<bool>) {
         let d = self.main_mut();
-        d.encoding = enc;
+        d.encoding = d.encoding.changed_to(enc);
         d.bom = bom.unwrap_or(false) && enc.supports_bom();
         let label = if d.bom {
             format!("{} (BOM)", enc.name())
@@ -1061,12 +1059,18 @@ impl Core {
             self.stop_follow();
             return;
         }
-        if matches!(self.main().read_only, Some(ReadOnly::OtherProcess)) {
-            self.main_mut().read_only = None;
-            self.notice_info(Message::new("notice-editing-enabled"));
-        } else if self.main().read_only.is_some() {
+        let Some(why) = self.main().read_only.clone() else {
+            return;
+        };
+        if !why.can_enable_editing() {
             self.warn(Message::new("notice-cannot-enable-editing"));
+            return;
         }
+        self.main_mut().read_only = None;
+        self.notice_info(Message::new(match why {
+            ReadOnly::MixedCodes { .. } => "notice-mixed-codes-enabled",
+            _ => "notice-editing-enabled",
+        }));
     }
 
     // ---- 長い行の目印 (ADR-0033) ----

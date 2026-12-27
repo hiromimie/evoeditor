@@ -181,3 +181,45 @@ fn unstaging_writes_back_in_the_encoding_of_the_index() {
     assert_eq!(text.to_string_lossless(), "一行\r\n名前\r\n");
     assert_eq!((encoding, bom), (TextEncoding::Utf16Le, true));
 }
+
+/// 同じ文字が違う番号で書いてあるファイルは、読み取り専用で開き、選べば編集できる (ADR-0103)。
+#[test]
+fn mixed_codes_open_read_only_until_enabled() {
+    let mut h = H::new();
+    let out = h.cmd_args("file.open", arg("a.txt"));
+    let (job, _) = load_of(&out);
+    let mut l = loaded_as("髙\n髙\n", enc("shift_jis"));
+    l.mixed_codes = Some("髙\n".len());
+    let out = h.done(&job, JobOutcome::Loaded(l));
+    let n = notices(&out);
+    assert_eq!(n[0].id, "notice-mixed-codes");
+    assert_eq!(
+        h.doc().read_only,
+        Some(evo_core::ReadOnly::MixedCodes { line: 2, column: 1 })
+    );
+    let out = h.cmd("file.save");
+    assert!(job_of(&out, |k| matches!(k, JobKind::Save(_))).is_none());
+    let out = h.cmd("file.enable_editing");
+    assert_eq!(notices(&out)[0].id, "notice-mixed-codes-enabled");
+    assert!(h.doc().is_editable());
+}
+
+/// 同じ文字コードを選び直しても、番号の選び方は残る。
+#[test]
+fn choosing_the_same_encoding_keeps_the_codes() {
+    let sjis = enc("shift_jis").with_codes_text("9ad9=eee0");
+    let mut h = H::new();
+    let out = h.cmd_args("file.open", arg("a.txt"));
+    let (job, _) = load_of(&out);
+    h.done(&job, JobOutcome::Loaded(loaded_as("髙\n", sjis)));
+    let set = |h: &mut H, e: &str| {
+        h.cmd_args(
+            "file.set_save_encoding",
+            Value::object([("encoding", Value::from(e))]),
+        );
+        h.doc().encoding.codes_text()
+    };
+    assert_eq!(set(&mut h, "shift_jis"), "9ad9=eee0");
+    assert_eq!(set(&mut h, "utf-8"), "");
+    assert_eq!(set(&mut h, "shift_jis"), "");
+}

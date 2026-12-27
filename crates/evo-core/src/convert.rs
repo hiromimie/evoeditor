@@ -474,7 +474,7 @@ impl Core {
         }
         if let Some((enc, bom)) = target.encoding {
             let d = self.main_mut();
-            d.encoding = enc;
+            d.encoding = d.encoding.changed_to(enc);
             d.bom = bom;
         }
         // 変えるのは文字コードと改行だけなので、保存のときの整形はしない

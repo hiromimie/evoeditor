@@ -41,6 +41,9 @@ pub(crate) enum Kind {
     Completion,
     Hover,
     Definition,
+    /// 実装、型の定義 (v0.6.21)
+    Implementation,
+    TypeDefinition,
     References,
     Rename(String),
     /// 整形 (v0.6.14。`lspcode.rs`)
@@ -253,6 +256,8 @@ impl Core {
             Kind::Completion => LspQuery::Completion { trigger },
             Kind::Hover => LspQuery::Hover,
             Kind::Definition => LspQuery::Definition,
+            Kind::Implementation => LspQuery::Implementation,
+            Kind::TypeDefinition => LspQuery::TypeDefinition,
             Kind::References => LspQuery::References,
             Kind::Rename(n) => LspQuery::Rename(n.clone()),
             // ほかは `lsp_send` を使う
@@ -392,7 +397,7 @@ impl Core {
         }
     }
 
-    fn lsp_close_completion(&mut self) {
+    pub(crate) fn lsp_close_completion(&mut self) {
         if let Some(c) = self.q.completion.take() {
             if let Some(p) = c.pending {
                 self.lsp_cancel(p);
@@ -927,16 +932,26 @@ impl Core {
         if cur != Some(p.version) {
             return;
         }
-        let definition = matches!(p.kind, Kind::Definition | Kind::SymbolLocation);
+        // 見つからないときの知らせ、一覧の見出し、1つだけなら移るか
+        let (none, title, jump) = match p.kind {
+            Kind::Implementation => (
+                "notice-lsp-no-implementation",
+                "lsp-implementations-title",
+                true,
+            ),
+            Kind::TypeDefinition => (
+                "notice-lsp-no-type-definition",
+                "lsp-type-definitions-title",
+                true,
+            ),
+            Kind::References => ("notice-lsp-no-references", "lsp-references-title", false),
+            _ => ("notice-lsp-no-definition", "lsp-definitions-title", true),
+        };
         if list.is_empty() {
-            self.info(if definition {
-                "notice-lsp-no-definition"
-            } else {
-                "notice-lsp-no-references"
-            });
+            self.info(none);
             return;
         }
-        if definition && list.len() == 1 {
+        if jump && list.len() == 1 {
             let loc = list.into_iter().next().expect("1つ");
             self.nav_push_at(p.doc, p.pos);
             self.jump_to(loc.path, loc.line, loc.column, env);
@@ -965,14 +980,10 @@ impl Core {
             f.hits.sort_by_key(|h| (h.line, h.column));
         }
         let root = self.tree_root().map(PathBuf::from).unwrap_or_default();
-        let title = Message::new(if definition {
-            "lsp-definitions-title"
-        } else {
-            "lsp-references-title"
-        })
-        .arg("count", count as u64)
-        .arg("files", files.len() as u64);
-        if definition {
+        let title = Message::new(title)
+            .arg("count", count as u64)
+            .arg("files", files.len() as u64);
+        if jump {
             self.nav_push_at(p.doc, p.pos);
         }
         self.results_tab(crate::project::Results::for_list(root, title, files));
@@ -1235,6 +1246,12 @@ impl Core {
             }
             "lsp.goto_definition" => {
                 self.lsp_ask(Kind::Definition);
+            }
+            "lsp.goto_implementation" => {
+                self.lsp_ask(Kind::Implementation);
+            }
+            "lsp.goto_type_definition" => {
+                self.lsp_ask(Kind::TypeDefinition);
             }
             "lsp.references" => {
                 self.lsp_ask(Kind::References);

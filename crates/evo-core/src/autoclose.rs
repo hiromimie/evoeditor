@@ -120,6 +120,8 @@ impl Core {
             return false;
         }
         let quote = close == Some(c);
+        // 色は後から付くので、記録と再生の間は見ない (打つ速さで結果が変わらないように。04 §2.8)
+        let colors = !self.macros.active();
         let plan: Vec<Typed> = sel
             .ranges()
             .iter()
@@ -132,7 +134,7 @@ impl Core {
                     Some(x) if room_after(next) => {
                         let bad = quote
                             && (prev.is_some_and(|p| is_word(p) || p == c || p == '\\')
-                                || Self::in_string_or_comment(d, r.head));
+                                || colors && Self::in_string_or_comment(d, r.head));
                         if bad { Typed::Plain } else { Typed::Pair(x) }
                     }
                     _ => Typed::Plain,

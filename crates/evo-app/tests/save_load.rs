@@ -741,3 +741,46 @@ fn user_defined_characters_are_editable() {
     data.extend(bytes_of("shift_jis", "追記\r\n"));
     assert_eq!(fs.get(FILE), Some(data));
 }
+
+/// 「髙」などを、既定と違う番号 (NEC 選定 IBM 拡張文字など) で書いたファイル (ADR-0103)。
+#[test]
+fn characters_with_another_code_are_editable() {
+    let mut data = bytes_of("shift_jis", "氏名: ");
+    data.extend(b"\xEE\xE0"); // 髙
+    data.extend(bytes_of("shift_jis", "橋さん、"));
+    data.extend(b"\xED\x95"); // 﨑
+    data.extend(bytes_of("shift_jis", "山さん\r\n"));
+    let (fs, rec) = setup(&data);
+    let l = load_simple(&fs, &at("a.txt"), None).unwrap();
+    assert!(l.is_faithful());
+    assert_eq!(l.encoding, enc("shift_jis"));
+    assert_eq!(l.text.to_string_lossless(), "氏名: 髙橋さん、﨑山さん\r\n");
+    let mut r = req("", Some(rec));
+    r.text = l.text.clone();
+    r.encoding = l.encoding;
+    // 何も変えなければ同じバイト列。足した文字も、ファイルと同じ番号
+    let rec = save(&fs, &r, Path::new(MARKERS)).unwrap().record;
+    assert_eq!(fs.get(FILE), Some(data.clone()));
+    r.text.insert(r.text.len_bytes(), "髙\r\n");
+    r.record = Some(rec);
+    save(&fs, &r, Path::new(MARKERS)).unwrap();
+    data.extend(b"\xEE\xE0\r\n");
+    assert_eq!(fs.get(FILE), Some(data));
+}
+
+/// 塊の境目に当たっても、番号の混ざったものを見落とさない。
+#[test]
+fn mixed_codes_are_found_across_chunks() {
+    let fs = FakeFs::new();
+    for pad in 0..4 {
+        let mut data = b"\xEE\xE0\n".to_vec();
+        data.extend(std::iter::repeat_n(b'a', (1 << 20) - 3 - pad));
+        let at_text = "髙\n".len() + (1 << 20) - 3 - pad;
+        data.extend(b"\xFB\xFC\n");
+        fs.put(FILE, &data);
+        let l = load_simple(&fs, &at("a.txt"), Some(enc("shift_jis"))).unwrap();
+        assert_eq!(l.roundtrip_error, None);
+        assert_eq!(l.mixed_codes, Some(at_text), "{pad}");
+        assert!(!l.is_faithful());
+    }
+}

@@ -502,6 +502,20 @@ v0.1 は文書1つ、ビュー1つで使う (ADR-0020)。ID で持つのは、�
 
 - 境界の型は変えない (契約 0.9)。
 
+### 2.18 記録と再生、同じ名前、表の列の画面 (v0.6.21)
+
+**確定** (ADR-0103)。働きは 04 §2.5、§2.8、§2.9、§11.3。
+
+| 項目 | 内容 |
+|---|---|
+| 記録中、再生中 | 状態表示に「記録中 (Shift+F9 で終える)」「再生中 3/100」。汎用の項目 (`Job`) で出す |
+| 回数の欄 | 名前の入力欄と同じ形で1つ。始めは 10 を選んでおく |
+| 止まった知らせ | 「12 回再生して止まりました: 文書の端に着きました。」の形で、終えた回数とわけを出す |
+| 同じ名前 | 地の色だけを変える (装飾 `word.match`)。色は青緑で、テーマごとに専用に持つ。本文の地、カーソルのある行、選択、検索の一致のどれとも見分けられることを試験で確かめる。診断の下線と紛れるので、下線は引かない。16 色のテーマでは下線 |
+| 実装、型の定義の一覧 | 定義が複数のときと同じ結果のタブ |
+
+- 境界の型は変えない (契約 0.9)。
+
 ## 3. 入力 (Event)
 
 ### 3.1 フロントエンドからの入力 (evo-ui)
@@ -876,6 +890,13 @@ v0.6.10 で足すコマンドとキー、変えるキー (**確定**。ADR-0089�
 | 次の埋める所、前の埋める所、やめる | Tab、Shift+Tab、Esc (文脈 `snippet`) | `snippet.next`、`snippet.previous`、`snippet.end` | スニペットの中だけ |
 | 診断の一覧 | Ctrl+K Shift+M | `lsp.diagnostics` | 04 §11.3.3 |
 | 言語サーバーのない文書の補完 | Ctrl+Space、Ctrl+K Space | `lsp.complete` | 04 §11.3.2 |
+| キー操作の記録を始める、終える | Ctrl+K Shift+K、Shift+F9 (文脈 `editor` と `input`) | `macro.toggle_record` | v0.6.21 (ADR-0103。**確定**)。04 §2.8。この表の下の6行も同じ |
+| 記録した操作を再生 | Ctrl+K Shift+G、F9 | `macro.play` | |
+| 回数を決めて再生 | Ctrl+K Shift+H | `macro.play_times` | 引数は `times`。なければ欄を出す |
+| 実装へ移動 | Ctrl+K Shift+J、Ctrl+F12 | `lsp.goto_implementation` | 04 §11.3 |
+| 型の定義へ移動 | Ctrl+K Shift+Y | `lsp.goto_type_definition` | 04 §11.3 |
+| 表の右に列を足す、左に列を足す | Ctrl+K + (文脈 `table`)、なし | `table.insert_column_right`、`table.insert_column_left` | 04 §2.5 |
+| 表の列を消す | Ctrl+K - (文脈 `table`) | `table.delete_column` | 04 §2.5 |
 | メニューの「実行」 | R (メニューを開いた後) | `menu.open_run` | §7.1.1 |
 | この場所の操作の一覧 | Shift+F10。一覧とツリーでは ? も。一覧では Ctrl+K . も | `view.actions` | §3.6。ツリーでは `tree.context_menu` |
 | 一覧を更新 | F5 (文脈 `list`) | `list.refresh` | 求め直せない一覧では知らせる |
@@ -1222,7 +1243,7 @@ inherits = "default"
 | 検索の一致、今の一致 | `#5d4a29`、`#edbb64` (上の文字は `#201a10`) | `search.match`、`search.current` |
 | スクロールバーのつまみ | `#5d5769` | `ui.scrollbar.thumb` |
 
-画面の部品のスタイルの名前は次のとおり (v0.6.17 で足したのは、装飾の `snippet.stop`。v0.6.15 で足したのは、装飾の `table.separator`。v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
+画面の部品のスタイルの名前は次のとおり (v0.6.21 で足したのは、装飾の `word.match`。v0.6.17 で足したのは、装飾の `snippet.stop`。v0.6.15 で足したのは、装飾の `table.separator`。v0.6.14 で足したのは `ui.popup.active`、`ui.gutter.fold` と、装飾の `fold.summary`。v0.6.10 で足したのは `ui.text.inactive`、`ui.tab.focused`、`ui.panel`、`ui.title`、`ui.disabled`、`ui.field.active`、`ui.field.label` と、装飾の `list.current`、`list.current.inactive`、`tree.marked`): `ui.text`、`ui.text.inactive`、`ui.gutter`、`ui.gutter.current`、`ui.gutter.blame`、`ui.gutter.fold`、`ui.nontext`、`ui.separator`、`ui.tabbar`、`ui.tab.active`、`ui.tab.focused`、`ui.statusbar`、`ui.menubar`、`ui.menubar.open`、`ui.menu`、`ui.menu.selected`、`ui.palette`、`ui.palette.selected`、`ui.popup`、`ui.popup.selected`、`ui.popup.active`、`ui.popup.detail`、`ui.popup.code`、`ui.tree`、`ui.tree.focused`、`ui.tree.title`、`ui.tree.title.focused`、`ui.tree.selected`、`ui.tree.selected.inactive`、`ui.tree.dim`、`ui.panel`、`ui.title`、`ui.hint`、`ui.key`、`ui.disabled`、`ui.field`、`ui.field.active`、`ui.field.label`、`ui.choice.selected`、`ui.notice.error`、`ui.notice.warning`、`ui.scrollbar`、`ui.scrollbar.thumb`、`ui.cursor.secondary`。
 
 `terminal` は `ui.*` の名前を持たず、§5.1 の見た目 (反転、下線、端末の16色) で描く。
 
@@ -1354,6 +1375,8 @@ v0.6.16 で足すこと (ADR-0096。確定): 「Git」の左に見出し「実�
 
 v0.6.17 で足すこと (ADR-0097。**確定**): 「編集」に「定型文を選んで入れる」と「定型文の設定 (snippets.toml) を開く」、「表示」に「診断の一覧」を足す。
 
+v0.6.21 で足すこと (ADR-0103。**確定**): 「編集」に「キー操作の記録を始める/終える」「記録した操作を再生」「記録した操作を回数を決めて再生」、「表示」に「表の右に列を足す」「表の左に列を足す」「表の列を消す」「実装へ移動」「型の定義へ移動」を足す。
+
 ### 7.2 汎用の要素
 
 有償版の画面や将来の拡張は、公開側に専用の型を足さず、次の汎用の要素だけで表す (ADR-0040。確定)。中身は v0.2 の前に詰める (未着手)。
@@ -1383,6 +1406,7 @@ v0.6.17 で足すこと (ADR-0097。**確定**): 「編集」に「定型文を�
 | blame の行のコミット | blame の欄を出しているとき、カーソルの行の短いハッシュと件名 (§2.8.1。ADR-0079。確定) | v0.6.1 |
 | 表の列 | 表の表示の間、列の番号と見出し、列の数が違う行の数 (§2.15。ADR-0095。確定) | v0.6.15 |
 | 実行中 | 動いているタスクか外部コマンド (§2.16。ADR-0096。確定) | v0.6.16 |
+| 記録中、再生中 | キー操作の記録か再生 (§2.18。ADR-0103。確定) | v0.6.21 |
 
 状態表示 (ADR-0046) には、上の項目を次の形で出す: ファイル名 (名前がなければ「新規」)、変更あり、文字コードと BOM、改行、読み取り専用または読み込み中、文字コードの推定の確度が低いときの警告 (04 §4.2)、カーソルの位置。
 
