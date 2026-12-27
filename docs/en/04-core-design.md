@@ -249,7 +249,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - A field asks for a one-line command. The selection is passed to standard input and replaced with standard output. With no selection, the whole document is passed. Several selections (including a column selection) are passed one by one in order, and one undo takes them all back. Up to 100 selections.
 - The text is passed as UTF-8, with line endings to match the OS (CRLF on Windows, LF elsewhere). Output that is valid UTF-8 is used as is; otherwise it is read in the encoding found by detection (§4.2) (from v0.6.19, line by line, even if UTF-8 lines and Shift_JIS lines are mixed). Line endings are aligned to the document. Color sequences starting with ESC are removed.
 - The final newline follows the range that was passed. If the range does not end with a newline, one final newline is removed from the output. If the range ends with a newline and the output is not empty, a final newline is added.
-- If the exit code is not 0, the text is not changed, and the exit code and the first line of standard error are reported. The text is not changed either when the output exceeds 10 MB. After replacing, the replaced parts stay selected (so another command can follow). When the whole document was passed, the cursor stays on the same line. Characters that the encoding of the document cannot represent are replaced all the same, and are reported on save as before (§5.3).
+- If the exit code is not 0, the text is not changed, and the exit code and the first line of standard error are reported. The text is not changed either when the output exceeds 10 MB. After replacing, the replaced parts stay selected (so another command can follow). When the whole document was passed, the cursor goes to the same character (v0.6.22. §11.3.1. Proposed). If that is not known, it stays on the same line. Characters that the encoding of the document cannot represent are replaced all the same, and are reported on save as before (§5.3).
 - If the document changes while the command runs, nothing is replaced and this is reported. `task.stop` (Ctrl+K Shift+Q) stops it. There is no time limit.
 - The command runs in the opened folder, or else the folder of the document, or else the folder where evoeditor was started. The path of the document is put in the environment variable `EVO_FILE` (not set for a document without a name). How it is run is in 06 §6.3.1.
 - In the field, ↑ and ↓ bring back commands typed before. They are not kept across starts (they may contain secrets).
@@ -336,6 +336,18 @@ fn ${1:name}($2) {
 - Places colored as keywords, strings and comments are not marked, whether the cursor or the same characters are there. Japanese text is not marked either.
 - The decoration is `word.match` (05 §5.4). The colors of the selection and search take priority. The setting `display.highlight_word` (default true) turns it off (06 §6.4).
 
+### 2.10 Converting \uXXXX (v0.6.22)
+
+**Proposed** (ADR-0104, FR-128). Commands for editing files that write Japanese as `\uXXXX`, such as Java `.properties` files and JSON. They have no default keys. Only the selected ranges change, and the changed ranges stay selected. Each selection is converted, with one undo for all.
+
+| Command | Content |
+|---|---|
+| `edit.to_unicode_escape` | Turns non-ASCII characters into `\uXXXX` (4 lowercase hexadecimal digits). Characters from U+10000 up become two, a surrogate pair |
+| `edit.from_unicode_escape` | Turns `\uXXXX` back into characters. A surrogate pair becomes one character. The form `\u{1F600}` and repeated u, as in `\uu3042`, are also read |
+
+- Not turned back: the ASCII range (`\u0022` and `\u000a` would become a quotation mark and a line break, which changes the meaning), control characters, characters for writing direction, characters without width (they would become invisible), and surrogates without a pair.
+- What starts with a `\` that is itself escaped, as in `\\u3042`, is not turned back (in a run of `\`, only an odd one counts as the start).
+
 ## 3. Undo / redo
 
 | Item | Design |
@@ -382,7 +394,7 @@ fn ${1:name}($2) {
 |---|---|---|
 | 0 | User's choice | If specified with `--encoding` (§8.1) or "Reopen with another encoding" (§4.5), use it without detection |
 | 1 | BOM | If there is a UTF-8, UTF-16LE or UTF-16BE BOM, use that |
-| 2 | UTF-16 without BOM | Looking in 2-byte units, if NULs are concentrated at either even or odd positions (20% or more NULs at one position and less than 1% at the other), it is UTF-16, and the side of the concentration decides LE or BE. Without such a concentration, the bytes are read as UTF-16, and it is UTF-16 if almost all of the text is kana, common kanji and symbols (v0.6.19. Text written only in Japanese has almost no NULs) |
+| 2 | UTF-16 without BOM | Looking in 2-byte units, if NULs are concentrated at either even or odd positions (20% or more NULs at one position and less than 1% at the other), it is UTF-16, and the side of the concentration decides LE or BE. Without such a concentration, the bytes are read as UTF-16, and it is UTF-16 if almost all of the text is kana, common kanji and symbols (v0.6.19. Text written only in Japanese has almost no NULs). If the part being looked at has no NUL and is only ASCII, this trial reading is skipped (v0.6.22. It never decides on UTF-16 then. Proposed, ADR-0104) |
 | 3 | UTF-8 | If it is valid UTF-8, it is UTF-8. However, if it consists only of ASCII and contains ISO-2022-JP escape sequences (`ESC $ B`, `ESC $ @`, `ESC ( J`, and so on), it is ISO-2022-JP (ISO-2022-JP is 7-bit, so it also looks like valid UTF-8). Even with invalid bytes, if there are at least four times as many valid UTF-8 characters (and at least four), it is taken as partly broken UTF-8 (v0.6.19) |
 | 4 | Declaration in the file (v0.6.19) | `charset` in HTML, `encoding` in XML and `@charset` in CSS within the first 1,024 bytes, and `coding:` and `fileencoding=` in the first two lines. Followed only when the whole text can be read in that encoding. If it is a non-Japanese encoding, the user is asked |
 | 5 | chardetng and how Japanese it looks | Detect with chardetng and check with "how Japanese it looks" below. If it is not clearly Japanese, the user is asked which encoding to open with |
@@ -703,6 +715,12 @@ How large documents are compared (v0.6.18. **Confirmed**, ADR-0098):
 - Replace is not included in v0.4 (a safety specification for rewriting many files at once is needed).
 - Details decided in implementation (v0.4 implementation. **Confirmed**, checked by the user on 2026-12-18): a line is shown as one result line however many matches it has (the destination is the first match in the line). Results are added in batches every 150 ms. The key context of the results tab is `results` (Enter opens, Esc stops).
 - Searching in parallel (v0.6.11. **Confirmed**, ADR-0090): first collect the list of files, then read and search them with as many threads as there are CPUs (up to 8). Results are shown in the order of the file list. The limit on their number is also counted in that order, so the results are the same as when searching with one thread. When stopped, every thread ends at the file it is reading. Whether a file is an open document is decided with the path comparison (§1.5).
+- Leaving out files without the word first (v0.6.22. **Proposed**, ADR-0104): before decoding, look for the word in the raw bytes of the file. A file that certainly does not have it counts as "searched, no match". The results are the same as when every file is decoded.
+  - Used for words that are not regular expressions, that tell full-width from half-width, and that have no line breaks.
+  - If the word is only ASCII, look for its bytes. The same goes for ignoring case. In every encoding ASCII characters are written as the same bytes, so if the bytes are not there, neither is the word. However, when ignoring case, `k` and `s` also match `K` (U+212A) and `ſ` (U+017F), so with a word that has `k` or `s`, only files that are all ASCII are left out.
+  - If the word has a non-ASCII character, leave out files that are all ASCII.
+  - Files with NUL (UTF-16, or not text) or ESC (ISO-2022-JP) are not left out, and are read as before.
+  - A file that could not be left out is read on while it stays open, so it is not opened twice.
 - When opened from results (added in v0.4.8, addendum to ADR-0065. **Confirmed**, decided by the user on 2026-12-19): the match at that position is selected (cursor at its end), and the other matches in the file are highlighted and counted, the same as in-file search (the start of §7). Esc clears the highlights. F3 and Shift+F3 move to the next and previous match.
 - When no folder is open (v0.6.9. **Confirmed**, ADR-0088): search under the folder of the current file. If the current document has no location (new), report that a folder should be opened.
 
@@ -1300,6 +1318,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - **How formatting is applied**:
   - If the text has changed since the request, the answer is discarded and this is reported.
   - The line endings of the new strings are changed to those of the document (the line ending newly inserted on save. §8.5). The text before and after is compared line by line, and only the changed lines become edits. Even if the language server returns an answer that replaces the whole document, the cursor, folds and diagnostics keep their positions, and the undo record is small.
+  - Placing the cursor and selections (v0.6.22. **Proposed**, ADR-0104): for one that was inside a changed range, the characters of the range before and after are compared without spaces and line breaks, and it is placed at the same character. A cursor goes before the character on its right if that is part of a name or a number; if not, after the character on its left if that is; otherwise before the character on its right. A selection follows its first and last characters. If the character is gone, it goes before what came in its place. If fewer than half of the characters remain, or the range is too large (more than 20,000 characters without spaces), it is placed at the start of the range as before. The same goes for code actions, for replacing the whole document with an external command (§2.6), and for reloading a file (§5.6). It also goes for the cursors of other views of the same document.
   - If nothing changes, "Already formatted. Nothing changed." is reported. It is one undo.
   - The encoding and BOM do not change. If formatting puts in characters that cannot be represented, this is checked on save as before.
 - **Details of formatting on save**: the answer is waited for up to 2 seconds. If it does not come, fails, or the text has changed, the document is saved without formatting and this is reported. When the language server is not connected or does not support formatting, the document is saved without a report. It is not done for "Save as" and for the saves of the encoding and line ending conversion of a folder (ADR-0067). The cleanup on save (§2.1.2) is done after formatting.
@@ -1345,6 +1364,26 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 - F5 asks again. Enter opens the file and moves there.
 - Files outside the open folder are shown too if they are reported.
 - How much is reported depends on the language server. rust-analyzer reports the results of `cargo check` on save, and gopls reports those of the open module. Some report only the files that were opened.
+
+### 11.3.4 Going to definitions and uses in documents without a language server (v0.6.22)
+
+**Proposed** (ADR-0104, FR-413). In documents not connected to a language server (it is not found, the folder is not trusted, or a setting stops it), `lsp.goto_definition` (F12) and `lsp.references` (Shift+F12) search by name. While a language server is starting, no search is made, and "getting ready" is reported as before.
+
+| Item | Details |
+|---|---|
+| Languages | The languages with rules that make symbols from the syntax tree (the 13 languages in "Details of document symbols" in §11.3.1). In other languages, the reason for not being connected is reported as before |
+| The name | The run of letters, digits and `_` just to the right or left of the cursor (the same as §2.9; keywords, strings and comments are left out). In PowerShell and Bash, `-` is also part of a name |
+| Where | Files of the same language under the same folder as project search (§7.2). C and C++ count as the same language, and so do JavaScript, TypeScript and TSX. Files that match the ignore rules or `tree.exclude`, that are larger than 2 MB, or that are not text are left out. Open documents are searched in their unsaved text |
+| Definitions | For each file, make the syntax tree and take the symbols with the same name. A name such as `A::b` is compared by its last part. Case matters (except in PowerShell) |
+| Uses | Places where the whole name is the same. Strings and comments are left out. Definitions are included. Up to 10,000 |
+
+- Files that do not have the name are skipped by the rule in §7.2, so the syntax tree is made only for files with the name.
+- If there is one definition, go there and report "No language server, so searched by name". If the cursor is on that definition, only report it. If there are several, list them in the results tab.
+- The order is: the current file, files in the same folder, then files that share the longest part of the path. Within a file, by line.
+- The title of the results tab also says that the result was found by name.
+- The search is a background job, shown in the status bar while it runs. Searching again stops the previous one. `search.cancel_project` also stops it. If the document changed before the answer arrives, the answer is dropped and this is reported.
+- If nothing is found, this is reported. Definitions of variables inside functions and of parameters are not found.
+- Going to implementations, going to type definitions and renaming cannot be decided correctly by name alone, so they need a language server as before.
 
 ### 11.4 Tests
 

@@ -226,6 +226,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | `swap.large_interval_s` | 30 | 大きな文書でスワップを書く間隔 (秒) |
 | `display.wrap` | false | 折り返すか (v0.2。ビューごとに切り替えられ、これは新しいビューの既定。ADR-0052) |
 | `display.kinsoku` | true | 折り返しで禁則を守るか (v0.2。追い出しだけ。ADR-0052) |
+| `display.wrap_indent` | true | 折り返しの続きの行を、元の行の字下げにそろえるか (v0.6.22。05 §4.5。提案、ADR-0104) |
 | `display.show_whitespace` | false | 空白、全角空白、改行を見せるか (v0.2。FR-107。新しいビューの既定。ADR-0053) |
 | `files.auto_reload` | true | 未保存の変更がない文書が外部で変わったら、尋ねずに読み直す (v0.2。04 §5.6。ADR-0053) |
 | `cache.layout_screens` | 4 | 折り返しのキャッシュの上限 (画面数。ADR-0039) |
@@ -274,7 +275,7 @@ Win32 API は windows-sys (MIT OR Apache-2.0) で呼ぶ。windows-sys と crosst
 | 3 | ワークスペース | 開いたフォルダ (05 §2.7) の `.evoeditor\config.toml` | v0.4 (信頼と一緒に) |
 | 4 | 言語ごと | ユーザーとワークスペースの設定の `[language.<名前>]` の表 | v0.3 |
 
-- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`editor.auto_close`、`editor.format_on_save` (v0.6.14)、`display.wrap`、`display.kinsoku`、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
+- 言語の名前は 04 §9.1 の名前 (`rust`、`python`、`markdown` など)。言語ごとの表に書けるのは `editor.tab_width`、`editor.insert_spaces`、`editor.eol_default`、`editor.auto_indent`、`editor.detect_indent` (v0.6.8)、`editor.trim_trailing_whitespace`、`editor.insert_final_newline` (v0.6.9)、`editor.auto_close`、`editor.format_on_save` (v0.6.14)、`display.wrap`、`display.kinsoku`、`display.wrap_indent` (v0.6.22)、`display.show_whitespace` だけ。ほかのキーは警告して無視する。
 - 言語ごとの値は、その文書のビューに効く。`display.*` は新しいビューの既定で、ビューごとの切り替え (05 §3.3) が勝つ。
 - ワークスペースの設定のキーは2つに分ける。表示と編集のキー (`editor.*`、`display.*`) は、信頼しなくても使う。外部のコマンドを動かすキー (将来の `lsp.*`、`git.*` など) は、ワークスペースを信頼するまで無視する (NFR-302)。信頼の一覧は設定の場所の `trust.toml` に置く。どちらも v0.4 で作る (§6.6)。
 - **動作中の読み直し** (v0.6.9。**確定**、ADR-0088): 設定の場所の `config.toml`、`keymap.toml`、`themes\` の下のファイル、`snippets.toml` (v0.6.17) と、開いているフォルダの `.evoeditor\config.toml`、`.evoeditor\snippets.toml` を evoeditor の中で保存したら、読み直して反映する。外で書き換えたときは `settings.reload` (パレットの「設定を読み直す」) で読み直す。ファイルの監視では読み直さない。

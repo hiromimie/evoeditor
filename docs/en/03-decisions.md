@@ -115,6 +115,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 | [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
+| [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed (details proposed) | 2026-12-27 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1643,6 +1644,23 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Not included**: filtering, sorting and totals of columns. Saving macros, managing them by name, and running them over many files. Both are candidates for the paid edition.
 - **Remaining limits**: half-width katakana in ISO-2022-JP is still read-only, as before.
 - Not adopted: remembering the different code at each place in the text (positions must be mapped through every edit and undo, and the code of a character that was deleted and restored is easily wrong). Holding characters with a different code as other characters (in the user-defined area; search, display and copy would see another character). Recording the pressed keys as they are (their meaning changes with the key assignments and with the frame that is shown). Asking the language server for the same name (every cursor movement would cause communication, and it would not work in documents without a server).
+
+## ADR-0104 The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22)
+
+**Confirmed** (the scope, and that it is free. On 2026-12-27 the user decided to put the seven items below into the next version). The version number (0.6.22) and the details of the "Decision" items below are **proposed**. Details: 01 FR-128, FR-413 and FR-503, 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, 05 §2.6 and §4.5, 06 §6.4.
+
+- **Reason**: running and measuring the editor showed these problems. Formatting moves the cursor to a different word. Almost all the time of a project search goes into decoding files that do not have the word. When an English name changes, the in-line diff breaks into small pieces. The other items were missing on PCs without a language server, and for files that write Japanese as `\uXXXX`.
+- **Decision (the cursor after formatting)**: after formatting, a code action, replacing the whole document with an external command, or reloading a file, a cursor or selection that was inside a changed range goes to the same character, found by comparing the characters before and after without spaces and line breaks. If more than half of the content changed, no match is made and the placement is as before.
+- **Decision (project search)**: before decoding, look for the word in the raw bytes, and leave out files that certainly do not have it. Files where this is not certain (they have NUL or ESC, and so on), and regular expressions, matching full-width with half-width, and words with line breaks, are decoded and searched in full as before. What is found, the counts and the number of skipped files do not change.
+- **Decision (encoding detection)**: if the part being looked at has no NUL and is only ASCII, skip the step that tries to read it as UTF-16. In that case this step never decides on UTF-16.
+- **Decision (in-line diff)**: a run of half-width letters, digits and `_` is compared as one word. Other characters are compared one at a time as before.
+- **Decision (going by name)**: in documents not connected to a language server, `lsp.goto_definition` (F12) and `lsp.references` (Shift+F12) search by name in the files of the same language under the open folder. Definitions are found with the rules that make symbols from the syntax tree (the 13 languages of §11.3.1). If there is one, go there at once; if there are several, list them from the nearest file. It is always reported that the result was found only by name.
+- **Decision (indent of wrapped lines)**: the continued display lines of a wrapped line are drawn indented by the width of the spaces at the start of the line. If the indent is more than half the text width, there is no indent. The setting `display.wrap_indent` (on by default) turns it off. The text does not change.
+- **Decision (\uXXXX)**: add a command that turns the non-ASCII characters in the selection into `\uXXXX`, and one that turns them back: `edit.to_unicode_escape` and `edit.from_unicode_escape`. They have no default keys and are used from the menu and the palette.
+- **Boundary**: the boundary types do not change (still contract 0.9). No dependencies are added.
+- **Not included**: showing `.properties` files as characters automatically when they are opened. This needs a way to remember the original form of each line for saving, so it is decided after seeing how the commands are used.
+- **Remaining limits**: going by name does not tell apart different things with the same name. Definitions of variables inside functions and of parameters are not found (they do appear in the list of uses).
+- Not adopted: splitting the line edits of formatting into edits of characters (the undo record becomes fine-grained, and the cursor problem can be fixed by the placement, not by how the change is made). Building an index for project search (it uses memory and disk and becomes stale). Comparing all characters by word in the in-line diff (Japanese has no word breaks, so unchanged parts would be painted too). Searching for the form of definitions with regular expressions (hard to tell from strings and comments, and rules for the syntax tree already exist).
 
 ## Open questions
 

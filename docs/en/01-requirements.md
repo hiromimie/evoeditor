@@ -52,6 +52,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-125 | In the table view of CSV and TSV, add and delete columns. One undo takes it back (v0.6.21. ADR-0103, 04 §2.5) | Free | Confirmed |
 | FR-126 | Record one macro of key operations, and play it a chosen number of times. One undo takes back the playback (v0.6.21. ADR-0103, 04 §2.8) | Free | Confirmed |
 | FR-127 | Mark other uses of the name at the cursor in the visible part. No language server is needed (v0.6.21. ADR-0103, 04 §2.9) | Free | Confirmed |
+| FR-128 | Convert between characters and the `\uXXXX` form in the selected range (v0.6.22. ADR-0104, 04 §2.10) | Free | Proposed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -90,6 +91,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-410 | Run a task (build, test and so on), stream its output into a tab, and go to the files and lines that appear in it. Runs only in trusted folders (v0.6.16. ADR-0096, 04 §12) | Free | Confirmed |
 | FR-411 | A list of the diagnostics of the whole project, including files that are not open (v0.6.17. ADR-0097, 04 §11.3.3) | Free | Confirmed |
 | FR-412 | Go to implementation and go to type definition (language server) (v0.6.21. ADR-0103, 04 §11.3) | Free | Confirmed |
+| FR-413 | In documents not connected to a language server, go by name to what looks like the definition, and list where the name is used (v0.6.22. ADR-0104, 04 §11.3.4) | Free | Proposed |
 
 ### 2.5 diff (FR-5xx, ADR-0011)
 
@@ -97,7 +99,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 |---|---|---|---|
 | FR-501 | Show Git changed lines next to the line numbers | Free | Confirmed |
 | FR-502 | Compare files with each other and buffers with each other. Side-by-side and inline display (v0.2. ADR-0046). v0.1 shows, line by line in a read-only temporary view, two files or a buffer against its saved content (ADR-0046, 04 §7.1) | Free | Confirmed |
-| FR-503 | In-line diff (one character at a time for Japanese by default), moving between differences, taking in and reverting by hunk (v0.2. v0.1 is line-level only. ADR-0046) | Free | Confirmed |
+| FR-503 | In-line diff (one character at a time for Japanese, one word at a time for letters and digits. The latter from v0.6.22. ADR-0104), moving between differences, taking in and reverting by hunk (v0.2. v0.1 is line-level only. ADR-0046) | Free | Confirmed |
 | FR-504 | Three-way merge (a screen to resolve conflicts) | Paid | Confirmed |
 | FR-505 | Folder comparison and advanced diff. The basics (the list comparing two folders, and viewing the diff of each file. v0.6.5. ADR-0084) are free. Advanced diff (detection of moved lines, overview map of differences) is paid (ADR-0102) | Basics free, advanced diff paid | Confirmed |
 

@@ -40,6 +40,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.19 | Fixes that remove garbled text in files that contain Japanese. The line break kind applies to the whole file (ADR-0099, ADR-0100) | §6.10.15 | Confirmed |
 | v0.6.20 | Trial version for Mac (ADR-0101) | §6.10.16 | Confirmed |
 | v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed |
+| v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed (the version number is proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -489,6 +490,21 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Distribution through winget is not included in this version either (on hold).
 
 **Exit criteria**: there is a test that every character with two codes gives the same bytes when read and written. There is a test that random steps, recorded and then played from the same place, give the same text, and that one undo takes it back. There is a test that adding and then deleting a column restores the text. With the real rust-analyzer, going to implementations and type definitions works. CI passes on Windows, Linux and macOS.
+
+### 6.10.18 Contents of v0.6.22 (cursor, search, diff, going by name, indent, \uXXXX)
+
+**Confirmed** (the scope, and that it is free. Decided by the user on 2026-12-27. ADR-0104). The version number and the details are **proposed**. See 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, and 05 §2.6 and §4.5.
+
+- Keep the cursor at the same word after formatting and reloading.
+- In project search, leave out files without the word before decoding them.
+- In the in-line diff, compare letters and digits by word.
+- In encoding detection, skip a reading that is not needed.
+- In documents without a language server, go to definitions and list uses by name.
+- Align the continued lines of a wrapped line with the indent of the original line.
+- Convert between characters and `\uXXXX` in the selection.
+- Distribution through winget is not included in this version either (on hold).
+
+**Exit criteria**: there is a test that the cursor is at the same character before and after formatting. There is a test that searching with and without leaving files out first gives the same results for various encodings and words. There is a test that turning text into `\uXXXX` and back restores it. There is a test that the definition is found by name in each of the 13 languages. CI passes on Windows, Linux and macOS.
 
 ### 6.11 Assignment after v0.6
 
