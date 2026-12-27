@@ -5,36 +5,21 @@
 //! 文字ごとに、そのファイルで使われていた番号を覚えて、保存のときに同じ番号で書く。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use encoding_rs::{EUC_JP, EncoderResult, Encoding, SHIFT_JIS};
 use evo_text::Text;
 
 use super::extra::{self, Bytes};
 
-/// [`Codes`] の語の数 (64 × 16 = 1024 個まで)。
+/// [`Set`] の語の数 (64 × 16 = 1024 個まで)。
 const WORDS: usize = 16;
 
-/// ファイルで使われていた、既定でない番号の集まり。空なら、どの文字も既定の番号で書く。
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub struct Codes([u64; WORDS]);
+/// 既定でない番号の集まり (`Doubles::others` の番号を1ビットずつ)。
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+struct Set([u64; WORDS]);
 
-impl std::fmt::Debug for Codes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Codes({})", self.len())
-    }
-}
-
-impl Codes {
-    /// 空か。
-    pub fn is_empty(&self) -> bool {
-        self.0 == [0; WORDS]
-    }
-
-    fn len(&self) -> u32 {
-        self.0.iter().map(|w| w.count_ones()).sum()
-    }
-
+impl Set {
     fn contains(&self, i: usize) -> bool {
         self.0[i / 64] & (1 << (i % 64)) != 0
     }
@@ -45,6 +30,50 @@ impl Codes {
 
     fn remove(&mut self, i: usize) {
         self.0[i / 64] &= !(1 << (i % 64));
+    }
+}
+
+/// ファイルで使われていた、既定でない番号の集まり。空なら、どの文字も既定の番号で書く。
+///
+/// 文字コードはどこへも写して渡すので、中身は1か所に置いて指す。同じ集まりは1つにまとめる。
+/// 消さないが、1つは 128 バイトで、開いたファイルの番号の選び方の種類の分しか増えない。
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct Codes(Option<&'static Set>);
+
+impl std::fmt::Debug for Codes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n: u32 = self.set().0.iter().map(|w| w.count_ones()).sum();
+        write!(f, "Codes({n})")
+    }
+}
+
+impl Codes {
+    fn new(set: Set) -> Self {
+        static KNOWN: Mutex<Option<HashSet<&'static Set>>> = Mutex::new(None);
+        if set == Set::default() {
+            return Self(None);
+        }
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let known = known.get_or_insert_default();
+        if let Some(s) = known.get(&set) {
+            return Self(Some(s));
+        }
+        let s: &'static Set = Box::leak(Box::new(set));
+        known.insert(s);
+        Self(Some(s))
+    }
+
+    /// 空か。
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn set(&self) -> Set {
+        self.0.copied().unwrap_or_default()
+    }
+
+    fn contains(&self, i: usize) -> bool {
+        self.0.is_some_and(|s| s.contains(i))
     }
 }
 
@@ -111,7 +140,7 @@ impl Doubles {
     /// 番号が2つ以上ある文字か。
     pub(super) fn has(&self, c: char) -> bool {
         let u = c as usize;
-        u >= 0x80 && u < 1 << 16 && self.bits[u / 64] & (1 << (u % 64)) != 0
+        (0x80..1 << 16).contains(&u) && self.bits[u / 64] & (1 << (u % 64)) != 0
     }
 
     /// `codes` に従って、この文字を書く番号。表にない文字は `None`。
@@ -195,9 +224,9 @@ pub(super) fn to_text(enc: &'static Encoding, codes: &Codes) -> String {
 
 /// [`to_text`] で書いたものを読む。知らないものは飛ばす。
 pub(super) fn from_text(enc: &'static Encoding, s: &str) -> Codes {
-    let mut codes = Codes::default();
+    let mut codes = Set::default();
     let Some(d) = Doubles::of(enc).filter(|_| !s.is_empty()) else {
-        return codes;
+        return Codes::default();
     };
     for part in s.split(',') {
         let Some((c, b)) = part.split_once('=') else {
@@ -215,7 +244,7 @@ pub(super) fn from_text(enc: &'static Encoding, s: &str) -> Codes {
             codes.insert(i);
         }
     }
-    codes
+    Codes::new(codes)
 }
 
 /// `own` に、`text` に出てこない文字の `more` の番号を足す。
@@ -228,7 +257,7 @@ pub(super) fn filled(enc: &'static Encoding, own: Codes, more: Codes, text: &Tex
         .flat_map(str::chars)
         .filter(|c| d.has(*c))
         .collect();
-    let mut codes = own;
+    let mut codes = own.set();
     for (i, (c, _)) in d.others.iter().enumerate() {
         if more.contains(i) && !used.contains(c) {
             // 前の選び方が残っていれば、置き換える
@@ -238,13 +267,13 @@ pub(super) fn filled(enc: &'static Encoding, own: Codes, more: Codes, text: &Tex
             codes.insert(i);
         }
     }
-    codes
+    Codes::new(codes)
 }
 
 /// 読みながら決める番号。
 #[derive(Default)]
 pub(super) struct Seen {
-    codes: Codes,
+    codes: Set,
     /// 最初に出てきたときの番号 (`None` は既定)
     first: HashMap<char, Option<usize>>,
 }
@@ -252,7 +281,7 @@ pub(super) struct Seen {
 impl Seen {
     /// 番号の決まった集まり。
     pub(super) fn codes(&self) -> Codes {
-        self.codes
+        Codes::new(self.codes)
     }
 
     /// 文字の番号を見た。前と同じ (か初めて) なら真。違えば、最初の番号のままにする。

@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn rows_may_cut_a_name() {
         let s = "count count count";
-        assert_eq!(found(s, 0, 8..12), [6..11]);
+        assert_eq!(found(s, 0, 8..12), vec![6..11]);
         assert_eq!(found(s, 0, 0..8), [0..5, 6..11]);
         assert_eq!(found(s, 0, 11..12), [] as [Range<usize>; 0]);
         // 長い行は、見えている分だけ

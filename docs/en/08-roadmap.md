@@ -38,6 +38,8 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.17 | Word completion without a language server, snippets, a list of the diagnostics of the whole project, highlighting for SQL and others, and keeping the order in Ctrl+P across runs (ADR-0097) | §6.10.13 | Confirmed |
 | v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
 | v0.6.19 | Fixes that remove garbled text in files that contain Japanese. The line break kind applies to the whole file (ADR-0099, ADR-0100) | §6.10.15 | Confirmed |
+| v0.6.20 | Trial version for Mac (ADR-0101) | §6.10.16 | Confirmed |
+| v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed (details are proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -473,6 +475,20 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Distribution through winget is not included in this version either (on hold).
 
 **Exit criteria**: the existing tests also pass on a Mac as they are. There are tests of the real clipboard, trash and keychain of a Mac, and tests that run the executable in a pseudo terminal (typing, saving, standard input, recovery). The same tar.gz as the distribution can be extracted and started. CI passes on Windows, Linux and macOS.
+
+### 6.10.17 Contents of v0.6.21 (vendor-specific characters, table columns, recording and playing, the same name, implementations and type definitions)
+
+**Confirmed** (the scope, that it is free, and the version number. Decided by the user on 2026-12-27. ADR-0103). The details are proposed. See 04 §2.5, §2.8, §2.9, §4.1 and §11.3, and 05 §2.18.
+
+- Make Shift_JIS and EUC-JP files with characters that have two codes, such as "髙", editable. Saving without a change gives back the original bytes.
+- Add and delete columns in the table view of CSV and TSV.
+- Record one macro of key operations and play it a chosen number of times.
+- Mark the same name as the one at the cursor.
+- Go to implementation and go to type definition.
+- Filtering, sorting and totals of columns, and saving macros, managing them and running them over many files, are not included (candidates for the paid edition).
+- Distribution through winget is not included in this version either (on hold).
+
+**Exit criteria**: there is a test that every character with two codes gives the same bytes when read and written. There is a test that random steps, recorded and then played from the same place, give the same text, and that one undo takes it back. There is a test that adding and then deleting a column restores the text. With the real rust-analyzer, going to implementations and type definitions works. CI passes on Windows, Linux and macOS.
 
 ### 6.11 Assignment after v0.6
 

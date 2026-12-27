@@ -58,6 +58,8 @@ pub struct History {
     max_bytes: u64,
     /// 入力のまとまりを切るか (カーソルを動かしたなど)
     seal: bool,
+    /// 古い履歴を捨てるのを待つか (`hold`)
+    held: bool,
     /// 改行をそろえた変更。undo と redo で、文書の改行の種類も戻すため
     eol_switches: Vec<EolSwitch>,
 }
@@ -83,6 +85,7 @@ impl History {
             max_entries: max_entries.max(1),
             max_bytes,
             seal: false,
+            held: false,
             eol_switches: Vec::new(),
         }
     }
@@ -191,7 +194,8 @@ impl History {
 
     /// 上限を超えた古い履歴を捨てる。直前の1件は必ず残す (ADR-0044)。
     fn trim(&mut self) {
-        while self.entries.len() > 1
+        while !self.held
+            && self.entries.len() > 1
             && self.pos > 1
             && (self.entries.len() > self.max_entries || self.bytes > self.max_bytes)
         {
@@ -201,6 +205,57 @@ impl History {
                 self.pos -= 1;
             }
         }
+    }
+
+    /// 古い履歴を捨てるのを待つか。記録した操作の再生の間に、始まりを捨てないため (04 §2.8)。
+    pub(crate) fn hold(&mut self, on: bool) {
+        self.held = on;
+        self.trim();
+    }
+
+    /// undo で戻る先の状態の番号。
+    pub(crate) fn undo_state(&self) -> Option<u64> {
+        Some(match self.pos.checked_sub(1)? {
+            0 => self.base_id,
+            i => self.entries[i - 1].id,
+        })
+    }
+
+    /// 状態 `start` の後の変更を、1つにまとめる。`start` が残っていなければ、何もしない。
+    pub(crate) fn merge_since(&mut self, start: u64) {
+        let from = if self.base_id == start {
+            0
+        } else {
+            match self.entries.iter().position(|t| t.id == start) {
+                Some(i) => i + 1,
+                None => return,
+            }
+        };
+        if self.pos != self.entries.len() || self.pos < from + 2 {
+            return;
+        }
+        let mut list: Vec<Transaction> = self.entries.drain(from..).collect();
+        self.bytes -= list.iter().map(Transaction::bytes).sum::<u64>();
+        // 合成には長さだけ時間がかかるので、2つずつまとめる
+        while list.len() > 1 {
+            let mut next = Vec::with_capacity(list.len().div_ceil(2));
+            let mut it = list.into_iter();
+            while let Some(mut a) = it.next() {
+                if let Some(b) = it.next() {
+                    a.changes = a.changes.compose(&b.changes);
+                    (a.id, a.sel_after, a.time) = (b.id, b.sel_after, b.time);
+                }
+                a.kind = GroupKind::Other;
+                next.push(a);
+            }
+            list = next;
+        }
+        for t in list {
+            self.bytes += t.bytes();
+            self.entries.push_back(t);
+        }
+        self.pos = self.entries.len();
+        self.trim();
     }
 
     /// undo できるか。

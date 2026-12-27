@@ -114,6 +114,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0100](#adr-0100-the-line-break-kind-applies-to-the-whole-file-v0619) | The line break kind applies to the whole file (v0.6.19) | Confirmed | 2026-12-26 |
 | [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
+| [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed (details are proposed) | 2026-12-27 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1581,7 +1582,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Remaining limits**: these may still be garbled or not editable.
   - A file of only a few characters sometimes cannot be decided. Opening asks. Search and similar places may read short Korean or Chinese as Japanese.
   - If one file mixes encodings, one of them is garbled (it opens read-only if some bytes cannot be read, and otherwise saves the original bytes, so saving does not break it).
-  - UTF-32, and JIS X 0212 characters in ISO-2022-JP, cannot be read. Half-width katakana in ISO-2022-JP, and Shift_JIS characters that have two codes (such as the NEC selection of IBM extensions), are shown correctly but the file is read-only.
+  - UTF-32, and JIS X 0212 characters in ISO-2022-JP, cannot be read. Half-width katakana in ISO-2022-JP, and Shift_JIS characters that have two codes (such as the NEC selection of IBM extensions), are shown correctly but the file is read-only. From v0.6.21, files with characters that have two codes can be edited (ADR-0103).
   - On Linux, names of files that are not UTF-8.
 - Not adopted: replacing the detection library (for Japanese, adding the check above to the current one is more certain and adds no dependency). Always taking an unclear file as Shift_JIS (files in other languages would be garbled without asking). Always examining the whole file (opening large files becomes slow).
 
@@ -1623,6 +1624,25 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Unchanged**: The generic types already on the public side (origin of edits, the `Suggestion` decoration, semantic queries, argument schemas of commands. ADR-0043) stay. The paid edition uses them through the extension points. The current features of the free edition and the boundary types do not change.
 - **Decision (location)**: evo-ai and evo-automation are placed only in the evoeditor-pro repository. On the public side they would be distributed under MIT OR Apache-2.0 and would not be paid-only features.
 - **Not decided yet**: "Sync", which makes folders match, and exporting comparison results remain candidates for the paid edition (ADR-0084).
+
+## ADR-0103 Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21)
+
+**Confirmed** (the scope, that it is free, and the version number. On 2026-12-27 the user decided to put the five features below into the free edition as v0.6.21). The details under "Decision" are **proposed**. For details see 01 FR-125–127 and FR-412, 04 §2.5, §2.8, §2.9, §4.1 and §11.3, 05 §2.18 and §3.3, and 06 §6.4.
+
+- **Reason**: in data with names and addresses, Shift_JIS files with characters such as "髙" were sometimes read-only (a remaining limit of ADR-0099). The other four are basic operations for one person editing one file, and were missing.
+- **Decision (characters that have two codes)**: in Shift_JIS and EUC-JP, some characters have two or more codes ("髙" is FBFC and EEE0). The code used in the file is remembered for each character, and saving writes the same code. Saving without a change gives back the original bytes. Newly typed characters are also written with the code used in that file. Characters that are not in the file are written with the same code as Windows, as before.
+- **Decision (files that mix the codes)**: when one file uses two codes for the same character, it opens read-only as before. The place of each character is not remembered, so the original bytes could not be given back. Choosing "Enable Editing" makes it editable, and saving makes the codes the same.
+- **Decision (CSV columns)**: in the table view, add an empty column to the right or left of the column at the cursor, and delete the column at the cursor (the columns the selection covers). One undo takes back either. Rows with too few columns are not changed, and their number is reported.
+- **Decision (macros)**: record cursor movement and editing, and play them in the same order. They can be repeated a chosen number of times. There is only one recording, and it is gone when evoeditor closes. One undo takes back one playback, including its repeats. When it cannot go on, such as when there is no next line or no next match (the search passed the edge of the document), it stops there.
+- **Decision (undo in macros)**: undo while recording also removes the steps it took back, so a slip can be fixed on the spot. It cannot go back past the start of the recording.
+- **Decision (what macros leave out)**: operations that wait for an answer (language servers, external commands, replace all) and redo cannot be used while recording. Operations on files, tabs and the screen, and the mouse, work but are not recorded. The completion list is not shown automatically while recording and playing, so that the result does not depend on how fast answers arrive.
+- **Decision (marking the same name)**: lightly mark, in the visible part, the same name as the one at the cursor (a run of letters, digits and `_`). No language server is used. Nothing is marked in Japanese text, keywords, strings and comments. The setting `display.highlight_word` (on by default) turns it off.
+- **Decision (implementations and type definitions)**: ask the language server and go there. With one answer it goes at once, and with several they are listed in a results tab. This is the same as "Go to Definition".
+- **Decision (keys)**: after Ctrl+K, Shift+K starts and stops recording (also Shift+F9), Shift+G plays (also F9), and Shift+H plays a chosen number of times. Ctrl+K Shift+J (also Ctrl+F12) goes to the implementation, and Ctrl+K Shift+Y to the type definition. In a table, Ctrl+K + adds a column to the right and Ctrl+K - deletes the column.
+- **Boundary**: the boundary types do not change (the contract stays 0.9). No dependencies are added.
+- **Not included**: filtering, sorting and totals of columns. Saving macros, managing them by name, and running them over many files. Both are candidates for the paid edition.
+- **Remaining limits**: half-width katakana in ISO-2022-JP is still read-only, as before.
+- Not adopted: remembering the different code at each place in the text (positions must be mapped through every edit and undo, and the code of a character that was deleted and restored is easily wrong). Holding characters with a different code as other characters (in the user-defined area; search, display and copy would see another character). Recording the pressed keys as they are (their meaning changes with the key assignments and with the frame that is shown). Asking the language server for the same name (every cursor movement would cause communication, and it would not work in documents without a server).
 
 ## Open questions
 

@@ -207,6 +207,8 @@ pub(crate) enum TimerPurpose {
     FormatSave(DocId),
     /// 表の列の幅を求め直す (v0.6.15。04 §2.5)
     Table(DocId),
+    /// 記録した操作の再生を続ける (v0.6.21。04 §2.8)
+    Macro,
 }
 
 /// 検索の条件。ワークスペースに1つ (05 §2.5.2)。一致は文書ごと、強調と起点はビューごとに持つ。
@@ -340,6 +342,8 @@ pub struct Core {
     pub(crate) runs: Vec<crate::snippets::Run>,
     /// タスクと外部コマンド (v0.6.16。04 §12、§2.6)
     pub(crate) tasks: crate::tasks::TaskState,
+    /// 記録した操作と、その記録、再生 (v0.6.21。04 §2.8)
+    pub(crate) macros: crate::macros::Macros,
 }
 
 impl Core {
@@ -391,6 +395,7 @@ impl Core {
             q: Default::default(),
             runs: Vec::new(),
             tasks: Default::default(),
+            macros: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
             timers: BTreeMap::new(),
@@ -678,6 +683,11 @@ impl Core {
     }
 
     pub(crate) fn emit_ui(&mut self, e: Effect) {
+        if let Effect::Clipboard(evo_ui::ClipboardRequest::Write(s)) = &e
+            && self.macro_copied(s)
+        {
+            return;
+        }
         self.out.push(CoreEffect::Ui(e));
     }
 
@@ -688,6 +698,9 @@ impl Core {
     /// 利用者に知らせる (ステータスにも出す)。利用者の入力をはさまずに重なったら、重いほうを
     /// 画面に残す (05 §2.12)。
     pub(crate) fn notify(&mut self, notice: Notice) {
+        if self.macro_heard(&notice) {
+            return;
+        }
         if self.notices.back() != Some(&notice) {
             self.notices.push_back(notice.clone());
             if self.notices.len() > NOTICES_MAX {
@@ -895,6 +908,9 @@ impl Core {
     }
 
     fn handle_ui(&mut self, e: Event, env: &Env<'_>) {
+        if !self.macro_event(&e, env) {
+            return;
+        }
         match e {
             Event::Key(mut k) => {
                 let ctx = self.context();
@@ -1000,6 +1016,7 @@ impl Core {
                         // AltGr で入る文字 (Ctrl+Alt と同じに見える)
                         self.type_char(c, env);
                     } else if k.mods.ctrl && k.mods.alt && self.cur_doc().is_editable() {
+                        self.macro_inserted(&c.to_string());
                         self.insert_typed(&c.to_string(), env);
                     }
                 }
@@ -1026,6 +1043,7 @@ impl Core {
             Event::Paste { text, source } => self.paste(text, source, env),
             Event::Pointer(p) => {
                 self.tree_unfocus();
+                self.macro_pointer(p.kind);
                 self.pointer(p, env);
             }
             Event::TreeResize { rows } => self.tree_resize(rows),
@@ -1127,7 +1145,8 @@ impl Core {
         }
     }
 
-    fn type_char(&mut self, c: char, env: &Env<'_>) {
+    pub(crate) fn type_char(&mut self, c: char, env: &Env<'_>) {
+        self.macro_typed(c);
         match self.context() {
             Context::Input => self.input_insert(&c.to_string(), env),
             Context::Palette => self.palette_insert(&c.to_string()),
@@ -1147,8 +1166,10 @@ impl Core {
                     if care || !self.auto_close_typed(c, env) {
                         self.insert_typed(&c.to_string(), env);
                     }
-                    self.lsp_typed(c);
-                    self.signature_typed(c);
+                    if !self.macros.active() {
+                        self.lsp_typed(c);
+                        self.signature_typed(c);
+                    }
                 } else if self.list_context().is_some() {
                     self.list_key_notice(c);
                 } else {
@@ -1158,7 +1179,10 @@ impl Core {
         }
     }
 
-    fn handle_ime(&mut self, ime: ImeEvent, env: &Env<'_>) {
+    pub(crate) fn handle_ime(&mut self, ime: ImeEvent, env: &Env<'_>) {
+        if let ImeEvent::Commit { text } = &ime {
+            self.macro_committed(text);
+        }
         match ime {
             ImeEvent::Preedit { text, cursor } => {
                 if self.context() == Context::Editor
@@ -1228,7 +1252,8 @@ impl Core {
         }
     }
 
-    fn paste(&mut self, text: String, source: PasteSource, env: &Env<'_>) {
+    pub(crate) fn paste(&mut self, text: String, source: PasteSource, env: &Env<'_>) {
+        self.macro_pasted(&text, source);
         if source == PasteSource::Clipboard && std::mem::take(&mut self.clipboard_diff) {
             self.start_diff_clipboard(text);
             return;
@@ -1357,6 +1382,15 @@ impl Core {
             self.help = None;
         }
         self.redraw = true;
+        if !self.macro_command(&req) {
+            return;
+        }
+        self.command_now(&req, env);
+        self.macro_ran(id);
+    }
+
+    fn command_now(&mut self, req: &CommandRequest, env: &Env<'_>) {
+        let id = req.id.as_str();
         match crate::dispatch::handler(id) {
             Some(h) if self.cur_view().source.is_some() && self.is_edit_command(id) => {
                 // 差分のビューの中の編集: 元の文書へ写して実行する (05 §2.6、v0.4)
@@ -1366,7 +1400,7 @@ impl Core {
                         c.notice_info(Message::new("notice-command-disabled"));
                         return;
                     }
-                    h(c, &req, env);
+                    h(c, req, env);
                 });
             }
             Some(h) => {
@@ -1385,7 +1419,7 @@ impl Core {
                     self.notice_info(Message::new("notice-command-disabled"));
                     return;
                 }
-                h(self, &req, env);
+                h(self, req, env);
             }
             None => {
                 // 拡張が登録した ID の実行は evo-app に任せる (ADR-0045)。v0.2 にはまだない
@@ -1569,7 +1603,7 @@ impl Core {
         self.replace_selection(text, GroupKind::Other, Origin::User, env);
     }
 
-    fn insert_typed(&mut self, s: &str, env: &Env<'_>) {
+    pub(crate) fn insert_typed(&mut self, s: &str, env: &Env<'_>) {
         // 空白や改行の入力はまとまりを切る (04 §3)
         let ws = s.chars().all(char::is_whitespace);
         if ws {
@@ -1744,6 +1778,7 @@ impl Core {
             TimerPurpose::TreeChanged => self.tree_reread(env.now),
             TimerPurpose::UpdateCheck => self.update_check(true),
             TimerPurpose::DragScroll => self.drag_scroll(env),
+            TimerPurpose::Macro => self.macro_timer(env),
         }
     }
 

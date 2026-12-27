@@ -397,7 +397,7 @@ impl Core {
         }
     }
 
-    fn lsp_close_completion(&mut self) {
+    pub(crate) fn lsp_close_completion(&mut self) {
         if let Some(c) = self.q.completion.take() {
             if let Some(p) = c.pending {
                 self.lsp_cancel(p);

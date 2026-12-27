@@ -49,6 +49,9 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-122 | Follow the end of a log. Only what was added is read, in the encoding of the file (v0.6.16. ADR-0096, 04 §5.7) | Free | Confirmed |
 | FR-123 | Offer the words in the open documents as completion candidates, even in documents without a language server (v0.6.17. ADR-0097, 04 §11.3.2) | Free | Confirmed |
 | FR-124 | Snippets. Insert completions from language servers and your own snippets, and move through the places to fill in with Tab (v0.6.17. ADR-0097, 04 §2.7) | Free | Confirmed |
+| FR-125 | In the table view of CSV and TSV, add and delete columns. One undo takes it back (v0.6.21. ADR-0103, 04 §2.5) | Free | Confirmed |
+| FR-126 | Record one macro of key operations, and play it a chosen number of times. One undo takes back the playback (v0.6.21. ADR-0103, 04 §2.8) | Free | Confirmed |
+| FR-127 | Mark other uses of the name at the cursor in the visible part. No language server is needed (v0.6.21. ADR-0103, 04 §2.9) | Free | Confirmed |
 
 ### 2.2 Search and replace (FR-2xx)
 
@@ -86,6 +89,7 @@ ID scheme: `FR-<area><number>`. The scope of each version is decided in [§4](#4
 | FR-409 | List and search symbols, in the current document and in the whole project. In Markdown, headings (v0.6.14. ADR-0094, 04 §11.3.1) | Free | Confirmed |
 | FR-410 | Run a task (build, test and so on), stream its output into a tab, and go to the files and lines that appear in it. Runs only in trusted folders (v0.6.16. ADR-0096, 04 §12) | Free | Confirmed |
 | FR-411 | A list of the diagnostics of the whole project, including files that are not open (v0.6.17. ADR-0097, 04 §11.3.3) | Free | Confirmed |
+| FR-412 | Go to implementation and go to type definition (language server) (v0.6.21. ADR-0103, 04 §11.3) | Free | Confirmed |
 
 ### 2.5 diff (FR-5xx, ADR-0011)
 

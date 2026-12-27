@@ -59,6 +59,7 @@ pub mod locate;
 pub(crate) mod lsp;
 mod lspcode;
 mod lspquery;
+mod macros;
 mod mouse;
 mod multicursor;
 mod nav;

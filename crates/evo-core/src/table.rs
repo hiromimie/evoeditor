@@ -445,6 +445,12 @@ impl Core {
 
     // ---- 移動 ----
 
+    /// カーソルのあるセルの始まり。
+    pub(crate) fn table_cell_start(&self) -> Option<usize> {
+        self.table_here()
+            .map(|(_, _, rec, i)| rec.cells[i].inner.start)
+    }
+
     /// 位置のレコードとセルの番号。
     fn table_here(&self) -> Option<(Text, Arc<Grid>, Record, usize)> {
         let grid = self.active_table()?.grid().clone();

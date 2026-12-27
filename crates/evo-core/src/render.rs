@@ -914,6 +914,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
             Message::new("status-key-prefix").arg("key", k.to_string()),
         ));
     }
+    items.extend(core.macro_status().map(StatusItem::Job));
     items.extend(core.ops_status_items());
     items.extend(core.git_status_items());
     items.extend(core.task_status_items());

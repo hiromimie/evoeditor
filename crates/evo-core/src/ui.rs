@@ -91,6 +91,8 @@ pub(crate) enum InputPurpose {
     FilterCommand,
     /// 打って動かすコマンド (v0.6.16。04 §12.1)
     TaskCommand,
+    /// 記録した操作を繰り返す回数 (v0.6.21。04 §2.8)
+    MacroTimes,
 }
 
 impl InputPurpose {
@@ -136,6 +138,7 @@ impl InputPurpose {
             Self::GitLfsTrack => "cmd-git-lfs-track",
             Self::FilterCommand => "cmd-edit-filter-command",
             Self::TaskCommand => "cmd-task-run-command",
+            Self::MacroTimes => "cmd-macro-play-times",
             // 名前の入力欄を使わない目的 (見出しは入力欄の種類で決まる)
             Self::Find
             | Self::Replace
@@ -558,6 +561,7 @@ impl Core {
             InputPurpose::ExtractLines => self.extract_accept(text),
             InputPurpose::FilterCommand => self.filter_accept(&text),
             InputPurpose::TaskCommand => self.task_command_accept(&text),
+            InputPurpose::MacroTimes => self.macro_times(&text, env),
             InputPurpose::Open => {
                 if text.trim().is_empty() {
                     return;

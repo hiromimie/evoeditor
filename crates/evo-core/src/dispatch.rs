@@ -150,6 +150,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("help.show", |c, _, _| c.toggle_help()),
     ("list.close", |c, _, e| c.list_close(e)),
     ("list.refresh", |c, _, _| c.list_refresh()),
+    ("macro.play", |c, _, e| c.cmd_macro_play(e)),
+    ("macro.play_times", |c, r, e| {
+        c.cmd_macro_play_times(&r.args, e)
+    }),
+    ("macro.toggle_record", |c, _, _| c.cmd_macro_record()),
     ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.extract_lines", |c, _, _| c.cmd_extract_lines()),

@@ -611,6 +611,8 @@ const WIDTH_ARGS: &str =
 const SPLIT_ARGS: &str = r#"{"type":"object","properties":{"path":{"type":"array","items":{"type":"integer"}},"index":{"type":"integer"},"permille":{"type":"integer"}},"required":["path","index","permille"]}"#;
 const TASK_ARGS: &str = r#"{"type":"object","properties":{"name":{"type":"string"}}}"#;
 const SNIPPET_ARGS: &str = r#"{"type":"object","properties":{"prefix":{"type":"string"}}}"#;
+const TIMES_ARGS: &str =
+    r#"{"type":"object","properties":{"times":{"type":"integer","minimum":1,"maximum":10000}}}"#;
 const COMMAND_ARGS: &str = r#"{"type":"object","properties":{"command":{"type":"string"}}}"#;
 const FIND_ARGS: &str = r#"{"type":"object","properties":{"query":{"type":"string"},"case":{"type":"boolean"},"word":{"type":"boolean"},"regex":{"type":"boolean"},"replacement":{"type":"string"}}}"#;
 
@@ -693,6 +695,10 @@ const BUILTINS: &[Builtin] = &[
     ("edit.filter_command", Some(ME), Some(COMMAND_ARGS), true),
     ("snippet.insert", Some(ME), Some(SNIPPET_ARGS), true),
     ("snippet.edit", Some(ME), None, true),
+    // キー操作の記録と再生 (v0.6.21。04 §2.8)
+    ("macro.toggle_record", Some(ME), None, true),
+    ("macro.play", Some(ME), None, true),
+    ("macro.play_times", Some(ME), Some(TIMES_ARGS), true),
     ("snippet.next", None, None, false),
     ("snippet.previous", None, None, false),
     ("snippet.end", None, None, false),
@@ -1690,6 +1696,14 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     // 実装と型の定義 (v0.6.21。04 §11.3、ADR-0103)
     (Context::Editor, "ctrl+k shift+j", "lsp.goto_implementation"),
     (Context::Editor, "ctrl+f12", "lsp.goto_implementation"),
+    // キー操作の記録と再生 (v0.6.21。04 §2.8、ADR-0103)。検索の欄の中でも、記録を終えられる
+    (Context::Editor, "ctrl+k shift+k", "macro.toggle_record"),
+    (Context::Editor, "shift+f9", "macro.toggle_record"),
+    (Context::Input, "ctrl+k shift+k", "macro.toggle_record"),
+    (Context::Input, "shift+f9", "macro.toggle_record"),
+    (Context::Editor, "ctrl+k shift+g", "macro.play"),
+    (Context::Editor, "f9", "macro.play"),
+    (Context::Editor, "ctrl+k shift+h", "macro.play_times"),
     (
         Context::Editor,
         "ctrl+k shift+y",

@@ -29,6 +29,8 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [ ] Manual: in `cmd` in Windows Terminal, run `git log | evoeditor -`; key input, the IME and the mouse work as usual (v0.6.16). Reason: how a real terminal behaves when standard input is a pipe cannot be settled only by tests on the pseudo console.
 - [ ] Manual: run `cargo build` as a task; no console window opens. When stopped partway, no `cargo` or `rustc` remains in Task Manager (v0.6.16). Reason: whether a window appears is judged by looking at the screen.
 - [ ] Manual: the underline of the places to fill in is visible in Windows Terminal (v0.6.17). Reason: how an underline looks depends on the font and on how the terminal draws it.
+- [ ] Manual: Shift+F9 starts and stops recording, and F9 plays it. If F9 does not arrive, Ctrl+K Shift+K and Ctrl+K Shift+G work (v0.6.21). Reason: whether F keys arrive depends on the keyboard and the terminal.
+- [ ] Manual: the color that marks the same name can be told from the selection and does not get in the way of reading, in dark and light themes (v0.6.21). Reason: how colors look depends on the screen.
 - [x] Auto: when the terminal size changes, the screen is redrawn without breaking (`resize_redraws`).
 - [ ] Manual: keep resizing the Windows Terminal window by its edge; there is no flicker or breakage. Reason: how it looks during fast continuous changes is judged by a person.
 - [x] Auto: when returning from another window (focus), external changes are found and the file can be reloaded (`focus_detects_external_change`).
@@ -88,6 +90,7 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: when detection is uncertain (few non-ASCII characters), this is reported in the status bar and a notice (`low_confidence_is_reported`).
 - [x] Auto: text is not garbled when Japanese appears only near the end of the file, is short, is partly broken, or when the encoding changed after opening (`tests/save_load.rs` and `tests/git_encoding.rs` in evo-app, `tests/encodings.rs` in evo-core. v0.6.19).
 - [ ] Manual: open Shift_JIS and EUC-JP files made with other editors and spreadsheet programs, and files with user-defined characters, and check that they read correctly and that the original program can still read them after editing and saving. Reason: tests cannot reproduce all the habits of files in real use (v0.6.19).
+- [ ] Manual: open a Shift_JIS CSV file used in everyday work with "髙" or "﨑" in names, edit and save it, and open it in the original program (v0.6.21). Reason: which code is used depends on the program that made the file.
 
 ## 7. Linux (v0.3, 06 §9, ADR-0054)
 
