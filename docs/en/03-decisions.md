@@ -114,7 +114,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0100](#adr-0100-the-line-break-kind-applies-to-the-whole-file-v0619) | The line break kind applies to the whole file (v0.6.19) | Confirmed | 2026-12-26 |
 | [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
-| [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed (details are proposed) | 2026-12-27 |
+| [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1627,7 +1627,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0103 Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21)
 
-**Confirmed** (the scope, that it is free, and the version number. On 2026-12-27 the user decided to put the five features below into the free edition as v0.6.21). The details under "Decision" are **proposed**. For details see 01 FR-125–127 and FR-412, 04 §2.5, §2.8, §2.9, §4.1 and §11.3, 05 §2.18 and §3.3, and 06 §6.4.
+**Confirmed** (the scope, that it is free, and the version number. On 2026-12-27 the user decided to put the five features below into the free edition as v0.6.21). The details under "Decision" are also **confirmed**. For details see 01 FR-125–127 and FR-412, 04 §2.5, §2.8, §2.9, §4.1 and §11.3, 05 §2.18 and §3.3, and 06 §6.4.
 
 - **Reason**: in data with names and addresses, Shift_JIS files with characters such as "髙" were sometimes read-only (a remaining limit of ADR-0099). The other four are basic operations for one person editing one file, and were missing.
 - **Decision (characters that have two codes)**: in Shift_JIS and EUC-JP, some characters have two or more codes ("髙" is FBFC and EEE0). The code used in the file is remembered for each character, and saving writes the same code. Saving without a change gives back the original bytes. Newly typed characters are also written with the code used in that file. Characters that are not in the file are written with the same code as Windows, as before.

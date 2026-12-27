@@ -39,7 +39,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.18 | Fixes that put weight on efficient memory use, a lighter program, speed and safety (ADR-0098) | §6.10.14 | Confirmed |
 | v0.6.19 | Fixes that remove garbled text in files that contain Japanese. The line break kind applies to the whole file (ADR-0099, ADR-0100) | §6.10.15 | Confirmed |
 | v0.6.20 | Trial version for Mac (ADR-0101) | §6.10.16 | Confirmed |
-| v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed (details are proposed) |
+| v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -478,7 +478,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.17 Contents of v0.6.21 (vendor-specific characters, table columns, recording and playing, the same name, implementations and type definitions)
 
-**Confirmed** (the scope, that it is free, and the version number. Decided by the user on 2026-12-27. ADR-0103). The details are proposed. See 04 §2.5, §2.8, §2.9, §4.1 and §11.3, and 05 §2.18.
+**Confirmed** (the scope, that it is free, and the version number. Decided by the user on 2026-12-27. ADR-0103). The details are also confirmed. See 04 §2.5, §2.8, §2.9, §4.1 and §11.3, and 05 §2.18.
 
 - Make Shift_JIS and EUC-JP files with characters that have two codes, such as "髙", editable. Saving without a change gives back the original bytes.
 - Add and delete columns in the table view of CSV and TSV.

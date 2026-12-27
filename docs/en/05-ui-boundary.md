@@ -506,7 +506,7 @@ Selecting and copying work as in other read-only documents.
 
 ### 2.18 Screens for recording and playing, the same name, and table columns (v0.6.21)
 
-**Proposed** (ADR-0103). How they work is in 04 §2.5, §2.8, §2.9 and §11.3.
+**Confirmed** (ADR-0103). How they work is in 04 §2.5, §2.8, §2.9 and §11.3.
 
 | Item | Content |
 |---|---|
@@ -892,7 +892,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Next place to fill in, previous place, leave | Tab, Shift+Tab, Esc (context `snippet`) | `snippet.next`, `snippet.previous`, `snippet.end` | Only inside a snippet |
 | Diagnostic list | Ctrl+K Shift+M | `lsp.diagnostics` | 04 §11.3.3 |
 | Completion in documents without a language server | Ctrl+Space, Ctrl+K Space | `lsp.complete` | 04 §11.3.2 |
-| Start or stop recording key operations | Ctrl+K Shift+K, Shift+F9 (contexts `editor` and `input`) | `macro.toggle_record` | v0.6.21 (ADR-0103. **Proposed**). 04 §2.8. The next 6 rows in this table are the same |
+| Start or stop recording key operations | Ctrl+K Shift+K, Shift+F9 (contexts `editor` and `input`) | `macro.toggle_record` | v0.6.21 (ADR-0103. **Confirmed**). 04 §2.8. The next 6 rows in this table are the same |
 | Play the recording | Ctrl+K Shift+G, F9 | `macro.play` | |
 | Play a chosen number of times | Ctrl+K Shift+H | `macro.play_times` | The argument is `times`. Without it, the field is shown |
 | Go to implementation | Ctrl+K Shift+J, Ctrl+F12 | `lsp.goto_implementation` | 04 §11.3 |
@@ -1376,7 +1376,7 @@ Added in v0.6.16 (ADR-0096. Confirmed): a heading "Run (R)" to the left of "Git"
 
 Added in v0.6.17 (ADR-0097. **Confirmed**): "Insert Snippet" and "Open Snippet Settings (snippets.toml)" in "Edit", and "List Diagnostics" in "View".
 
-Added in v0.6.21 (ADR-0103. **Proposed**): "Start/Stop Recording Macro", "Play Macro" and "Play Macro Multiple Times" in "Edit", and "Insert Table Column Right", "Insert Table Column Left", "Delete Table Column", "Go to Implementation" and "Go to Type Definition" in "View".
+Added in v0.6.21 (ADR-0103. **Confirmed**): "Start/Stop Recording Macro", "Play Macro" and "Play Macro Multiple Times" in "Edit", and "Insert Table Column Right", "Insert Table Column Left", "Delete Table Column", "Go to Implementation" and "Go to Type Definition" in "View".
 
 ### 7.2 Generic elements
 
@@ -1407,7 +1407,7 @@ The paid edition's screens and future extensions are expressed only with the fol
 | Blame row commit | While the blame column is shown, the cursor row's short hash and subject (§2.8.1. ADR-0079. Confirmed) | v0.6.1 |
 | Table column | In table view, the column number and heading, and the number of rows with a different number of columns (§2.15. ADR-0095. Confirmed) | v0.6.15 |
 | Running | The task or external command that is running (§2.16. ADR-0096. Confirmed) | v0.6.16 |
-| Recording, playing | Recording or playing key operations (§2.18. ADR-0103. Proposed) | v0.6.21 |
+| Recording, playing | Recording or playing key operations (§2.18. ADR-0103. Confirmed) | v0.6.21 |
 
 The status display (ADR-0046) shows the items above in this form: file name ("New" if it has no name), modified, encoding and BOM, line break, read-only or loading, a warning when the confidence of encoding detection is low (04 §4.2), and the cursor position.
 

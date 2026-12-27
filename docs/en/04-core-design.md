@@ -180,7 +180,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 - **Full-width characters and tabs**: when an edge comes in the middle of a character, it is moved to the start of that character. A character on the left edge is included, and one on the right edge is not. Rectangles next to each other do not overlap and leave no gap.
 - **Short lines**: lines that do not reach the left edge are skipped. No spaces are added. Lines hidden by folding are also skipped.
 - **Copy and paste**: copying joins the parts of the lines with line endings (the same as §2.2). For lines skipped because they are short, an empty line is put in so that the order of lines is kept. When contents copied as a rectangle are pasted with one cursor, they go in one line at a time, downward from the column of the cursor. Spaces are added to lines that do not reach it, and in lines with text after it, the gap is filled with spaces up to the width of the rectangle so that the columns that follow stay aligned. If there are not enough lines, they are added. This is one undo. Whether the contents were copied as a rectangle is judged without the spaces and empty lines at the end (terminals can remove them when pasting). What was copied in another app, and after a copy that is not a rectangle, is pasted as before.
-- **Adding and deleting columns** (v0.6.21. Proposed, ADR-0103): the whole text is read again, and the change is applied to the column with the same number in every row as one edit (one undo). Other cells do not change, down to whether they have quotes. Rows without a column of that number and empty rows are not changed, and their number is reported. A column can be added before the first column and after the last one. Not all columns can be deleted. The added column is empty, and you type its heading yourself.
+- **Adding and deleting columns** (v0.6.21. Confirmed, ADR-0103): the whole text is read again, and the change is applied to the column with the same number in every row as one edit (one undo). Other cells do not change, down to whether they have quotes. Rows without a column of that number and empty rows are not changed, and their number is reported. A column can be added before the first column and after the last one. Not all columns can be deleted. The added column is empty, and you type its heading yourself.
 - In views that wrap too, selection is by the columns of the logical line. The limit is 10,000 lines, the same as §2.2. Beyond that, the lines up to there are selected and this is reported.
 - It cannot be used in diff views and list tabs.
 - **Tests**: with text that includes full-width characters, tabs, short lines and folded lines, test that the selected ranges do not cut a character in the middle, the columns after pasting, and undo.
@@ -227,7 +227,7 @@ A change set carries its origin (user, AI, external agent, LSP, external file ch
 | `table.next_cell`, `table.previous_cell` | Tab, Shift+Tab | Move to the next or previous cell and select its contents. At the end of a row, go to the next or previous row. Empty lines are skipped |
 | `table.cell_below` | Enter | Move to the same column of the row below and select its contents |
 | `table.insert_row` | Ctrl+K Enter | Add an empty row with the same number of columns below |
-| `table.insert_column_right`, `table.insert_column_left` | Ctrl+K +, none | Add an empty column to the right or left of the column at the cursor (v0.6.21. ADR-0103. Proposed) |
+| `table.insert_column_right`, `table.insert_column_left` | Ctrl+K +, none | Add an empty column to the right or left of the column at the cursor (v0.6.21. ADR-0103. Confirmed) |
 | `table.delete_column` | Ctrl+K - | Delete the column at the cursor. If the selection is inside one row, delete all the columns it covers (same) |
 | `table.next_irregular`, `table.previous_irregular` | F7, Shift+F7 | Move to a row whose number of columns differs from the first row. At the end, continue from the other end |
 
@@ -300,7 +300,7 @@ fn ${1:name}($2) {
 
 ### 2.8 Recording and playing key operations (v0.6.21)
 
-**Confirmed** (ADR-0103, FR-126. The details are **proposed**). `macro.toggle_record` (Ctrl+K Shift+K, Shift+F9), `macro.play` (Ctrl+K Shift+G, F9), `macro.play_times` (Ctrl+K Shift+H).
+**Confirmed** (ADR-0103, FR-126. The details are also **confirmed**). `macro.toggle_record` (Ctrl+K Shift+K, Shift+F9), `macro.play` (Ctrl+K Shift+G, F9), `macro.play_times` (Ctrl+K Shift+H).
 
 - **What is remembered**: not the pressed keys but the commands that ran and the characters that were entered are remembered as "steps", so that their meaning does not change with the key assignments or the frame that is shown. Commands chosen from the menu or the palette are remembered in the same way. There is only one recording. A new one replaces it, and it is gone when evoeditor closes. Up to 10,000 steps.
 
@@ -328,7 +328,7 @@ fn ${1:name}($2) {
 
 ### 2.9 Marking the same name (v0.6.21)
 
-**Confirmed** (ADR-0103, FR-127. The details are **proposed**).
+**Confirmed** (ADR-0103, FR-127. The details are also **confirmed**).
 
 - The same name as the one just to the right or left of the cursor is marked in the visible lines (including the place of the cursor). A name is a run of letters, digits and `_` that does not start with a digit, up to 400 bytes. Case matters, and matches of only part of a name are not marked.
 - Only the visible lines are searched, each time they are drawn. Neither the language server nor a background job is asked. For long lines, up to 64 KB per screen row.
@@ -370,7 +370,7 @@ fn ${1:name}($2) {
 - encoding_rs's encoders do not output UTF-16 (per the WHATWG specification they output UTF-8), so encoding to UTF-16 (for the round-trip check and saving) is implemented in evo-encoding.
 - Shift_JIS is handled per the WHATWG definition (equivalent to Windows-31J). Some characters such as "〜" map differently from other implementations, so the round-trip check also serves to detect them.
 - User-defined characters and JIS X 0212 characters (v0.6.19. **Confirmed**, ADR-0099): encoding_rs can read the user-defined characters of Shift_JIS (F040–F9FC, U+E000–U+E757) and the JIS X 0212 characters of EUC-JP, but cannot write them. evo-core writes them, so that files with them can also be turned back into the original bytes.
-- Characters that have two codes (v0.6.21. Proposed, ADR-0103): in Shift_JIS and EUC-JP, some characters have two or more codes ("髙" is FBFC and EEE0; the NEC selection of IBM extensions and others). The encoder writes only one of them. While reading, the code used for each character is remembered, and writing uses the same code. Characters that are not in the file are written with the code of the encoder (the same as Windows). What is remembered is held as part of the encoding of the document, and is used for saving, the swap, and writing back to the Git index. It is forgotten when the document is saved in another encoding.
+- Characters that have two codes (v0.6.21. Confirmed, ADR-0103): in Shift_JIS and EUC-JP, some characters have two or more codes ("髙" is FBFC and EEE0; the NEC selection of IBM extensions and others). The encoder writes only one of them. While reading, the code used for each character is remembered, and writing uses the same code. Characters that are not in the file are written with the code of the encoder (the same as Windows). What is remembered is held as part of the encoding of the document, and is used for saving, the swap, and writing back to the Git index. It is forgotten when the document is saved in another encoding.
 - Files that mix the codes (same): if the same character appears with two codes, it does not round-trip, so the file opens read-only and the first position where the second code appears is shown. "Enable Editing" makes it editable, and saving uses the code that appeared first for all of them.
 - The "file size" used as the basis for memory targets is the size after conversion to UTF-8 (ADR-0032, ADR-0039).
 
@@ -1258,7 +1258,7 @@ The order of building is in 08 §6.6.2. Tests are as follows.
 | Diagnostics | `publishDiagnostics` is held per document (up to 1,000 per document). Files that are not open are in §11.3.3. After edits, positions are mapped through change sets until new diagnostics arrive. Positions are converted to byte positions in the text as of when the manager received them, and the message is prefixed with its source (`rustc` and so on). For documents connected to a language server, the line number column is widened by one and a mark is shown at the far left |
 | Completion | Requested on trigger characters (`triggerCharacters`) and Ctrl+Space. While typing a name it is also requested, without waiting (v0.6.13, ADR-0093. Up to v0.6.12, after 150 ms of no input. Setting `lsp.auto_completion`, default true). Snippets are inserted so that Tab moves through the places to fill in (v0.6.17. §2.7. Confirmed. Up to v0.6.16, as strings with the marks removed). `additionalTextEdits` (adding use statements and the like) are applied in the same transaction |
 | Go to definition | If there is one, open it and move there. If several, list them in a results tab. The position before moving is remembered, and `cursor.back` (Ctrl+K B) returns to it |
-| Go to implementation, go to type definition (v0.6.21. Proposed, ADR-0103) | `textDocument/implementation` and `textDocument/typeDefinition`. `lsp.goto_implementation` (Ctrl+K Shift+J, Ctrl+F12), `lsp.goto_type_definition` (Ctrl+K Shift+Y). How it moves, and the list when there are several, are the same as go to definition. If the language server does not support it, this is reported |
+| Go to implementation, go to type definition (v0.6.21. Confirmed, ADR-0103) | `textDocument/implementation` and `textDocument/typeDefinition`. `lsp.goto_implementation` (Ctrl+K Shift+J, Ctrl+F12), `lsp.goto_type_definition` (Ctrl+K Shift+Y). How it moves, and the list when there are several, are the same as go to definition. If the language server does not support it, this is reported |
 | References | Listed in a results tab (the same form as project-wide search) |
 | Hover | The description at the cursor position is shown in a floating element. Markdown is shown as text, and only fenced code is highlighted. Closed with Esc or by moving the cursor |
 | Rename | Ask for the new name, and list the `WorkspaceEdit` in a results tab. Space excludes a line, and Ctrl+Enter or Ctrl+D performs it. Open documents have their text changed (one undo per document), and files not open are written with the save procedure, keeping the previous version in the local history (the same as project-wide replace. ADR-0065). If it includes file renames (`RenameFile`), it is refused |
