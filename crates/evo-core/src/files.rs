@@ -817,12 +817,8 @@ impl Core {
             return;
         };
         let unfaithful = ReadOnly::of_loaded(&l);
-        let sel = self.main_selection().map(&cs);
-        self.main_mut().history.seal();
         // 1回のトランザクションにし、undo で戻せる (04 §3)
-        let cs = cs.with_origin(Origin::External);
-        self.apply_change(cs, sel, GroupKind::Other, env);
-        self.main_mut().history.seal();
+        self.apply_carried(cs.with_origin(Origin::External), env);
         let d = self.main_mut();
         d.record = Some(l.record);
         d.saved_state = Some(d.history.state_id());

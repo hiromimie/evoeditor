@@ -404,6 +404,11 @@ fn utf16(head: &[u8], whole: bool) -> Option<TextEncoding> {
     if e >= UTF16_NUL_HIGH * n && o < UTF16_NUL_LOW * n {
         return Some(TextEncoding::Utf16Be);
     }
+    if even == 0 && odd == 0 && head.is_ascii() {
+        // NUL のない ASCII だけの並びは、下で読んでみても UTF-16 と決まらない (改行、空白、英数字の
+        // どれにもならず、かなの証拠も ASCII だけの並びでは使わない)。ふつうのソースコードはここで終わる
+        return None;
+    }
     if whole && head.len() % 2 == 1 {
         return None;
     }

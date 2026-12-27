@@ -162,10 +162,30 @@ pub enum LineKind {
 /// 行内の差分を計算する行の長さの上限 (バイト。NFR-205 のとても長い行では出さない)。
 pub const INLINE_MAX: usize = 10_000;
 
-/// 2つの文字列を書記素単位で比べ、それぞれの変わった範囲 (バイト) を返す (FR-503)。
+/// 行内の差分で比べる単位の始まりと中身。書記素ごとに分け、英数字と `_` の続きは1つにまとめる。
+///
+/// 英数字を1文字ずつ比べると、別の名前の中でたまたま同じ文字が残り、示す所が細切れになるため (ADR-0104)。
+fn inline_units(s: &str) -> Vec<(usize, &str)> {
+    let mut out: Vec<(usize, &str)> = Vec::new();
+    let mut in_word = false;
+    for (at, g) in evo_text::grapheme_indices(s) {
+        let word = g
+            .chars()
+            .next()
+            .is_some_and(|c| evo_text::word_class(c) == evo_text::WordClass::Word);
+        match out.last_mut() {
+            Some((start, unit)) if in_word && word => *unit = &s[*start..at + g.len()],
+            _ => out.push((at, g)),
+        }
+        in_word = word;
+    }
+    out
+}
+
+/// 2つの文字列を書記素単位 (英数字は単語単位) で比べ、それぞれの変わった範囲 (バイト) を返す (FR-503)。
 pub fn inline_diff(before: &str, after: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    struct Graphemes<'a>(Vec<&'a str>);
-    impl<'a> TokenSource for Graphemes<'a> {
+    struct Units<'a>(Vec<&'a str>);
+    impl<'a> TokenSource for Units<'a> {
         type Token = &'a str;
         type Tokenizer = std::vec::IntoIter<&'a str>;
         fn tokenize(&self) -> Self::Tokenizer {
@@ -178,11 +198,11 @@ pub fn inline_diff(before: &str, after: &str) -> (Vec<Range<usize>>, Vec<Range<u
     if before.len() > INLINE_MAX || after.len() > INLINE_MAX {
         return (Vec::new(), Vec::new());
     }
-    let gb = evo_text::grapheme_indices(before);
-    let ga = evo_text::grapheme_indices(after);
+    let gb = inline_units(before);
+    let ga = inline_units(after);
     let input = InternedInput::new(
-        Graphemes(gb.iter().map(|g| g.1).collect()),
-        Graphemes(ga.iter().map(|g| g.1).collect()),
+        Units(gb.iter().map(|g| g.1).collect()),
+        Units(ga.iter().map(|g| g.1).collect()),
     );
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_no_heuristic(&input);
@@ -587,5 +607,24 @@ mod tests {
         let (b, a) = inline_diff("日本語の文", "日本人の文");
         assert_eq!(b, vec![6..9]);
         assert_eq!(a, vec![6..9]);
+    }
+
+    #[test]
+    fn inline_keeps_ascii_words_together() {
+        for (before, after, b, a) in [
+            // たまたま同じ文字があっても、名前の全体を示す
+            ("let total = price;", "let count = price;", "total", "count"),
+            // 日本語に続く英数字も、英数字の部分だけをまとめる
+            ("合計abc円", "合計abd円", "abc", "abd"),
+            // 記号は1つずつ
+            ("f(a, b);", "f(a);", ", b", ""),
+        ] {
+            let (rb, ra) = inline_diff(before, after);
+            let marked = |s: &str, r: Vec<Range<usize>>| -> String {
+                r.into_iter().map(|r| s[r].to_owned()).collect()
+            };
+            assert_eq!(marked(before, rb), b);
+            assert_eq!(marked(after, ra), a);
+        }
     }
 }

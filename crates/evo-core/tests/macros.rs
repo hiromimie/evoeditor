@@ -509,6 +509,8 @@ fn playing_from_the_same_place_gives_the_same_text() {
         "edit.toggle_comment",
         "edit.to_uppercase",
         "edit.to_fullwidth",
+        "edit.to_unicode_escape",
+        "edit.from_unicode_escape",
         "edit.join_lines",
         "edit.undo",
         "view.toggle_fold",

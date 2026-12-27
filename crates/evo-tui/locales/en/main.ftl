@@ -193,6 +193,8 @@ cmd-edit-to-fullwidth = Convert to Fullwidth Alphanumerics
 cmd-edit-to-fullwidth-katakana = Convert Halfwidth Katakana to Fullwidth
 cmd-edit-to-katakana = Convert Hiragana to Katakana
 cmd-edit-to-hiragana = Convert Katakana to Hiragana
+cmd-edit-to-unicode-escape = Convert to \uXXXX
+cmd-edit-from-unicode-escape = Convert \uXXXX to Characters
 cmd-edit-newline = New Line
 cmd-edit-delete-backward = Delete Previous Character
 cmd-edit-delete-forward = Delete Next Character
@@ -1106,6 +1108,26 @@ notice-lsp-no-references = No references found.
 notice-lsp-rename-nothing = Nothing to rename.
 notice-lsp-rename-review = Review the changes. Space excludes a line; Ctrl+Enter or Ctrl+D applies them.
 notice-lsp-renamed = Changed { $replaced } places in { $files } files. Open files were not saved.
+# Searching by name without a language server (v0.6.22)
+name-definitions-title = Definitions of { $name }, found by name ({ $count }{ $capped ->
+    [yes] {" "}or more
+   *[no] {""}
+} in { $files } files)
+name-references-title = Uses of { $name }, found by name ({ $count }{ $capped ->
+    [yes] {" "}or more
+   *[no] {""}
+} in { $files } files)
+status-name-searching = Looking for { $name }…
+notice-name-searched = { $why ->
+    [untrusted] This folder is not trusted, so { $name } was searched for by name, without a language server.
+   *[none] No language server, so { $name } was searched for by name.
+}
+notice-name-here = This is the definition of { $name } (searched by name). { $key } finds its uses.
+notice-name-none-here = There is no name to look for at the cursor.
+notice-name-no-definition = No definition of { $name } found (searched by name). { $key } finds its uses.
+notice-name-no-references = No uses of { $name } found (searched by name).
+notice-name-stale = The document changed during the search, so the results were dropped. Try again.
+notice-name-stopped = The search by name was stopped.
 # Formatting, code actions, parameter help, symbols (v0.6.14)
 lsp-action-title = { $name } ({ $count } changes in { $files } files)
 notice-lsp-stale = The text changed while waiting for the language server, so nothing was applied. Please try again.

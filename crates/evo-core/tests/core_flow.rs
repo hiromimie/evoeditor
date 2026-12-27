@@ -969,7 +969,7 @@ fn diff_side_by_side_hunks_and_revert() {
     assert_eq!(vm.columns.len(), 2);
     assert_eq!(vm.columns[0].len(), 5);
     assert_eq!(vm.columns[0][4].line, u64::MAX);
-    // 行内の差分は「2」だけ
+    // 行内の差分は、変わった単語の全体 (英数字は単語単位)
     let inline: Vec<String> = vm.columns[1][1]
         .segments
         .iter()
@@ -980,7 +980,7 @@ fn diff_side_by_side_hunks_and_revert() {
         })
         .map(|s| s.text.clone())
         .collect();
-    assert_eq!(inline, vec!["2"]);
+    assert_eq!(inline, vec!["2two"]);
     // F7 で次の差分へ移り、元に戻すと元の文書が変わって比べ直す
     h.key(KeyCode::F(7), Modifiers::NONE);
     h.key(KeyCode::F(7), Modifiers::NONE);
@@ -2958,7 +2958,7 @@ fn language_server_commands_say_why_not_attached() {
     // 信頼していないフォルダ: わけを知らせ、信頼するかを尋ねる
     let a = open(&mut h, &wpath("a.rs"), false);
     h.done(&a, loaded("fn a() {}\n"));
-    h.key(KeyCode::F(12), Modifiers::NONE);
+    h.cmd("lsp.hover");
     assert_eq!(
         h.core.shell().notice.map(|n| n.message.id).as_deref(),
         Some("notice-lsp-off-untrusted")

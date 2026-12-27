@@ -8,6 +8,7 @@
 
 mod grammar;
 mod lite;
+mod named;
 mod symbols;
 
 use std::collections::HashMap;
@@ -101,6 +102,28 @@ impl Engine {
         let cfg = grammar::config(language)?;
         let tree = parse(&mut self.parser, cfg, language, text, None, self.timeout)?;
         Some(symbols::collect(&mut self.cursor, language, &tree, text))
+    }
+
+    /// `name` の定義 (`definitions`) か、使っている所の位置 (04 §11.3.4)。使っている所は、
+    /// 文字列とコメントの中を除く。規則のない言語と、定義を探すときの時間切れでは `None`。
+    pub fn named(
+        &mut self,
+        language: &'static str,
+        text: &Text,
+        name: &str,
+        definitions: bool,
+    ) -> Option<Vec<usize>> {
+        if !symbols::supported(language) {
+            return None;
+        }
+        let cfg = grammar::config(language)?;
+        let tree = parse(&mut self.parser, cfg, language, text, None, self.timeout);
+        if definitions {
+            let list = symbols::collect(&mut self.cursor, language, &tree?, text);
+            return Some(named::definitions(language, text, &list, name));
+        }
+        // 時間切れなら、文字列とコメントも含めて出す
+        Some(named::uses(language, text, tree.as_ref(), name))
     }
 
     /// 依頼を処理して、Core への知らせにする。

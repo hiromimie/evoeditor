@@ -98,6 +98,7 @@ impl JobKind {
             | Self::ListHistory(_)
             | Self::FindUnencodable { .. }
             | Self::CountChars { .. }
+            | Self::FindName(_)
             | Self::ExtractLines(_)
             | Self::CheckCharacters(_)
             | Self::Table { .. }

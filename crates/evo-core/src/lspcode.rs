@@ -10,7 +10,6 @@ use crate::core::{AfterSave, Core, Env, TimerPurpose};
 use crate::diff::{LineHunk, diff_lines};
 use crate::edits::{checked_change, checked_edits};
 use crate::fold::rank;
-use crate::history::GroupKind;
 use crate::jobs::{
     DocId, LspAnswer, LspCodeAction, LspFileEdit, LspQuery, LspRequest, LspServerState,
     ServiceEffect,
@@ -90,7 +89,7 @@ fn shrink<'a>(old: &str, new: &'a str) -> (std::ops::Range<usize>, &'a str) {
 }
 
 /// `old` を `new` にする編集を、変わった所だけで作る。
-fn minimal(old: &Text, new: &Text) -> Vec<(std::ops::Range<usize>, String)> {
+pub(crate) fn minimal(old: &Text, new: &Text) -> Vec<(std::ops::Range<usize>, String)> {
     let mut out = Vec::new();
     let mut push = |old_range: std::ops::Range<usize>, new_range: std::ops::Range<usize>| {
         let a = old.slice_to_string(old_range.clone());
@@ -231,10 +230,7 @@ impl Core {
 
     /// 言語サーバーの編集を1つのまとまりとして当てる。
     fn apply_lsp_change(&mut self, cs: ChangeSet, env: &Env<'_>) {
-        let sel = self.main_selection().map(&cs);
-        self.main_mut().history.seal();
-        self.apply_change(cs, sel, GroupKind::Other, env);
-        self.main_mut().history.seal();
+        self.apply_carried(cs, env);
     }
 
     /// 保存の前の整形を求める。答えを待つなら `true`。

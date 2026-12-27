@@ -23,6 +23,8 @@ pub struct WrapOptions {
     pub width: u32,
     /// 禁則を守るか (`display.kinsoku`)
     pub kinsoku: bool,
+    /// 続きの表示行を、論理行の字下げにそろえるか (`display.wrap_indent`。ADR-0104)
+    pub indent: bool,
 }
 
 /// 表示行 (本文のバイトの範囲。改行を含まない)。
@@ -36,6 +38,8 @@ pub struct Row {
     pub end: usize,
     /// 論理行の最後の表示行か
     pub last: bool,
+    /// 描き始める桁 (字下げをそろえた続きの行だけ 0 より大きい)
+    pub indent: u32,
 }
 
 /// 行頭に来てはいけない文字 (05 §4.5)。
@@ -179,10 +183,53 @@ fn kinsoku_ok(items: &[Item], i: usize) -> bool {
     !is_no_line_start(items[i].first) && !is_no_line_end(items[i - 1].first)
 }
 
-/// `start` から始まる表示行の終わり (区切りの終わり `limit` まで)。
+/// 論理行の続きの表示行を描き始める桁。頭の空白の幅にし、本文の幅の半分を超えるなら下げない。
+fn continued_indent(
+    text: &Text,
+    line_start: usize,
+    line_end: usize,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+    wo: &WrapOptions,
+) -> u32 {
+    if !wo.indent {
+        return 0;
+    }
+    let max = wo.width / 2;
+    let mut col = 0;
+    // 空白でない文字が見つかるまで `None` (空白だけの行は下げない)
+    let mut found = None;
+    // 表示行の長さと同じく、見る範囲を限る
+    let mut end = (line_start + (max as usize + 2) * 4).min(line_end);
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    layout_range(text, line_start..end, 0, opts, m, |g| {
+        let space = matches!(g.glyph, Glyph::Tab)
+            || matches!(text.char_at(g.start), Some(' ' | '\u{3000}'));
+        if !space {
+            found = Some(col);
+            return false;
+        }
+        col = g.col + g.width;
+        col <= max
+    });
+    found.unwrap_or(0)
+}
+
+fn is_blank(text: &Text, range: std::ops::Range<usize>) -> bool {
+    text.chunks(range)
+        .all(|c| c.chars().all(|c| matches!(c, ' ' | '\t' | '\u{3000}')))
+}
+
+/// `start` から始まる表示行の終わり (区切りの終わり `limit` まで)。`indent` は描き始める桁。
+/// `floor` までの所では、語の途中になっても折らない。
+#[expect(clippy::too_many_arguments, reason = "折り返しの中だけで使う")]
 fn row_end(
     text: &Text,
     start: usize,
+    floor: usize,
+    indent: u32,
     limit: usize,
     opts: &DisplayOptions,
     m: &dyn Measure,
@@ -199,8 +246,8 @@ fn row_end(
     if scan_end < limit && !is_grapheme_boundary(text, scan_end) {
         scan_end = next_grapheme_boundary(text, scan_end).min(limit);
     }
-    layout_range(text, start..scan_end, 0, opts, m, |g| {
-        if g.col + g.width > width && g.col > 0 && !items.is_empty() {
+    layout_range(text, start..scan_end, indent, opts, m, |g| {
+        if g.col + g.width > width && g.col > indent && !items.is_empty() {
             // 空白は幅を超えても前の行に残す (次の行の頭に空白を出さない)
             if matches!(g.glyph, Glyph::Tab) || text.char_at(g.start) == Some(' ') {
                 items.push(item(text, g.start, &g.glyph));
@@ -224,7 +271,8 @@ fn row_end(
     }
     // 幅に収まる最後の位置から前へ、折れる場所を探す
     let fits = over;
-    let pick = |ok: &dyn Fn(usize) -> bool| (1..=fits).rev().find(|&i| ok(i));
+    let pick =
+        |ok: &dyn Fn(usize) -> bool| (1..=fits).rev().find(|&i| items[i].start > floor && ok(i));
     let i = if wo.kinsoku {
         pick(&|i| can_break_before(&items, i) && kinsoku_ok(&items, i))
             // 1語が幅を超える: 途中で折る。禁則に当たれば少しだけ前へ追い出す
@@ -260,13 +308,29 @@ pub fn rows_from(
             start: line_start,
             end: line_end,
             last: true,
+            indent: 0,
         });
         return;
     }
+    let mut continued = None;
     while s < line_end {
         let (_, chunk_end) = chunk_of(text, line_start, line_end, s);
         let limit = chunk_end.max(s + 1).min(line_end);
-        let e = row_end(text, s, limit, opts, m, wo).clamp(s + 1, limit);
+        let indent = if s == line_start {
+            0
+        } else {
+            *continued
+                .get_or_insert_with(|| continued_indent(text, line_start, line_end, opts, m, wo))
+        };
+        let end_after = |floor| row_end(text, s, floor, indent, limit, opts, m, wo);
+        let mut e = end_after(s).clamp(s + 1, limit);
+        if wo.indent && s == line_start && e < limit && is_blank(text, s..e) {
+            // 続きの行も同じだけ下がるので、字下げのすぐ後ろで折っても語は入らない
+            let c = continued_indent(text, line_start, line_end, opts, m, wo);
+            if c > 0 {
+                e = end_after(e).clamp(s + 1, limit);
+            }
+        }
         let e = if text.is_char_boundary(e) { e } else { limit };
         let last = e >= line_end;
         if !f(Row {
@@ -274,6 +338,7 @@ pub fn rows_from(
             start: s,
             end: if last { line_end } else { e },
             last,
+            indent,
         }) {
             return;
         }
@@ -300,6 +365,7 @@ pub fn row_of(
         start: cs,
         end: line_end,
         last: true,
+        indent: 0,
     };
     rows_from(text, line, cs, opts, m, wo, |r| {
         found = r;
@@ -322,6 +388,7 @@ pub fn row_starting(
         start,
         end: text.line_end(line),
         last: true,
+        indent: 0,
     };
     rows_from(text, line, start, opts, m, wo, |r| {
         found = r;
@@ -430,11 +497,11 @@ pub fn col_in_row(
     opts: &DisplayOptions,
     m: &dyn Measure,
 ) -> u32 {
-    let mut col = 0;
+    let mut col = row.indent;
     layout_range(
         text,
         row.start..pos.clamp(row.start, row.end),
-        0,
+        row.indent,
         opts,
         m,
         |g| {
@@ -455,7 +522,7 @@ pub fn pos_in_row(
 ) -> usize {
     let mut result = row.end;
     let mut last_start = row.start;
-    layout_range(text, row.start..row.end, 0, opts, m, |g| {
+    layout_range(text, row.start..row.end, row.indent, opts, m, |g| {
         last_start = g.start;
         if g.col + g.width > col {
             result = g.start;
@@ -479,7 +546,11 @@ mod tests {
         let t = Text::from_str(s);
         let o = DisplayOptions::default();
         let m = CellMeasure::default();
-        let wo = WrapOptions { width, kinsoku };
+        let wo = WrapOptions {
+            width,
+            kinsoku,
+            indent: false,
+        };
         let mut out = Vec::new();
         for line in 0..t.len_lines() {
             rows_from(&t, line, t.line_start(line), &o, &m, &wo, |r| {
@@ -521,6 +592,7 @@ mod tests {
         let wo = WrapOptions {
             width: 8,
             kinsoku: true,
+            indent: true,
         };
         let r = row_of(&t, 7, &o, &m, &wo);
         assert_eq!((r.start, r.end, r.last), (6, 12, false));
@@ -541,6 +613,58 @@ mod tests {
     }
 
     #[test]
+    fn continued_rows_line_up_with_the_indent() {
+        let o = DisplayOptions::default();
+        let m = CellMeasure::default();
+        let wo = WrapOptions {
+            width: 12,
+            kinsoku: true,
+            indent: true,
+        };
+        let rows = |s: &str| {
+            let t = Text::from_str(s);
+            let mut out = Vec::new();
+            rows_from(&t, 0, 0, &o, &m, &wo, |r| {
+                assert_eq!(row_of(&t, r.start, &o, &m, &wo), r);
+                // 行の中の位置と桁は行き来できる
+                assert_eq!(col_in_row(&t, &r, r.start, &o, &m), r.indent);
+                assert_eq!(pos_in_row(&t, &r, r.indent, &o, &m), r.start);
+                // 字下げの所を指すと、その表示行の頭
+                assert_eq!(pos_in_row(&t, &r, 0, &o, &m), r.start);
+                assert!(col_in_row(&t, &r, r.end, &o, &m) <= wo.width + 1);
+                out.push((r.indent, t.slice_to_string(r.start..r.end)));
+                true
+            });
+            out
+        };
+        let own = |v: &[(u32, &str)]| -> Vec<(u32, String)> {
+            v.iter().map(|(i, s)| (*i, (*s).to_owned())).collect()
+        };
+        assert_eq!(
+            rows("  hello world foo"),
+            own(&[(0, "  hello "), (2, "world foo")])
+        );
+        assert_eq!(rows("\tabcdefgh ij"), own(&[(0, "\tabcdefgh "), (4, "ij")]));
+        assert_eq!(
+            rows("\u{3000}あいうえおかき"),
+            own(&[(0, "\u{3000}あいうえお"), (2, "かき")])
+        );
+        // 幅の半分までは下げ、超えたら下げない
+        assert_eq!(rows("      abcdefgh")[1], (6, "gh".to_owned()));
+        assert_eq!(rows("       abcdefgh")[1], (0, "abcdefgh".to_owned()));
+        // 字下げのない行と、空白だけの行
+        assert_eq!(rows("abcdefghijklmn")[1].0, 0);
+        assert!(rows(&" ".repeat(40)).iter().all(|r| r.0 == 0));
+        // 途中の表示行から数えても同じ
+        let t = Text::from_str("  hello world foo bar baz");
+        let last = row_of(&t, t.len_bytes(), &o, &m, &wo);
+        assert_eq!(last.indent, 2);
+        let first = step(&t, &last, -9, &o, &m, &wo).0;
+        assert_eq!((first.start, first.indent), (0, 0));
+        assert_eq!(step(&t, &first, 9, &o, &m, &wo).0, last);
+    }
+
+    #[test]
     fn long_lines_restart_at_chunks() {
         let s = "abc ".repeat(CHUNK / 2);
         let t = Text::from_str(&s);
@@ -549,6 +673,7 @@ mod tests {
         let wo = WrapOptions {
             width: 10,
             kinsoku: true,
+            indent: true,
         };
         // 区切りの近くの位置でも、区切りから数えて表示行が決まる
         let r = row_of(&t, CHUNK + 5, &o, &m, &wo);

@@ -40,7 +40,7 @@ fn map_open_error(e: &evo_platform::FsError) -> LoadError {
     }
 }
 
-fn read_full(h: &mut dyn ReadHandle, buf: &mut [u8]) -> Result<usize, LoadError> {
+pub(crate) fn read_full(h: &mut dyn ReadHandle, buf: &mut [u8]) -> Result<usize, LoadError> {
     let mut n = 0;
     while n < buf.len() {
         let r = h
@@ -224,8 +224,19 @@ pub fn load(
     cancel: &AtomicBool,
     progress: &mut dyn LoadProgress,
 ) -> LoadResult {
-    let path: &Path = &req.path;
-    let mut h = fs.open_read(path).map_err(|e| Some(map_open_error(&e)))?;
+    let h = fs
+        .open_read(&req.path)
+        .map_err(|e| Some(map_open_error(&e)))?;
+    load_from(h, req, cancel, progress)
+}
+
+/// 開いてあるファイルを、今の位置から読む。
+fn load_from(
+    mut h: Box<dyn ReadHandle>,
+    req: &LoadRequest,
+    cancel: &AtomicBool,
+    progress: &mut dyn LoadProgress,
+) -> LoadResult {
     let meta0 = h.meta().map_err(|e| Some(map_open_error(&e)))?;
     if meta0.is_dir {
         return Err(Some(LoadError::IsDirectory));
@@ -314,6 +325,16 @@ pub fn load(
 /// 検索や差分のための、まとめて読む版。文字コードがはっきりしなくても尋ねない。`hint` は、
 /// 同じファイルの文字コードを前から知っているとき。
 pub fn load_simple(fs: &dyn FileSystem, path: &Path, hint: Option<TextEncoding>) -> LoadResult {
+    let h = fs.open_read(path).map_err(|e| Some(map_open_error(&e)))?;
+    load_simple_from(h, path, hint)
+}
+
+/// [`load_simple`] を、頭の位置で開いてあるファイルに行う。
+pub(crate) fn load_simple_from(
+    h: Box<dyn ReadHandle>,
+    path: &Path,
+    hint: Option<TextEncoding>,
+) -> LoadResult {
     let req = LoadRequest {
         path: path.to_path_buf(),
         encoding: None,
@@ -322,5 +343,5 @@ pub fn load_simple(fs: &dyn FileSystem, path: &Path, hint: Option<TextEncoding>)
         allow_other_encoding: true,
         reload_from: None,
     };
-    load(fs, &req, &AtomicBool::new(false), &mut ())
+    load_from(h, &req, &AtomicBool::new(false), &mut ())
 }

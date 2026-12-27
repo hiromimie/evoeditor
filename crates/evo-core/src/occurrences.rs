@@ -42,13 +42,47 @@ fn is_excluded(spans: &[SyntaxSpan], pos: usize) -> bool {
 
 /// カーソルの所 (右か左) の名前。
 fn name_at(text: &Text, spans: &[SyntaxSpan], pos: usize) -> Option<String> {
-    let (start, end) = (start_of(text, pos), end_of(text, pos));
-    if start == end || end - start > NAME_MAX || is_excluded(spans, start) {
+    name_range(text, spans, pos, false).map(|r| text.slice_to_string(r))
+}
+
+/// `pos` の所 (右か左) の名前の範囲。予約語、文字列、コメントの色が付いた所と、数は除く。
+/// `dashes` なら `-` でつながる部分も含める (`Get-Item` など)。`$a-$b` のような式があるので、
+/// `$` の付いた名前には `-` を含めない。
+pub fn name_range(
+    text: &Text,
+    spans: &[SyntaxSpan],
+    pos: usize,
+    dashes: bool,
+) -> Option<Range<usize>> {
+    let (mut start, mut end) = (start_of(text, pos), end_of(text, pos));
+    if start == end || is_excluded(spans, start) {
+        return None;
+    }
+    if dashes {
+        let (mut s, mut e) = (start, end);
+        while e - s <= NAME_MAX && text.char_before(s) == Some('-') {
+            let p = start_of(text, s - 1);
+            if p == s - 1 {
+                break;
+            }
+            s = p;
+        }
+        while e - s <= NAME_MAX && text.char_at(e) == Some('-') {
+            let p = end_of(text, e + 1);
+            if p == e + 1 {
+                break;
+            }
+            e = p;
+        }
+        if text.char_before(s) != Some('$') {
+            (start, end) = (s, e);
+        }
+    }
+    if end - start > NAME_MAX {
         return None;
     }
     // 数は名前ではない
-    let head = text.char_at(start)?;
-    (!head.is_numeric()).then(|| text.slice_to_string(start..end))
+    (!text.char_at(start)?.is_numeric()).then_some(start..end)
 }
 
 /// 表示行の範囲 `row` に重なる、同じ名前の範囲 (前から順)。折り返しの境目にかかるものも見つける。
@@ -101,6 +135,21 @@ mod tests {
     fn found(s: &str, pos: usize, row: Range<usize>) -> Vec<Range<usize>> {
         let t = Text::from_str(s);
         name_at(&t, &[], pos).map_or(Vec::new(), |n| in_row(&t, &[], &n, row))
+    }
+
+    #[test]
+    fn names_with_dashes() {
+        let t = Text::from_str("Get-Item -Path $a-$b x-y- $foo-bar --long");
+        let at = |pos, dashes| name_range(&t, &[], pos, dashes).map(|r| t.slice_to_string(r));
+        assert_eq!(at(0, false).as_deref(), Some("Get"));
+        assert_eq!(at(0, true).as_deref(), Some("Get-Item"));
+        assert_eq!(at(5, true).as_deref(), Some("Get-Item"));
+        assert_eq!(at(11, true).as_deref(), Some("Path"));
+        assert_eq!(at(16, true).as_deref(), Some("a"));
+        assert_eq!(at(19, true).as_deref(), Some("b"));
+        assert_eq!(at(21, true).as_deref(), Some("x-y"));
+        assert_eq!(at(28, true).as_deref(), Some("foo"));
+        assert_eq!(at(37, true).as_deref(), Some("long"));
     }
 
     #[test]

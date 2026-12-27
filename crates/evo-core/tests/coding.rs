@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use evo_core::encoding::TextEncoding;
 use evo_core::jobs::{
-    DocId, JobKind, JobOutcome, LspAnswer, LspCodeAction, LspEvent, LspFileEdit, LspLocation,
-    LspQuery, LspRequest, LspServerState, LspSignature, LspTextEdit, Saved, ServiceEffect,
-    ServiceEvent, Symbol, SymbolKind, SyntaxRequest, WorkspaceSymbol,
+    DocId, FileHits, Hit, JobKind, JobOutcome, JobRequest, LspAnswer, LspCodeAction, LspEvent,
+    LspFileEdit, LspLocation, LspQuery, LspRequest, LspServerState, LspSignature, LspTextEdit,
+    NameHits, NameSearch, Saved, ServiceEffect, ServiceEvent, Symbol, SymbolKind, SyntaxRequest,
+    WorkspaceSymbol,
 };
 use evo_core::settings::Settings;
 use evo_core::{CoreEffect, CoreEvent};
@@ -768,4 +769,210 @@ fn the_same_name_is_marked() {
     };
     let h = H::opened(off, "a.txt", "count count\n");
     assert_eq!(marked(&h), []);
+}
+
+// ---- 言語サーバーがない文書で、名前で探す (04 §11.3.4) ----
+
+fn name_job(out: &[CoreEffect]) -> Option<(JobRequest, NameSearch)> {
+    let j = job_of(out, |k| matches!(k, JobKind::FindName(_)))?;
+    let JobKind::FindName(n) = &j.kind else {
+        unreachable!()
+    };
+    let n = (**n).clone();
+    Some((j, n))
+}
+
+fn hits(list: &[(&str, usize, usize)]) -> JobOutcome {
+    let mut files: Vec<FileHits> = Vec::new();
+    for (name, line, column) in list {
+        let hit = Hit {
+            line: *line,
+            column: *column,
+            preview: "x".into(),
+        };
+        match files.iter_mut().find(|f| f.path == path(name)) {
+            Some(f) => f.hits.push(hit),
+            None => files.push(FileHits {
+                path: path(name),
+                hits: vec![hit],
+            }),
+        }
+    }
+    JobOutcome::Names(NameHits {
+        root: path(""),
+        files,
+        capped: false,
+    })
+}
+
+fn searching(h: &H) -> bool {
+    h.core
+        .shell()
+        .status
+        .iter()
+        .any(|s| matches!(s, evo_ui::StatusItem::Job(m) if m.id == "status-name-searching"))
+}
+
+#[test]
+fn definitions_are_found_by_name_without_a_server() {
+    let src = "fn go() {}\nfn b() { go(); }\n";
+    let mut h = rust(src);
+    h.select(&[(22, 22)]);
+    let (j, n) = name_job(&h.key(KeyCode::F(12), Modifiers::NONE)).expect("探す");
+    assert_eq!(
+        (n.name.as_str(), n.language, n.definitions),
+        ("go", "rust", true)
+    );
+    assert_eq!(n.path, path("a.rs"));
+    assert_eq!(n.open.len(), 1);
+    assert!(searching(&h));
+    // 1つなら移り、戻れる
+    h.done(&j, hits(&[("a.rs", 0, 3)]));
+    assert!(!searching(&h));
+    assert_eq!(h.sel().primary().head, 3);
+    assert_eq!(notice(&h), "notice-name-searched");
+    h.cmd("cursor.back");
+    assert_eq!(h.sel().primary().head, 22);
+    // 定義の上なら移らない
+    h.select(&[(4, 4)]);
+    let (j, _) = name_job(&h.cmd("lsp.goto_definition")).unwrap();
+    h.done(&j, hits(&[("a.rs", 0, 3)]));
+    assert_eq!(h.sel().primary().head, 4);
+    assert_eq!(notice(&h), "notice-name-here");
+    // 見つからない
+    let (j, _) = name_job(&h.cmd("lsp.goto_definition")).unwrap();
+    h.done(&j, hits(&[]));
+    assert_eq!(notice(&h), "notice-name-no-definition");
+    // 探し直すと、前の分をやめる
+    let (old, _) = name_job(&h.cmd("lsp.goto_definition")).unwrap();
+    let out = h.cmd("lsp.references");
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, CoreEffect::Service(ServiceEffect::CancelJob(i)) if *i == old.id))
+    );
+    let (j, n) = name_job(&out).unwrap();
+    assert!(!n.definitions);
+    h.done(&old, hits(&[("a.rs", 0, 0)]));
+    assert_eq!(h.sel().primary().head, 4);
+    // 使っている所は、1つでも一覧に出す
+    h.done(&j, hits(&[("a.rs", 0, 3), ("a.rs", 1, 9), ("b.rs", 2, 0)]));
+    assert!(h.text().contains("a.rs") && h.text().contains("b.rs"));
+    assert_eq!(notice(&h), "notice-name-searched");
+}
+
+#[test]
+fn name_search_is_dropped_or_refused_when_it_does_not_fit() {
+    let mut h = rust("fn go() {}\n1 + 2\n");
+    // 名前のない所
+    h.select(&[(11, 11)]);
+    assert!(name_job(&h.cmd("lsp.goto_definition")).is_none());
+    assert_eq!(notice(&h), "notice-name-none-here");
+    // 待つ間に本文が変わった
+    h.select(&[(3, 3)]);
+    let (j, _) = name_job(&h.cmd("lsp.references")).unwrap();
+    h.typ("z");
+    h.done(&j, hits(&[("a.rs", 0, 0)]));
+    assert_eq!(notice(&h), "notice-name-stale");
+    // 止める
+    let (_, _) = name_job(&h.cmd("lsp.references")).unwrap();
+    h.cmd("search.cancel_project");
+    assert_eq!(notice(&h), "notice-name-stopped");
+    assert!(!searching(&h));
+    // 言語サーバーがあれば、そちらに尋ねる。止まったら名前で探す
+    let (mut h, doc) = served(Settings::default(), "a.rs", "fn go() {}\n");
+    h.select(&[(3, 3)]);
+    let out = h.cmd("lsp.goto_definition");
+    assert!(name_job(&out).is_none() && query(&out).is_some());
+    for (state, by_name) in [
+        (LspServerState::Starting, false),
+        (LspServerState::Stopped, true),
+    ] {
+        let docs = vec![doc];
+        lsp(&mut h, LspEvent::State { docs, state });
+        assert_eq!(name_job(&h.cmd("lsp.goto_definition")).is_some(), by_name);
+    }
+    // 規則のない言語では、今までどおりわけを知らせる
+    let mut h = H::opened(Settings::default(), "a.md", "abc\n");
+    assert!(name_job(&h.cmd("lsp.goto_definition")).is_none());
+}
+
+// ---- 整形や読み直しの後のカーソル (04 §11.3.1) ----
+
+#[test]
+fn format_keeps_the_cursor_at_its_word() {
+    let src = "f() { call(first, second, third); }\n";
+    let (mut h, _) = served(Settings::default(), "a.rs", src);
+    h.select(&[(26, 26)]);
+    let (id, _) = query(&h.cmd("lsp.format")).unwrap();
+    let new = "f() {\n    call(\n        first,\n        second,\n        third,\n    );\n}\n";
+    answer(
+        &mut h,
+        id,
+        LspAnswer::Format(vec![(0..src.len(), new.into())]),
+    );
+    assert_eq!(h.marked(), new.replace("third", "|third"));
+    h.cmd("edit.undo");
+    assert_eq!(h.marked(), src.replace("third", "|third"));
+}
+
+// ---- \uXXXX の変換 (04 §2.10) ----
+
+#[test]
+fn unicode_escapes_are_converted_in_the_selection() {
+    let mut h = H::opened(Settings::default(), "a.properties", "a=表示 b=表示\n");
+    assert!(H::jobs(&h.cmd("edit.to_unicode_escape")).is_empty());
+    assert_eq!(notice(&h), "notice-convert-no-selection");
+    h.select(&[(2, 8)]);
+    h.cmd("edit.to_unicode_escape");
+    assert_eq!(h.marked(), "a=<\\u8868\\u793a> b=表示\n");
+    h.cmd("edit.from_unicode_escape");
+    assert_eq!(h.marked(), "a=<表示> b=表示\n");
+    h.cmd("edit.undo");
+    h.cmd("edit.undo");
+    assert_eq!(h.text(), "a=表示 b=表示\n");
+}
+
+// ---- 折り返しの続きの行の字下げ (05 §4.5) ----
+
+#[test]
+fn wrapped_lines_are_drawn_with_the_indent() {
+    let shown = |on: bool| {
+        let s = Settings {
+            wrap: true,
+            wrap_indent: on,
+            ..Settings::default()
+        };
+        // 幅は 40 から行番号などの欄を引いたもの
+        let mut h = H::opened(s, "a.rs", &format!("    {}\n", "word ".repeat(12)));
+        let env = evo_core::Env {
+            layout: &h.layout,
+            now: h.now,
+        };
+        let vm = h.core.view(
+            &evo_ui::ViewRequest {
+                view: h.core.active_view(),
+                rows: 5,
+            },
+            &env,
+        );
+        let rows: Vec<String> = vm
+            .lines
+            .iter()
+            .map(|l| l.segments.iter().map(|s| s.text.as_str()).collect())
+            .collect();
+        // 上下の移動は、見た目の桁を保つ
+        h.select(&[(9, 9)]);
+        press(&mut h, KeyCode::Down);
+        let start = vm.lines[1].range.start;
+        (rows, h.sel().primary().head - start)
+    };
+    let (rows, moved) = shown(true);
+    assert!(
+        rows[0].starts_with("    word") && rows[1].starts_with("    word"),
+        "{rows:?}"
+    );
+    assert_eq!(moved, 5);
+    let (rows, moved) = shown(false);
+    assert!(rows[1].starts_with("word"), "{rows:?}");
+    assert_eq!(moved, 9);
 }

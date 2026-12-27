@@ -1,23 +1,24 @@
 //! プロジェクト全体の検索のジョブ (04 §7.2、FR-204)。
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use evo_core::jobs::{
-    FileHits, Hit, JobOutcome, JobRequest, ListFiles, ProjectReplace, ProjectSearch,
-    ProjectSummary, ServiceEvent,
+    FileHits, Hit, JobOutcome, JobRequest, ListFiles, NameHits, NameSearch, ProjectReplace,
+    ProjectSearch, ProjectSummary, ServiceEvent,
 };
 use evo_core::paths::key;
-use evo_core::search::Searcher;
+use evo_core::search::{SearchQuery, Searcher};
+use evo_core::{language, names};
 use evo_platform::FileSystem;
 use evo_text::Text;
 use evo_workspace::{FileFilter, IgnoreRules, walk_files};
 
 use crate::jobs::{JobEnv, helper_name};
-use crate::load::load_simple;
+use crate::load::{load_simple, load_simple_from, read_full};
 
 /// 結果の行に出す、一致の前の最大の文字数。
 const BEFORE: usize = 40;
@@ -30,6 +31,10 @@ const BATCH_EVERY: Duration = Duration::from_millis(150);
 const MAX_WORKERS: usize = 8;
 /// 一覧を集める側が、探す側より先に進んでよいファイルの数。
 const AHEAD: usize = 1024;
+/// 次のファイルのために持っておく、読む場所の大きさの上限 (バイト)。
+const KEEP_BUF: usize = 1 << 20;
+/// 言語を決めるために見る、1行目の長さの上限 (バイト)。
+const FIRST_LINE: usize = 256;
 
 /// 1つのファイルを探した結果。
 struct Found {
@@ -85,18 +90,89 @@ fn search_with(
     let enough = AtomicBool::new(false);
     let halted = || enough.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed);
 
+    let send = |batch: &mut Vec<FileHits>| {
+        if batch.is_empty() {
+            return;
+        }
+        let _ = env.tx.send(ServiceEvent::Partial {
+            id: req.id,
+            outcome: JobOutcome::ProjectHits(std::mem::take(batch)),
+        });
+        (env.wake)();
+    };
+    let mut batch: Vec<FileHits> = Vec::new();
+    let mut last = Instant::now();
+    let mut total = 0usize;
+    in_parallel(
+        workers,
+        &halted,
+        |found| {
+            walk_files(fs, &p.root, &p.exclude, rules, &mut |path| {
+                !filter.accepts(path) || found(path)
+            });
+        },
+        Vec::new,
+        |buf, path| search_file(fs, p, &searcher, &open, path, buf),
+        |found| {
+            if let Some(f) = found
+                && !sum.capped
+            {
+                if let Some(count) = f.count {
+                    sum.files += 1;
+                    let left = p.cap - total;
+                    let hits: Vec<Hit> = f
+                        .hits
+                        .into_iter()
+                        .take_while(|(first, _)| *first < left)
+                        .map(|(_, h)| h)
+                        .collect();
+                    total += count.min(left);
+                    if !hits.is_empty() {
+                        batch.push(FileHits { path: f.path, hits });
+                    }
+                    if total >= p.cap {
+                        sum.capped = true;
+                        enough.store(true, Ordering::Relaxed);
+                    }
+                } else {
+                    sum.skipped += 1;
+                }
+            }
+            if last.elapsed() >= BATCH_EVERY {
+                send(&mut batch);
+                last = Instant::now();
+            }
+        },
+    );
+    send(&mut batch);
+    sum.stopped = !sum.capped && cancel.load(Ordering::Relaxed);
+    JobOutcome::ProjectDone(sum)
+}
+
+/// ファイルの一覧を集めるスレッドと、1つずつ調べる `workers` 本のスレッドを動かし、結果を一覧の順に
+/// `each` へ渡す。`each` は呼んだスレッドで動き、結果がなくても `BATCH_EVERY` ごとに `None` で呼ぶ。
+/// `init` は、調べるスレッドごとに持つものを作る。
+fn in_parallel<S, T: Send>(
+    workers: usize,
+    halted: &(dyn Fn() -> bool + Sync),
+    list: impl FnOnce(&mut dyn FnMut(&Path) -> bool) + Send,
+    init: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, PathBuf) -> T + Sync,
+    mut each: impl FnMut(Option<T>),
+) {
     std::thread::scope(|s| {
         let (path_tx, path_rx) = mpsc::sync_channel::<(usize, PathBuf)>(AHEAD);
-        let (found_tx, found_rx) = mpsc::channel::<(usize, Found)>();
+        let (found_tx, found_rx) = mpsc::channel::<(usize, T)>();
         // 探すスレッドがすべて終わったら受け口が消え、一覧を集める側も止まるように、
         // 受け口は探すスレッドだけが持つ
         let path_rx = Arc::new(Mutex::new(path_rx));
-        let (searcher, open, filter, halted) = (&searcher, &open, &filter, &halted);
+        let (init, work) = (&init, &work);
         for n in 0..workers.max(1) {
             let (path_rx, found_tx) = (path_rx.clone(), found_tx.clone());
             let r = std::thread::Builder::new()
                 .name(helper_name("search", n))
                 .spawn_scoped(s, move || {
+                    let mut own = init();
                     loop {
                         let next = path_rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
                         let Ok((i, path)) = next else {
@@ -104,7 +180,7 @@ fn search_with(
                         };
                         // 止まるときも、一覧を集める側を待たせないよう受け取り続ける
                         if !halted() {
-                            let _ = found_tx.send((i, search_file(fs, p, searcher, open, path)));
+                            let _ = found_tx.send((i, work(&mut own, path)));
                         }
                     }
                 });
@@ -119,12 +195,9 @@ fn search_with(
             .name(helper_name("search-list", 0))
             .spawn_scoped(s, move || {
                 let mut i = 0;
-                walk_files(fs, &p.root, &p.exclude, rules, &mut |path| {
+                list(&mut |path| {
                     if halted() {
                         return false;
-                    }
-                    if !filter.accepts(path) {
-                        return true;
                     }
                     i += 1;
                     path_tx.send((i - 1, path.to_path_buf())).is_ok()
@@ -132,65 +205,149 @@ fn search_with(
             })
             .expect("検索のスレッドを起こせない");
 
-        let send = |batch: &mut Vec<FileHits>| {
-            if batch.is_empty() {
-                return;
-            }
-            let _ = env.tx.send(ServiceEvent::Partial {
-                id: req.id,
-                outcome: JobOutcome::ProjectHits(std::mem::take(batch)),
-            });
-            (env.wake)();
-        };
-        let mut batch: Vec<FileHits> = Vec::new();
-        let mut last = Instant::now();
-        let mut total = 0usize;
         // 前のファイルの結果を待っているもの
-        let mut waiting: BTreeMap<usize, Found> = BTreeMap::new();
+        let mut waiting: BTreeMap<usize, T> = BTreeMap::new();
         let mut next = 0usize;
         loop {
             match found_rx.recv_timeout(BATCH_EVERY) {
                 Ok((i, f)) => {
                     waiting.insert(i, f);
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => each(None),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
             while let Some(f) = waiting.remove(&next) {
                 next += 1;
-                if sum.capped {
-                    continue;
+                each(Some(f));
+            }
+        }
+    });
+}
+
+/// 定義か使っている所を名前で探す (04 §11.3.4、ADR-0104)。
+pub fn find_name(env: &JobEnv, p: &NameSearch, cancel: &AtomicBool) -> JobOutcome {
+    let fs = env.fs.as_ref();
+    let query = SearchQuery {
+        pattern: p.name.clone(),
+        case_sensitive: names::case_matters(p.language),
+        ..Default::default()
+    };
+    // 名前だけの検索なので、組み立てに失敗しない
+    let Ok(searcher) = query.compile(p.cache_bytes) else {
+        return JobOutcome::Names(NameHits::default());
+    };
+    let open: HashMap<PathBuf, &Text> = p.open.iter().map(|(o, t)| (key(o), t)).collect();
+    let rules = IgnoreRules::for_dir(fs, &p.root, env.global_ignores);
+    let enough = AtomicBool::new(false);
+    let halted = || enough.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed);
+    let current = key(&p.path);
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(MAX_WORKERS);
+    let mut found: Vec<FileHits> = Vec::new();
+    let mut total = 0usize;
+    in_parallel(
+        workers,
+        &halted,
+        |visit| {
+            // 今の文書は、フォルダの外にあっても、無視のルールに当たっても探す
+            if !visit(&p.path) {
+                return;
+            }
+            walk_files(fs, &p.root, &p.exclude, Some(rules), &mut |path| {
+                key(path) == current || !may_be_family(path, p.language) || visit(path)
+            });
+        },
+        || (evo_syntax::Engine::new(), Vec::new()),
+        |(engine, buf), path| {
+            let text = match open.get(&key(&path)) {
+                Some(t) => (*t).clone(),
+                None => match read_if(fs, &path, p.max_file, &searcher, buf) {
+                    Scanned::Text(t) => t,
+                    Scanned::NoMatch | Scanned::Skipped => return None,
+                },
+            };
+            let language = if key(&path) == current {
+                p.language
+            } else {
+                let mut end = text.line_end(0).min(FIRST_LINE);
+                while !text.is_char_boundary(end) {
+                    end -= 1;
                 }
-                let Some(count) = f.count else {
-                    sum.skipped += 1;
-                    continue;
-                };
-                sum.files += 1;
-                let left = p.cap - total;
-                let hits: Vec<Hit> = f
-                    .hits
-                    .into_iter()
-                    .take_while(|(first, _)| *first < left)
-                    .map(|(_, h)| h)
-                    .collect();
-                total += count.min(left);
-                if !hits.is_empty() {
-                    batch.push(FileHits { path: f.path, hits });
-                }
+                let first = text.slice_to_string(0..end);
+                language::detect(Some(&path), Some(&first))
+                    .map(|l| l.id)
+                    .filter(|l| names::same_family(l, p.language))?
+            };
+            if text.len_bytes() as u64 > p.max_file || searcher.find_from(&text, 0).is_none() {
+                return None;
+            }
+            let hits: Vec<Hit> = engine
+                .named(language, &text, &p.name, p.definitions)?
+                .into_iter()
+                .map(|at| {
+                    let line = text.line_of(at);
+                    let column = at - text.line_start(line);
+                    Hit {
+                        line,
+                        column,
+                        preview: preview(&text, line, column),
+                    }
+                })
+                .collect();
+            (!hits.is_empty()).then_some(FileHits { path, hits })
+        },
+        |f| {
+            if let Some(mut f) = f.flatten()
+                && total < p.cap
+            {
+                f.hits.truncate(p.cap - total);
+                total += f.hits.len();
+                found.push(f);
                 if total >= p.cap {
-                    sum.capped = true;
                     enough.store(true, Ordering::Relaxed);
                 }
             }
-            if last.elapsed() >= BATCH_EVERY {
-                send(&mut batch);
-                last = Instant::now();
-            }
-        }
-        send(&mut batch);
-        sum.stopped = !sum.capped && cancel.load(Ordering::Relaxed);
+        },
+    );
+    if cancel.load(Ordering::Relaxed) {
+        return JobOutcome::Cancelled;
+    }
+    sort_by_nearness(&mut found, &p.path);
+    JobOutcome::Names(NameHits {
+        root: p.root.clone(),
+        files: found,
+        capped: total >= p.cap,
+    })
+}
+
+/// `language` と名前を使い合う言語のファイルかもしれないか。拡張子がなければ、1行目を読むまで決めない。
+fn may_be_family(path: &Path, language: &str) -> bool {
+    match language::detect(Some(path), None) {
+        Some(l) => names::same_family(l.id, language),
+        None => path.extension().is_none(),
+    }
+}
+
+/// 今の文書、同じフォルダ、パスの共通する部分が長いファイル、の順に並べる。
+fn sort_by_nearness(files: &mut [FileHits], current: &Path) {
+    let dir = |p: &Path| p.parent().map(key).unwrap_or_default();
+    let (here, home) = (key(current), dir(current));
+    let common = |d: &Path| {
+        d.components()
+            .zip(home.components())
+            .take_while(|(a, b)| a == b)
+            .count()
+    };
+    files.sort_by_cached_key(|f| {
+        let d = dir(&f.path);
+        (
+            key(&f.path) != here,
+            d != home,
+            std::cmp::Reverse(common(&d)),
+            f.path.clone(),
+        )
     });
-    JobOutcome::ProjectDone(sum)
 }
 
 /// 1つのファイルを読んで探す。開いている文書は、保存前の本文で探す。
@@ -200,17 +357,24 @@ fn search_file(
     searcher: &Searcher,
     open: &HashMap<PathBuf, &Text>,
     path: PathBuf,
+    buf: &mut Vec<u8>,
 ) -> Found {
     let opened = (!open.is_empty())
         .then(|| open.get(&key(&path)))
         .flatten()
         .map(|t| (*t).clone());
-    let Some(text) = opened.or_else(|| read(fs, &path, p.max_file)) else {
-        return Found {
-            path,
-            hits: Vec::new(),
-            count: None,
-        };
+    let none = |path, count| Found {
+        path,
+        hits: Vec::new(),
+        count,
+    };
+    let text = match opened {
+        Some(t) => t,
+        None => match read_if(fs, &path, p.max_file, searcher, buf) {
+            Scanned::Text(t) => t,
+            Scanned::NoMatch => return none(path, Some(0)),
+            Scanned::Skipped => return none(path, None),
+        },
     };
     let m = searcher.find_all(&text, p.cap);
     let mut hits = Vec::new();
@@ -284,13 +448,51 @@ pub fn list_files(
     JobOutcome::FileListDone(capped)
 }
 
-/// ファイルを読む。大きすぎるか、テキストでなければ `None`。
-fn read(fs: &dyn FileSystem, path: &std::path::Path, max: u64) -> Option<Text> {
-    let meta = fs.metadata(path).ok()?;
-    if meta.size > max {
-        return None;
+/// 全体検索で読んだ結果。
+enum Scanned {
+    /// 一致があるかもしれないので、文字に直した本文
+    Text(Text),
+    /// 文字に直すまでもなく、一致がない
+    NoMatch,
+    /// 大きすぎるか、読めないか、テキストでない
+    Skipped,
+}
+
+/// ファイルを読む。バイトのまま一致がないと言い切れるなら、文字に直さない (04 §7.2、ADR-0104)。
+/// `buf` は使い回す置き場。
+fn read_if(
+    fs: &dyn FileSystem,
+    path: &Path,
+    max: u64,
+    searcher: &Searcher,
+    buf: &mut Vec<u8>,
+) -> Scanned {
+    let mut scan = || {
+        let mut h = fs.open_read(path).ok()?;
+        let meta = h.meta().ok()?;
+        if meta.is_dir || meta.size > max {
+            return None;
+        }
+        if searcher.can_filter() {
+            let size = usize::try_from(meta.size).ok()?;
+            // 読んでいる間に伸びたことが分かるように、1バイト多く読む
+            buf.resize(size + 1, 0);
+            let n = read_full(h.as_mut(), buf).ok()?;
+            if n == size && !searcher.may_match(&buf[..n]) {
+                return Some(Scanned::NoMatch);
+            }
+            h.seek(0).ok()?;
+        }
+        load_simple_from(h, path, None)
+            .ok()
+            .map(|l| Scanned::Text(l.text))
+    };
+    let found = scan();
+    // 大きいファイルの分の場所を、次のファイルのために持ち続けない
+    if buf.capacity() > KEEP_BUF {
+        *buf = Vec::new();
     }
-    load_simple(fs, path, None).ok().map(|l| l.text)
+    found.unwrap_or(Scanned::Skipped)
 }
 
 /// 結果の行に出す、行の中身。一致の前は `BEFORE` 文字までにし、全体を `PREVIEW` 文字までにする。
@@ -381,7 +583,7 @@ pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -
 fn save_replaced(
     env: &JobEnv,
     history: Option<evo_core::jobs::HistoryLimits>,
-    path: &std::path::Path,
+    path: &Path,
     l: &evo_core::jobs::Loaded,
     text: evo_text::Text,
     n: usize,
@@ -433,7 +635,6 @@ fn save_replaced(
 mod tests {
     use super::*;
     use evo_core::jobs::{DocId, JobId, JobKind};
-    use evo_core::search::SearchQuery;
     use evo_testkit::{FakeFs, Op};
 
     fn root() -> PathBuf {
@@ -540,6 +741,193 @@ mod tests {
             open.hits.iter().map(|h| h.line).collect::<Vec<_>>(),
             [0, 2, 3]
         );
+    }
+
+    /// バイトのまま先に外しても、全部を文字に直して探したときと結果が同じ (ADR-0104)。
+    /// 正規表現の検索は先に外さないので、同じ語をその形でも探して比べる。
+    #[test]
+    fn leaving_files_out_early_changes_nothing() {
+        use evo_core::encoding::{TextEncoding, encode_all};
+        let (env, rx, fs, req) = setup();
+        let mut names = Vec::new();
+        for (i, body) in [
+            "the quick brown fox\r\n",
+            "日本語の文です。task ﾃｽﾄ\r\n",
+            "TASK 表示 ソース 能力\r\n",
+            "ここに答えはない\r\n",
+            "漢字だけの長い文章を続ける",
+            "",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for enc in [
+                "UTF-8",
+                "UTF-16LE",
+                "UTF-16BE",
+                "Shift_JIS",
+                "EUC-JP",
+                "ISO-2022-JP",
+            ] {
+                let e = TextEncoding::from_label(enc).expect(enc);
+                for bom in [false, true] {
+                    if bom && !e.supports_bom() {
+                        continue;
+                    }
+                    if let Ok(out) = encode_all(&Text::from_str(body), e, bom) {
+                        let p = root().join("e").join(format!("{enc}{bom}{i}.txt"));
+                        fs.put(&p, &out);
+                        names.push(p);
+                    }
+                }
+            }
+        }
+        assert!(names.len() > 40);
+        // k と s は、この2つの文字にも合う
+        for (n, body) in ["ta\u{17F}\u{212A} あ", "é ta\u{17F}k"].iter().enumerate() {
+            fs.put(
+                root().join("e").join(format!("fold{n}.txt")),
+                body.as_bytes(),
+            );
+        }
+        fs.put(root().join("e").join("latin.txt"), b"caf\xe9 task\r\n");
+        fs.put(
+            root().join("e").join("nul.txt"),
+            b"task\0\0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        );
+        let go = AtomicBool::new(false);
+        let mut found = 0;
+        for pattern in [
+            "task",
+            "quick",
+            "x",
+            "zz",
+            "日本",
+            "ない",
+            "ſ",
+            "K",
+            "é",
+            "ﾃｽﾄ",
+            "f",
+        ] {
+            for (case_sensitive, whole_word) in
+                [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let run = |regex| {
+                    let mut p = params(&req, 10_000);
+                    p.query = SearchQuery {
+                        pattern: pattern.into(),
+                        case_sensitive,
+                        whole_word,
+                        regex,
+                        width_insensitive: false,
+                    };
+                    let s = p.query.compile(1 << 20).unwrap();
+                    assert!(!regex || !s.can_filter());
+                    let JobOutcome::ProjectDone(sum) = search_with(&env, &req, &p, &go, 2) else {
+                        panic!("結果の種類が違う");
+                    };
+                    let hits = collected(&rx);
+                    (hits.len(), format!("{sum:?} {hits:?}"))
+                };
+                let (quick, full) = (run(false), run(true));
+                assert_eq!(quick, full, "{pattern} {case_sensitive} {whole_word}");
+                found += quick.0;
+            }
+        }
+        assert!(found > 100, "{found}");
+    }
+
+    fn names(env: &JobEnv, p: &NameSearch) -> (Vec<String>, bool) {
+        let JobOutcome::Names(n) = find_name(env, p, &AtomicBool::new(false)) else {
+            panic!("結果の種類が違う");
+        };
+        let list = n
+            .files
+            .iter()
+            .flat_map(|f| {
+                let name = evo_core::paths::relative(&f.path, &root()).unwrap_or(f.path.clone());
+                let name = name.to_string_lossy().replace('\\', "/");
+                f.hits
+                    .iter()
+                    .map(move |h| format!("{name}:{}:{}", h.line, h.column))
+            })
+            .collect();
+        (list, n.capped)
+    }
+
+    /// 近いファイルから並べ、同じ言語の組だけを、無視のルールに従って探す (04 §11.3.4)。
+    #[test]
+    fn finds_definitions_and_uses_by_name() {
+        let (env, _rx, fs, _req) = setup();
+        let put = |p: &str, s: &str| fs.put(root().join(p), s.as_bytes());
+        put("a/b/main.ts", "import { go } from './x'\ngo()\n");
+        put("a/b/x.js", "export function go() {} // go\n");
+        put("a/z.tsx", "function go() { return <b>go</b> }\n");
+        put("other/y.ts", "class K { go() {} }\n");
+        put("a/b/go.py", "def go(): pass\n");
+        put("node_modules/n.js", "function go() {}\n");
+        put("skip/s.js", "function go() {}\n");
+        put(".gitignore", "skip/\n");
+        put("a/b/big.js", &"function go() {}\n".repeat(1000));
+        let mut p = NameSearch {
+            root: root(),
+            path: root().join("a").join("b").join("main.ts"),
+            language: "typescript",
+            name: "go".into(),
+            definitions: true,
+            exclude: vec!["node_modules".into()],
+            open: Vec::new(),
+            cache_bytes: 1 << 20,
+            cap: 10_000,
+            max_file: 10_000,
+        };
+        let (list, capped) = names(&env, &p);
+        assert_eq!(list, ["a/b/x.js:0:16", "a/z.tsx:0:9", "other/y.ts:0:10"]);
+        assert!(!capped);
+        p.definitions = false;
+        assert_eq!(
+            names(&env, &p).0,
+            [
+                "a/b/main.ts:0:9",
+                "a/b/main.ts:1:0",
+                "a/b/x.js:0:16",
+                "a/z.tsx:0:9",
+                "other/y.ts:0:10"
+            ]
+        );
+        p.cap = 2;
+        let (list, capped) = names(&env, &p);
+        assert!(list.len() == 2 && capped);
+        // 開いている文書は、保存前の本文で探す。フォルダの外の今の文書も探す
+        p.cap = 10_000;
+        p.path = root().parent().unwrap().join("out.js");
+        p.language = "javascript";
+        p.open = vec![
+            (p.path.clone(), Text::from_str("\n\ngo()")),
+            (root().join("a/b/x.js"), Text::from_str("stop()")),
+        ];
+        let (list, _) = names(&env, &p);
+        assert!(list[0].ends_with("out.js:2:0"), "{list:?}");
+        assert!(!list.iter().any(|l| l.contains("x.js")));
+        assert_eq!(list.len(), 5);
+        // 拡張子のないファイルは1行目で決め、大文字と小文字を区別しない言語もある
+        put("run", "#!/bin/bash\nmy-run() { :; }\n");
+        put("m.ps1", "function Get-Thing {}\n");
+        p.definitions = true;
+        for (path, language, name, want) in [
+            ("a.sh", "bash", "my-run", "run:1:0"),
+            ("b.ps1", "powershell", "get-thing", "m.ps1:0:9"),
+        ] {
+            p.open.clear();
+            p.path = root().join(path);
+            (p.language, p.name) = (language, name.into());
+            assert_eq!(names(&env, &p).0, [want]);
+        }
+        assert!(matches!(
+            find_name(&env, &p, &AtomicBool::new(true)),
+            JobOutcome::Cancelled
+        ));
     }
 
     #[test]

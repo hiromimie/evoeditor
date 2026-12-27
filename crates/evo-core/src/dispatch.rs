@@ -69,6 +69,9 @@ const HANDLERS: &[(&str, Handler)] = &[
         c.duplicate_lines(true, e)
     }),
     ("edit.filter_command", |c, r, _| c.cmd_filter(&r.args)),
+    ("edit.from_unicode_escape", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::FromUnicodeEscape, e)
+    }),
     ("edit.indent", |c, _, e| c.indent(false, e)),
     ("edit.insert_text", insert_text),
     ("edit.join_lines", |c, _, e| c.join_lines(e)),
@@ -107,6 +110,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("edit.to_lowercase", |c, _, e| {
         c.convert_selection(crate::fold::Convert::Lowercase, e)
+    }),
+    ("edit.to_unicode_escape", |c, _, e| {
+        c.convert_selection(crate::fold::Convert::ToUnicodeEscape, e)
     }),
     ("edit.to_uppercase", |c, _, e| {
         c.convert_selection(crate::fold::Convert::Uppercase, e)

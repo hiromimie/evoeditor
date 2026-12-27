@@ -859,6 +859,8 @@ pub enum JobKind {
     SearchProject(Box<ProjectSearch>),
     /// ファイル名で開くための一覧 (05 §3.2.3)。途中の結果は `ServiceEvent::Partial` で返す
     ListFiles(Box<ListFiles>),
+    /// 定義か使っている所を名前で探す (v0.6.22。04 §11.3.4)
+    FindName(Box<NameSearch>),
     /// ローカルの履歴の版の一覧 (v0.4.8。ADR-0065)
     ListHistory(PathBuf),
     /// プロジェクト全体の置換で、開いていないファイルを書き換えて保存する (v0.4.8)
@@ -2047,6 +2049,42 @@ pub struct ListFiles {
     pub cap: usize,
 }
 
+/// 言語サーバーなしで、定義か使っている所を名前で探す要求 (v0.6.22。04 §11.3.4)。
+#[derive(Debug, Clone)]
+pub struct NameSearch {
+    /// 探すフォルダ
+    pub root: PathBuf,
+    /// 今の文書のパス。`root` の外にあっても探し、結果の先頭に出す
+    pub path: PathBuf,
+    /// 今の文書の言語
+    pub language: &'static str,
+    /// 名前
+    pub name: String,
+    /// 定義だけを探すか (`false` なら使っている所)
+    pub definitions: bool,
+    /// 隠す名前 (`tree.exclude`)
+    pub exclude: Vec<String>,
+    /// 開いている文書 (保存前の本文で探す)
+    pub open: Vec<(PathBuf, Text)>,
+    /// 正規表現のキャッシュの上限
+    pub cache_bytes: usize,
+    /// 見つける数の上限
+    pub cap: usize,
+    /// これより大きいファイルは飛ばす (バイト)
+    pub max_file: u64,
+}
+
+/// 名前で探した結果。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NameHits {
+    /// 探したフォルダ
+    pub root: PathBuf,
+    /// 見つけた所 (今の文書に近いファイルから)
+    pub files: Vec<FileHits>,
+    /// 上限で打ち切ったか
+    pub capped: bool,
+}
+
 /// 1つのファイルの一致。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileHits {
@@ -2702,6 +2740,8 @@ pub enum JobOutcome {
     FileList(Vec<PathBuf>),
     /// ファイルの一覧の終わり。`true` は上限で打ち切った
     FileListDone(bool),
+    /// 名前で探した結果 (v0.6.22)
+    Names(NameHits),
     /// ローカルの履歴の版 (新しい順。v0.4.8)
     History(Vec<HistoryVersion>),
     /// プロジェクト全体の置換の結果 (v0.4.8)

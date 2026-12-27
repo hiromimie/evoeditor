@@ -1245,7 +1245,9 @@ impl Core {
                 self.lsp_ask(Kind::Hover);
             }
             "lsp.goto_definition" => {
-                self.lsp_ask(Kind::Definition);
+                if !self.name_search(true) {
+                    self.lsp_ask(Kind::Definition);
+                }
             }
             "lsp.goto_implementation" => {
                 self.lsp_ask(Kind::Implementation);
@@ -1254,7 +1256,9 @@ impl Core {
                 self.lsp_ask(Kind::TypeDefinition);
             }
             "lsp.references" => {
-                self.lsp_ask(Kind::References);
+                if !self.name_search(false) {
+                    self.lsp_ask(Kind::References);
+                }
             }
             "lsp.rename" => self.lsp_rename_ask(),
             "lsp.format" => self.cmd_format(false),
