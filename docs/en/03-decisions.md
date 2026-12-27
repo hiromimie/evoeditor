@@ -115,7 +115,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0101](#adr-0101-trial-version-for-macs-with-apple-silicon-v0620) | Trial version for Macs with Apple silicon (v0.6.20) | Confirmed | 2026-12-26 |
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 | [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
-| [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed (details proposed) | 2026-12-27 |
+| [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1647,7 +1647,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0104 The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22)
 
-**Confirmed** (the scope, and that it is free. On 2026-12-27 the user decided to put the seven items below into the next version). The version number (0.6.22) and the details of the "Decision" items below are **proposed**. Details: 01 FR-128, FR-413 and FR-503, 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, 05 §2.6 and §4.5, 06 §6.4.
+**Confirmed** (the scope, that it is free, and the version number. On 2026-12-27 the user decided to put the seven items below into v0.6.22). The details of the "Decision" items below are also **confirmed**. Details: 01 FR-128, FR-413 and FR-503, 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, 05 §2.6 and §4.5, 06 §6.4.
 
 - **Reason**: running and measuring the editor showed these problems. Formatting moves the cursor to a different word. Almost all the time of a project search goes into decoding files that do not have the word. When an English name changes, the in-line diff breaks into small pieces. The other items were missing on PCs without a language server, and for files that write Japanese as `\uXXXX`.
 - **Decision (the cursor after formatting)**: after formatting, a code action, replacing the whole document with an external command, or reloading a file, a cursor or selection that was inside a changed range goes to the same character, found by comparing the characters before and after without spaces and line breaks. If more than half of the content changed, no match is made and the placement is as before.

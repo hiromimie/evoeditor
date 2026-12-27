@@ -167,7 +167,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Display form | Toggle between side-by-side (default) and inline (a single column as in v0.1) (`diff.toggle_layout`). The diff view does not wrap |
 | Scroll anchor | The number of the aligned line. Left and right move together by the same line number. Horizontal scrolling is also aligned between left and right |
 | Selection and cursor | Held per source document, and the view holds which side the cursor is on. Only sides that are not read-only can be edited (the right side when comparing with the saved content; both when comparing files) |
-| In-line diff | For each pair of changed lines, compare by grapheme (one character at a time for Japanese. FR-503). A run of half-width letters, digits and `_` is compared as one word, and if it changed, the whole word is shown (v0.6.22. Proposed, ADR-0104). Computed only for the visible range and shown with the `DiffInline` decoration. If a line exceeds the NFR-205 limit, no in-line diff is shown |
+| In-line diff | For each pair of changed lines, compare by grapheme (one character at a time for Japanese. FR-503). A run of half-width letters, digits and `_` is compared as one word, and if it changed, the whole word is shown (v0.6.22. Confirmed, ADR-0104). Computed only for the visible range and shown with the `DiffInline` decoration. If a line exceeds the NFR-205 limit, no in-line diff is shown |
 | Hunk operations | Move to the next and previous hunk (`diff.next_hunk`, `diff.previous_hunk`). Take the current hunk from left to right (`diff.apply_hunk`), or revert the right to match the left (`diff.revert_hunk`). Both are one edit to the editable side and can be undone |
 | View model | The `ViewModel` of the diff view has columns (a list of lines per source document), and the lines of the columns are aligned by aligned lines. Blank lines are expressed as virtual lines (§4.2). Each column has its own line number gutter |
 
@@ -899,7 +899,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Go to type definition | Ctrl+K Shift+Y | `lsp.goto_type_definition` | 04 §11.3 |
 | Add a table column to the right, to the left | Ctrl+K + (context `table`), none | `table.insert_column_right`, `table.insert_column_left` | 04 §2.5 |
 | Delete the table column | Ctrl+K - (context `table`) | `table.delete_column` | 04 §2.5 |
-| Non-ASCII characters to `\uXXXX`, `\uXXXX` to characters | None | `edit.to_unicode_escape`, `edit.from_unicode_escape` | v0.6.22 (ADR-0104. **Proposed**). 04 §2.10 |
+| Non-ASCII characters to `\uXXXX`, `\uXXXX` to characters | None | `edit.to_unicode_escape`, `edit.from_unicode_escape` | v0.6.22 (ADR-0104. **Confirmed**). 04 §2.10 |
 | Go to definition, references | F12, Shift+F12 | `lsp.goto_definition`, `lsp.references` | From v0.6.22, searches by name when there is no language server (as above). 04 §11.3.4 |
 | "Run" in the menu | R (after opening the menu) | `menu.open_run` | §7.1.1 |
 | Column selection | Ctrl+K V | `selection.toggle_column` | 04 §2.3. With the mouse, drag while holding Alt |
@@ -1127,7 +1127,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 | Break points | After spaces and tabs, before and after full-width characters. Not inside runs of half-width alphanumerics and symbols (in the middle of a word). When one word exceeds the width, break in the middle |
 | Trailing spaces | Spaces and tabs that go past the width stay on the previous display line (no space is shown at the start of the next display line). A cursor after them is shown at the right edge |
 | Line-breaking rules (`display.kinsoku`, default true) | Enforced only by pushing out. When a character that must not start a line (table below) comes at the start of a display line, or a character that must not end a line comes at the end of a display line, it is sent to the next display line together with the previous character. If enforcing would leave no place to break, it is not enforced. No hanging punctuation |
-| Indent of continued lines (`display.wrap_indent`, default true) | Continued display lines are drawn indented by the width of the spaces at the start of the logical line (spaces, tabs and full-width spaces). They wrap at the width minus the indent. If the indent is more than half the text width, there is no indent. The indent is space that is not in the text; clicking it puts the cursor at the start of that display line (v0.6.22. Proposed, ADR-0104) |
+| Indent of continued lines (`display.wrap_indent`, default true) | Continued display lines are drawn indented by the width of the spaces at the start of the logical line (spaces, tabs and full-width spaces). They wrap at the width minus the indent. If the indent is more than half the text width, there is no indent. The indent is space that is not in the text; clicking it puts the cursor at the start of that display line (v0.6.22. Confirmed, ADR-0104) |
 | Tabs | Aligned to tab stops counted from the start of the display line (including the indent on an indented line) |
 | Line numbers | Shown only on the first display line of a logical line |
 | Cursor at a boundary | A position at a display line boundary is shown at the start of the following display line |
@@ -1381,7 +1381,7 @@ Added in v0.6.17 (ADR-0097. **Confirmed**): "Insert Snippet" and "Open Snippet S
 
 Added in v0.6.21 (ADR-0103. **Confirmed**): "Start/Stop Recording Macro", "Play Macro" and "Play Macro Multiple Times" in "Edit", and "Insert Table Column Right", "Insert Table Column Left", "Delete Table Column", "Go to Implementation" and "Go to Type Definition" in "View".
 
-Added in v0.6.22 (ADR-0104. **Proposed**): "Convert to \uXXXX" and "Convert \uXXXX to Characters" in "Edit".
+Added in v0.6.22 (ADR-0104. **Confirmed**): "Convert to \uXXXX" and "Convert \uXXXX to Characters" in "Edit".
 
 ### 7.2 Generic elements
 

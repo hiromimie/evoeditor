@@ -228,7 +228,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `swap.large_interval_s` | 30 | Interval for writing the swap for large documents (seconds) |
 | `display.wrap` | false | Whether to wrap (v0.2. Can be toggled per view; this is the default for new views. ADR-0052) |
 | `display.kinsoku` | true | Whether to keep line-breaking rules when wrapping (v0.2. Push-out only. ADR-0052) |
-| `display.wrap_indent` | true | Whether to align the continued lines of a wrapped line with the indent of the original line (v0.6.22. 05 §4.5. Proposed, ADR-0104) |
+| `display.wrap_indent` | true | Whether to align the continued lines of a wrapped line with the indent of the original line (v0.6.22. 05 §4.5. Confirmed, ADR-0104) |
 | `display.show_whitespace` | false | Whether to show spaces, full-width spaces and line endings (v0.2. FR-107. Default for new views. ADR-0053) |
 | `files.auto_reload` | true | Reload without asking when a document with no unsaved changes is changed externally (v0.2. 04 §5.6. ADR-0053) |
 | `cache.layout_screens` | 4 | Limit of the wrap cache (in screens. ADR-0039) |

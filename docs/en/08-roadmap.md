@@ -40,7 +40,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.19 | Fixes that remove garbled text in files that contain Japanese. The line break kind applies to the whole file (ADR-0099, ADR-0100) | §6.10.15 | Confirmed |
 | v0.6.20 | Trial version for Mac (ADR-0101) | §6.10.16 | Confirmed |
 | v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed |
-| v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed (the version number is proposed) |
+| v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -493,7 +493,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.18 Contents of v0.6.22 (cursor, search, diff, going by name, indent, \uXXXX)
 
-**Confirmed** (the scope, and that it is free. Decided by the user on 2026-12-27. ADR-0104). The version number and the details are **proposed**. See 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, and 05 §2.6 and §4.5.
+**Confirmed** (the scope, that it is free, and the version number. Decided by the user on 2026-12-27. ADR-0104). The details are also confirmed. See 04 §2.10, §4.2, §7.2, §11.3.1 and §11.3.4, and 05 §2.6 and §4.5.
 
 - Keep the cursor at the same word after formatting and reloading.
 - In project search, leave out files without the word before decoding them.
