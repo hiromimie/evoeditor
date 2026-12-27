@@ -8,6 +8,7 @@ use std::ops::Range;
 use evo_text::{ChangeSet, ChangeSetBuilder, Eol, Origin, Text};
 use regex_cursor::Input;
 use regex_cursor::engines::meta::{Cache, Regex};
+use regex_cursor::regex_automata::meta as raw;
 use regex_cursor::regex_automata::util::captures::Captures;
 use regex_cursor::regex_automata::util::syntax;
 
@@ -33,6 +34,64 @@ pub struct SearchQuery {
 #[derive(Debug, Clone)]
 pub struct Searcher {
     re: Regex,
+    quick: Option<RawFilter>,
+}
+
+/// ファイルを文字に直す前に、バイトのまま「語がない」と言い切るための絞り込み (04 §7.2、ADR-0104)。
+#[derive(Debug, Clone)]
+enum RawFilter {
+    /// ASCII だけの語。どの文字コードでも ASCII の文字は同じバイトなので、この並びがなければ語はない
+    Ascii {
+        re: raw::Regex,
+        /// 大文字と小文字を区別しない `k` か `s` があり、`K` (U+212A) と `ſ` (U+017F) にも合うか
+        kelvin: bool,
+    },
+    /// ASCII でない文字を含む語。ASCII だけのファイルにはない
+    NotAscii,
+}
+
+/// 大文字と小文字を区別しないときに、ASCII の文字と同じとみなす、ASCII でない文字。
+const FOLDS_TO_ASCII: [char; 2] = ['\u{212A}', '\u{17F}'];
+
+impl RawFilter {
+    fn new(q: &SearchQuery) -> Option<Self> {
+        if q.regex || q.width_insensitive || q.pattern.contains(['\r', '\n']) {
+            return None;
+        }
+        if !q.pattern.is_ascii() {
+            let only_wide = q
+                .pattern
+                .chars()
+                .any(|c| !c.is_ascii() && (q.case_sensitive || !FOLDS_TO_ASCII.contains(&c)));
+            return only_wide.then_some(Self::NotAscii);
+        }
+        let syn = syntax::Config::new()
+            .unicode(false)
+            .utf8(false)
+            .case_insensitive(!q.case_sensitive);
+        let re = raw::Regex::builder()
+            .syntax(syn)
+            .build(&regex_syntax_escape(&q.pattern))
+            .ok()?;
+        let kelvin = !q.case_sensitive && q.pattern.contains(['k', 'K', 's', 'S']);
+        Some(Self::Ascii { re, kelvin })
+    }
+
+    fn may_match(&self, bytes: &[u8]) -> bool {
+        // NUL は UTF-16 かテキストでないもの、ESC は ISO-2022-JP のしるし。バイトのままでは決められない
+        let unclear = || bytes.iter().any(|&b| b == 0 || b == 0x1B);
+        match self {
+            Self::NotAscii => !bytes.is_ascii() || unclear(),
+            Self::Ascii { re, kelvin } => {
+                if re.is_match(bytes) || unclear() {
+                    return true;
+                }
+                *kelvin
+                    && !bytes.is_ascii()
+                    && std::str::from_utf8(bytes).map_or(true, |s| s.contains(FOLDS_TO_ASCII))
+            }
+        }
+    }
 }
 
 /// 検索を組み立てられなかった理由 (利用者に見せる文)。
@@ -74,7 +133,10 @@ impl SearchQuery {
             .configure(config)
             .build(&body)
             .map_err(|e| PatternError(sanitize_error(&e.to_string())))?;
-        Ok(Searcher { re })
+        Ok(Searcher {
+            re,
+            quick: RawFilter::new(self),
+        })
     }
 }
 
@@ -298,6 +360,17 @@ impl Finder<'_> {
 }
 
 impl Searcher {
+    /// ファイルのバイトのまま絞り込めるか。`false` なら [`Self::may_match`] はいつも `true`。
+    pub fn can_filter(&self) -> bool {
+        self.quick.is_some()
+    }
+
+    /// 文字に直す前のファイルの全体 `bytes` に、一致があるかもしれないか。`false` なら、
+    /// どの文字コードで読んでも一致はない。
+    pub fn may_match(&self, bytes: &[u8]) -> bool {
+        self.quick.as_ref().is_none_or(|q| q.may_match(bytes))
+    }
+
     pub(crate) fn finder(&self) -> Finder<'_> {
         Finder {
             searcher: self,
@@ -703,6 +776,36 @@ mod tests {
         assert_eq!(q(r"a\nb", true).find_all(&t, 100).ranges.len(), 3);
         assert_eq!(q("a\nb", false).find_all(&t, 100).ranges.len(), 3);
         assert_eq!(q(r"a[\n]+b", true).find_all(&t, 100).ranges.len(), 3);
+    }
+
+    #[test]
+    fn raw_filter_leaves_out_only_what_cannot_match() {
+        let f = |p: &str, case: bool| {
+            SearchQuery {
+                pattern: p.into(),
+                case_sensitive: case,
+                ..Default::default()
+            }
+            .compile(1 << 20)
+            .unwrap()
+        };
+        let s = f("Foo.b", false);
+        assert!(s.can_filter());
+        assert!(s.may_match(b"xfOO.B") && !s.may_match(b"fooxb") && !s.may_match("あ".as_bytes()));
+        assert!(!f("Foo.b", true).may_match(b"xfOO.B"));
+        // NUL と ESC があれば決めない
+        assert!(s.may_match(b"f\0o\0") && s.may_match(b"\x1b$B"));
+        // k と s は、ASCII でない文字にも合う。UTF-8 でなければ決めない
+        let s = f("task", false);
+        assert!(s.may_match("ta\u{17F}k".as_bytes()) && s.may_match(b"\x82\xa0"));
+        assert!(!s.may_match("あ".as_bytes()) && !s.may_match(b"tas"));
+        // ASCII でない文字を含む語は、ASCII だけのファイルを外す
+        let s = f("日本 a", false);
+        assert!(!s.may_match(b"a a a") && s.may_match("あ".as_bytes()));
+        assert!(!f("\u{212A}", false).can_filter() && f("\u{212A}", true).can_filter());
+        for q in [q("a.b", true), q("a\nb", false)] {
+            assert!(!q.can_filter() && q.may_match(b""));
+        }
     }
 
     #[test]

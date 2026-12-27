@@ -31,6 +31,7 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [ ] Manual: the underline of the places to fill in is visible in Windows Terminal (v0.6.17). Reason: how an underline looks depends on the font and on how the terminal draws it.
 - [ ] Manual: Shift+F9 starts and stops recording, and F9 plays it. If F9 does not arrive, Ctrl+K Shift+K and Ctrl+K Shift+G work (v0.6.21). Reason: whether F keys arrive depends on the keyboard and the terminal.
 - [ ] Manual: the color that marks the same name can be told from the selection and does not get in the way of reading, in dark and light themes (v0.6.21). Reason: how colors look depends on the screen.
+- [ ] Manual: turn wrapping on, open indented code and bullet lists, and see that continued lines line up, and that clicking and dragging on them selects the intended characters (v0.6.22). Reason: a person judges how easy it is to read.
 - [x] Auto: when the terminal size changes, the screen is redrawn without breaking (`resize_redraws`).
 - [ ] Manual: keep resizing the Windows Terminal window by its edge; there is no flicker or breakage. Reason: how it looks during fast continuous changes is judged by a person.
 - [x] Auto: when returning from another window (focus), external changes are found and the file can be reloaded (`focus_detects_external_change`).

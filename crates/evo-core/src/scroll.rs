@@ -19,11 +19,15 @@ impl Core {
             return None;
         }
         let width = self.pane_of(view.id).map_or(80, |p| p.width).max(1);
-        let kinsoku = self
-            .docs
-            .get(&view.doc)
-            .map_or(self.settings.kinsoku, |d| self.doc_settings(d).kinsoku);
-        Some(WrapOptions { width, kinsoku })
+        let s = self.docs.get(&view.doc).map_or_else(
+            || self.settings.for_language(None),
+            |d| self.doc_settings(d),
+        );
+        Some(WrapOptions {
+            width,
+            kinsoku: s.kinsoku,
+            indent: s.wrap_indent,
+        })
     }
 
     /// 新しいビュー。折り返しなどの既定は設定から取る。
@@ -46,6 +50,7 @@ impl Core {
                 start: 0,
                 end: 0,
                 last: true,
+                indent: 0,
             };
         };
         let text = &doc.text;
@@ -57,6 +62,7 @@ impl Core {
         let wo = self.wrap_options(view).unwrap_or(WrapOptions {
             width: u32::MAX,
             kinsoku: false,
+            indent: false,
         });
         row_of(
             text,

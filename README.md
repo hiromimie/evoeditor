@@ -57,6 +57,8 @@ A text editor written in Rust, with a focus on high-quality Japanese editing. Th
 - Shift_JIS files with vendor-specific characters such as "髙" and "﨑" can be edited (v0.6.21). Characters that have two codes are saved with the code used in that file. If one file mixes both codes, it opens read-only.
 - Record key operations and repeat them (v0.6.21). Ctrl+K Shift+K starts and stops recording, Ctrl+K Shift+G plays it, and Ctrl+K Shift+H plays it a chosen number of times. It stops at the edge of the document or when there is no next match, and one undo takes all of it back. There is only one recording, and it is gone when you close evoeditor.
 - Add and delete columns in the table view of CSV and TSV (Ctrl+K +, Ctrl+K -), see other uses of the name at the cursor (turn it off with the setting `display.highlight_word`), and with a language server, go to the implementation (Ctrl+K Shift+J) and the type definition (Ctrl+K Shift+Y) (v0.6.21).
+- Go to definition (F12) and the list of uses (Shift+F12) work without a language server (v0.6.22). They search by name in the files of the same language in the folder, so if the same name is defined in several places, all of them are listed. Works for Bash, C, C++, C#, Go, Java, JavaScript, PHP, PowerShell, Python, Rust and TypeScript.
+- The cursor stays at the same word after formatting and after reloading a file. Continued lines of wrapped text line up with the indent of the original line (turn it off with the setting `display.wrap_indent`). Characters in the selection can be converted to and from `\uXXXX` (Edit menu). Project search is faster (v0.6.22).
 
 ## Requirements
 

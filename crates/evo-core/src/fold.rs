@@ -117,6 +117,10 @@ pub enum Convert {
     Uppercase,
     /// 小文字に (v0.6.8)
     Lowercase,
+    /// ASCII でない文字を `\uXXXX` に (v0.6.22。04 §2.10)
+    ToUnicodeEscape,
+    /// `\uXXXX` を文字に (v0.6.22)
+    FromUnicodeEscape,
 }
 
 /// 文字列を変換する。変わらない文字はそのまま残す。
@@ -125,6 +129,8 @@ pub fn convert(s: &str, kind: Convert) -> String {
     match kind {
         Convert::Uppercase => return s.chars().flat_map(char::to_uppercase).collect(),
         Convert::Lowercase => return s.chars().flat_map(char::to_lowercase).collect(),
+        Convert::ToUnicodeEscape => return to_unicode_escape(s),
+        Convert::FromUnicodeEscape => return from_unicode_escape(s),
         _ => {}
     }
     let mut out = String::with_capacity(s.len());
@@ -170,12 +176,103 @@ pub fn convert(s: &str, kind: Convert) -> String {
                 0x30A1..=0x30F6 | 0x30FD | 0x30FE => char::from_u32(u - 0x60),
                 _ => None,
             },
-            Convert::Uppercase | Convert::Lowercase => None,
+            Convert::Uppercase
+            | Convert::Lowercase
+            | Convert::ToUnicodeEscape
+            | Convert::FromUnicodeEscape => None,
         };
         out.push(to.unwrap_or(c));
         i += 1;
     }
     out
+}
+
+/// ASCII でない文字を `\uXXXX` にする。すぐ前に `\` (それ自身が打ち消されていないもの) があると、
+/// `\\uXXXX` になって意味が変わるので、その文字は変えない。
+fn to_unicode_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    let mut escaped = false;
+    for c in s.chars() {
+        if c.is_ascii() || escaped {
+            out.push(c);
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    out
+}
+
+/// `\uXXXX` を文字に戻す。戻すと意味が変わるか見えなくなるもの (ASCII、制御文字、幅のない文字など) と、
+/// 組になっていないサロゲートは、そのまま残す (04 §2.10)。
+fn from_unicode_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        // `\` の次の1文字は、`\` に打ち消された文字か、エスケープの種類
+        let len = match unicode_escape(rest) {
+            Some((c, len)) => {
+                match c {
+                    Some(c) => out.push(c),
+                    None => out.push_str(&rest[..len]),
+                }
+                len
+            }
+            None => {
+                let n = 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+                out.push_str(&rest[..n]);
+                n
+            }
+        };
+        rest = &rest[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 頭の `\uXXXX` を読む。戻す文字 (戻さないなら `None`) と、読んだ長さ。形が違えば `None`。
+fn unicode_escape(s: &str) -> Option<(Option<char>, usize)> {
+    let hex = |h: &str| -> Option<u32> {
+        let ok = !h.is_empty() && h.len() <= 6 && h.bytes().all(|b| b.is_ascii_hexdigit());
+        ok.then(|| u32::from_str_radix(h, 16).ok()).flatten()
+    };
+    let unit = |s: &str| -> Option<(u32, usize)> {
+        let us = s.strip_prefix('\\')?;
+        let digits = us.trim_start_matches('u');
+        let n = us.len() - digits.len();
+        (n > 0).then_some(())?;
+        Some((hex(digits.get(..4)?)?, 1 + n + 4))
+    };
+    if let Some(b) = s.strip_prefix("\\u{") {
+        let end = b.find('}')?;
+        let c = char::from_u32(hex(&b[..end])?);
+        return Some((c.filter(|c| is_shown(*c)), 3 + end + 1));
+    }
+    let (u, len) = unit(s)?;
+    if (0xD800..0xDC00).contains(&u) {
+        // 上位のサロゲート。すぐ後ろの下位と組にする
+        return Some(match unit(&s[len..]) {
+            Some((low, n)) if (0xDC00..0xE000).contains(&low) => (
+                char::from_u32(0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00))
+                    .filter(|c| is_shown(*c)),
+                len + n,
+            ),
+            _ => (None, len),
+        });
+    }
+    Some((char::from_u32(u).filter(|c| is_shown(*c)), len))
+}
+
+/// `\uXXXX` から戻してよい文字か。
+fn is_shown(c: char) -> bool {
+    !c.is_ascii()
+        && crate::sanitize::sanitize(c.encode_utf8(&mut [0; 4]))
+            .chars()
+            .eq([c])
 }
 
 /// 同じとみなす文字の組 (正規化した文字から、本文に現れうる書き方の列)。
@@ -284,6 +381,37 @@ mod tests {
             convert("カタカナヴヷー", Convert::Hiragana),
             "かたかなゔヷー"
         );
+    }
+
+    #[test]
+    fn unicode_escapes() {
+        let to = |s: &str| convert(s, Convert::ToUnicodeEscape);
+        let from = |s: &str| convert(s, Convert::FromUnicodeEscape);
+        assert_eq!(
+            to("a=表示\r\n😀 é"),
+            "a=\\u8868\\u793a\r\n\\ud83d\\ude00 \\u00e9"
+        );
+        assert_eq!(from(r"\u8868\u793A \ud83d\ude00"), "表示 😀");
+        assert_eq!(from(r"\uu3042\u{1F600}\u{3042}"), "あ😀あ");
+        // 打ち消された `\`
+        assert_eq!(from(r"\\u3042 \\\u3042"), r"\\u3042 \\あ");
+        assert_eq!(to(r"\\あ \あ"), r"\\\u3042 \あ");
+        // 戻さないもの
+        for s in [
+            r"\u0022\u000a\u007f\u0085",
+            r"\u200b\u202e\ufeff\u2028\uffff",
+            r"\ud83d \ude00\ud83dx \ud83d\u3042x",
+            r"\u304 \u30zz \u{} \u{110000} \u{3042 \n \",
+            r"C:\users\u",
+            "\\u表示あい",
+        ] {
+            let want = s.replace(r"\u3042x", "あx");
+            assert_eq!(from(s), want, "{s}");
+        }
+        for s in ["日本語 abc\t\"x\"", "\\n表示\\\\", "髙𠮷野家 ﾃｽﾄ", r"\あい"] {
+            let escaped = to(s);
+            assert_eq!(from(&escaped), s);
+        }
     }
 
     use super::*;

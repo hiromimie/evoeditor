@@ -193,6 +193,8 @@ cmd-edit-to-fullwidth = 英数字と記号を全角に
 cmd-edit-to-fullwidth-katakana = 半角カタカナを全角に
 cmd-edit-to-katakana = ひらがなをカタカナに
 cmd-edit-to-hiragana = カタカナをひらがなに
+cmd-edit-to-unicode-escape = 文字を \uXXXX に
+cmd-edit-from-unicode-escape = \uXXXX を文字に
 cmd-edit-newline = 改行
 cmd-edit-delete-backward = 前の文字を消す
 cmd-edit-delete-forward = 後ろの文字を消す
@@ -1106,6 +1108,26 @@ notice-lsp-no-references = 参照が見つかりません。
 notice-lsp-rename-nothing = 変える所がありません。
 notice-lsp-rename-review = 変える所を確かめてください。Space で行を外し、Ctrl+Enter か Ctrl+D で行います。
 notice-lsp-renamed = { $replaced } か所を書き換えました ({ $files } ファイル)。開いていたファイルは保存していません。
+# 言語サーバーがない文書で、名前で探す (v0.6.22)
+name-definitions-title = { $name } の定義: 名前で探した結果 ({ $count } 件{ $capped ->
+    [yes] 以上
+   *[no] {""}
+}、{ $files } ファイル)
+name-references-title = { $name } の使っている所: 名前で探した結果 ({ $count } 件{ $capped ->
+    [yes] 以上
+   *[no] {""}
+}、{ $files } ファイル)
+status-name-searching = { $name } を探しています…
+notice-name-searched = { $why ->
+    [untrusted] フォルダを信頼していないので、言語サーバーを使わずに { $name } を名前で探しました。
+   *[none] 言語サーバーがないので、{ $name } を名前で探しました。
+}
+notice-name-here = { $name } の定義はここです (名前で探しました)。使っている所は { $key } で探せます。
+notice-name-none-here = カーソルの所に、探せる名前がありません。
+notice-name-no-definition = { $name } の定義が見つかりません (名前で探しました)。使っている所は { $key } で探せます。
+notice-name-no-references = { $name } を使っている所が見つかりません (名前で探しました)。
+notice-name-stale = 探している間に文書が変わったので、結果を捨てました。もう一度試してください。
+notice-name-stopped = 名前で探すのを止めました。
 # 整形、コードアクション、引数の案内、シンボル (v0.6.14)
 lsp-action-title = { $name } ({ $count } 件、{ $files } ファイル)
 notice-lsp-stale = 言語サーバーの答えを待つ間に本文が変わったので、当てませんでした。もう一度試してください。

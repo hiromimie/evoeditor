@@ -228,6 +228,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `swap.large_interval_s` | 30 | Interval for writing the swap for large documents (seconds) |
 | `display.wrap` | false | Whether to wrap (v0.2. Can be toggled per view; this is the default for new views. ADR-0052) |
 | `display.kinsoku` | true | Whether to keep line-breaking rules when wrapping (v0.2. Push-out only. ADR-0052) |
+| `display.wrap_indent` | true | Whether to align the continued lines of a wrapped line with the indent of the original line (v0.6.22. 05 §4.5. Confirmed, ADR-0104) |
 | `display.show_whitespace` | false | Whether to show spaces, full-width spaces and line endings (v0.2. FR-107. Default for new views. ADR-0053) |
 | `files.auto_reload` | true | Reload without asking when a document with no unsaved changes is changed externally (v0.2. 04 §5.6. ADR-0053) |
 | `cache.layout_screens` | 4 | Limit of the wrap cache (in screens. ADR-0039) |
@@ -276,7 +277,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | 3 | Workspace | `.evoeditor\config.toml` in the opened folder (05 §2.7) | v0.4 (together with trust) |
 | 4 | Per language | `[language.<name>]` tables in the user and workspace settings | v0.3 |
 
-- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `editor.auto_close`, `editor.format_on_save` (v0.6.14), `display.wrap`, `display.kinsoku` and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
+- Language names are those in 04 §9.1 (`rust`, `python`, `markdown`, and so on). Only `editor.tab_width`, `editor.insert_spaces`, `editor.eol_default`, `editor.auto_indent`, `editor.detect_indent` (v0.6.8), `editor.trim_trailing_whitespace`, `editor.insert_final_newline` (v0.6.9), `editor.auto_close`, `editor.format_on_save` (v0.6.14), `display.wrap`, `display.kinsoku`, `display.wrap_indent` (v0.6.22) and `display.show_whitespace` can be written in per-language tables. Other keys produce a warning and are ignored.
 - Per-language values apply to the views of that document. `display.*` are defaults for new views, and per-view toggles (05 §3.3) win.
 - Workspace settings keys are split in two. Display and editing keys (`editor.*`, `display.*`) are used even without trust. Keys that run external commands (the future `lsp.*`, `git.*`, and so on) are ignored until the workspace is trusted (NFR-302). The list of trusted workspaces is kept in `trust.toml` in the settings location. Both are made in v0.4 (§6.6).
 - **Rereading while running** (v0.6.9. **Confirmed**, ADR-0088): when `config.toml`, `keymap.toml`, a file under `themes\`, or `snippets.toml` (v0.6.17) in the settings location, or `.evoeditor\config.toml` or `.evoeditor\snippets.toml` of the open folder, is saved in evoeditor, it is reread and applied. When it is changed outside, `settings.reload` ("Reload Settings" in the palette) rereads it. File watching does not reread it.

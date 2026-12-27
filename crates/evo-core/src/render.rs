@@ -298,8 +298,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let mut span_i = 0;
     let mut seen_end = from;
     let mut buf = String::new();
-    // 表の囲みの続きの行は、セルの位置から描く (04 §2.5)
-    let indent = opts.line_indent(from).min(right);
+    // 表の囲みの続きの行は、セルの位置から描く (04 §2.5)。字下げをそろえた折り返しの続きの行も同じ。
+    // 横へ動かした長い行の `from_col` は、`left` より前なので空けない
+    let indent = opts.line_indent(from).max(r.from_col).min(right);
     if indent > left {
         let w = indent - left;
         b.push_virtual(" ".repeat(w as usize), w, Vec::new(), None);
@@ -753,7 +754,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                         start: row.start,
                         end: row.end,
                         from: row.start,
-                        from_col: 0,
+                        from_col: row.indent,
                         left: 0,
                         right: u32::MAX,
                         first: row.start == line_start,
@@ -876,6 +877,7 @@ fn status_items(core: &Core) -> Vec<StatusItem> {
         let head = view.selection.primary().head;
         items.extend(core.lsp_status_items(main, head));
         items.extend(core.snippet_status());
+        items.extend(core.name_status());
     }
     items.push(StatusItem::Encoding {
         name: main.encoding.name().to_string(),

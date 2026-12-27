@@ -75,6 +75,8 @@ pub struct Settings {
     pub wrap: bool,
     /// `display.kinsoku`
     pub kinsoku: bool,
+    /// `display.wrap_indent`
+    pub wrap_indent: bool,
     /// `display.show_whitespace` (新しいビューの既定。ADR-0053)
     pub show_whitespace: bool,
     /// `files.auto_reload` (未保存の変更がない文書を尋ねずに読み直す。ADR-0053)
@@ -185,6 +187,8 @@ pub struct LanguageSettings {
     pub wrap: Option<bool>,
     /// `display.kinsoku`
     pub kinsoku: Option<bool>,
+    /// `display.wrap_indent`
+    pub wrap_indent: Option<bool>,
     /// `display.show_whitespace`
     pub show_whitespace: Option<bool>,
 }
@@ -216,6 +220,8 @@ pub struct DocSettings {
     pub wrap: bool,
     /// 禁則
     pub kinsoku: bool,
+    /// 折り返しの続きの行の字下げをそろえる
+    pub wrap_indent: bool,
     /// 新しいビューで空白を見せるか
     pub show_whitespace: bool,
 }
@@ -257,6 +263,7 @@ impl Default for Settings {
             show_zero_width: true,
             wrap: false,
             kinsoku: true,
+            wrap_indent: true,
             show_whitespace: false,
             auto_reload: true,
             session_restore: true,
@@ -331,6 +338,7 @@ impl Settings {
             format_on_save: self.format_on_save,
             wrap: self.wrap,
             kinsoku: self.kinsoku,
+            wrap_indent: self.wrap_indent,
             show_whitespace: self.show_whitespace,
         };
         let Some(l) = language.and_then(|id| self.languages.get(id)) else {
@@ -351,6 +359,7 @@ impl Settings {
             format_on_save: l.format_on_save.unwrap_or(base.format_on_save),
             wrap: l.wrap.unwrap_or(base.wrap),
             kinsoku: l.kinsoku.unwrap_or(base.kinsoku),
+            wrap_indent: l.wrap_indent.unwrap_or(base.wrap_indent),
             show_whitespace: l.show_whitespace.unwrap_or(base.show_whitespace),
         }
     }

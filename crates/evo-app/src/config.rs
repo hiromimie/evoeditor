@@ -80,6 +80,7 @@ version = 1
 # show_zero_width = true
 # wrap = false              # 折り返すか (Ctrl+K Z でビューごとに切り替え) / wrap long lines (toggle per view with Ctrl+K Z)
 # kinsoku = true
+# wrap_indent = true        # 折り返しの続きの行を字下げにそろえる / indent continued lines like the first one
 # show_whitespace = false
 # show_unencodable = true   # 保存の文字コードで表せない文字に印を付ける / mark characters the save encoding cannot represent
 # current_line = true       # カーソルのある行を薄く示す / tint the line with the cursor
@@ -146,7 +147,7 @@ version = 1
 # 言語ごとの設定。書けるのは editor.eol_default、editor.tab_width、editor.insert_spaces、
 # editor.auto_indent、editor.detect_indent、editor.trim_trailing_whitespace、editor.insert_final_newline、
 # editor.auto_close、editor.format_on_save、
-# display.wrap、display.kinsoku、display.show_whitespace だけ。
+# display.wrap、display.kinsoku、display.wrap_indent、display.show_whitespace だけ。
 # Per-language settings (only the keys above).
 # [language.rust]
 # editor.insert_spaces = true
@@ -392,6 +393,12 @@ const KEYS: &[KeyDef] = &[
     ),
     def("display.wrap", Place::Workspace, true, flag!(wrap)),
     def("display.kinsoku", Place::Workspace, true, flag!(kinsoku)),
+    def(
+        "display.wrap_indent",
+        Place::Workspace,
+        true,
+        flag!(wrap_indent),
+    ),
     def(
         "display.show_whitespace",
         Place::Workspace,
@@ -692,6 +699,7 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                     cur.format_on_save = l.format_on_save.or(cur.format_on_save);
                     cur.wrap = l.wrap.or(cur.wrap);
                     cur.kinsoku = l.kinsoku.or(cur.kinsoku);
+                    cur.wrap_indent = l.wrap_indent.or(cur.wrap_indent);
                     cur.show_whitespace = l.show_whitespace.or(cur.show_whitespace);
                 }
             }
@@ -842,6 +850,7 @@ fn parse_language(prefix: &str, t: &Table, w: &mut Vec<Message>) -> LanguageSett
                 "editor.format_on_save" => l.format_on_save = Some(tmp.format_on_save),
                 "display.wrap" => l.wrap = Some(tmp.wrap),
                 "display.kinsoku" => l.kinsoku = Some(tmp.kinsoku),
+                "display.wrap_indent" => l.wrap_indent = Some(tmp.wrap_indent),
                 _ => l.show_whitespace = Some(tmp.show_whitespace),
             }
         }
@@ -1547,8 +1556,8 @@ mod tests {
                 assert!(template.iter().any(|t| t == d.key), "雛形にない: {}", d.key);
             }
         }
-        // 言語ごとの表に書けるキーは12個 (06 §6.5)
-        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 12);
+        // 言語ごとの表に書けるキーは13個 (06 §6.5)
+        assert_eq!(KEYS.iter().filter(|d| d.per_language).count(), 13);
         // 同じキーを2度書かない
         for (i, d) in KEYS.iter().enumerate() {
             assert!(KEYS[i + 1..].iter().all(|e| e.key != d.key), "{}", d.key);

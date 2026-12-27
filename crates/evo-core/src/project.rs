@@ -470,6 +470,10 @@ impl Core {
 
     /// `search.cancel_project`。止めても、それまでの結果は残す。
     pub(crate) fn cancel_project(&mut self) {
+        if self.name_search_stop() {
+            self.info("notice-name-stopped");
+            return;
+        }
         if self.project_is_convert() {
             self.cancel_convert();
             return;

@@ -213,13 +213,19 @@ impl Core {
                 .collect();
             Selection::new(ranges, 0)
         } else if parts.len() == 1 && parts[0].len() == text.len_bytes() {
-            // 全体を通したときは、同じ行に残す
+            // 全体を通したときは、同じ文字の所に残す。分からなければ、同じ行に残す
             let head = sel.primary().head;
-            let line = text.line_of(head);
             let new = Text::from_str(&texts[0]);
-            let l = line.min(new.len_lines().saturating_sub(1));
-            let column = head - text.line_start(line);
-            let pos = (new.line_start(l) + column).min(new.line_end(l));
+            let edits = crate::lspcode::minimal(&text, &new)
+                .into_iter()
+                .map(|(r, s)| Edit::new(r, s));
+            let small = ChangeSet::from_edits(&text, Origin::User, edits);
+            let pos = crate::carry::carry_cursor(&text, head, &small).unwrap_or_else(|| {
+                let line = text.line_of(head);
+                let l = line.min(new.len_lines().saturating_sub(1));
+                let column = head - text.line_start(line);
+                (new.line_start(l) + column).min(new.line_end(l))
+            });
             Selection::point(crate::core::snap(&new, pos))
         } else {
             // 待っている間に、選択を変えた

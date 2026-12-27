@@ -142,6 +142,8 @@ pub(crate) enum JobPurpose {
     ConvertScan,
     /// フォルダの一括変換 (開いている文書の分の結果。v0.4.10)
     FolderConvert(Box<crate::jobs::ReplaceSummary>),
+    /// 定義か使っている所を名前で探す (v0.6.22。04 §11.3.4)
+    FindName,
     /// 差分のビューを比べ直す (ビュー、左の文書の版番号)。v0.4
     DiffUpdate(ViewId, Option<u64>),
     /// Git (04 §10。v0.4)
@@ -342,6 +344,8 @@ pub struct Core {
     pub(crate) runs: Vec<crate::snippets::Run>,
     /// タスクと外部コマンド (v0.6.16。04 §12、§2.6)
     pub(crate) tasks: crate::tasks::TaskState,
+    /// 名前で探している (v0.6.22)
+    pub(crate) names: Option<crate::names::NameRun>,
     /// 記録した操作と、その記録、再生 (v0.6.21。04 §2.8)
     pub(crate) macros: crate::macros::Macros,
 }
@@ -395,6 +399,7 @@ impl Core {
             q: Default::default(),
             runs: Vec::new(),
             tasks: Default::default(),
+            names: None,
             macros: Default::default(),
             next_id: 1,
             jobs: BTreeMap::new(),
@@ -1840,6 +1845,10 @@ impl Core {
                 }
                 if let JobPurpose::Finder = purpose {
                     self.finder_outcome(id, outcome);
+                    return;
+                }
+                if let JobPurpose::FindName = purpose {
+                    self.names_found(id, outcome, env);
                     return;
                 }
                 if let JobPurpose::DiffUpdate(vid, left_version) = purpose {

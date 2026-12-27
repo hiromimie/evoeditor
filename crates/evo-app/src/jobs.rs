@@ -438,6 +438,7 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
         })),
         JobKind::VolumeLabel(root) => JobOutcome::VolumeLabel(fs.volume_label(root)),
         JobKind::SearchProject(p) => crate::project::search(env, req, p, cancel),
+        JobKind::FindName(p) => crate::project::find_name(env, p, cancel),
         JobKind::ReplaceInFiles(p) => crate::project::replace_in_files(env, p, cancel),
         JobKind::ScanFolder(p) => crate::convert::scan(env, p, cancel),
         JobKind::ConvertFiles(p) => crate::convert::convert(env, p, cancel),
