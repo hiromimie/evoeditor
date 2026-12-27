@@ -279,6 +279,13 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("palette.", |c, r, e| c.palette_command(&r.id, &r.args, e)),
     ("select.", |c, r, e| c.cursor_command(&r.id, e)),
     ("table.cell_below", |c, _, e| c.table_below(e)),
+    ("table.delete_column", |c, _, e| c.table_delete_column(e)),
+    ("table.insert_column_left", |c, _, e| {
+        c.table_insert_column(false, e)
+    }),
+    ("table.insert_column_right", |c, _, e| {
+        c.table_insert_column(true, e)
+    }),
     ("table.insert_row", |c, _, e| c.table_insert_row(e)),
     ("table.next_cell", |c, _, e| c.table_step(true, e)),
     ("table.next_irregular", |c, _, e| c.table_irregular(true, e)),

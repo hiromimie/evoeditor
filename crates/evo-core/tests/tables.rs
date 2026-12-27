@@ -298,3 +298,90 @@ proptest! {
         prop_assert_eq!(h.text(), src);
     }
 }
+
+/// 列の追加と削除 (04 §2.5、ADR-0103)。`|` はカーソル、`[` と `]` は選択。
+#[test]
+fn columns_are_added_and_deleted() {
+    let run = |marked: &str, cmd: &str| {
+        let raw: String = marked.chars().filter(|c| !"|[]".contains(*c)).collect();
+        let mut h = open("a.csv", &raw);
+        match (marked.find('['), marked.find(']')) {
+            (Some(a), Some(b)) => h.select(&[(a, b - 1)]),
+            _ => {
+                let at = marked.find('|').unwrap();
+                h.select(&[(at, at)]);
+            }
+        }
+        h.cmd(cmd);
+        let mut s = h.text();
+        let v = h.core.view_state(h.core.active_view()).unwrap();
+        s.insert(v.selection.primary().head, '|');
+        h.cmd("edit.undo");
+        assert_eq!(h.text(), raw, "undo 1回で戻る");
+        s
+    };
+    let right = "table.insert_column_right";
+    let left = "table.insert_column_left";
+    let del = "table.delete_column";
+    assert_eq!(run("a,b|\nc,d\n", right), "a,b,|\nc,d,\n");
+    assert_eq!(run("a,b\n|c,d\n", right), "a,,b\nc,|,d\n");
+    assert_eq!(run("a,b\nc,|d\n", left), "a,,b\nc,|,d\n");
+    assert_eq!(run("a,b\n|c,d\n", left), ",a,b\n|,c,d\n");
+    // 囲みの中の改行と区切り、空の行、列の足りない行、終わりの改行がないもの
+    assert_eq!(
+        run("a,b|,c\r\n\"x\n,\",\"y,\",z\r\n\r\nq\r\n1,2", right),
+        "a,b,|,c\r\n\"x\n,\",\"y,\",,z\r\n\r\nq\r\n1,2,"
+    );
+    assert_eq!(run("a,|b,c\n1,2,3\n", del), "a,|c\n1,3\n");
+    assert_eq!(run("|a,b\n1,2\n", del), "|b\n2\n");
+    assert_eq!(run("a,b\n1,|2\n", del), "a\n1|\n");
+    assert_eq!(run("a,b,c\n1,\"2\n\"|,3\nx\n", del), "a,c\n1,|3\nx\n");
+    // 空の行にならないように、囲みを残す
+    assert_eq!(run("a,|b\n,2\n", del), "a|\n\"\"\n");
+    assert_eq!(run("|a,b\n1\n", del), "|b\n\"\"\n");
+    // 1つの行の中で2つ以上の列を選んだとき
+    assert_eq!(run("a,[b,c],d\n1,2,3,4\n5,6\n", del), "a,|d\n1,4\n5\n");
+    // 列をすべて消すことはできない
+    assert_eq!(run("[a,b]\n1,2\n", del), "a,b|\n1,2\n");
+}
+
+#[test]
+fn column_commands_tell_what_was_left() {
+    let mut h = open("a.csv", "a,b,c\n1\n\n2,3\n");
+    h.select(&[(4, 4)]);
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('+'), Modifiers::SHIFT);
+    assert_eq!(h.text(), "a,b,c,\n1\n\n2,3\n");
+    let n = h.notice().unwrap();
+    assert_eq!(n.id, "notice-table-column-added-short");
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    h.key(KeyCode::Char('-'), NO);
+    assert_eq!(h.text(), "a,b,c\n1\n\n2,3\n");
+    assert_eq!(h.notice().unwrap().id, "notice-table-column-deleted-short");
+    // 表でなければ使えない
+    h.cmd("view.toggle_table");
+    h.cmd("table.delete_column");
+    assert_eq!(h.notice().unwrap().id, "notice-table-needed");
+}
+
+proptest! {
+    /// 足した列を消すと元に戻り、足す前と後で、ほかのセルの値は変わらない。
+    #[test]
+    fn an_added_column_can_be_deleted(s in "[a,\"\n]{1,40}", at in 0usize..40) {
+        let mut h = open("a.csv", &s);
+        let at = at.min(s.len());
+        h.select(&[(at, at)]);
+        let before = h.text();
+        h.cmd("table.insert_column_right");
+        if h.text() != before {
+            let v = h.core.view_state(h.core.active_view()).unwrap();
+            let line_blank = before[..at].ends_with('\n') || at == 0;
+            // 空の行では、カーソルが列に残らない
+            if !(line_blank && (at == s.len() || before[at..].starts_with('\n'))) {
+                prop_assert!(v.selection.primary().head > 0);
+                h.cmd("table.delete_column");
+                prop_assert_eq!(h.text(), before);
+            }
+        }
+    }
+}

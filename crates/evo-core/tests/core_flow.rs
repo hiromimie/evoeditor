@@ -2755,6 +2755,33 @@ fn hover_definition_references_and_back() {
         h.core.shell().notice.map(|n| n.message.id).as_deref(),
         Some("notice-lsp-no-definition")
     );
+    // 実装 (Ctrl+F12) と型の定義 (Ctrl+K Shift+Y)
+    let out = h.key(KeyCode::F(12), Modifiers::CTRL);
+    let (id, _, kind) = last_query(&out).expect("実装");
+    assert_eq!(kind, LspQuery::Implementation);
+    lsp_answer(&mut h, id, LspAnswer::Locations(Vec::new()));
+    assert_eq!(
+        h.core.shell().notice.map(|n| n.message.id).as_deref(),
+        Some("notice-lsp-no-implementation")
+    );
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let out = h.key(KeyCode::Char('Y'), Modifiers::SHIFT);
+    let (id, _, kind) = last_query(&out).expect("型の定義");
+    assert_eq!(kind, LspQuery::TypeDefinition);
+    lsp_answer(
+        &mut h,
+        id,
+        LspAnswer::Locations(vec![LspLocation {
+            path: PathBuf::from(wpath("h.rs")),
+            line: 0,
+            column: 3,
+            preview: "fn a() {}".into(),
+        }]),
+    );
+    assert_eq!(h.core.main_document(), doc);
+    let v = h.core.view_state(h.core.active_view()).unwrap();
+    assert_eq!(v.selection.primary().head, 3);
+    h.cmd("cursor.back");
     // 参照 (Shift+F12) は結果のタブに並べる
     let out = h.key(KeyCode::F(12), Modifiers::SHIFT);
     let (id, _, kind) = last_query(&out).expect("参照");

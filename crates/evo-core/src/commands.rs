@@ -763,6 +763,9 @@ const BUILTINS: &[Builtin] = &[
     ("view.set_split", None, Some(SPLIT_ARGS), false),
     ("view.toggle_table", Some(MV), Some(TABLE_ARGS), true),
     ("table.insert_row", Some(MV), None, true),
+    ("table.insert_column_right", Some(MV), None, true),
+    ("table.insert_column_left", Some(MV), None, true),
+    ("table.delete_column", Some(MV), None, true),
     ("table.next_irregular", Some(MV), None, true),
     ("table.previous_irregular", Some(MV), None, true),
     ("table.next_cell", None, None, true),
@@ -925,6 +928,8 @@ const BUILTINS: &[Builtin] = &[
     ("lsp.complete", Some(ME), None, true),
     ("lsp.hover", Some(MV), None, true),
     ("lsp.goto_definition", Some(MV), None, true),
+    ("lsp.goto_implementation", Some(MV), None, true),
+    ("lsp.goto_type_definition", Some(MV), None, true),
     ("lsp.references", Some(MV), None, true),
     ("lsp.rename", Some(ME), None, true),
     // 整形、コードアクション、引数の案内、シンボル (v0.6.14。04 §11.3.1、ADR-0094)
@@ -1659,6 +1664,9 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Table, "shift+tab", "table.previous_cell"),
     (Context::Table, "enter", "table.cell_below"),
     (Context::Table, "ctrl+k enter", "table.insert_row"),
+    // 列の追加と削除 (v0.6.21。ADR-0103)
+    (Context::Table, "ctrl+k +", "table.insert_column_right"),
+    (Context::Table, "ctrl+k -", "table.delete_column"),
     (Context::Table, "f7", "table.next_irregular"),
     (Context::Table, "shift+f7", "table.previous_irregular"),
     // 端末で動く強み (v0.6.16。ADR-0096)
@@ -1679,6 +1687,14 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Snippet, "shift+tab", "snippet.previous"),
     (Context::Snippet, "esc", "snippet.end"),
     (Context::Editor, "ctrl+k shift+m", "lsp.diagnostics"),
+    // 実装と型の定義 (v0.6.21。04 §11.3、ADR-0103)
+    (Context::Editor, "ctrl+k shift+j", "lsp.goto_implementation"),
+    (Context::Editor, "ctrl+f12", "lsp.goto_implementation"),
+    (
+        Context::Editor,
+        "ctrl+k shift+y",
+        "lsp.goto_type_definition",
+    ),
     (Context::CharCheck, "space", "chars.toggle"),
     (Context::CharCheck, "enter", "chars.open"),
     (Context::CharCheck, "ctrl+d", "chars.apply"),

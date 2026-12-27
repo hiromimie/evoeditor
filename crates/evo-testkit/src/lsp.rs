@@ -41,7 +41,7 @@ impl FakeLanguageServer {
         }
     }
 
-    /// `initialize` には決まった能力 (UTF-16、増分、補完、ホバー、定義、参照、名前の変更) で答え、
+    /// `initialize` には決まった能力 (UTF-16、増分、補完、ホバー、定義、実装、型の定義、参照、名前の変更) で答え、
     /// ほかは `more` に任せる偽物。
     pub fn standard(more: impl Fn(&Value) -> Option<Vec<Value>> + Send + Sync + 'static) -> Self {
         Self::new(Arc::new(move |m: &Value| {
@@ -54,6 +54,8 @@ impl FakeLanguageServer {
                         "completionProvider": {"triggerCharacters": ["."]},
                         "hoverProvider": true,
                         "definitionProvider": true,
+                        "implementationProvider": true,
+                        "typeDefinitionProvider": true,
                         "referencesProvider": true,
                         "renameProvider": true,
                     }},

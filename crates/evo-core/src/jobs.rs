@@ -189,6 +189,10 @@ pub enum LspQuery {
     Hover,
     /// 定義へ移動
     Definition,
+    /// 実装へ移動 (v0.6.21)
+    Implementation,
+    /// 型の定義へ移動 (v0.6.21)
+    TypeDefinition,
     /// 参照
     References,
     /// 名前の変更 (新しい名前)

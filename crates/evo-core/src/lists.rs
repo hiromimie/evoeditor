@@ -13,6 +13,8 @@ const EDITOR_ACTIONS: &[&str] = &[
     "edit.select_all",
     "edit.toggle_comment",
     "lsp.goto_definition",
+    "lsp.goto_implementation",
+    "lsp.goto_type_definition",
     "lsp.references",
     "lsp.rename",
     "lsp.code_action",
