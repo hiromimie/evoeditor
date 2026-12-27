@@ -20,10 +20,22 @@ pub(super) fn alias(label: &str) -> Option<&'static Encoding> {
 }
 
 /// 1文字のバイト列。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Bytes {
     buf: [u8; 3],
     len: usize,
+}
+
+impl Bytes {
+    /// 3バイトまでのバイト列。
+    pub(super) fn new(bytes: &[u8]) -> Self {
+        let mut buf = [0; 3];
+        buf[..bytes.len()].copy_from_slice(bytes);
+        Self {
+            buf,
+            len: bytes.len(),
+        }
+    }
 }
 
 impl AsRef<[u8]> for Bytes {
@@ -41,16 +53,10 @@ pub(super) fn encode(enc: &'static Encoding, c: char) -> Option<Bytes> {
         let i = u32::from(c).checked_sub(0xE000).filter(|i| *i < 188 * 10)?;
         let (row, cell) = (i / 188, i % 188);
         let trail = cell + if cell < 0x3F { 0x40 } else { 0x41 };
-        return Some(Bytes {
-            buf: [0xF0 + row as u8, trail as u8, 0],
-            len: 2,
-        });
+        return Some(Bytes::new(&[0xF0 + row as u8, trail as u8]));
     }
     if enc == EUC_JP {
-        return jis0212().get(&c).map(|b| Bytes {
-            buf: [0x8F, b[0], b[1]],
-            len: 3,
-        });
+        return jis0212().get(&c).map(|b| Bytes::new(&[0x8F, b[0], b[1]]));
     }
     None
 }
@@ -76,18 +82,17 @@ fn jis0212() -> &'static HashMap<char, [u8; 2]> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{TextEncoding, decode_all, encode_all, find_unencodable};
+    use super::super::{TextEncoding, decode_full, encode_all, find_unencodable};
     use super::*;
 
     fn roundtrip(enc: &'static Encoding, bytes: &[u8]) -> Option<String> {
-        let te = TextEncoding::from_encoding(enc);
-        let (s, err) = decode_all(te, bytes);
-        if err.is_some() || s.contains('\u{FFFD}') {
+        let d = decode_full(TextEncoding::from_encoding(enc), bytes);
+        if d.error.is_some() || d.text.contains('\u{FFFD}') {
             return None;
         }
-        let back = encode_all(&evo_text::Text::from_str(&s), te, false).expect("表せる");
-        assert_eq!(back, bytes);
-        Some(s)
+        let back = encode_all(&evo_text::Text::from_str(&d.text), d.encoding, false);
+        assert_eq!(back.expect("表せる"), bytes);
+        Some(d.text)
     }
 
     /// 外字のある Shift_JIS を、読み取り専用にせずに開ける。
@@ -118,7 +123,6 @@ mod tests {
                 n += usize::from(roundtrip(EUC_JP, &[0x8F, a, b, b'\n']).is_some());
             }
         }
-        // 残りは、ほかの2バイトの文字と同じもの
         assert!(n > 5700, "{n}");
         assert_eq!(
             find_unencodable(TextEncoding::Legacy(EUC_JP), "a😀"),

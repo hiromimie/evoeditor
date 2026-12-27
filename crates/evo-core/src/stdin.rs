@@ -79,6 +79,7 @@ impl Core {
         self.apply_loaded(crate::jobs::Loaded {
             // ファイルへ書き戻すものではないので、読み取り専用にはしない
             roundtrip_error: None,
+            mixed_codes: None,
             ..r.loaded
         });
         let d = self.main_mut();

@@ -63,7 +63,7 @@ pub fn write_swap(
     /// まとめて書く大きさ (塊は 1KB ほどなので、1つずつ書くと呼び出しが多すぎる)。
     const PART: usize = 1 << 18;
     let mut buf = format!(
-        "evoeditor-swap 1\npid={}\ncreated={}\nversion={version}\npath={}\nencoding={}\nbom={}\nhash={}\n\n",
+        "evoeditor-swap 1\npid={}\ncreated={}\nversion={version}\npath={}\nencoding={}\ncodes={}\nbom={}\nhash={}\n\n",
         me.pid,
         me.created,
         meta.path
@@ -71,6 +71,7 @@ pub fn write_swap(
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default(),
         meta.encoding.name(),
+        meta.encoding.codes_text(),
         u8::from(meta.bom),
         meta.original_hash
             .map(|h| format!("{h:016x}"))
@@ -113,7 +114,8 @@ pub fn decode_swap(bytes: &[u8]) -> Option<SwapFile> {
         kv.insert(k, v);
     }
     let path = kv.get("path").filter(|p| !p.is_empty()).map(PathBuf::from);
-    let encoding = TextEncoding::from_label(kv.get("encoding")?)?;
+    let encoding = TextEncoding::from_label(kv.get("encoding")?)?
+        .with_codes_text(kv.get("codes").unwrap_or(&""));
     Some(SwapFile {
         meta: SwapMeta {
             path,
@@ -400,7 +402,9 @@ mod tests {
         };
         let meta = SwapMeta {
             path: Some(PathBuf::from(r"C:\a\日本.txt")),
-            encoding: TextEncoding::from_label("shift_jis").unwrap(),
+            encoding: TextEncoding::from_label("shift_jis")
+                .unwrap()
+                .with_codes_text("9ad9=eee0"),
             bom: false,
             original_hash: Some(0xabc),
         };
@@ -412,6 +416,7 @@ mod tests {
         write_swap(h.as_mut(), &meta, 7, &text, me).unwrap();
         let f = decode_swap(&fs.get(file).unwrap()).unwrap();
         assert_eq!(f.meta, meta);
+        assert_eq!(f.meta.encoding.codes_text(), "9ad9=eee0");
         assert_eq!(f.owner, me);
         assert_eq!(f.text.to_string_lossless(), "x\r\n\n\ny");
         let name = dir_name(&meta, me);

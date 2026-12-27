@@ -200,7 +200,7 @@ impl Decoding {
         }
         Loaded {
             text: self.builder.finish(),
-            encoding: self.encoding,
+            encoding: self.decoder.encoding(),
             bom: self.bom,
             eols: self.eols,
             record: FileRecord {
@@ -209,6 +209,7 @@ impl Decoding {
             },
             low_confidence: low_confidence || self.late_low,
             roundtrip_error: self.decoder.first_error(),
+            mixed_codes: self.decoder.first_mixed(),
             other_process: false,
             max_line_len: self.max_line.max(self.cur_line),
             reload_changes: None,

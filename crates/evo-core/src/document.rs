@@ -61,6 +61,14 @@ pub enum ReadOnly {
         /// 列 (1 から、書記素単位)
         column: u64,
     },
+    /// 同じ文字が違う番号で書いてあり、保存すると番号がそろう (04 §4.1)。利用者が明示すれば
+    /// 編集できる
+    MixedCodes {
+        /// 行 (1 から)
+        line: u64,
+        /// 列 (1 から、書記素単位)
+        column: u64,
+    },
     /// ほかのプロセスが編集中 (ADR-0044)。利用者が明示すれば編集できる
     OtherProcess,
     /// 読み込みを中止した (04 §4.4)。保存もスワップもできない
@@ -97,6 +105,9 @@ impl ReadOnly {
             ReadOnly::RoundTrip { line, column } => Message::new("status-readonly-roundtrip")
                 .arg("line", *line)
                 .arg("column", *column),
+            ReadOnly::MixedCodes { line, column } => Message::new("status-readonly-mixed-codes")
+                .arg("line", *line)
+                .arg("column", *column),
             ReadOnly::OtherProcess => Message::new("status-readonly-other-process"),
             ReadOnly::LoadAborted => Message::new("status-readonly-load-aborted"),
             ReadOnly::Diff => Message::new("status-readonly-diff"),
@@ -113,6 +124,21 @@ impl ReadOnly {
                 Message::new("status-readonly-following-partial")
             }
         }
+    }
+
+    /// 読み込んだ内容が、保存しても元のバイト列に戻らないため。
+    pub(crate) fn of_loaded(l: &crate::jobs::Loaded) -> Option<Self> {
+        let at = |pos| crate::render::line_col(&l.text, pos);
+        match (l.roundtrip_error.map(at), l.mixed_codes.map(at)) {
+            (Some((line, column)), _) => Some(ReadOnly::RoundTrip { line, column }),
+            (None, Some((line, column))) => Some(ReadOnly::MixedCodes { line, column }),
+            (None, None) => None,
+        }
+    }
+
+    /// `file.enable_editing` で編集できるようにできるか。
+    pub fn can_enable_editing(&self) -> bool {
+        matches!(self, ReadOnly::OtherProcess | ReadOnly::MixedCodes { .. })
     }
 
     /// 保存してよいか。

@@ -2418,18 +2418,9 @@ pub enum DiffSource {
 }
 
 impl DiffSource {
-    /// HEAD と index の比較で、index の内容を読んだ文字コードに合わせる。ステージの取り消しで
-    /// index に書き戻すときも、これを使う。
+    /// index に書くときの文字コードにする。HEAD と index の比較では、index の内容を読んだ文字コード。
     pub(crate) fn set_index_encoding(&mut self, read: Option<(TextEncoding, bool)>) {
-        if let (
-            DiffSource::Git {
-                encoding,
-                staged: true,
-                ..
-            },
-            Some((e, _)),
-        ) = (self, read)
-        {
+        if let (DiffSource::Git { encoding, .. }, Some((e, _))) = (self, read) {
             *encoding = e;
         }
     }
@@ -2811,12 +2802,21 @@ pub struct Loaded {
     pub low_confidence: bool,
     /// 往復が一致しなかった最初の本文の位置 (読み取り専用で開く。NFR-104)
     pub roundtrip_error: Option<usize>,
+    /// 同じ文字が前と違う番号で書いてある、最初の本文の位置 (保存すると番号がそろう。04 §4.1)
+    pub mixed_codes: Option<usize>,
     /// ほかのプロセスが同じファイルを編集中 (ADR-0044)
     pub other_process: bool,
     /// 最も長い行のバイト数 (上限の Notice に使う。ADR-0033)
     pub max_line_len: usize,
     /// 読み直しのときの、最小の差分の変更セット
     pub reload_changes: Option<ChangeSet>,
+}
+
+impl Loaded {
+    /// 何も変えずに保存すると、元のバイト列に戻るか (NFR-104)。
+    pub fn is_faithful(&self) -> bool {
+        self.roundtrip_error.is_none() && self.mixed_codes.is_none()
+    }
 }
 
 /// 標準入力を読んだ結果 (v0.6.16。04 §8.9)。
@@ -2846,6 +2846,7 @@ impl StdinRead {
                 record: FileRecord::default(),
                 low_confidence: false,
                 roundtrip_error: None,
+                mixed_codes: None,
                 other_process: false,
                 max_line_len: 0,
                 reload_changes: None,
@@ -2945,7 +2946,7 @@ pub struct DiffResult {
     pub left: Text,
     /// 右の本文を読み直したとき (HEAD と index の比較の index)。`None` なら右は文書の本文
     pub right: Option<Text>,
-    /// `right` を読んだ文字コードと BOM の有無
+    /// Git の index に書くときの文字コードと BOM の有無
     pub right_encoding: Option<(TextEncoding, bool)>,
 }
 

@@ -10,7 +10,7 @@ use crate::history::GroupKind;
 
 /// 保存できない文字を示す文字コードか (UTF-8 と UTF-16 はどの文字も表せる)。
 pub(crate) fn may_be_unencodable(enc: TextEncoding) -> bool {
-    matches!(enc, TextEncoding::Legacy(_))
+    enc.is_legacy()
 }
 
 /// `s` が文字コードで表せないか。

@@ -438,6 +438,7 @@ notice-replace-all-stale = 置換の途中で文書が変わったので、置�
 notice-replaced = { $count } 件を置換しました。
 notice-replace-all-too-many = 一致が { $cap } 件を超えたので、置換しませんでした。
 notice-roundtrip-failed = { $line } 行 { $column } 列から、元のバイト列に戻せない文字があります。読み取り専用で開きました。「別の文字コードで開き直す」を試してください。
+notice-mixed-codes = { $line } 行 { $column } 列の文字は、前に出てきた同じ文字と違う番号で書いてあります。保存すると番号がそろい、元のバイト列に戻りません。読み取り専用で開きました。それでよければ「編集できるようにする」を選んでください。
 notice-other-process = ほかの evoeditor がこのファイルを編集中です。読み取り専用で開きました。
 notice-low-confidence = 文字コードを { $encoding } と推定しましたが、確かではありません。
 notice-large-file = 大きなファイルか長い行があるので、一部の機能を控えています。
@@ -653,6 +654,7 @@ notice-eol-aligned = ファイル全体の改行を { $eol } にそろえまし�
 notice-eol-set = 新しい改行を { $eol } にしました。
 notice-load-cancelled = 読み込みを取り消しました。
 notice-editing-enabled = 編集できるようにしました。保存すると元のファイルを置き換えます。
+notice-mixed-codes-enabled = 編集できるようにしました。保存すると、同じ文字の番号は最初に出てきたものにそろいます。
 notice-cannot-enable-editing = この文書は編集できるようにできません。
 notice-file-missing = 「{ $path }」が見つかりません。
 notice-diff-summary = 追加 { $added } 行、削除 { $removed } 行
@@ -692,6 +694,7 @@ save-note-marker-left = 保存しました。保存中の印「{ $marker }」を
 
 ## 状態表示
 status-readonly-roundtrip = 読み取り専用 ({ $line } 行 { $column } 列に戻せない文字)
+status-readonly-mixed-codes = 読み取り専用 ({ $line } 行 { $column } 列に、番号の違う同じ文字)
 status-readonly-other-process = 読み取り専用 (ほかで編集中)
 status-readonly-load-aborted = 読み取り専用 (読み込みを中止)
 status-readonly-diff = 差分 (読み取り専用)

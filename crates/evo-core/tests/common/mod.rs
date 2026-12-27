@@ -219,6 +219,7 @@ pub fn loaded(text: &str) -> JobOutcome {
         record: FileRecord::default(),
         low_confidence: false,
         roundtrip_error: None,
+        mixed_codes: None,
         other_process: false,
         max_line_len: 10,
         reload_changes: None,

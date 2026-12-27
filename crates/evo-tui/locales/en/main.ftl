@@ -438,6 +438,7 @@ notice-replace-all-stale = The document changed during the replacement, so nothi
 notice-replaced = Replaced { $count } occurrences.
 notice-replace-all-too-many = More than { $cap } matches, so nothing was replaced.
 notice-roundtrip-failed = From line { $line }, column { $column }, some characters cannot be converted back to the original bytes. Opened read-only. Try "Reopen with Encoding".
+notice-mixed-codes = The character at line { $line }, column { $column } uses a different code than the same character earlier in the file. Saving would unify the codes, so the original bytes would not be kept. Opened read-only. If that is fine, choose "Enable Editing".
 notice-other-process = Another evoeditor is editing this file. Opened read-only.
 notice-low-confidence = The encoding was guessed as { $encoding }, but the guess is uncertain.
 notice-large-file = The file or a line is very large, so some features are reduced.
@@ -653,6 +654,7 @@ notice-eol-aligned = All line endings in this file are now { $eol }.
 notice-eol-set = New line endings are now { $eol }.
 notice-load-cancelled = Loading was cancelled.
 notice-editing-enabled = Editing enabled. Saving will replace the original file.
+notice-mixed-codes-enabled = Editing enabled. Saving will use the first code found for each character.
 notice-cannot-enable-editing = Editing cannot be enabled for this document.
 notice-file-missing = "{ $path }" was not found.
 notice-diff-summary = { $added } lines added, { $removed } lines removed
@@ -692,6 +694,7 @@ save-note-marker-left = Saved. The saving marker "{ $marker }" could not be dele
 
 ## Status
 status-readonly-roundtrip = Read-only (unconvertible character at line { $line }, column { $column })
+status-readonly-mixed-codes = Read-only (same character with another code at line { $line }, column { $column })
 status-readonly-other-process = Read-only (being edited elsewhere)
 status-readonly-load-aborted = Read-only (loading stopped)
 status-readonly-diff = Comparison (read-only)

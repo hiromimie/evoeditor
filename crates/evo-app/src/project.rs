@@ -331,7 +331,7 @@ pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -
             break;
         }
         let l = match load_simple(fs, path, None) {
-            Ok(l) if l.roundtrip_error.is_none() => l,
+            Ok(l) if l.is_faithful() => l,
             _ => {
                 sum.skipped.push((path.clone(), ReplaceSkip::Unreadable));
                 continue;
@@ -354,7 +354,7 @@ pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -
             break;
         }
         let l = match load_simple(fs, &ex.path, None) {
-            Ok(l) if l.roundtrip_error.is_none() => l,
+            Ok(l) if l.is_faithful() => l,
             _ => {
                 sum.skipped.push((ex.path.clone(), ReplaceSkip::Unreadable));
                 continue;
@@ -402,7 +402,7 @@ fn save_replaced(
         history,
     };
     // 表せない文字は、履歴に写す前に確かめる
-    if matches!(req.encoding, evo_core::encoding::TextEncoding::Legacy(_))
+    if req.encoding.is_legacy()
         && evo_core::chars::find_unencodable_from(&req.text, req.encoding, 0, &|| false).is_some()
     {
         sum.skipped

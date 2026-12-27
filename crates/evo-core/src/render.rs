@@ -1080,10 +1080,10 @@ fn enabled(core: &Core, id: &str) -> bool {
     let in_diff = core.cur_doc().is_diff();
     match id {
         "file.cancel_load" => main.is_loading(),
-        "file.enable_editing" => matches!(
-            main.read_only,
-            Some(crate::document::ReadOnly::OtherProcess)
-        ),
+        "file.enable_editing" => main
+            .read_only
+            .as_ref()
+            .is_some_and(|r| r.can_enable_editing()),
         "view.close_diff" => in_diff,
         "file.save" | "file.save_as" => !main.is_loading(),
         "file.reload" | "file.reopen_with_encoding" | "diff.with_saved" => main.path.is_some(),
