@@ -163,6 +163,14 @@ impl Theme {
                     ..Default::default()
                 },
             ),
+            // カーソルのある名前と同じ名前 (v0.6.21)
+            (
+                "word.match",
+                ThemeStyle {
+                    underline: Some(true),
+                    ..Default::default()
+                },
+            ),
             // スニペットの、まだ移っていない埋める所 (v0.6.17)
             (
                 "snippet.stop",
@@ -548,6 +556,7 @@ mod tests {
         // 地の色だけを変える装飾の上の、本文と構文
         for on in [
             "selection",
+            "word.match",
             "search.scope",
             "conflict.ours",
             "conflict.base",

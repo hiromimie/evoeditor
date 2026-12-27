@@ -789,6 +789,33 @@ fn real_rust_analyzer_diagnoses_finds_and_renames() {
     r.close();
 }
 
+/// 実装と型の定義 (04 §11.3、ADR-0103)。
+#[test]
+fn real_rust_analyzer_goes_to_implementations_and_types() {
+    let text = "trait Shape {\n    fn area(&self) -> i32;\n}\n\nstruct Square;\n\nimpl Shape for Square {\n    fn area(&self) -> i32 {\n        1\n    }\n}\n\nfn main() {\n    let s = Square;\n    s.area();\n}\n";
+    let Some(r) = Real::open("goto", text) else {
+        return;
+    };
+    let mut id = 0;
+    let mut first = |pos: usize, kind: LspQuery| {
+        let found = r.ask_until(
+            &mut id,
+            pos,
+            kind,
+            |a| matches!(a, LspAnswer::Locations(l) if !l.is_empty()),
+        );
+        match found {
+            LspAnswer::Locations(l) => (l.len(), l[0].line, l[0].column),
+            _ => unreachable!(),
+        }
+    };
+    let method = text.find("area").unwrap();
+    assert_eq!(first(method, LspQuery::Implementation), (1, 7, 7));
+    let var = text.find("s.area").unwrap();
+    assert_eq!(first(var, LspQuery::TypeDefinition), (1, 4, 7));
+    r.close();
+}
+
 /// 整形、コードアクション、引数の案内、シンボル (04 §11.3.1、ADR-0094)。
 #[test]
 fn real_rust_analyzer_formats_fixes_and_lists_symbols() {

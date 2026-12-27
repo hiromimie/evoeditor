@@ -454,6 +454,7 @@ impl Palette {
             focus("list.current"),
             on("list.current.inactive", p.text, p.raised),
             ("bracket.match", Some(p.text), Some(p.select), BOLD),
+            bg("word.match", p.raised),
             ("snippet.stop", Some(p.accent), None, UNDERLINE),
             bg("search.scope", p.blue_tint),
             on("search.match", p.text, p.found),

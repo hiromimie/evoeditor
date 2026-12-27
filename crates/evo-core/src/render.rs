@@ -141,6 +141,8 @@ struct LineCtx<'a> {
     blame: Option<(&'a Core, &'a crate::blame::DocBlame)>,
     /// 示す括弧の組 (v0.6.9)
     brackets: Option<[std::ops::Range<usize>; 2]>,
+    /// カーソルのある名前 (同じものを示すときだけ。v0.6.21)
+    name: Option<String>,
     /// 置換の対象の範囲 (v0.6.9)
     scope: Option<std::ops::Range<usize>>,
     /// スニペットの、まだ移っていない埋める所
@@ -168,6 +170,8 @@ struct DecoKey {
     inline: Option<DiffKind>,
     /// 対応する括弧 (v0.6.9。04 §2.1.2)
     bracket: bool,
+    /// カーソルのある名前と同じ名前 (v0.6.21。04 §2.9)
+    same_name: bool,
     /// 置換の対象の範囲の中 (v0.6.9。04 §7)
     scope: bool,
     stop: bool,
@@ -284,6 +288,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         &ranges[lo..hi.max(lo)]
     };
     let mut sel_i = 0;
+    let names = c.name.as_deref().map_or(Vec::new(), |n| {
+        crate::occurrences::in_row(text, &c.doc.syntax.spans, n, from..end)
+    });
     // 書記素ごとの装飾。前の書記素と同じなら作り直さない (ADR-0072)
     let mut base_key: Option<DecoKey> = None;
     let mut base: Vec<Decoration> = Vec::new();
@@ -335,6 +342,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                     .any(|x| x.start <= rel.start && rel.end <= x.end)
             }),
             bracket: c.brackets.as_ref().is_some_and(|b| b.contains(&range)),
+            same_name: names
+                .iter()
+                .any(|x| x.start <= range.start && range.end <= x.end),
             scope: c
                 .scope
                 .as_ref()
@@ -348,6 +358,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             base.clear();
             if key.scope {
                 base.push(Decoration::Named("search.scope".to_owned()));
+            }
+            if key.same_name {
+                base.push(Decoration::Named("word.match".to_owned()));
             }
             if let Some(i) = key.span {
                 base.push(Decoration::Syntax(spans[i].name.to_string()));
@@ -560,7 +573,8 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     line_decorations.hash(&mut hasher);
     gutter.fold.map(|f| f as u8).hash(&mut hasher);
     // 括弧と範囲の、この行に重なる部分 (行の始まりからの位置)
-    for x in c.brackets.iter().flatten().chain(&c.scope).chain(&c.stops) {
+    let marks = c.brackets.iter().flatten().chain(&c.scope).chain(&c.stops);
+    for x in marks.chain(&names) {
         if x.start <= end && x.end >= from {
             (x.start.max(from) - from, x.end.min(end).max(from) - from).hash(&mut hasher);
         }
@@ -653,6 +667,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             .filter(|_| !doc.is_diff())
             .map(|b| (core, b)),
         brackets: core.shown_brackets(view, doc),
+        name: core.shown_name(view, doc),
         scope: core.search_scope_in(view),
         stops: core.snippet_stops(view.id),
         current_line: (is_list

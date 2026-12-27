@@ -216,6 +216,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `table.max_column_width` | 40 | The limit on the width of one table column (columns. 8 to 200). Cells beyond it stick out (v0.6.15. 04 §2.5. Confirmed) |
 | `display.current_line` | true | Show the line with the cursor faintly (v0.6.9. 05 §2.13. Confirmed) |
 | `display.match_brackets` | true | Show the bracket at the cursor and its partner (v0.6.9. 04 §2.1.2. Confirmed) |
+| `display.highlight_word` | true | Tint other uses of the name at the cursor, in the visible part (v0.6.21. 04 §2.9. Proposal) |
 | `display.ambiguous_width` | `"narrow"` | Width of East Asian ambiguous-width characters (`"narrow"` or `"wide"`. §4.5, FR-303) |
 | `display.show_bidi_controls` | true | Show bidirectional text control characters in the form `<U+202E>` (05 §4.4) |
 | `display.show_zero_width` | true | Show standalone zero-width characters in the form `<U+200B>` (05 §4.4) |

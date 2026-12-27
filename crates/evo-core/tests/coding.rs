@@ -723,3 +723,49 @@ fn workspace_symbols_ask_as_you_type() {
     );
     assert!(job_of(&out, |k| matches!(k, JobKind::Load(_))).is_some());
 }
+
+/// カーソルのある名前と同じ名前を示す (04 §2.9、ADR-0103)。
+#[test]
+fn the_same_name_is_marked() {
+    let marked = |h: &H| -> Vec<(u64, String)> {
+        let view = h.core.view(
+            &evo_ui::ViewRequest {
+                view: h.core.active_view(),
+                rows: 10,
+            },
+            &evo_core::Env {
+                layout: &h.layout,
+                now: h.now,
+            },
+        );
+        let named = evo_ui::Decoration::Named("word.match".to_owned());
+        let mut out = Vec::new();
+        for l in &view.lines {
+            for s in l.segments.iter().filter(|s| s.decorations.contains(&named)) {
+                out.push((l.line, s.text.clone()));
+            }
+        }
+        out
+    };
+    let mut h = H::opened(
+        Settings::default(),
+        "a.txt",
+        "count = 1\ncounter\nx(count)\n",
+    );
+    let both = [(0, "count".to_owned()), (2, "count".to_owned())];
+    assert_eq!(marked(&h), both);
+    // 記号の間、選択、検索の一致があるときは示さない
+    h.select(&[(6, 6)]);
+    assert_eq!(marked(&h), []);
+    h.select(&[(0, 5)]);
+    assert_eq!(marked(&h), []);
+    h.select(&[(5, 5)]);
+    assert_eq!(marked(&h), both);
+    // 切ったとき
+    let off = Settings {
+        highlight_word: false,
+        ..Settings::default()
+    };
+    let h = H::opened(off, "a.txt", "count count\n");
+    assert_eq!(marked(&h), []);
+}

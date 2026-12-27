@@ -62,6 +62,7 @@ mod lspquery;
 mod mouse;
 mod multicursor;
 mod nav;
+mod occurrences;
 pub mod output;
 mod palette;
 pub mod paths;
