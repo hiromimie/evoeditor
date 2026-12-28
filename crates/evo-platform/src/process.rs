@@ -443,7 +443,6 @@ mod tests {
 
     #[test]
     fn removed_variables_are_not_inherited() {
-        // 短い値の変数で確かめる (Windows の PATH は cmd の1行の上限を超えることがある)
         let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         let show = if cfg!(windows) {
             "echo [%USERPROFILE%]"
@@ -451,8 +450,10 @@ mod tests {
             "echo [${HOME-none}]"
         };
         let mut cmd = shell(show);
+        // Windows では、捨てると子も止まるので、読み終わるまで持つ
+        let sp = OsProcessSpawner::new();
         let run = |cmd: &ProcessCommand| {
-            let mut child = OsProcessSpawner::new().spawn(cmd).expect("起動できる");
+            let mut child = sp.spawn(cmd).expect("起動できる");
             let mut s = String::new();
             let mut out = child.take_stdout().expect("出力");
             out.read_to_string(&mut s).expect("読める");

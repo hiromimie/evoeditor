@@ -681,11 +681,14 @@ fn switches_to_a_branch_of_a_remote_with_a_slash() {
 fn repository_variables_are_not_inherited() {
     use evo_platform::{ChildProcess, ProcessCommand, ProcessSpawner};
     #[derive(Default)]
-    struct Spy(std::sync::Mutex<Vec<ProcessCommand>>);
+    struct Spy(
+        std::sync::Mutex<Vec<ProcessCommand>>,
+        evo_platform::OsProcessSpawner,
+    );
     impl ProcessSpawner for Spy {
         fn spawn(&self, cmd: &ProcessCommand) -> std::io::Result<Box<dyn ChildProcess>> {
             self.0.lock().unwrap().push(cmd.clone());
-            evo_platform::OsProcessSpawner::new().spawn(cmd)
+            self.1.spawn(cmd)
         }
     }
     let Some(r) = repo("env") else { return };
