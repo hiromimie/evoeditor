@@ -61,6 +61,8 @@ pub struct Settings {
     pub current_line: bool,
     /// `display.match_brackets` (対応する括弧を示す。v0.6.9)
     pub match_brackets: bool,
+    /// `diff.ignore_whitespace` (差分のビューで空白の違いを無視する既定。ADR-0105)
+    pub diff_ignore_whitespace: bool,
     /// `display.highlight_word` (カーソルのある名前と同じ名前を示す。v0.6.21)
     pub highlight_word: bool,
     /// `session.recent_files` (残す最近のファイルの数。v0.6.9。04 §8.8)
@@ -256,6 +258,7 @@ impl Default for Settings {
             table_max_column_width: 40,
             current_line: true,
             match_brackets: true,
+            diff_ignore_whitespace: false,
             highlight_word: true,
             session_recent_files: 50,
             ambiguous_width: AmbiguousWidth::Narrow,

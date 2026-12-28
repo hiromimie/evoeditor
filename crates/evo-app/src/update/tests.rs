@@ -395,3 +395,26 @@ fn package_commands() {
         "sudo zypper install ./evoeditor-0.6.12-1.x86_64.rpm"
     );
 }
+
+/// 札の版と、配布物の名前の版が一致するものだけを使う。
+#[test]
+fn archive_name_matches_the_release() {
+    let http = FakeHttp::default();
+    publish(&http, "v0.5.1", b"x", false);
+    let (_, body) = http.page(LATEST_URL);
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["tag_name"] = "v0.6.0".into();
+    let r = parse_release(v.to_string().as_bytes()).unwrap();
+    assert!(r.archive.is_none() && r.sums.is_some());
+}
+
+/// 落とす大きさに上限がある。
+#[test]
+fn downloads_are_capped() {
+    let mut c = Capped {
+        buf: Vec::new(),
+        max: 4,
+    };
+    assert!(c.write_all(b"abcd").is_ok());
+    assert!(c.write_all(b"e").is_err());
+}

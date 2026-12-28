@@ -145,6 +145,34 @@ pub(crate) enum GitConfirm {
     Clone(PathBuf, Box<GitCmd>),
 }
 
+/// リポジトリの中のパスを `/` で区切った形にする (Windows では `\\` も区切り)。
+fn slashed(rel: &Path) -> String {
+    let s = rel.to_string_lossy();
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s.into_owned()
+    }
+}
+
+/// 名前を、`.gitignore` でその名前だけに当たる形にする (04 §10.7)。
+fn ignore_pattern(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            '\\' | '*' | '?' | '[' => out.extend(['\\', c]),
+            // 改行は書けないので、何か1文字に当てる
+            '\n' | '\r' => out.push('?'),
+            c => out.push(c),
+        }
+    }
+    // 終わりの空白は、git が読み飛ばす
+    let kept = out.trim_end_matches(' ').len();
+    let spaces = out.split_off(kept);
+    out.push_str(&spaces.replace(' ', "\\ "));
+    out
+}
+
 /// `git.pull_divergent` の値 (06 §6.4)。
 pub(crate) fn pull_divergent_mode(s: &str) -> Option<GitPullMode> {
     match s {
@@ -1570,26 +1598,35 @@ impl Core {
             self.info("notice-git-outside");
             return;
         };
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel = slashed(&rel);
         let mut choices: Vec<(&str, ConfirmAction)> = Vec::new();
         let run =
             |line: String| ConfirmAction::Git(Box::new(GitConfirm::IgnoreForm(line, path.clone())));
         if is_dir {
-            choices.push(("choice-git-ignore-folder", run(format!("/{rel}/"))));
+            choices.push((
+                "choice-git-ignore-folder",
+                run(format!("/{}/", ignore_pattern(&rel))),
+            ));
         } else {
-            choices.push(("choice-git-ignore-file", run(format!("/{rel}"))));
+            choices.push((
+                "choice-git-ignore-file",
+                run(format!("/{}", ignore_pattern(&rel))),
+            ));
             if let Some(ext) = path
                 .extension()
                 .and_then(|e| e.to_str())
                 .filter(|e| !e.is_empty())
             {
-                choices.push(("choice-git-ignore-ext", run(format!("*.{ext}"))));
+                choices.push((
+                    "choice-git-ignore-ext",
+                    run(format!("*.{}", ignore_pattern(ext))),
+                ));
             }
             if let Some(parent) = Path::new(&rel)
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
             {
-                let p = parent.to_string_lossy().replace('\\', "/");
+                let p = ignore_pattern(&slashed(parent));
                 choices.push(("choice-git-ignore-folder", run(format!("/{p}/"))));
             }
         }
@@ -1617,7 +1654,7 @@ impl Core {
                 let text = c.main().text.clone();
                 let eol = c.main().eol.as_str();
                 let end = text.len_bytes();
-                let needs_nl = end > 0 && !text.slice_to_string(end - 1..end).ends_with('\n');
+                let needs_nl = end > 0 && !text.ends_with_eol();
                 let ins = format!("{}{line}{eol}", if needs_nl { eol } else { "" });
                 let cs = ChangeSet::from_edits(
                     &text,
@@ -2513,5 +2550,18 @@ impl Core {
             GitPickPurpose::Upstream => self.git_run(GitCmd::SetUpstream(name), GitAfter::None),
             GitPickPurpose::Rebase => self.git_rebase_onto(name),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignore_patterns_name_only_that_file() {
+        assert_eq!(ignore_pattern("src/a.txt"), "src/a.txt");
+        assert_eq!(ignore_pattern("[x] *?.txt"), r"\[x] \*\?.txt");
+        assert_eq!(ignore_pattern(r"a\b  "), r"a\\b\ \ ");
+        assert_eq!(ignore_pattern("#日本\n"), "#日本?");
     }
 }

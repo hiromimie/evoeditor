@@ -52,6 +52,36 @@ fn parse_owned_name(path: &Path) -> Option<(String, ProcessIdentity)> {
     Some((key, ProcessIdentity { pid, created }))
 }
 
+/// 見出しのパスの行。パスに改行があれば逃がし、別の名前で書く (見出しは改行で区切るため)。
+fn path_line(path: &str) -> String {
+    if !path.contains(['\n', '\r']) {
+        return format!("path={path}");
+    }
+    let p = path
+        .replace('\\', r"\\")
+        .replace('\n', r"\n")
+        .replace('\r', r"\r");
+    format!("path-escaped={p}")
+}
+
+/// `path_line` で逃がしたパスを戻す。
+fn unescape_path(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        out.push(match c {
+            '\\' => match it.next()? {
+                '\\' => '\\',
+                'n' => '\n',
+                'r' => '\r',
+                _ => return None,
+            },
+            c => c,
+        });
+    }
+    Some(out)
+}
+
 /// スワップの中身を書く。本文は塊のまま順に書き、全体の写しを作らない (04 §6、ADR-0092)。
 pub fn write_swap(
     out: &mut dyn WriteHandle,
@@ -63,13 +93,12 @@ pub fn write_swap(
     /// まとめて書く大きさ (塊は 1KB ほどなので、1つずつ書くと呼び出しが多すぎる)。
     const PART: usize = 1 << 18;
     let mut buf = format!(
-        "evoeditor-swap 1\npid={}\ncreated={}\nversion={version}\npath={}\nencoding={}\ncodes={}\nbom={}\nhash={}\n\n",
+        "evoeditor-swap 1\npid={}\ncreated={}\nversion={version}\n{}\nencoding={}\ncodes={}\nbom={}\nhash={}\n\n",
         me.pid,
         me.created,
         meta.path
             .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_else(|| "path=".into(), |p| path_line(&p.to_string_lossy())),
         meta.encoding.name(),
         meta.encoding.codes_text(),
         u8::from(meta.bom),
@@ -113,7 +142,10 @@ pub fn decode_swap(bytes: &[u8]) -> Option<SwapFile> {
         let (k, v) = l.split_once('=')?;
         kv.insert(k, v);
     }
-    let path = kv.get("path").filter(|p| !p.is_empty()).map(PathBuf::from);
+    let path = match kv.get("path-escaped") {
+        Some(p) => Some(PathBuf::from(unescape_path(p)?)),
+        None => kv.get("path").filter(|p| !p.is_empty()).map(PathBuf::from),
+    };
     let encoding = TextEncoding::from_label(kv.get("encoding")?)?
         .with_codes_text(kv.get("codes").unwrap_or(&""));
     Some(SwapFile {
@@ -356,6 +388,16 @@ impl OpenMarks {
         self.drop_unused(fs, &held, old);
     }
 
+    /// 文書のファイルの場所が変わった。印を置いていれば、新しいパスの印に替える。
+    pub fn moved(&self, fs: &dyn FileSystem, doc: DocId, path: &Path) {
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let marked = held.contains_key(&doc);
+        drop(held);
+        if marked {
+            self.mark(fs, doc, path);
+        }
+    }
+
     /// 文書を閉じた。
     pub fn release(&self, fs: &dyn FileSystem, doc: DocId) {
         let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
@@ -424,6 +466,30 @@ mod tests {
         assert_eq!(k, path_key(meta.path.as_ref().unwrap()));
         assert_eq!(o, me);
         assert!(!name.contains("日本"));
+    }
+
+    /// パスに改行があっても、見出しと本文を取り違えない。
+    #[test]
+    fn swap_keeps_a_path_with_newlines() {
+        let me = ProcessIdentity { pid: 1, created: 2 };
+        let fs = evo_testkit::FakeFs::new();
+        let file = Path::new(if cfg!(windows) { "C:\\s.swp" } else { "/s.swp" });
+        fs.mkdir(file.parent().unwrap());
+        for p in ["/w/a\n\nhash=1\nb.txt", "/w/a\\n\r", r"/w/a\nb"] {
+            let meta = SwapMeta {
+                path: Some(PathBuf::from(p)),
+                encoding: TextEncoding::Utf8,
+                bom: true,
+                original_hash: None,
+            };
+            let _ = fs.remove(file);
+            let mut h = fs.create_new(file).unwrap();
+            write_swap(h.as_mut(), &meta, 1, &Text::from_str("本文\n\n"), me).unwrap();
+            drop(h);
+            let f = decode_swap(&fs.get(file).unwrap()).unwrap();
+            assert_eq!(f.meta, meta);
+            assert_eq!(f.text.to_string_lossless(), "本文\n\n");
+        }
     }
 
     fn dir_name(meta: &SwapMeta, me: ProcessIdentity) -> String {

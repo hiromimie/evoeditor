@@ -280,6 +280,8 @@ pub struct Core {
     pub(crate) save_all: Option<crate::recent::SaveAll>,
     /// 次のクリップボードの読み出しを、差分の相手にする (`diff.with_clipboard`。ADR-0064)
     pub(crate) clipboard_diff: bool,
+    /// 差分のビューで編集している間の変更 (04 §7.2)
+    pub(crate) diff_changes: Option<Vec<ChangeSet>>,
     /// 設定の場所 (`settings.open` で開く `config.toml` のフォルダ)
     pub(crate) config_dir: Option<PathBuf>,
     /// 利用者のテーマの名前 (v0.6.10。05 §5.6)
@@ -377,6 +379,7 @@ impl Core {
             recent: Default::default(),
             save_all: None,
             clipboard_diff: false,
+            diff_changes: None,
             config_dir: None,
             user_themes: Vec::new(),
             shown_theme: settings.theme.clone(),
@@ -1747,22 +1750,7 @@ impl Core {
                     self.set_timer(TimerPurpose::Swap(doc_id), at);
                     return;
                 }
-                let req = crate::jobs::SwapRequest::Write {
-                    doc: doc_id,
-                    version: doc.version,
-                    text: doc.text.clone(),
-                    meta: crate::jobs::SwapMeta {
-                        path: doc.path.clone(),
-                        encoding: doc.encoding,
-                        bom: doc.bom,
-                        original_hash: doc.record.map(|r| r.hash),
-                    },
-                };
-                let v = doc.version;
-                if let Some(d) = self.docs.get_mut(&doc_id) {
-                    d.swapped_version = Some(v);
-                }
-                self.emit(ServiceEffect::Swap(req));
+                self.write_swap(doc_id);
             }
             TimerPurpose::FormatSave(doc) => self.format_save_timeout(doc, env),
             TimerPurpose::Recount(doc) => {
@@ -1785,6 +1773,26 @@ impl Core {
             TimerPurpose::DragScroll => self.drag_scroll(env),
             TimerPurpose::Macro => self.macro_timer(env),
         }
+    }
+
+    /// 今の内容をスワップに書く。
+    pub(crate) fn write_swap(&mut self, doc: DocId) {
+        let Some(d) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        d.swapped_version = Some(d.version);
+        let req = crate::jobs::SwapRequest::Write {
+            doc,
+            version: d.version,
+            text: d.text.clone(),
+            meta: crate::jobs::SwapMeta {
+                path: d.path.clone(),
+                encoding: d.encoding,
+                bom: d.bom,
+                original_hash: d.record.map(|r| r.hash),
+            },
+        };
+        self.emit(ServiceEffect::Swap(req));
     }
 
     /// スワップを消す (保存した、変更がなくなった。ADR-0044)。

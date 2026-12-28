@@ -4,6 +4,8 @@
 //! ビュー、Git、スワップ、構文の色付けなど) を呼ぶのは、ここの4つの関数だけにする。
 //! 開く、保存、編集などの汎用の処理は、各機能を直接呼ばずにここを呼ぶ。
 
+use std::path::PathBuf;
+
 use evo_text::{ChangeSet, Selection};
 
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
@@ -44,8 +46,10 @@ impl Core {
             }
             self.ensure_visible(env);
         }
-        if std::mem::take(&mut self.main_mut().pending_match) && self.cur_view().doc == doc {
-            self.select_result_match(env);
+        if let Some(q) = self.main_mut().pending_match.take()
+            && self.cur_view().doc == doc
+        {
+            self.select_result_match(q, env);
         }
         if let Some((line, col)) = self.main_mut().pending_goto_char.take() {
             // ファイル名で開くと起動の引数の `:行` (ADR-0062、ADR-0087)
@@ -76,6 +80,9 @@ impl Core {
 
     /// 本文が変わった (入力、undo、読み直しなど。選択はもう写してある)。
     pub(crate) fn on_doc_changed(&mut self, doc: DocId, cs: &ChangeSet, env: &Env<'_>) {
+        if let Some(list) = &mut self.diff_changes {
+            list.push(cs.clone());
+        }
         self.table_changed(doc, cs, env);
         self.map_matches(cs, env);
         self.schedule_diff_refresh(doc, env);
@@ -105,6 +112,18 @@ impl Core {
         self.git_refresh_status();
         self.lsp_after_save(doc, renamed);
         self.blame_after_save(doc);
+        self.convert_rescan();
+    }
+
+    /// ツリーの操作でファイルの場所が変わった。新しいパスで覚えているものを合わせる (ADR-0105)。
+    pub(crate) fn on_doc_moved(&mut self, doc: DocId, path: PathBuf) {
+        self.emit(ServiceEffect::DocMoved { doc, path });
+        // 前の場所へ復元しないように、書いてあるスワップを書き直す
+        if self.docs[&doc].swapped_version.is_some() && self.docs[&doc].is_modified() {
+            self.write_swap(doc);
+        }
+        self.git_refresh_doc(doc);
+        self.lsp_reloaded(doc);
     }
 
     /// 閉じた (文書を捨てた後)。走っているジョブと時機を止める。

@@ -562,12 +562,19 @@ pub fn replace_in_files(env: &JobEnv, p: &ProjectReplace, cancel: &AtomicBool) -
                 continue;
             }
         };
+        let eol = l.eols.dominant(p.default_eol);
+        let new: Vec<String> = ex
+            .edits
+            .iter()
+            .map(|(_, _, s)| evo_core::edits::with_eol(s, eol))
+            .collect();
         let Some(cs) = evo_core::edits::checked_change(
             &l.text,
             evo_text::Origin::Lsp,
             ex.edits
                 .iter()
-                .map(|(r, old, new)| (r.clone(), old.as_str(), new.as_str())),
+                .zip(&new)
+                .map(|((r, old, _), s)| (r.clone(), old.as_str(), s.as_str())),
         ) else {
             sum.skipped.push((ex.path.clone(), ReplaceSkip::Changed));
             continue;
@@ -944,5 +951,27 @@ mod tests {
         let r = crate::jobs::run_guarded(&env, &req, &AtomicBool::new(false));
         assert!(matches!(r, JobOutcome::ProjectDone(s) if s.error.is_some()));
         drop(rx);
+    }
+
+    /// 名前の変更で閉じたファイルに入れる改行は、そのファイルの改行にそろえる。
+    #[test]
+    fn exact_edits_use_the_line_ends_of_the_file() {
+        let (env, _rx, fs, _) = setup();
+        let path = root().join("r.rs");
+        fs.put(&path, b"fn old() {}\r\n");
+        let p = ProjectReplace {
+            files: Vec::new(),
+            query: Default::default(),
+            replacement: String::new(),
+            cache_bytes: 1 << 20,
+            default_eol: evo_text::Eol::Lf,
+            history: None,
+            exact: vec![evo_core::jobs::ExactEdits {
+                path: path.clone(),
+                edits: vec![(3..6, "old".into(), "a\nb".into())],
+            }],
+        };
+        replace_in_files(&env, &p, &AtomicBool::new(false));
+        assert_eq!(fs.get(&path).unwrap(), b"fn a\r\nb() {}\r\n");
     }
 }

@@ -640,3 +640,60 @@ fn names_starting_with_a_dash_are_not_options() {
     r.g.branch_delete(&r.dir, "-c", true).unwrap();
     assert_eq!(left(), "refs/heads/f\nrefs/heads/main\n");
 }
+
+/// リポジトリの中を指すリンクを渡しても、根を取り違えない。
+#[cfg(unix)]
+#[test]
+fn discovers_the_root_through_a_link() {
+    let Some(r) = repo("link") else { return };
+    write(&r.dir, "a/sub/f.txt", "x");
+    let link = r.dir.with_extension("ln");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(r.dir.join("a/sub"), &link).unwrap();
+    let real = std::fs::canonicalize(&r.dir).unwrap();
+    assert_eq!(r.g.discover(&link).unwrap().workdir, real);
+    // 根を指すリンクは、渡した形のまま
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&r.dir, &link).unwrap();
+    assert_eq!(r.g.discover(&link).unwrap().workdir, link);
+    assert_eq!(r.g.discover(&link.join("a")).unwrap().workdir, link);
+    let _ = std::fs::remove_file(&link);
+}
+
+/// 名前に `/` を含む remote のブランチを、手元の同じ名前で追跡する。
+#[test]
+fn switches_to_a_branch_of_a_remote_with_a_slash() {
+    let Some(r) = repo("slash") else { return };
+    write(&r.dir, "f.txt", "x");
+    git(&r.dir, &["add", "."]);
+    git(&r.dir, &["commit", "-q", "-m", "1"]);
+    git(&r.dir, &["remote", "add", "team/a", "."]);
+    git(
+        &r.dir,
+        &["update-ref", "refs/remotes/team/a/feat/x", "HEAD"],
+    );
+    r.g.switch(&r.dir, "team/a/feat/x", true).unwrap();
+    assert_eq!(git(&r.dir, &["branch", "--show-current"]).trim(), "feat/x");
+}
+
+/// 外から渡された、リポジトリを指す環境変数を子の git に渡さない。
+#[test]
+fn repository_variables_are_not_inherited() {
+    use evo_platform::{ChildProcess, ProcessCommand, ProcessSpawner};
+    #[derive(Default)]
+    struct Spy(std::sync::Mutex<Vec<ProcessCommand>>);
+    impl ProcessSpawner for Spy {
+        fn spawn(&self, cmd: &ProcessCommand) -> std::io::Result<Box<dyn ChildProcess>> {
+            self.0.lock().unwrap().push(cmd.clone());
+            evo_platform::OsProcessSpawner::new().spawn(cmd)
+        }
+    }
+    let Some(r) = repo("env") else { return };
+    let spy = Arc::new(Spy::default());
+    let g = Git::locate(None, std::env::var_os("PATH").as_deref(), spy.clone()).expect("git");
+    g.discover(&r.dir).unwrap();
+    let seen = spy.0.lock().unwrap();
+    let last = seen.last().unwrap();
+    assert!(last.env_remove.iter().any(|k| k == "GIT_INDEX_FILE"));
+    assert!(last.env.contains(&("LANGUAGE".into(), "en".into())));
+}

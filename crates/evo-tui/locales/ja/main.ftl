@@ -1306,7 +1306,6 @@ notice-git-switched-stashed = 変更を stash に退避して切り替えまし�
 notice-git-renamed = 名前を変えました。
 notice-git-deleted-branch = ブランチを消しました。
 notice-git-pulled = pull しました。
-notice-git-merged = マージしました。
 notice-git-squashed = まとめて取り込みました。メッセージを確かめてコミットしてください。
 notice-git-continued = 続けました。
 notice-git-aborted = やめました。

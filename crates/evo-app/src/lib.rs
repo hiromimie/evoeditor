@@ -634,6 +634,9 @@ impl App {
             ServiceEffect::Timer { id, at } => self.timers.push(Reverse((at, id))),
             ServiceEffect::Swap(req) => self.swap.send(req),
             ServiceEffect::DocClosed(doc) => self.marks.release(self.fs.as_ref(), doc),
+            ServiceEffect::DocMoved { doc, path } => {
+                self.marks.moved(self.fs.as_ref(), doc, &path);
+            }
             ServiceEffect::Recovery(action) => {
                 if let Some(n) = recovery::execute(self.fs.as_ref(), &action) {
                     let _ = self.tx.send(ServiceEvent::Notice(n));

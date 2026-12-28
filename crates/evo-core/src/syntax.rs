@@ -310,7 +310,9 @@ impl Core {
             d.language_fixed = false;
             d.syntax.timed_out = false;
             d.syntax.lite = false;
+            let before = self.docs[&id].language;
             self.detect_language(id);
+            self.lsp_after_language(id, before);
             return;
         }
         let lang = if name == "none" {
@@ -330,7 +332,9 @@ impl Core {
         d.syntax.timed_out = false;
         // 選び直したときは、そのときの大きさで決め直す (04 §9.5)
         d.syntax.lite = false;
+        let before = d.language;
         self.set_language(id, lang);
+        self.lsp_after_language(id, before);
     }
 }
 

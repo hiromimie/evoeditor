@@ -225,7 +225,8 @@ pub fn run(env: &JobEnv, req: &JobRequest, cancel: &AtomicBool) -> JobOutcome {
             match load(fs, l, cancel, &mut p) {
                 Ok(mut loaded) => {
                     loaded.other_process = env.marks.elsewhere(fs, &l.path);
-                    if l.reload_from.is_none() && !loaded.other_process {
+                    if !loaded.other_process {
+                        // 読み直しでは、相手が閉じて編集できるようになったときに置く
                         env.marks.mark(fs, req.doc, &l.path);
                     }
                     if l.reload_from.is_none()

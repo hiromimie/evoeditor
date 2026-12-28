@@ -306,7 +306,10 @@ pub(crate) fn copy_mode_owner(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(from)?;
     let file = std::fs::OpenOptions::new().write(true).open(to)?;
-    let _ = std::os::unix::fs::fchown(&file, Some(m.uid()), Some(m.gid()));
+    if std::os::unix::fs::fchown(&file, Some(m.uid()), Some(m.gid())).is_err() {
+        // ほかの人のファイルでも、自分のいるグループなら、グループだけは写せる
+        let _ = std::os::unix::fs::fchown(&file, None, Some(m.gid()));
+    }
     #[cfg(target_os = "macos")]
     {
         crate::mac::copy_attributes(from, to);

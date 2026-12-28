@@ -303,7 +303,14 @@ impl Git {
         if !remote {
             return self.run_op(workdir, &["switch", "--end-of-options", name]);
         }
-        let local = name.split_once('/').map_or(name, |(_, b)| b);
+        // remote の名前にも `/` を使えるので、remote の一覧で分ける
+        let local = self
+            .remotes(workdir)?
+            .iter()
+            .filter_map(|r| name.strip_prefix(r.name.as_str())?.strip_prefix('/'))
+            .min_by_key(|b| b.len())
+            .or_else(|| name.split_once('/').map(|(_, b)| b))
+            .unwrap_or(name);
         let exists = self
             .run(
                 workdir,

@@ -104,6 +104,13 @@ pub enum ServiceEffect {
     Lsp(LspRequest),
     /// 文書を閉じた。ほかのプロセスに見せる「開いている」印を消す (04 §6)
     DocClosed(DocId),
+    /// 開いている文書のファイルの場所が変わった。「開いている」印を移す (v0.6.23)
+    DocMoved {
+        /// 文書
+        doc: DocId,
+        /// 新しいパス
+        path: PathBuf,
+    },
 }
 
 /// 言語サーバーの係への依頼 (v0.5。04 §11)。

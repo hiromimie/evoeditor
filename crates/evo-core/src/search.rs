@@ -35,6 +35,8 @@ pub struct SearchQuery {
 pub struct Searcher {
     re: Regex,
     quick: Option<RawFilter>,
+    /// 濁点を分けて書いた文字を1文字として見る (全角と半角を区別しない、正規表現でない検索)
+    joins: bool,
 }
 
 /// ファイルを文字に直す前に、バイトのまま「語がない」と言い切るための絞り込み (04 §7.2、ADR-0104)。
@@ -136,6 +138,7 @@ impl SearchQuery {
         Ok(Searcher {
             re,
             quick: RawFilter::new(self),
+            joins: self.width_insensitive && !self.regex,
         })
     }
 }
@@ -182,6 +185,11 @@ fn alternation(c: char, case: bool) -> Option<String> {
     Some(format!("(?:{})", alts.join("|")))
 }
 
+/// 大文字か小文字のある文字か。
+fn cased(c: char) -> bool {
+    c.is_uppercase() || c.is_lowercase()
+}
+
 /// 全角と半角などを区別しない文字列の検索 (FR-203。04 §7)。本文の写しを作らず、
 /// パターンの各文字を、同じとみなす書き方の選択に広げて本文をそのまま探す。
 fn literal_widened(s: &str, case: bool) -> String {
@@ -200,7 +208,8 @@ fn literal_widened(s: &str, case: bool) -> String {
                 out.push_str(NEWLINE);
             }
             '\n' => out.push_str(NEWLINE),
-            _ => match alternation(if case { c } else { *f }, case) {
+            // 大文字と小文字を区別するなら、英字だけは元の文字で見る
+            _ => match alternation(if case && cased(c) { c } else { *f }, case) {
                 Some(a) => out.push_str(&a),
                 None => {
                     let mut buf = [0u8; 4];
@@ -239,9 +248,13 @@ fn widen_regex(p: &str, case: bool) -> String {
             && !in_brace
             && !c.is_ascii()
             && prev != '?'
-            && let Some(a) = alternation(c, case)
+            && let joined = chars.peek().and_then(|&n| crate::fold::joined(c, n))
+            && let Some(a) = alternation(joined.unwrap_or(c), case)
         {
             out.push_str(&a);
+            if joined.is_some() {
+                chars.next();
+            }
         } else {
             out.push(c);
         }
@@ -426,6 +439,11 @@ impl Searcher {
             input.set_range(from..end);
             let m = self.re.search_with(cache, &mut input)?;
             if m.start() < m.end() {
+                if self.joins && splits_kana(text, m.end()) {
+                    // 「カ」は「ｶﾞ」の前半分に当てない (置き換えると濁点だけが残る)
+                    from = m.start() + text.char_at(m.start()).map_or(1, char::len_utf8);
+                    continue;
+                }
                 return Some(m.start()..m.end());
             }
             // 空の一致は飛ばして続ける
@@ -574,7 +592,8 @@ impl Searcher {
     pub fn expand(&self, text: &Text, m: Range<usize>, template: &str, eol: Eol) -> String {
         let mut caps = self.re.create_captures();
         let mut cache = self.re.create_cache();
-        let mut input = self.input(text, m.start..text.len_bytes());
+        // 一致の終わりまでに限る。範囲を区切って探した一致より、先へ伸ばさない
+        let mut input = self.input(text, m);
         input.set_anchored(regex_cursor::regex_automata::Anchored::Yes);
         self.re
             .search_captures_with(&mut cache, &mut input, &mut caps);
@@ -669,7 +688,7 @@ impl Searcher {
             if stop() {
                 return None;
             }
-            let mut input = self.input(text, m.start..text.len_bytes());
+            let mut input = self.input(text, m.clone());
             input.set_anchored(regex_cursor::regex_automata::Anchored::Yes);
             self.re
                 .search_captures_with(&mut cache, &mut input, &mut caps);
@@ -682,6 +701,13 @@ impl Searcher {
         b.retain(text.len_bytes() - pos);
         Some(b.finish())
     }
+}
+
+/// `at` が、分けて書いた濁点か半濁点のすぐ前か。
+fn splits_kana(text: &Text, at: usize) -> bool {
+    text.char_at(at)
+        .zip(text.char_before(at))
+        .is_some_and(|(mark, c)| crate::fold::joined(c, mark).is_some())
 }
 
 fn expand_template(text: &Text, caps: &Captures, template: &str, eol: Eol) -> String {
@@ -957,5 +983,23 @@ mod tests {
         assert_eq!(q("ガ.", true, false), 3);
         assert_eq!(q("[が]", true, false), 1);
         assert_eq!(q("ガ{1}", true, false), 3);
+        // 半角の濁点の組は1文字として見る (v0.6.23)
+        assert_eq!(q("ｶﾞｷﾞ", false, true), 3);
+        assert_eq!(q("ｶﾞ.", true, false), 3);
+        assert_eq!((q("カ", false, false), q("カ", false, true)), (0, 0));
+    }
+
+    /// `$1` は、範囲を区切って探した一致より先へ伸びない (v0.6.23)。
+    #[test]
+    fn groups_stay_inside_the_range() {
+        let t = Text::from_str("foobar");
+        let s = q(r"(\w+)", true);
+        let (cs, n) = s
+            .replace_all_in(&t, 0..3, "[$1]", Eol::Lf, 100)
+            .expect("上限を超えない");
+        let mut u = t.clone();
+        cs.apply(&mut u);
+        assert_eq!((u.to_string_lossless().as_str(), n), ("[foo]bar", 1));
+        assert_eq!(s.expand(&t, 0..3, "[$1]", Eol::Lf), "[foo]");
     }
 }

@@ -39,6 +39,18 @@ pub use rewrite::{
 /// 使える git の一番古い版 (04 §10.6)。
 pub const MIN_VERSION: (u32, u32) = (2, 30);
 
+/// 使うリポジトリを変えてしまう環境変数 (git を動かすときに外す)。
+const REPO_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+];
+
 /// Git の操作の失敗。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -521,6 +533,12 @@ impl Git {
         if let Some(d) = cwd {
             cmd = cmd.cwd(d);
         }
+        // git から起こされたとき (コミットの文を書くエディタなど) に、そのリポジトリを指す変数が
+        // 残っている。開いているフォルダのリポジトリを使うために外す (04 §10.1)
+        cmd.env_remove
+            .extend(REPO_ENV.iter().map(|k| OsString::from(*k)));
+        // 失敗の理由を文で見分けるので、git の文は訳さない (文字の扱いは変えない)
+        cmd.env.push(("LANGUAGE".into(), "en".into()));
         cmd.env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         cmd.env.push(("GIT_LITERAL_PATHSPECS".into(), "1".into()));
         cmd.env.push(("GIT_PAGER".into(), "cat".into()));
@@ -633,11 +651,23 @@ impl Git {
         let mut lines = s.lines().map(|l| l.trim_end_matches('\r'));
         let cdup = lines.next()?;
         let git_dir = os_path(lines.next()?);
-        let mut workdir = dir.to_path_buf();
-        for c in cdup.split('/').filter(|c| !c.is_empty()) {
-            if c != ".." || !workdir.pop() {
-                return None;
+        let up = |dir: &Path| -> Option<PathBuf> {
+            let mut p = dir.to_path_buf();
+            for c in cdup.split('/').filter(|c| !c.is_empty()) {
+                if c != ".." || !p.pop() {
+                    return None;
+                }
             }
+            Some(p)
+        };
+        let mut workdir = up(dir)?;
+        // `dir` がリポジトリの中を指すリンクなら、リンクのある場所から上へ戻っても根に着かない
+        if let Some(real) = std::fs::canonicalize(dir).ok().and_then(|d| up(&d))
+            && std::fs::canonicalize(&workdir).ok().as_ref() != Some(&real)
+        {
+            let top = self.run(dir, &["rev-parse", "--show-toplevel"]).ok()?;
+            let top = String::from_utf8_lossy(&top.stdout);
+            workdir = os_path(top.lines().next()?.trim_end_matches('\r'));
         }
         let common_dir = common_dir(&git_dir);
         Some(RepoRoot {

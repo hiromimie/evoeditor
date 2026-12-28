@@ -393,6 +393,7 @@ impl Manager {
                     && let Some(mut s) = self.servers.remove(&e.server)
                 {
                     stop_server(&mut s);
+                    self.forget_requests(e.server);
                 }
             }
             LspRequest::Status => {
@@ -419,6 +420,7 @@ impl Manager {
                         s.crashes.clear();
                         s.snippets = snippets;
                     }
+                    self.forget_requests(id);
                     self.start(id);
                 }
             }
@@ -429,6 +431,7 @@ impl Manager {
                         stop_server(s);
                         s.state = LspServerState::Stopped;
                     }
+                    self.forget_requests(id);
                     for e in self.docs.values_mut().filter(|e| e.server == id) {
                         e.opened = false;
                     }
@@ -524,6 +527,25 @@ impl Manager {
             });
         }
         self.emit(LspEvent::Published { files, capped });
+    }
+
+    /// 言語サーバーのつながりが切れたので、待っている問い合わせを終える。つながり直すと要求の番号が
+    /// 1 から始まるので、残すと別の答えと取り違える (ADR-0105)。
+    fn forget_requests(&mut self, server: u64) {
+        self.applying.retain(|_, (s, _)| *s != server);
+        let (gone, kept) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|p| p.server == server);
+        self.pending = kept;
+        let gone: Vec<Pending> = gone;
+        for p in gone {
+            let answer = if asked_again(&p.kind) {
+                LspAnswer::Dropped
+            } else {
+                LspAnswer::Failed("language server stopped".into())
+            };
+            self.answer(p.query, answer);
+        }
     }
 
     fn answer(&self, id: u64, answer: LspAnswer) {
@@ -1268,7 +1290,7 @@ impl Manager {
     }
 
     fn diagnostics(&mut self, id: u64, params: &Value) {
-        let Some((u, _version, items)) = protocol::parse_diagnostics(params) else {
+        let Some((u, version, items)) = protocol::parse_diagnostics(params) else {
             return;
         };
         let Some(enc) = self
@@ -1295,6 +1317,10 @@ impl Manager {
                     .zip(uri::uri_to_path(&e.uri))
                     .is_some_and(|(a, b)| a == b);
             if !same {
+                continue;
+            }
+            // 前の本文についての診断は、位置が合わない (新しい本文の分が後から届く)
+            if version.is_some_and(|v| u64::try_from(v).is_ok_and(|v| v < e.version)) {
                 continue;
             }
             let mut out: Vec<Diag> = items
@@ -1342,8 +1368,12 @@ impl Manager {
         s.crashes.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
         s.crashes.push(now);
         let language = s.language.clone();
-        if s.crashes.len() > CRASH_LIMIT {
+        let gave_up = s.crashes.len() > CRASH_LIMIT;
+        if gave_up {
             s.state = LspServerState::Stopped;
+        }
+        self.forget_requests(id);
+        if gave_up {
             self.emit(LspEvent::Crashed {
                 language,
                 gave_up: true,
