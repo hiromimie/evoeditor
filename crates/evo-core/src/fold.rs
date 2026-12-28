@@ -100,6 +100,17 @@ pub fn fold_with_map(s: &str) -> (Vec<char>, Vec<usize>) {
     (out, map)
 }
 
+/// 続いた2文字が濁点か半濁点で1文字になるなら、その文字を正規化したもの。
+pub(crate) fn joined(c: char, mark: char) -> Option<char> {
+    if !matches!(mark, 'ﾞ' | 'ﾟ' | '\u{3099}' | '\u{309A}') {
+        return None;
+    }
+    match fold_with_map(&String::from_iter([c, mark])).0[..] {
+        [f] => Some(f),
+        _ => None,
+    }
+}
+
 /// 文字の変換の種類 (ADR-0064)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Convert {

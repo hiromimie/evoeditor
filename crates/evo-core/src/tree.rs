@@ -1980,6 +1980,8 @@ fn usable_name(name: &str) -> bool {
         && name != "."
         && name != ".."
         && !name.contains(['/', '\\'])
+        // Windows では、ファイルの別のストリームを指してしまう
+        && !(cfg!(windows) && name.contains(':'))
         && !name.chars().any(char::is_control)
 }
 

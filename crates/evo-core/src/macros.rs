@@ -794,6 +794,7 @@ impl Core {
                 // 再生の前にコピーしたもの。届いてから続ける
                 run.waiting = true;
                 self.macro_merge();
+                self.clipboard_diff = false;
                 self.emit_ui(Effect::Clipboard(ClipboardRequest::Read));
                 self.set_timer(TimerPurpose::Macro, env.now + CLIPBOARD_WAIT);
                 return;

@@ -11,6 +11,7 @@ use evo_text::{Assoc, ChangeSet, Origin};
 use evo_ui::{Message, PopupItem, PopupKind, PopupLine, PopupModel, ViewId};
 
 use crate::core::{Core, Env};
+use crate::edits::with_eol;
 use crate::jobs::{
     CompletionItem, DocId, ExactEdits, FileHits, Hit, JobKind, LspAnswer, LspFileEdit, LspLocation,
     LspQuery, LspRequest, LspServerState, ProjectReplace, ReplaceSkip, ReplaceSummary,
@@ -1098,13 +1099,16 @@ impl Core {
                 continue;
             }
             let text = self.docs[&id].text.clone();
+            let eol = self.docs[&id].eol;
             let n = f.edits.len();
+            let new: Vec<String> = f.edits.iter().map(|e| with_eol(&e.text, eol)).collect();
             let Some(cs) = crate::edits::checked_change(
                 &text,
                 Origin::Lsp,
                 f.edits
                     .iter()
-                    .map(|e| (e.range.clone(), e.old.as_str(), e.text.as_str())),
+                    .zip(&new)
+                    .map(|(e, s)| (e.range.clone(), e.old.as_str(), s.as_str())),
             ) else {
                 summary.skipped.push((f.path, ReplaceSkip::Changed));
                 continue;

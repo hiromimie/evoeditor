@@ -116,6 +116,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 | [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
 | [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
+| [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1661,6 +1662,28 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Not included**: showing `.properties` files as characters automatically when they are opened. This needs a way to remember the original form of each line for saving, so it is decided after seeing how the commands are used.
 - **Remaining limits**: going by name does not tell apart different things with the same name. Definitions of variables inside functions and of parameters are not found (they do appear in the list of uses).
 - Not adopted: splitting the line edits of formatting into edits of characters (the undo record becomes fine-grained, and the cursor problem can be fixed by the placement, not by how the change is made). Building an index for project search (it uses memory and disk and becomes stale). Comparing all characters by word in the in-line diff (Japanese has no word breaks, so unchanged parts would be painted too). Searching for the form of definitions with regular expressions (hard to tell from strings and comments, and rules for the syntax tree already exist).
+
+## ADR-0105 Fixes for the problems found in the full review (v0.6.23)
+
+**Confirmed** (the scope and the version number. On 2026-12-28 the user decided to fix everything found, including the minor ones, in v0.6.23). The details of the "Decision" items below are also **confirmed**.
+
+- **Reason**: all of v0.6.22 was reviewed for missing implementation, problems caused by added features, algorithms and safety. No features are added. Only places that did not work as specified are fixed.
+- **Decision (recovery)**: when recovering several documents in a row, do not replace one recovered earlier. If there is no untouched tab, recover into a new tab (04 §8.2). If the path in the header of a swap file has a line break, it is written escaped. Swap files in the earlier form are still read.
+- **Decision (project-wide replace)**: even if the search conditions change while the list is being checked, replace with the conditions the list was made with (04 §7.2).
+- **Decision (search)**: when replacing with a regular expression inside a range, the contents of `$1` and so on also stay inside the range. Matching full-width with half-width works together with case-sensitive search. "カ" does not match the first half of the half-width form of "ガ" (two characters) (04 §7).
+- **Decision (when the path or language changes)**: when a file is renamed or moved in the tree, the swap file, the "open" mark, the Git marks and the language server follow the new path. When a language is chosen again, the document is handed to the server of that language (04 §11.1).
+- **Decision (language servers)**: when the connection is lost, waiting queries are ended. Diagnostics for an earlier version of the text are not applied to the current text. Line breaks inserted by a rename follow the line breaks of each file (04 §11.2, §11.3).
+- **Decision (read-only)**: a document that is read-only because another process has it open stays read-only after reloading, until the other process closes it.
+- **Decision (Git)**: symbols in names added to `.gitignore` are escaped so that only that file matches. The root is found correctly when opening through a link that points inside a repository. Switching works for branches of remotes with `/` in their names. Environment variables that change which repository is used are not passed to git. Messages from git are received in English to tell the reasons for failure (04 §10.6, §10.7).
+- **Decision (diff)**: add the setting `diff.ignore_whitespace`, which was in the specification but missing (04 §10.7.8). While ignoring whitespace, leading indentation is ignored entirely: not only its width but also whether there is any. This replaces, on this point only, the rule in ADR-0079 that leading indentation counts as one space, because adding indentation to a line that had none is also a whitespace-only difference. When a line is moved in a diff view, the neighbouring line it swapped with is updated at once.
+- **Decision (terminal input)**: Linux also waits for terminal input in the same way as macOS (`use-dev-tty` of crossterm). With the earlier way, a key typed at the moment the window was resized was not read until the next key was typed (06 §9.2).
+- **Decision (saving)**: when the owner cannot be copied, the group still is (06 §9.2).
+- **Decision (updates)**: check that the name of the distribution matches the version. Downloads have a size limit (256MB), and only https is used (06 §6.9).
+- **Decision (dependency checks)**: RUSTSEC-2026-0724 is added to the exceptions in `deny.toml`, because the dependencies in use cannot yet use the fixed zbus 6. The exception is removed once they can (07 §3.2).
+- **Decision (others)**: on Windows, `:` cannot be used in names given in the tree. When "Compare with Clipboard" cannot read the clipboard, the next paste is not affected. The new scan after converting a folder waits until open documents are saved.
+- **Boundary**: the boundary types do not change (still contract 0.9). No new dependencies are added. filedescriptor, already used on macOS, is now also used on Linux (07 §3).
+- **Remaining limits**: because environment variables are removed for git, starting the editor with your own `GIT_DIR` and `GIT_WORK_TREE` is not supported.
+- Not adopted: releasing only the serious fixes first (checking once covers the minor ones too).
 
 ## Open questions
 

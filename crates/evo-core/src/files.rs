@@ -689,6 +689,7 @@ impl Core {
         }
         self.git_pending_cancel();
         self.task_pending_cancel();
+        self.convert_rescan();
         let name = self
             .main()
             .last_save
@@ -816,7 +817,9 @@ impl Core {
         let Some(cs) = l.reload_changes.clone() else {
             return;
         };
-        let unfaithful = ReadOnly::of_loaded(&l);
+        // ほかのプロセスがまだ開いていれば、読み取り専用のままにする (04 §6)
+        let locked = l.other_process && self.main().read_only == Some(ReadOnly::OtherProcess);
+        let read_only = ReadOnly::of_loaded(&l).or(locked.then_some(ReadOnly::OtherProcess));
         // 1回のトランザクションにし、undo で戻せる (04 §3)
         self.apply_carried(cs.with_origin(Origin::External), env);
         let d = self.main_mut();
@@ -828,7 +831,7 @@ impl Core {
         d.encoding = l.encoding;
         d.bom = l.bom;
         d.low_confidence &= changed.is_none();
-        d.read_only = unfaithful;
+        d.read_only = read_only;
         let (id, v) = (d.id, d.version);
         self.delete_swap(id, v);
         if auto {
@@ -1311,12 +1314,23 @@ impl Core {
     fn open_diff(
         &mut self,
         source: DocId,
-        r: DiffResult,
+        mut r: DiffResult,
         mut other: DiffSource,
         keep_line: Option<usize>,
         env: &Env<'_>,
     ) {
         self.close_diff(env);
+        // 空白を無視する既定 (`diff.ignore_whitespace`。04 §10.7.8)
+        let ignore_ws = self.settings.diff_ignore_whitespace;
+        if ignore_ws {
+            let left = match &other {
+                DiffSource::Document(l) => self.docs.get(l).map_or(&r.left, |d| &d.text),
+                _ => &r.left,
+            };
+            let right = r.right.as_ref().unwrap_or(&self.docs[&source].text);
+            r.view = crate::diff::build_view_ignoring_whitespace(left, right);
+            r.title = crate::diffedit::ws_title(r.title, true);
+        }
         let id = self.new_document();
         let (rows, row_of) = crate::diff::align(&r.view.lines);
         if let Some(t) = r.right.clone()
@@ -1340,7 +1354,7 @@ impl Core {
                 r.left.clone()
             },
             other,
-            ignore_ws: false,
+            ignore_ws,
         });
         let lines = std::sync::Arc::new(r.view.lines);
         let summary = Message::new("notice-diff-summary")
@@ -1592,10 +1606,8 @@ impl Core {
             }
         }
         for open in std::mem::take(&mut self.deferred_open) {
-            // 復元した文書と同じファイルなら開き直さない
-            if self.main().path.as_ref() != Some(&open.path) {
-                self.open_request(open, env);
-            }
+            // 復元した文書と同じファイルなら、そのタブへ移るだけになる
+            self.open_request(open, env);
         }
     }
 
@@ -1747,8 +1759,15 @@ impl Core {
         else {
             return;
         };
+        // 確認の対象 (前に復元した文書のことがある) ではなく、今のタブに復元する
+        self.target = None;
         self.close_diff(env);
-        self.replace_main_document();
+        // 前に復元した文書などを捨てないよう、何も書いていないタブだけを使い回す
+        if self.cur_view().source.is_none() && self.main().is_pristine() {
+            self.replace_main_document();
+        } else {
+            self.cmd_new(env);
+        }
         let counts = text.count_eols();
         let indent = crate::indent::detect(&text);
         let d = self.main_mut();

@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use evo_text::{ChangeSet, Eol, Origin, Text};
+use evo_text::{ChangeSet, Origin, Text};
 use evo_ui::{Message, Notice, PaletteItem};
 
 use crate::core::{AfterSave, Core, Env, TimerPurpose};
 use crate::diff::{LineHunk, diff_lines};
-use crate::edits::{checked_change, checked_edits};
+use crate::edits::{checked_change, checked_edits, with_eol};
 use crate::fold::rank;
 use crate::jobs::{
     DocId, LspAnswer, LspCodeAction, LspFileEdit, LspQuery, LspRequest, LspServerState,
@@ -51,23 +51,6 @@ pub(crate) struct CodeState {
     actions: Option<(Pending, Vec<LspCodeAction>)>,
     /// 編集を当て終えたら動かすコマンド
     pub(crate) after: Option<AfterEdit>,
-}
-
-/// 新しい文字列の改行をそろえる。
-fn with_eol(s: &str, eol: Eol) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut it = s.chars().peekable();
-    while let Some(c) = it.next() {
-        match c {
-            '\r' => {
-                it.next_if_eq(&'\n');
-                out.push_str(eol.as_str());
-            }
-            '\n' => out.push_str(eol.as_str()),
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 /// 前と後の文字列の、頭と終わりの同じ所を除いた範囲 (前の側) と、残りの新しい文字列。
@@ -607,11 +590,5 @@ mod tests {
         assert!(run("a\n", "a\n").0.is_empty());
         // 混ざった改行は残す
         assert_eq!(run("a\r\nb\n", "a\n b\n").1, "a\r\n b\n");
-    }
-
-    #[test]
-    fn line_ends_follow_the_document() {
-        assert_eq!(with_eol("a\nb\r\nc\rd", Eol::CrLf), "a\r\nb\r\nc\r\nd");
-        assert_eq!(with_eol("a\r\n", Eol::Lf), "a\n");
     }
 }

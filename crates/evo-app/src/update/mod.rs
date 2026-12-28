@@ -162,6 +162,7 @@ pub fn parse_release(body: &[u8]) -> Result<Release, UpdateError> {
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let tag = s("tag_name");
     let version = parse_version(&tag).ok_or_else(|| UpdateError::BadResponse(tag.clone()))?;
+    let archive_name = format!("evoeditor-{tag}{}", archive_suffix());
     let mut archive = None;
     let mut sums = None;
     let mut signature = None;
@@ -187,7 +188,7 @@ pub fn parse_release(body: &[u8]) -> Result<Release, UpdateError> {
             sums = asset;
         } else if name == "SHA256SUMS.minisig" {
             signature = asset;
-        } else if name.starts_with("evoeditor-") && name.ends_with(archive_suffix()) {
+        } else if name == archive_name {
             archive = asset;
         }
     }
@@ -223,18 +224,44 @@ pub fn check(http: &dyn HttpClient, current: &str) -> Result<Option<Release>, Up
     Ok((rel.version > cur).then_some(rel))
 }
 
+/// 落とす大きさの上限 (配布物は 20MB ほど)。
+const DOWNLOAD_MAX: usize = 256 * 1024 * 1024;
+
+/// 上限まで溜める。
+struct Capped {
+    buf: Vec<u8>,
+    max: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + data.len() > self.max {
+            return Err(std::io::Error::other("too large"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn fetch(
     http: &dyn HttpClient,
     url: &str,
     progress: &mut dyn FnMut(u64, Option<u64>),
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, UpdateError> {
-    let mut buf = Vec::new();
+    let mut out = Capped {
+        buf: Vec::new(),
+        max: DOWNLOAD_MAX,
+    };
     let status = http
         .download(
             url,
             &[("Accept", "application/octet-stream")],
-            &mut buf,
+            &mut out,
             progress,
             cancel,
         )
@@ -248,7 +275,7 @@ fn fetch(
     if status != 200 {
         return Err(UpdateError::BadResponse(format!("HTTP {status}")));
     }
-    Ok(buf)
+    Ok(out.buf)
 }
 
 /// `SHA256SUMS` の署名を確かめる。

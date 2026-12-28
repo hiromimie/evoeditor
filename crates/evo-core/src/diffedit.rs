@@ -152,10 +152,6 @@ impl Core {
             };
             ranges.push(Range::new(a, h));
         }
-        let touched: Vec<usize> = ranges
-            .iter()
-            .flat_map(|r| stext.line_of(r.start())..=stext.line_of(r.end()))
-            .collect();
         let version = self.docs[&target].version;
         // ビューを一時的に元の文書へ向けて、ふつうの編集を行う
         if let Some(v) = self.views.get_mut(&vid) {
@@ -164,7 +160,9 @@ impl Core {
             v.selection = Selection::new(ranges, view.selection.primary_index());
             v.diff_inline = true;
         }
+        self.diff_changes = Some(Vec::new());
         f(self);
+        let changes = self.diff_changes.take().unwrap_or_default();
         let after = self
             .views
             .get(&vid)
@@ -180,7 +178,11 @@ impl Core {
         if changed {
             let patched = !rebuild
                 && new.len_lines() == stext.len_lines()
-                && self.patch_diff_lines(ddoc, &touched, side, &new);
+                && changes
+                    .first()
+                    .filter(|_| changes.len() == 1)
+                    .map(|cs| changed_lines(cs, &stext, &new))
+                    .is_some_and(|touched| self.patch_diff_lines(ddoc, &touched, side, &new));
             if !patched {
                 // 行の数が変わる編集、undo と redo: その場で比べ直す
                 self.rebuild_diff_now(vid);
@@ -216,7 +218,8 @@ impl Core {
         self.redraw = true;
     }
 
-    /// 行の数が変わらない編集の結果を、差分のビューの写しの行に写す。写せなければ偽。
+    /// 行の数が変わらない編集の結果を、差分のビューの写しの行 (`touched`。重ならない) に写す。
+    /// 写せなければ偽。
     fn patch_diff_lines(&mut self, ddoc: DocId, touched: &[usize], side: Side, new: &Text) -> bool {
         let Some(d) = self.docs.get(&ddoc) else {
             return false;
@@ -224,12 +227,7 @@ impl Core {
         let lines = d.diff().map(|x| x.lines.clone()).unwrap_or_default();
         let dtext = d.text.clone();
         let mut edits = Vec::new();
-        let mut seen = Vec::new();
         for &sl in touched {
-            if seen.contains(&sl) {
-                continue;
-            }
-            seen.push(sl);
             let Some(l) = view_line(&lines, sl, side) else {
                 return false;
             };
@@ -241,7 +239,7 @@ impl Core {
         let d = self.docs.get_mut(&ddoc).expect("ある");
         d.apply(&cs);
         if let Some(extra) = d.diff_mut().map(|x| &mut x.extra) {
-            for &sl in &seen {
+            for &sl in touched {
                 if let Some(l) = view_line(&lines, sl, side) {
                     extra.inline.remove(&l);
                 }
@@ -527,8 +525,30 @@ impl Core {
     }
 }
 
+/// 行の数が同じ本文の間で、変更セットが変えた行 (新しい本文の行。前から並び、重ならない)。
+fn changed_lines(cs: &ChangeSet, old: &Text, new: &Text) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    let mut shifted = false;
+    let (mut added, mut removed) = (0, 0);
+    for e in cs.edits() {
+        let start = e.range.start + added - removed;
+        let end = start + e.text.len();
+        let (first, last) = (new.line_of(start), new.line_of(end));
+        shifted |= last - first != old.line_of(e.range.end) - old.line_of(e.range.start);
+        added += e.text.len();
+        removed += e.range.len();
+        let from = out.last().map_or(first, |l| first.max(l + 1));
+        out.extend(from..=last);
+    }
+    // 行を消した所と足した所があれば、間の行もずれている
+    match (out.first(), out.last()) {
+        (Some(&a), Some(&b)) if shifted => (a..=b).collect(),
+        _ => out,
+    }
+}
+
 /// 空白を無視しているときの見出し (前の包みは外してから包む)。
-fn ws_title(t: evo_ui::Message, on: bool) -> evo_ui::Message {
+pub(crate) fn ws_title(t: evo_ui::Message, on: bool) -> evo_ui::Message {
     let base = if t.id == WS_TITLE {
         match t.get("title") {
             Some(evo_ui::MessageArg::Message(m)) => (**m).clone(),

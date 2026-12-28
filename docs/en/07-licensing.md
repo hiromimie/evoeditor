@@ -57,6 +57,8 @@ What goes into `[licenses] allow` of cargo-deny. An expression joined with `OR` 
 | Where GPUI comes from | — | Only the crates.io version is allowed. git dependencies fail CI (ADR-0007) | Confirmed |
 | List of third-party licenses | Generate THIRD-PARTY-NOTICES with cargo-about and include it in the distribution | The same, plus bundled material such as fonts | Proposed |
 
+- Exceptions to advisories are written in `deny.toml` with the reason, only for those whose fixed version cannot be used yet. They are removed once it can. The only exception now is RUSTSEC-2026-0724 (zbus) (v0.6.23. Confirmed, ADR-0105).
+
 ### 3.3 Inventory of bundled material
 
 Bundled material other than crates, such as tree-sitter grammars, highlight queries, themes and fonts, is recorded one item at a time in an inventory (`assets/NOTICES.toml`): source URL, version, license, and whether attribution is required. CI detects "bundling a file not in the inventory" and "a license outside the allow list".
@@ -109,7 +111,7 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | Clipboard (v0.6.20, macOS. Only inside evo-platform) | arboard | 3.7.0 | Same as Linux. On macOS it pulls in objc2, objc2-app-kit and objc2-foundation (MIT, or Zlib OR Apache-2.0 OR MIT) |
 | Keychain (v0.6.20, macOS. Only inside evo-platform) | security-framework | 3.7.0 | MIT OR Apache-2.0. The same version that rustls-platform-verifier uses |
 | Unifying how names are written (v0.6.20, macOS. evo-core and evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0. Its dependency tinyvec is Zlib OR Apache-2.0 OR MIT |
-| Waiting for terminal input (v0.6.20, macOS. From crossterm) | filedescriptor | 0.8.3 | MIT. Used by `use-dev-tty` of crossterm (06 §9.3) |
+| Waiting for terminal input (macOS since v0.6.20, Linux since v0.6.23. From crossterm) | filedescriptor | 0.8.3 | MIT. Used by `use-dev-tty` of crossterm (06 §9.2, §9.3) |
 | Tests (development) | insta | 1.49.0 | Apache-2.0 |
 | Tests (development) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | Tests (development) | vt100 | 0.18.1 | MIT (checked on crates.io on 2026-12-16. ADR-0050) |

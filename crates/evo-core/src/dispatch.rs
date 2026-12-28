@@ -80,6 +80,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("edit.newline", |c, _, e| c.newline(e)),
     ("edit.outdent", |c, _, e| c.indent(true, e)),
     ("edit.paste", |c, _, _| {
+        // 前の「クリップボードと比べる」で読めなかったときの待ちを残さない
+        c.clipboard_diff = false;
         c.emit_ui(Effect::Clipboard(ClipboardRequest::Read))
     }),
     ("edit.redo", |c, _, e| c.redo(e)),

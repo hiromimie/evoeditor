@@ -3985,3 +3985,244 @@ fn counted_matches_are_not_used_after_an_edit_or_inside_a_match() {
     h.cmd("search.next");
     assert_eq!(h.sel().primary(), Range::new(1, 3));
 }
+
+// ---- v0.6.23 で直したもの (ADR-0105) ----
+
+fn swap_item(name: Option<&str>, text: &str) -> evo_core::jobs::RecoveryItem {
+    let path = name.map(|n| PathBuf::from(wpath(n)));
+    evo_core::jobs::RecoveryItem::Swap {
+        swap: PathBuf::from(wpath("x.swp")),
+        original: path.clone(),
+        text: Text::from_str(text),
+        meta: evo_core::jobs::SwapMeta {
+            path,
+            encoding: evo_core::encoding::TextEncoding::Utf8,
+            bom: false,
+            original_hash: None,
+        },
+        original_text: None,
+        original_record: None,
+    }
+}
+
+/// 続けて復元しても、先に復元した未保存の内容を捨てない。
+#[test]
+fn restoring_two_swaps_keeps_both() {
+    let mut h = H::new();
+    h.send(CoreEvent::Service(ServiceEvent::Recovery(vec![
+        swap_item(Some("a.txt"), "one"),
+        swap_item(None, "two"),
+    ])));
+    h.choose(0);
+    assert_eq!((h.text().as_str(), tab_count(&h)), ("one", 1));
+    let first = h.core.main_document();
+    h.choose(0);
+    assert!(h.confirm_message().is_none());
+    assert_eq!(tab_count(&h), 2);
+    let kept = h.core.document(first).expect("残っている");
+    assert_eq!(kept.text.to_string_lossless(), "one");
+    assert!(kept.is_modified());
+    assert_eq!(h.text(), "two");
+    assert!(h.modified());
+}
+
+/// 読み直しの結果 (`other` はほかのプロセスが開いているか)。
+fn reloaded(before: &str, after: &str, other: bool) -> JobOutcome {
+    let (b, a) = (Text::from_str(before), Text::from_str(after));
+    let hunks = evo_core::diff::diff_lines(&b, &a);
+    let JobOutcome::Loaded(mut l) = loaded(after) else {
+        unreachable!()
+    };
+    l.reload_changes = Some(evo_core::diff::changeset_from_hunks(
+        &b,
+        &a,
+        &hunks,
+        evo_text::Origin::External,
+    ));
+    l.other_process = other;
+    JobOutcome::Loaded(l)
+}
+
+/// ほかのプロセスが開いている間は、読み直しても読み取り専用のまま。
+#[test]
+fn reload_keeps_the_lock_of_another_process() {
+    use evo_core::ReadOnly;
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    let JobOutcome::Loaded(mut l) = loaded("a\n") else {
+        unreachable!()
+    };
+    l.other_process = true;
+    h.done(&a, JobOutcome::Loaded(l));
+    assert_eq!(h.doc().read_only, Some(ReadOnly::OtherProcess));
+    let reload = |h: &mut H, size: u64, from: &str, to: &str, other: bool| {
+        let check = changed(h, "a.txt").unwrap();
+        let out = h.done(&check, JobOutcome::External(stamp(size)));
+        let job = H::jobs(&out).pop().unwrap();
+        h.done(&job, reloaded(from, to, other));
+        assert_eq!(h.text(), to);
+        h.doc().read_only.clone()
+    };
+    let locked = Some(ReadOnly::OtherProcess);
+    assert_eq!(reload(&mut h, 2, "a\n", "b\n", true), locked);
+    // 相手が閉じていれば編集できる
+    assert_eq!(reload(&mut h, 3, "b\n", "c\n", false), None);
+    // 自分で編集できるようにした後は、戻さない
+    assert_eq!(reload(&mut h, 4, "c\n", "d\n", true), None);
+}
+
+/// ツリーで名前を変えたら、言語サーバー、スワップ、「開いている」印を新しいパスに合わせる。
+#[test]
+fn renaming_in_the_tree_moves_what_follows_the_path() {
+    use evo_core::jobs::LspRequest;
+    let mut h = H::new();
+    open_tree(&mut h, &["a.rs"]);
+    let doc = lsp_doc(&mut h, "a.rs", "fn a() {}\n");
+    // ツリーから本文へ戻る
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.effects.clear();
+    h.typ("x");
+    let out = h.effects.clone();
+    h.now += Duration::from_secs(60);
+    for t in timers(&out) {
+        h.send(CoreEvent::Service(ServiceEvent::Timer(t)));
+    }
+    h.cmd("tree.focus");
+    h.cmd("tree.rename");
+    for _ in 0..4 {
+        h.key(KeyCode::Backspace, Modifiers::NONE);
+        h.key(KeyCode::Delete, Modifiers::NONE);
+    }
+    h.typ("b.py");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (j, _) = file_ops(&out).expect("名前を変えるジョブ");
+    let out = h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
+    let to = h.core.document(doc).unwrap().path.clone().unwrap();
+    assert!(to.ends_with("b.py"), "{to:?}");
+    let reqs = lsp_reqs(&out);
+    assert!(matches!(&reqs[0], LspRequest::Close(d) if *d == doc));
+    assert!(
+        matches!(&reqs[1], LspRequest::Open(o) if o.path == to && o.language == "python"),
+        "{reqs:?}"
+    );
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::DocMoved { doc: d, path }) if *d == doc && *path == to
+    )));
+    assert!(out.iter().any(|e| matches!(
+        e,
+        CoreEffect::Service(ServiceEffect::Swap(SwapRequest::Write { meta, .. }))
+            if meta.path.as_ref() == Some(&to)
+    )));
+}
+
+/// 言語を選び直したら、その言語の言語サーバーへ渡し直す。
+#[test]
+fn choosing_a_language_moves_the_document_to_its_server() {
+    use evo_core::jobs::LspRequest;
+    let mut h = H::new();
+    lsp_doc(&mut h, "a.rs", "fn a() {}\n");
+    let set = |h: &mut H, l: &str| {
+        let out = h.cmd_args(
+            "view.set_language",
+            Value::object([("language", Value::from(l))]),
+        );
+        lsp_reqs(&out)
+            .iter()
+            .map(|r| match r {
+                LspRequest::Close(_) => "close",
+                LspRequest::Open(o) => o.language,
+                _ => "?",
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(set(&mut h, "python"), ["close", "python"]);
+    assert_eq!(set(&mut h, "python"), [""; 0]);
+    assert_eq!(set(&mut h, "none"), ["close"]);
+    assert_eq!(set(&mut h, "auto"), ["rust"]);
+}
+
+/// 名前の変更で入る改行は、文書の改行にそろえる。
+#[test]
+fn rename_edits_use_the_line_ends_of_the_document() {
+    use evo_core::jobs::{LspAnswer, LspFileEdit, LspTextEdit};
+    let mut h = H::new();
+    let doc = lsp_doc(&mut h, "r.rs", "fn old() {}\r\n");
+    h.key(KeyCode::Right, Modifiers::CTRL);
+    h.key(KeyCode::Right, Modifiers::NONE);
+    h.key(KeyCode::F(2), Modifiers::NONE);
+    h.typ("x");
+    let out = h.key(KeyCode::Enter, Modifiers::NONE);
+    let (id, _, _) = last_query(&out).unwrap();
+    let version = h.core.document(doc).unwrap().version;
+    let edit = LspTextEdit {
+        range: 3..6,
+        text: "a\nb".into(),
+        line: 0,
+        column: 3,
+        old: "old".into(),
+        before: String::new(),
+        after: String::new(),
+    };
+    let file = LspFileEdit {
+        path: PathBuf::from(wpath("r.rs")),
+        doc: Some((doc, version)),
+        edits: vec![edit],
+    };
+    lsp_answer(&mut h, id, LspAnswer::Rename(vec![file]));
+    h.key(KeyCode::Char('d'), Modifiers::CTRL);
+    let text = h.core.document(doc).unwrap().text.to_string_lossless();
+    assert_eq!(text, "fn a\r\nb() {}\r\n");
+}
+
+/// 差分のビューで行を動かしたら、入れ替わった隣の行も合わせる。
+#[test]
+fn moving_lines_in_a_diff_updates_both_lines() {
+    let mut h = H::new();
+    let a = open(&mut h, &wpath("a.txt"), false);
+    let saved = "one\ntwo\nthree\n";
+    h.done(&a, loaded(saved));
+    h.typ("x");
+    diff_of(&mut h, saved);
+    h.key(KeyCode::Down, Modifiers::NONE);
+    assert_eq!(diff_text(&h), "one\nxone\ntwo\nthree\n");
+    h.cmd("edit.move_lines_down");
+    let shown = diff_text(&h);
+    // 右の文書の行が、すべて1回ずつ見えている
+    for l in ["xone", "two", "three"] {
+        assert_eq!(
+            shown.lines().filter(|s| *s == l).count(),
+            1,
+            "{l} {shown:?}"
+        );
+    }
+}
+
+/// `diff.ignore_whitespace` が入なら、差分を空白を無視して開く。
+#[test]
+fn diffs_can_ignore_whitespace_by_default() {
+    for on in [false, true] {
+        let settings = Settings {
+            diff_ignore_whitespace: on,
+            ..Settings::default()
+        };
+        // 空白の数の違いと、字下げのない行に足した字下げ (ADR-0105)
+        let mut h = H::opened(settings, "a.txt", "a  b\n  c\nd\n");
+        diff_of(&mut h, "a b\nc\nd\n");
+        let lines = diff_text(&h).lines().count();
+        assert_eq!(lines, if on { 3 } else { 5 }, "{}", diff_text(&h));
+    }
+}
+
+/// クリップボードを読めなかった「クリップボードと比べる」が、次の貼り付けに残らない。
+#[test]
+fn a_failed_clipboard_diff_does_not_take_the_next_paste() {
+    let mut h = H::opened(Settings::default(), "x.txt", "abc\n");
+    h.cmd("diff.with_clipboard");
+    h.cmd("edit.paste");
+    h.ui(Event::Paste {
+        text: "ZZ".into(),
+        source: PasteSource::Clipboard,
+    });
+    assert_eq!((h.text().as_str(), tab_count(&h)), ("ZZabc\n", 1));
+}

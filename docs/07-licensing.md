@@ -55,6 +55,8 @@ cargo-deny の `[licenses] allow` に入れるもの。`OR` で結ばれた表�
 | GPUI の取り込み元 | — | crates.io 版だけを許す。git 依存は CI で失敗にする (ADR-0007) | 確定 |
 | 第三者ライセンスの一覧 | cargo-about で THIRD-PARTY-NOTICES を作り、配布物に同梱する | 同じ。加えてフォントなどの同梱物 | 提案 |
 
+- advisories の例外は、直した版をまだ使えないものだけを、理由と一緒に `deny.toml` に書く。使えるようになったら消す。今の例外は RUSTSEC-2026-0724 (zbus) だけ (v0.6.23。確定、ADR-0105)。
+
 ### 3.3 同梱物の台帳
 
 tree-sitter の文法、ハイライトのクエリ、テーマ、フォントなど、クレート以外の同梱物は台帳 (`assets/NOTICES.toml`) に1件ずつ記録する: 出所の URL、版、ライセンス、帰属表示の要否。CI で「台帳にないファイルの同梱」と「許可リスト外のライセンス」を検出する。
@@ -107,7 +109,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | クリップボード (v0.6.20、macOS。evo-platform の中だけ) | arboard | 3.7.0 | Linux と同じ。macOS では objc2、objc2-app-kit、objc2-foundation (MIT、または Zlib OR Apache-2.0 OR MIT) を引く |
 | キーチェーン (v0.6.20、macOS。evo-platform の中だけ) | security-framework | 3.7.0 | MIT OR Apache-2.0。rustls-platform-verifier が使う版と同じ |
 | 名前の書き方をそろえる (v0.6.20、macOS。evo-core と evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0。依存の tinyvec は Zlib OR Apache-2.0 OR MIT |
-| 端末の入力の待ち (v0.6.20、macOS。crossterm から) | filedescriptor | 0.8.3 | MIT。crossterm の `use-dev-tty` が使う (06 §9.3) |
+| 端末の入力の待ち (macOS は v0.6.20、Linux は v0.6.23 から。crossterm から) | filedescriptor | 0.8.3 | MIT。crossterm の `use-dev-tty` が使う (06 §9.2、§9.3) |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |

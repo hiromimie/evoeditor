@@ -251,7 +251,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 | `git.pull_divergent` | `"ask"` | How pull behaves when local and remote have diverged and git has no setting (`pull.rebase`, `pull.ff`). `"ask"`, `"merge"`, `"rebase"` (v0.6.0. 04 §10.7.2) |
 | `git.blame_width` | 28 | Width of the blame column (columns, 8 to 80, not counting the one-column separator. v0.6.1. 05 §2.8.1) |
 | `git.fetch_prune` | false | On fetch, also clean up local copies of branches deleted on the remote. Applies to both `git.fetch` and `git.fetch_all` (v0.6.2. 04 §10.7.8, ADR-0081) |
-| `diff.ignore_whitespace` | false | Default for ignoring whitespace differences in diff views (v0.6.1. 04 §10.7.8) |
+| `diff.ignore_whitespace` | false | Default for ignoring whitespace differences in diff views (v0.6.1. 04 §10.7.8). It was missing up to v0.6.22 and was added in v0.6.23. ADR-0105 |
 | `lsp.<language>.command`, `lsp.<language>.args`, `lsp.<language>.enabled` | The built-in table (04 §11.1) | Language server commands (v0.5. User settings only. ADR-0068) |
 | `lsp.<language>.initialization_options` | none | Initialization options passed to the language server (v0.5. Can also be written in workspace settings) |
 | `lsp.auto_completion` | true | Whether to show completion while typing a name (v0.5. 04 §11.3) |
@@ -383,7 +383,7 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 **Confirmed** (ADR-0070). The screens are in 05 §2.10.
 
 - **Checking**: read `https://api.github.com/repos/hiromimie/evoeditor/releases/latest`. Drafts and pre-releases are not returned. Compare the tag's version (`vX.Y.Z`) with the current version by semver, and continue only if it is newer.
-- **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz, on macOS the `aarch64-apple-darwin` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done.
+- **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz, on macOS the `aarch64-apple-darwin` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done. Only a file whose name has the same version as the release is used. The size limit is 256 MB, and only https is used (v0.6.23. Confirmed, ADR-0105).
 - **Verification**: verify `SHA256SUMS.minisig` with the public key embedded in the exe (minisign format), then compare the distribution's SHA256 with the line in `SHA256SUMS`. If either does not match, change nothing and report it. Releases without a signature are not installed.
 - **Extraction**: extract only `evoeditor.exe` (`evoeditor` on Linux) and the accompanying files (LICENSE, README, THIRD-PARTY-NOTICES) from the distribution. Entries whose paths contain `..` or are absolute are refused. `evoeditor-config` is not touched.
 - **Replacement (Windows)**: 1. Write the new exe to `evoeditor.exe.new` and close it. 2. Rename the current exe to `evoeditor.exe.old` (a running exe can be renamed). 3. Rename `evoeditor.exe.new` to `evoeditor.exe`. If step 3 fails, rename `.old` back to the original name. Accompanying files are written atomically (§6.1).
@@ -458,13 +458,13 @@ On Windows, only the portable version (zip) is released for now. The installed v
 | Child processes | Used from v0.5 (ADR-0056). With process groups, child processes are ended when the editor ends |
 | Clipboard | With a display (X11, Wayland), read and write with arboard. Without a display (SSH and the like), write with OSC 52, and read through the terminal's paste (bracketed paste) and the editor's internal copy |
 | File watching | notify (inotify). Network file systems such as NFS, SMB and sshfs are detected by the `statfs` type and not watched (04 §5.6) |
-| Terminal | Input with crossterm. If the terminal supports it, enable the extension that sends keys distinctly (the kitty method) to distinguish Ctrl+Shift+letter and the like (05 §3.3). Always restore on exit |
+| Terminal | Input with crossterm. If the terminal supports it, enable the extension that sends keys distinctly (the kitty method) to distinguish Ctrl+Shift+letter and the like (05 §3.3). Always restore on exit. Input is waited for with poll (`use-dev-tty` of crossterm. v0.6.23, ADR-0105); the default way does not read a key that arrives together with a resize until the next key |
 | Terminals checked | GNOME Terminal, Konsole, WezTerm, kitty, Alacritty, inside tmux, WSL inside Windows Terminal (manual-checks.md) |
 | Character width | The same rules as on Windows (05 §4.4, §4.5). The default for ambiguous width is the same too |
 
 Implementation details (decided in the v0.3 implementation. **Confirmed**, checked by the user on 2026-12-18):
 
-- Saving: the temporary file is fsynced with `File::sync_all` (the same `flush` as Windows). Before replacing, copy the original file's owner (`fchown`; continue even if it fails) and permissions to the temporary file. The old version is kept with a hard link, or copied on file systems where links cannot be made. After `rename`, fsync the folder. Symbolic links are followed with `canonicalize` (the same as 04 §5.2).
+- Saving: the temporary file is fsynced with `File::sync_all` (the same `flush` as Windows). Before replacing, copy the original file's owner (`fchown`; continue even if it fails) and permissions to the temporary file. The old version is kept with a hard link, or copied on file systems where links cannot be made. After `rename`, fsync the folder. Symbolic links are followed with `canonicalize` (the same as 04 §5.2). If the owner cannot be copied, only the group is (v0.6.23. Confirmed, ADR-0105).
 - Permissions when saving (v0.6.12. **Confirmed**, ADR-0092): when replacing an existing file, the temporary file and the backup are created with 0600. The original file's owner and permissions are copied after the contents are written. Removing read-only adds only the owner's write permission (0444 becomes 0644, and nothing is opened up to other users).
 - Kinds of errors (v0.6.12. **Confirmed**): the table of OS error numbers is used only on Windows. On Linux, the kind of error returned by Rust's standard library decides.
 - Files the editor writes for itself (settings, the session, `.gitignore`, and so on. v0.6.12. **Confirmed**): when the destination is a link, keep the link and replace the file it points to.

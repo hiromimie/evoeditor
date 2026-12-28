@@ -1102,3 +1102,104 @@ fn a_stuck_server_does_not_hold_the_exit() {
     assert!(begin.elapsed() < HANDLE_WAIT + Duration::from_secs(1));
     let _ = release.send(());
 }
+
+/// 起こし直すと要求の番号が 1 に戻るので、前の問い合わせは終えて、答えを取り違えない。
+#[test]
+fn restart_ends_waiting_queries() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let n = AtomicUsize::new(0);
+    // 1回目の hover には答えない
+    let server = FakeLanguageServer::standard(move |m| {
+        if m.get("method").and_then(Value::as_str) == Some("textDocument/hover")
+            && n.fetch_add(1, Ordering::SeqCst) > 0
+        {
+            return Some(vec![json!({"jsonrpc": "2.0", "id": m["id"].clone(),
+                "result": {"contents": "hi"}})]);
+        }
+        Some(Vec::new())
+    });
+    let r = rig(server, true);
+    r.h.send(LspRequest::Open(Box::new(open("fn\n"))));
+    let running = || {
+        next(&r.rx, |e| {
+            matches!(
+                e,
+                LspEvent::State {
+                    state: LspServerState::Running,
+                    ..
+                }
+            )
+        })
+    };
+    running();
+    let ask = |id| {
+        r.h.send(LspRequest::Query {
+            id,
+            doc: DocId(1),
+            version: 1,
+            pos: 0,
+            kind: LspQuery::Hover,
+        });
+    };
+    let any = || match next(&r.rx, |e| matches!(e, LspEvent::Answer { .. })) {
+        LspEvent::Answer { id, answer } => (id, answer),
+        _ => unreachable!(),
+    };
+    ask(1);
+    assert!(
+        r.server
+            .wait_for(|v| v.iter().any(|m| m["method"] == "textDocument/hover"))
+    );
+    r.h.send(LspRequest::Restart {
+        doc: None,
+        snippets: true,
+    });
+    let (id, a) = any();
+    assert!(id == 1 && matches!(a, LspAnswer::Failed(_)), "{id} {a:?}");
+    running();
+    ask(2);
+    let (id, a) = any();
+    assert!(id == 2 && matches!(a, LspAnswer::Hover(_)), "{id} {a:?}");
+}
+
+/// 前の本文についての診断は、新しい本文に当てない。
+#[test]
+fn diagnostics_for_an_older_text_are_skipped() {
+    let server = FakeLanguageServer::standard(|m| {
+        if m.get("method").and_then(Value::as_str) != Some("textDocument/didChange") {
+            return Some(Vec::new());
+        }
+        let uri = m["params"]["textDocument"]["uri"].clone();
+        let at = json!({"line": 0, "character": 0});
+        let note = |version: i64, message: &str| {
+            json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "version": version, "diagnostics": [
+                    {"range": {"start": at, "end": at}, "message": message}]}})
+        };
+        Some(vec![note(1, "old"), note(2, "new")])
+    });
+    let r = rig(server, true);
+    r.h.send(LspRequest::Open(Box::new(open("a\n"))));
+    next(&r.rx, |e| {
+        matches!(
+            e,
+            LspEvent::State {
+                state: LspServerState::Running,
+                ..
+            }
+        )
+    });
+    let old = Text::from_str("a\n");
+    r.h.send(LspRequest::Change {
+        doc: DocId(1),
+        version: 2,
+        text: Text::from_str("ba\n"),
+        changes: ChangeSet::from_edits(&old, Origin::User, [Edit::new(0..0, "b")]),
+    });
+    let LspEvent::Diagnostics { items, .. } =
+        next(&r.rx, |e| matches!(e, LspEvent::Diagnostics { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(items[0].message, "new");
+}

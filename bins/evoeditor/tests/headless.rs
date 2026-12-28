@@ -4906,3 +4906,82 @@ fn stdin_is_opened_as_an_unnamed_document() {
     h.pump();
     assert!(h.app.core().shell().confirm.is_some(), "{}", h.all());
 }
+
+/// 全体の置換は、確かめている間に別の語を探しても、一覧に出した一致を置き換える (ADR-0105)。
+#[test]
+fn project_replace_uses_the_listed_query() {
+    use evo_app::ui::Value;
+    let mut h = Harness::new(Lang::En, 100, 24);
+    h.fs.mkdir(wp("C:\\work\\p"));
+    let b = wp("C:\\work\\p\\b.txt");
+    h.fs.put(&b, b"foo boo\n");
+    h.command("file.open_folder", arg("path", wp("C:\\work\\p").as_str()));
+    h.command("search.in_project", arg("query", "foo"));
+    h.command("search.replace_in_project", Value::Null);
+    h.typ("bar");
+    h.key(Key::Enter, NO);
+    h.key(Key::Char('f'), KeyMods::CTRL);
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    h.typ("o");
+    h.key(Key::Esc, NO);
+    h.pump();
+    h.key(Key::Char('d'), KeyMods::CTRL);
+    h.pump();
+    assert_eq!(
+        h.fs.get_string(&b).as_deref(),
+        Some("bar boo\n"),
+        "{}",
+        h.all()
+    );
+}
+
+/// `.gitignore` に足す行は、記号のある名前でもそのファイルだけに当たる。開いている `.gitignore` の
+/// 終わりが多バイト文字でも足せる (ADR-0105)。
+#[test]
+fn git_ignore_escapes_names() {
+    use evo_app::ui::Value;
+    let base = std::env::var_os("EVO_TMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("evo-ignore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    for d in ["repo", "config", "local"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    if git(&repo, &["init", "-q", "-b", "main"]).is_none() {
+        return;
+    }
+    for f in ["[x].txt", "x.txt", "n.txt"] {
+        std::fs::write(repo.join(f), "x").unwrap();
+    }
+    let path = |p: &std::path::Path| arg("path", p.to_str().unwrap());
+    let accept = || Value::object([("index", Value::Int(0))]);
+    let mut h = Harness::os(&base, 90, 16);
+    h.command("file.open_folder", path(&repo));
+    h.command("file.open", path(&repo.join("[x].txt")));
+    h.command("git.ignore", Value::Null);
+    h.command("confirm.accept", accept());
+    h.pump();
+    let ignore = repo.join(".gitignore");
+    let status = git(&repo, &["status", "--porcelain"]).unwrap();
+    assert!(!status.contains("[x].txt"), "{status}");
+    assert!(status.contains("?? x.txt"), "{status}");
+    // 開いている .gitignore には、編集として足す
+    std::fs::write(&ignore, "# あ").unwrap();
+    let mut h = Harness::os(&base, 90, 16);
+    h.command("file.open_folder", path(&repo));
+    h.command("file.open", path(&ignore));
+    h.command("file.open", path(&repo.join("n.txt")));
+    h.pump();
+    // ツリーから本文へ戻る
+    h.key(Key::Esc, NO);
+    h.command("git.ignore", Value::Null);
+    h.command("confirm.accept", accept());
+    h.pump();
+    h.command("file.open", path(&ignore));
+    let text = h.text();
+    // 足す改行は OS の既定 (Windows は CRLF)
+    assert_eq!(text.lines().collect::<Vec<_>>(), ["# あ", "/n.txt"]);
+    let _ = std::fs::remove_dir_all(&base);
+}

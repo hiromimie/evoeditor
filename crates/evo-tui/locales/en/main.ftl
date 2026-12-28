@@ -1306,7 +1306,6 @@ notice-git-switched-stashed = Stashed your changes and switched. Use git.stash_p
 notice-git-renamed = Renamed.
 notice-git-deleted-branch = Deleted the branch.
 notice-git-pulled = Pulled.
-notice-git-merged = Merged.
 notice-git-squashed = Squashed. Check the message and commit.
 notice-git-continued = Continued.
 notice-git-aborted = Aborted.

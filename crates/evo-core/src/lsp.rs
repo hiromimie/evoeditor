@@ -189,6 +189,17 @@ impl Core {
         self.lsp_open(doc);
     }
 
+    /// 利用者が言語を選んだ。変わったら、その言語の言語サーバーへ渡し直す (04 §11.1)。
+    pub(crate) fn lsp_after_language(
+        &mut self,
+        doc: DocId,
+        before: Option<&'static crate::language::Language>,
+    ) {
+        if self.docs.get(&doc).is_some_and(|d| d.language != before) {
+            self.lsp_reloaded(doc);
+        }
+    }
+
     /// 保存した。名前が変わったら渡し直す。
     pub(crate) fn lsp_after_save(&mut self, doc: DocId, renamed: bool) {
         if renamed {

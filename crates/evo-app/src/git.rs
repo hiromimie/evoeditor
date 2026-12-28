@@ -314,7 +314,8 @@ fn append_ignore(
     workdir: &Path,
     line: &str,
 ) -> Result<(), String> {
-    let line = line.trim();
+    // 終わりの空白は名前の一部のことがある (`\ ` と書く)
+    let line = line.trim_matches(['\r', '\n']);
     if line.is_empty() {
         return Ok(());
     }
@@ -334,7 +335,7 @@ fn append_ignore(
     // もう同じ行があれば足さない
     if String::from_utf8_lossy(&old)
         .lines()
-        .any(|l| l.trim() == line)
+        .any(|l| l.trim_end() == line.trim_end())
     {
         return Ok(());
     }
@@ -958,5 +959,17 @@ mod tests {
         let mixed = Text::from_str("a\r\nb\n");
         assert_eq!(s(match_eol(crlf.clone(), &mixed)), "a\r\nb\r\n");
         assert_eq!(s(match_eol(crlf, &Text::from_str("a"))), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn ignore_lines_keep_escaped_spaces() {
+        let fs = evo_testkit::FakeFs::new();
+        let dir = std::path::PathBuf::from(if cfg!(windows) { r"C:\w" } else { "/w" });
+        fs.mkdir(&dir);
+        for line in ["a\\ ", "a\\ \n", "b"] {
+            append_ignore(&fs, &dir, line).unwrap();
+        }
+        let got = fs.get(dir.join(".gitignore")).unwrap();
+        assert_eq!(String::from_utf8(got).unwrap(), "a\\ \nb\n");
     }
 }

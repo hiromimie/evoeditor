@@ -24,6 +24,8 @@ pub struct ProcessCommand {
     pub cwd: Option<PathBuf>,
     /// 足す環境変数 (同じ名前なら置き換える)
     pub env: Vec<(OsString, OsString)>,
+    /// 引き継がない環境変数 (`env` で足すものが先)
+    pub env_remove: Vec<OsString>,
     /// Windows で、引用符を付け直さずに `args` の後ろへそのまま足す文字列 (06 §6.3.1)。
     /// ほかの OS では使わない
     pub raw_args: Option<OsString>,
@@ -170,6 +172,9 @@ impl ProcessSpawner for OsProcessSpawner {
         };
         if let Some(d) = &cmd.cwd {
             c.current_dir(d);
+        }
+        for k in &cmd.env_remove {
+            c.env_remove(k);
         }
         for (k, v) in &cmd.env {
             c.env(k, v);
@@ -434,5 +439,30 @@ mod tests {
         );
         assert_eq!(find_program(OsStr::new("bin/evo-tool"), Some(&abs)), None);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn removed_variables_are_not_inherited() {
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let show = if cfg!(windows) {
+            "echo [%USERPROFILE%]"
+        } else {
+            "echo [${HOME-none}]"
+        };
+        let mut cmd = shell(show);
+        // Windows では、捨てると子も止まるので、読み終わるまで持つ
+        let sp = OsProcessSpawner::new();
+        let run = |cmd: &ProcessCommand| {
+            let mut child = sp.spawn(cmd).expect("起動できる");
+            let mut s = String::new();
+            let mut out = child.take_stdout().expect("出力");
+            out.read_to_string(&mut s).expect("読める");
+            let _ = child.wait();
+            s
+        };
+        let value = std::env::var(name).expect("値がある");
+        assert!(run(&cmd).contains(&value));
+        cmd.env_remove.push(name.into());
+        assert!(!run(&cmd).contains(&value));
     }
 }

@@ -469,8 +469,9 @@ impl Core {
         for id in ids {
             let d = self.docs.get_mut(&id).expect("ある");
             if let Some(np) = d.path.as_deref().and_then(moved) {
-                d.path = Some(np);
+                d.path = Some(np.clone());
                 self.detect_language(id);
+                self.on_doc_moved(id, np);
             }
         }
         if let Some(t) = self.tree.as_mut() {

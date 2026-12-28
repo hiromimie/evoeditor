@@ -16,6 +16,7 @@ use crate::jobs::{
 };
 use crate::paths::{relative, same, within};
 use crate::sanitize::sanitize;
+use crate::search::SearchQuery;
 use crate::ui::{Field, InputPurpose, InputState};
 
 /// 一致の数の上限 (04 §7.2)。
@@ -36,6 +37,8 @@ pub(crate) struct ProjectState {
     pub job: Option<JobId>,
     /// 結果のタブの文書
     pub doc: Option<DocId>,
+    /// 開いている文書の保存を待って、一括の変換の一覧を調べ直す
+    pub convert_again: bool,
 }
 
 /// 結果のタブの中身。
@@ -43,8 +46,8 @@ pub(crate) struct ProjectState {
 pub struct Results {
     /// 探したフォルダ
     root: PathBuf,
-    /// 探した文字列
-    pattern: String,
+    /// 探した条件。後で検索の条件を変えても、見せた一致のとおりに置き換える (04 §7)
+    query: SearchQuery,
     /// ファイルごとの一致
     files: Vec<FileHits>,
     /// 行ごとの行き先 (ファイルのパス、行、列)。見出しの行はファイルの先頭
@@ -247,7 +250,7 @@ impl Results {
             Some(_) => "done",
         };
         Message::new("project-results-title")
-            .arg("pattern", sanitize(&self.pattern))
+            .arg("pattern", sanitize(&self.query.pattern))
             .arg("count", self.count as u64)
             .arg("files", self.files.len() as u64)
             .arg("state", state)
@@ -288,7 +291,7 @@ impl Core {
             self.project.files = f.to_string();
         }
         if args.get("query").is_some() {
-            self.start_project_search();
+            self.start_project_search(self.search.query.clone());
             return;
         }
         if let Some(r) = self.search_seed() {
@@ -314,7 +317,7 @@ impl Core {
         self.search.searcher = None;
         self.remember_search();
         self.project.files = files;
-        self.start_project_search();
+        self.start_project_search(self.search.query.clone());
     }
 
     /// `search.toggle_include_ignored`。
@@ -328,16 +331,16 @@ impl Core {
         let DocRole::Results(r) = &self.cur_doc().role else {
             return;
         };
-        let pattern = r.pattern.clone();
+        let pattern = r.query.pattern.clone();
         if pattern.is_empty() {
             return;
         }
         self.search.query.pattern = pattern;
         self.search.searcher = None;
-        self.start_project_search();
+        self.start_project_search(self.search.query.clone());
     }
 
-    fn start_project_search(&mut self) {
+    fn start_project_search(&mut self, query: SearchQuery) {
         let Some(root) = self.work_root() else {
             return;
         };
@@ -355,7 +358,7 @@ impl Core {
             .collect();
         let req = ProjectSearch {
             root: root.clone(),
-            query: self.search.query.clone(),
+            query: query.clone(),
             files: self.project.files.clone(),
             include_ignored: self.project.include_ignored,
             exclude: self.settings.tree_exclude.clone(),
@@ -366,7 +369,7 @@ impl Core {
         };
         let results = Results {
             root,
-            pattern: self.search.query.pattern.clone(),
+            query,
             ..Default::default()
         };
         let doc = self.results_tab(results);
@@ -508,30 +511,44 @@ impl Core {
         let Some(Some((path, l, c))) = r.targets.get(line).cloned() else {
             return;
         };
+        // 診断や参照の一覧では、前に探した語を選ばない
+        let query = (!r.query.pattern.is_empty()).then(|| r.query.clone());
         self.nav_push();
-        self.open_at(path, l, c, env);
+        self.open_at(path, l, c, query, env);
     }
 
     /// ファイルを開き、行と列 (行の中のバイト) へ動かす。読み込み中なら読み終えてから動かす。
-    pub(crate) fn open_at(&mut self, path: PathBuf, line: usize, column: usize, env: &Env<'_>) {
+    /// `query` があれば、その条件の一致を選ぶ。
+    pub(crate) fn open_at(
+        &mut self,
+        path: PathBuf,
+        line: usize,
+        column: usize,
+        query: Option<SearchQuery>,
+        env: &Env<'_>,
+    ) {
         self.request_open(path, None, false, env);
         let d = self.main_mut();
         if d.is_loading() {
             d.pending_goto = Some((line, column));
-            d.pending_match = true;
+            d.pending_match = query;
         } else {
             self.goto_line_column(line, column, env);
-            self.select_result_match(env);
+            if let Some(q) = query {
+                self.select_result_match(q, env);
+            }
         }
     }
 
     /// 結果のタブから開いた位置の一致を選び、ファイルの中のほかの一致も強調する
     /// (ファイル内の検索と同じ。Esc で消える。v0.4.8)。
-    pub(crate) fn select_result_match(&mut self, env: &Env<'_>) {
+    pub(crate) fn select_result_match(&mut self, query: SearchQuery, env: &Env<'_>) {
         let cache = self.settings.cache_regex_bytes as usize;
-        let Ok(s) = self.search.query.compile(cache) else {
+        let Ok(s) = query.compile(cache) else {
             return;
         };
+        // 次の一致へ進むのも、この条件で行う
+        self.search.query = query;
         let text = self.cur_doc().text.clone();
         let pos = self.cur_view().selection.primary().head;
         let found = s
@@ -585,11 +602,10 @@ impl Core {
         let Some(doc) = self.project.doc.filter(|d| self.docs.contains_key(d)) else {
             return;
         };
-        let Ok(searcher) = self
-            .search
-            .query
-            .compile(self.settings.cache_regex_bytes as usize)
-        else {
+        let DocRole::Results(r) = &self.docs[&doc].role else {
+            return;
+        };
+        let Ok(searcher) = r.query.compile(self.settings.cache_regex_bytes as usize) else {
             return;
         };
         self.search.replacement = replacement.clone();
@@ -738,11 +754,8 @@ impl Core {
             return;
         }
         let replacement = plan.replacement.clone();
-        let Ok(searcher) = self
-            .search
-            .query
-            .compile(self.settings.cache_regex_bytes as usize)
-        else {
+        let query = r.query.clone();
+        let Ok(searcher) = query.compile(self.settings.cache_regex_bytes as usize) else {
             return;
         };
         // 開いている文書は本文だけを書き換える (保存しない。文書ごとに1回の undo)
@@ -789,7 +802,7 @@ impl Core {
         }
         let req = ProjectReplace {
             files: closed,
-            query: self.search.query.clone(),
+            query,
             replacement,
             cache_bytes: self.settings.cache_regex_bytes as usize,
             default_eol: self.settings.eol_default,
@@ -822,7 +835,11 @@ impl Core {
                 .arg("files", files as u64),
         ));
         self.notify_skipped(&skipped);
-        self.start_project_search();
+        let query = match self.project.doc.and_then(|d| self.docs.get(&d)) {
+            Some(d) if let DocRole::Results(r) = &d.role => r.query.clone(),
+            _ => self.search.query.clone(),
+        };
+        self.start_project_search(query);
     }
 
     /// 結果のタブが一括変換の一覧か (v0.4.10)。

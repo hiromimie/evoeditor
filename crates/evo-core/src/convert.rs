@@ -500,7 +500,17 @@ impl Core {
             Message::new("notice-folder-converted").arg("files", files as u64),
         ));
         self.notify_skipped(&skipped);
-        // 一覧のタブがあれば、残りを調べ直す
+        self.project.convert_again = true;
+        self.convert_rescan();
+    }
+
+    /// 変換の後で、一覧のタブがあれば、残りを調べ直す。開いている文書を書き終える前に調べると、
+    /// 変えたファイルがまた並ぶので、保存が済むのを待つ。
+    pub(crate) fn convert_rescan(&mut self) {
+        if !self.project.convert_again || self.docs.values().any(|d| d.saving.is_some()) {
+            return;
+        }
+        self.project.convert_again = false;
         let again = self
             .project
             .doc

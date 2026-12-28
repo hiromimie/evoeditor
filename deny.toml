@@ -14,6 +14,10 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+# 直した版 (6 系) を使えるようになるまでの例外。上げられるようになったら消す (07 §3.2、ADR-0105)
+ignore = [
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5 系に固定している依存があり、まだ上げられない" },
+]
 
 [licenses]
 version = 2
