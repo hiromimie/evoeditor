@@ -443,11 +443,12 @@ mod tests {
 
     #[test]
     fn removed_variables_are_not_inherited() {
-        // どの OS でも引き継がれる PATH で確かめる
+        // 短い値の変数で確かめる (Windows の PATH は cmd の1行の上限を超えることがある)
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         let show = if cfg!(windows) {
-            "echo [%PATH%]"
+            "echo [%USERPROFILE%]"
         } else {
-            "echo [${PATH-none}]"
+            "echo [${HOME-none}]"
         };
         let mut cmd = shell(show);
         let run = |cmd: &ProcessCommand| {
@@ -458,8 +459,9 @@ mod tests {
             let _ = child.wait();
             s
         };
-        let before = run(&cmd);
-        cmd.env_remove.push("PATH".into());
-        assert_ne!(run(&cmd), before);
+        let value = std::env::var(name).expect("値がある");
+        assert!(run(&cmd).contains(&value));
+        cmd.env_remove.push(name.into());
+        assert!(!run(&cmd).contains(&value));
     }
 }

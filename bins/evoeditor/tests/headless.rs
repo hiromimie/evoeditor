@@ -4981,7 +4981,7 @@ fn git_ignore_escapes_names() {
     h.pump();
     h.command("file.open", path(&ignore));
     let text = h.text();
-    assert!(text.starts_with("# あ\n"), "{text:?}");
-    assert!(text.lines().any(|l| l.ends_with("n.txt")), "{text:?}");
+    // 足す改行は OS の既定 (Windows は CRLF)
+    assert_eq!(text.lines().collect::<Vec<_>>(), ["# あ", "/n.txt"]);
     let _ = std::fs::remove_dir_all(&base);
 }
