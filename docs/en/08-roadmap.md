@@ -42,6 +42,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed |
 | v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed |
 | v0.6.23 | Fixes for the problems found in the full review (ADR-0105) | §6.10.19 | Confirmed |
+| v0.6.24 | Fix for the crash when opening a conflicted file with Japanese text (ADR-0106) | §6.10.20 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -521,6 +522,16 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - No new features are included.
 
 **Exit criteria**: each fix has a test that failed before it (except those that are hard to test, such as OS permissions). All tests and cargo-deny pass. CI passes on Windows, Linux and macOS.
+
+### 6.10.20 Contents of v0.6.24 (fixes for cutting the text in the middle of a character)
+
+**Confirmed** (fixing the problem with conflicted files, and the version number. Decided by the user on 2026-12-28. ADR-0106). The second item and the details are proposed. See 04 §10.7.3.
+
+- Opening a file in a Git conflict that has lines in Japanese or similar text does not crash the editor.
+- Going to the next character that cannot be saved does not crash when Japanese text follows it.
+- No new features are included.
+
+**Exit criteria**: each fix has a test that failed before it. All tests pass. CI passes on Windows, Linux and macOS.
 
 ### 6.11 Assignment after v0.6
 

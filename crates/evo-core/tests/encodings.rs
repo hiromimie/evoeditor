@@ -223,3 +223,23 @@ fn choosing_the_same_encoding_keeps_the_codes() {
     assert_eq!(set(&mut h, "utf-8"), "");
     assert_eq!(set(&mut h, "shift_jis"), "");
 }
+
+/// 表せない文字の後ろに日本語が続いていても、その文字を選ぶ (v0.6.24、ADR-0106)。
+#[test]
+fn the_next_unencodable_character_is_selected_before_long_japanese() {
+    // 選んだ文字の後ろの 64 バイト目が、文字の途中になる並びを含める
+    for pad in ["", "x", "xx"] {
+        for (bad, len) in [("😀", 4), ("👨\u{200d}👩\u{200d}👧\u{200d}👦", 25)] {
+            let mut h = H::new();
+            let out = h.cmd_args("file.open", arg("a.txt"));
+            let (job, _) = load_of(&out);
+            let text = format!("あ{bad}{pad}{}\n", "日本語".repeat(20));
+            h.done(&job, JobOutcome::Loaded(loaded_as(&text, enc("shift_jis"))));
+            let out = h.cmd("search.next_unencodable");
+            let job = job_of(&out, |k| matches!(k, JobKind::FindUnencodable { .. })).expect("探す");
+            h.done(&job, JobOutcome::Unencodable(Some("あ".len())));
+            let p = h.sel().primary();
+            assert_eq!((p.start(), p.end()), (3, 3 + len), "{bad}{pad}");
+        }
+    }
+}

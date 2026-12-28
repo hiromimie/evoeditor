@@ -316,11 +316,7 @@ impl Core {
             self.notice_info(Message::new("notice-unencodable-none").arg("encoding", enc.name()));
             return;
         };
-        let text = self.main().text.clone();
-        let end =
-            evo_text::grapheme_indices(&text.slice_to_string(at..text.len_bytes().min(at + 64)))
-                .first()
-                .map_or(at, |(_, g)| at + g.len());
+        let end = evo_text::next_grapheme_boundary(&self.main().text, at);
         self.cur_view_mut().selection = Selection::single(Range::new(at, end));
         self.ensure_visible(env);
         self.redraw = true;

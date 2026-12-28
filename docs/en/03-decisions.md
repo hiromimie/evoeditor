@@ -117,6 +117,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
 | [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
 | [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
+| [ADR-0106](#adr-0106-fixes-for-crashes-from-cutting-the-text-in-the-middle-of-a-character-v0624) | Fixes for crashes from cutting the text in the middle of a character (v0.6.24) | Confirmed (details proposed) | 2026-12-28 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1684,6 +1685,16 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (still contract 0.9). No new dependencies are added. filedescriptor, already used on macOS, is now also used on Linux (07 §3).
 - **Remaining limits**: because environment variables are removed for git, starting the editor with your own `GIT_DIR` and `GIT_WORK_TREE` is not supported.
 - Not adopted: releasing only the serious fixes first (checking once covers the minor ones too).
+
+## ADR-0106 Fixes for crashes from cutting the text in the middle of a character (v0.6.24)
+
+**Confirmed** (fixing the problem with conflicted files in v0.6.24. Decided by the user on 2026-12-28). Including the fix for "go to the next character that cannot be saved" in the same version, and the details under "Decision" below, are **Proposed**.
+
+- **Reason**: from v0.6.0 to v0.6.23, opening a file in a Git conflict that has lines in Japanese or similar text crashed the editor. When looking for conflict markers, the start of each line was cut at 8 bytes, which could be in the middle of a character. Checking for the same mistake elsewhere found one more, in going to the next character that cannot be saved (`search.next_unencodable`). It cut 64 bytes from the character found, and could crash when Japanese text followed.
+- **Decision (conflict markers)**: whether a line is a marker is decided by looking at the bytes at the start of the line one by one, without cutting out a string (04 §10.7.3). The conditions for a marker do not change. All marker characters are ASCII, so looking at bytes does not confuse them with part of another character.
+- **Decision (going to a character that cannot be saved)**: the end of the selection is decided by finding the grapheme boundary, not by a number of bytes.
+- **Boundary**: the boundary types do not change (still contract 0.9). Dependencies do not change either.
+- Not adopted: making the function that cuts out text move a position in the middle of a character to a boundary by itself (it would no longer crash, but mistakes in positions would be hidden, and the wrong range could be edited).
 
 ## Open questions
 
