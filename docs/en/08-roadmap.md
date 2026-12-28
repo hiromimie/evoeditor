@@ -525,7 +525,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.20 Contents of v0.6.24 (fixes for cutting the text in the middle of a character)
 
-**Confirmed** (fixing the problem with conflicted files, and the version number. Decided by the user on 2026-12-28. ADR-0106). The second item and the details are proposed. See 04 §10.7.3.
+**Confirmed** (fixing the problem with conflicted files, and the version number. Decided by the user on 2026-12-28. ADR-0106). The second item and the details are also confirmed. See 04 §10.7.3.
 
 - Opening a file in a Git conflict that has lines in Japanese or similar text does not crash the editor.
 - Going to the next character that cannot be saved does not crash when Japanese text follows it.
