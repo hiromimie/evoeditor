@@ -116,7 +116,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0102](#adr-0102-ai-integration-is-paid-only-and-the-basics-of-folder-comparison-are-free) | AI integration is paid only, and the basics of folder comparison are free | Confirmed | 2026-12-26 |
 | [ADR-0103](#adr-0103-editing-shift_jis-with-vendor-specific-characters-csv-columns-macros-marking-the-same-name-and-going-to-implementations-and-type-definitions-v0621) | Editing Shift_JIS with vendor-specific characters, CSV columns, macros, marking the same name, and going to implementations and type definitions (v0.6.21) | Confirmed | 2026-12-27 |
 | [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
-| [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed (details proposed) | 2026-12-28 |
+| [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1665,7 +1665,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0105 Fixes for the problems found in the full review (v0.6.23)
 
-**Confirmed** (the scope and the version number. On 2026-12-28 the user decided to fix everything found, including the minor ones, in v0.6.23). The details of the "Decision" items below are **proposed**.
+**Confirmed** (the scope and the version number. On 2026-12-28 the user decided to fix everything found, including the minor ones, in v0.6.23). The details of the "Decision" items below are also **confirmed**.
 
 - **Reason**: all of v0.6.22 was reviewed for missing implementation, problems caused by added features, algorithms and safety. No features are added. Only places that did not work as specified are fixed.
 - **Decision (recovery)**: when recovering several documents in a row, do not replace one recovered earlier. If there is no untouched tab, recover into a new tab (04 §8.2). If the path in the header of a swap file has a line break, it is written escaped. Swap files in the earlier form are still read.

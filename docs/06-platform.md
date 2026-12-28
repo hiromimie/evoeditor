@@ -381,7 +381,7 @@ v0.6.12 で足すこと (**確定**。ADR-0092):
 **確定** (ADR-0070)。画面は 05 §2.10。
 
 - **調べる**: `https://api.github.com/repos/hiromimie/evoeditor/releases/latest` を読む。下書きとプレリリースは返らない。タグの版 (`vX.Y.Z`) を今の版と semver で比べ、新しいときだけ続ける。
-- **落とす物**: その OS 向けの配布物 (Windows は `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`、Linux は `x86_64-unknown-linux-musl` の tar.gz、macOS は `aarch64-apple-darwin` の tar.gz)、`SHA256SUMS`、`SHA256SUMS.minisig`。設定の場所の下の一時のフォルダ (`update\`) に落とし、終わったら消す。 名前の版が、リリースの版と一致するものだけを使う。大きさの上限は 256MB で、https だけで通信する (v0.6.23。提案、ADR-0105)。
+- **落とす物**: その OS 向けの配布物 (Windows は `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`、Linux は `x86_64-unknown-linux-musl` の tar.gz、macOS は `aarch64-apple-darwin` の tar.gz)、`SHA256SUMS`、`SHA256SUMS.minisig`。設定の場所の下の一時のフォルダ (`update\`) に落とし、終わったら消す。 名前の版が、リリースの版と一致するものだけを使う。大きさの上限は 256MB で、https だけで通信する (v0.6.23。確定、ADR-0105)。
 - **確かめる**: `SHA256SUMS.minisig` を exe に埋めた公開鍵 (minisign の形) で確かめ、次に配布物の SHA256 を `SHA256SUMS` の行と比べる。どちらかが合わなければ、何も変えずに知らせる。署名のないリリースは更新しない。
 - **展開**: 配布物の中の `evoeditor.exe` (Linux は `evoeditor`) と添付のファイル (LICENSE、README、THIRD-PARTY-NOTICES) だけを取り出す。パスに `..` や絶対パスを含む項目は断る。`evoeditor-config` には触れない。
 - **入れ替え (Windows)**: 1. 新しい exe を `evoeditor.exe.new` に書いて閉じる。2. 今の exe を `evoeditor.exe.old` に名前を変える (動いている exe も名前は変えられる)。3. `evoeditor.exe.new` を `evoeditor.exe` に名前を変える。3 で失敗したら `.old` を元の名前に戻す。添付のファイルは原子的に書く (§6.1)。
@@ -462,7 +462,7 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 
 実装の細部 (v0.3 の実装で決めたこと。**確定**、2026-12-18 にユーザーが確認):
 
-- 保存: 一時ファイルは `File::sync_all` で fsync する (Windows と同じ `flush`)。置き換えの前に元のファイルの所有者 (`fchown`、失敗しても続ける) とパーミッションを一時ファイルへ写す。旧版はハードリンクで残し、リンクを作れないファイルシステムでは写す。`rename` の後にフォルダを fsync する。シンボリックリンクは `canonicalize` で先をたどる (04 §5.2 と同じ)。 所有者を写せないときは、グループだけを写す (v0.6.23。提案、ADR-0105)。
+- 保存: 一時ファイルは `File::sync_all` で fsync する (Windows と同じ `flush`)。置き換えの前に元のファイルの所有者 (`fchown`、失敗しても続ける) とパーミッションを一時ファイルへ写す。旧版はハードリンクで残し、リンクを作れないファイルシステムでは写す。`rename` の後にフォルダを fsync する。シンボリックリンクは `canonicalize` で先をたどる (04 §5.2 と同じ)。 所有者を写せないときは、グループだけを写す (v0.6.23。確定、ADR-0105)。
 - 保存の権限 (v0.6.12。**確定**、ADR-0092): 今あるファイルを置き換えるときの一時ファイルと控えは、0600 で作る。中身を書き終えてから、元のファイルの所有者と権限を写す。読み取り専用を外すときは、所有者の書き込みだけを足す (0444 は 0644 になり、ほかの利用者には広げない)。
 - エラーの種類 (v0.6.12。**確定**): OS のエラー番号の表は Windows だけに使う。Linux は、Rust の標準ライブラリが返すエラーの種類で決める。
 - エディタが自分で書くファイル (設定、セッション、`.gitignore` など。v0.6.12。**確定**): 置く先がリンクなら、リンクを残し、その先のファイルを置き換える。

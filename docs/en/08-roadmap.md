@@ -41,7 +41,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.20 | Trial version for Mac (ADR-0101) | §6.10.16 | Confirmed |
 | v0.6.21 | Editing Shift_JIS with vendor-specific characters, CSV columns, recording and playing key operations, marking the same name, going to implementations and type definitions (ADR-0103) | §6.10.17 | Confirmed |
 | v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed |
-| v0.6.23 | Fixes for the problems found in the full review (ADR-0105) | §6.10.19 | Confirmed (details proposed) |
+| v0.6.23 | Fixes for the problems found in the full review (ADR-0105) | §6.10.19 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -509,7 +509,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.19 Contents of v0.6.23 (fixes for the problems found in the full review)
 
-**Confirmed** (the scope and the version number. Decided by the user on 2026-12-28. ADR-0105). The details are proposed. See 04 §7, §7.2, §8.2, §10.6, §10.7 and §11, and 06 §6.4, §6.9 and §9.2.
+**Confirmed** (the scope and the version number. Decided by the user on 2026-12-28. ADR-0105). The details are also confirmed. See 04 §7, §7.2, §8.2, §10.6, §10.7 and §11, and 06 §6.4, §6.9 and §9.2.
 
 - Recovering several documents in a row does not lose what was recovered earlier.
 - Fix mistakes in project-wide replace, regular expression replace inside a range, and search that matches full-width with half-width.

@@ -57,7 +57,7 @@ What goes into `[licenses] allow` of cargo-deny. An expression joined with `OR` 
 | Where GPUI comes from | — | Only the crates.io version is allowed. git dependencies fail CI (ADR-0007) | Confirmed |
 | List of third-party licenses | Generate THIRD-PARTY-NOTICES with cargo-about and include it in the distribution | The same, plus bundled material such as fonts | Proposed |
 
-- Exceptions to advisories are written in `deny.toml` with the reason, only for those whose fixed version cannot be used yet. They are removed once it can. The only exception now is RUSTSEC-2026-0724 (zbus) (v0.6.23. Proposed, ADR-0105).
+- Exceptions to advisories are written in `deny.toml` with the reason, only for those whose fixed version cannot be used yet. They are removed once it can. The only exception now is RUSTSEC-2026-0724 (zbus) (v0.6.23. Confirmed, ADR-0105).
 
 ### 3.3 Inventory of bundled material
 
