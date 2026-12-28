@@ -59,18 +59,18 @@ pub enum Take {
     Base,
 }
 
-/// 行がその印か (印の文字が `size` 個並び、その後は空白か行の終わり)。
-fn is_marker(line: &str, ch: char, size: usize) -> bool {
-    let mut it = line.chars();
-    for _ in 0..size {
-        if it.next() != Some(ch) {
-            return false;
-        }
-    }
-    match it.next() {
-        None => true,
-        Some(c) => c == ' ' || c == '\t' || c == '\r' || c == '\n',
-    }
+/// 行の頭の印の文字 (印の文字が `size` 個並び、その後は空白か行の終わり)。印の行でなければ `None`。
+/// バイトのまま見るので、文字の途中で切ることも、長い行を写すこともない (ADR-0106)。
+fn marker(text: &Text, line: usize, size: usize) -> Option<u8> {
+    let mut head = text
+        .chunks(text.line_start(line)..text.line_end(line))
+        .flat_map(str::bytes);
+    let ch = head
+        .next()
+        .filter(|b| matches!(b, b'<' | b'|' | b'=' | b'>'))?;
+    let whole = (1..size).all(|_| head.next() == Some(ch));
+    let after = head.next();
+    (whole && after.is_none_or(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))).then_some(ch)
 }
 
 /// 本文から塊を探す (前から順)。組がそろわないものは塊にしない。
@@ -80,21 +80,19 @@ pub fn find(text: &Text, size: usize) -> Vec<Block> {
     let mut base: Option<usize> = None;
     let mut sep: Option<usize> = None;
     for i in 0..text.len_lines() {
-        let a = text.line_start(i);
-        // 行の頭だけを見る (長い行を丸ごと写さない)
-        let head_end = (a + size + 1).min(text.line_end(i));
-        let line = text.slice_to_string(a..head_end);
-        if is_marker(&line, '<', size) {
+        let Some(ch) = marker(text, i, size) else {
+            continue;
+        };
+        if ch == b'<' {
             start = Some(i);
             base = None;
             sep = None;
-        } else if start.is_some() && sep.is_none() && base.is_none() && is_marker(&line, '|', size)
-        {
+        } else if start.is_some() && sep.is_none() && base.is_none() && ch == b'|' {
             base = Some(i);
-        } else if start.is_some() && sep.is_none() && is_marker(&line, '=', size) {
+        } else if start.is_some() && sep.is_none() && ch == b'=' {
             sep = Some(i);
         } else if let (Some(s), Some(m)) = (start, sep)
-            && is_marker(&line, '>', size)
+            && ch == b'>'
         {
             out.push(Block {
                 start: s,
@@ -215,6 +213,28 @@ mod tests {
         assert_eq!(find(&t("<<<<< a\n=====\n>>>>> b\n"), 5).len(), 1);
     }
 
+    /// 行の頭の8バイト目が文字の途中になる行があっても、塊を見つける (v0.6.24、ADR-0106)。
+    #[test]
+    fn finds_blocks_among_multibyte_lines() {
+        // 1行の頭に置く、2〜4バイトの文字。1〜3文字の半角の後ろにも置いて、境目をずらす
+        for wide in ["é", "あ", "漢字かな", "😀", "か\u{3099}"] {
+            for pad in 0..=MARKER_SIZE {
+                let line = format!("{}{}", "x".repeat(pad), wide.repeat(8));
+                let s = format!(
+                    "{line}\n<<<<<<< HEAD\n{line}\n=======\n{line}\n>>>>>>> {line}\n{line}"
+                );
+                let text = t(&s);
+                let bs = find(&text, MARKER_SIZE);
+                assert_eq!(bs.len(), 1, "{line}");
+                assert_eq!((bs[0].start, bs[0].sep, bs[0].end), (1, 3, 5), "{line}");
+                let (_, ours) = resolve(&text, &bs[0], Take::Ours).unwrap();
+                assert_eq!(ours, format!("{line}\n"));
+            }
+        }
+        // 印のすぐ後ろに空白でない文字が続く行は、印ではない
+        assert!(find(&t("<<<<<<<あ\n=======\n>>>>>>> b\n"), MARKER_SIZE).is_empty());
+    }
+
     #[test]
     fn resolves_each_side() {
         let text = t(TWO);
@@ -244,8 +264,8 @@ mod tests {
         ) {
             // 塊の中身には印を入れない (中身に印があると、解いた後に新しい組ができうる)
             let words = [
-                "x\n",
-                "<<<<<<< a\nm\n=======\nt\n>>>>>>> b\n",
+                "日本語の行\n",
+                "<<<<<<< 枝\n今の側の行\n=======\nt\n>>>>>>> b\n",
                 "<<<<<<< a\nm\n||||||| c\nb\n=======\nt\n>>>>>>> b\n",
                 "=======\n",
                 ">>>>>>> b\n",

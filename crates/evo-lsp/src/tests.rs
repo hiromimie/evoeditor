@@ -115,10 +115,13 @@ fn spawn_failure_is_an_error() {
 /// 入力を読まなくなったサーバーに送っても待たず、溜まりすぎたら断る (ADR-0092)。
 #[test]
 fn sending_to_a_stuck_server_does_not_wait() {
+    // 送る側が待ってしまうと、この時間がかかる。大きな本文を作る時間 (遅い機械で10秒を超える) と
+    // 見分けられるように長くする
+    const STUCK: Duration = Duration::from_secs(120);
     let (release, wait) = mpsc::channel::<()>();
     let wait = std::sync::Mutex::new(wait);
     let server = FakeLanguageServer::standard(move |_| {
-        let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(30));
+        let _ = wait.lock().unwrap().recv_timeout(STUCK);
         None
     });
     let (c, _rx) = start(&server);
@@ -130,6 +133,6 @@ fn sending_to_a_stuck_server_does_not_wait() {
         .count();
     assert!((7..=9).contains(&sent), "{sent}");
     drop(c);
-    assert!(begin.elapsed() < Duration::from_secs(10));
+    assert!(begin.elapsed() < STUCK / 2);
     let _ = release.send(());
 }
