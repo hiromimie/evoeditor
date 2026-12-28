@@ -4206,10 +4206,11 @@ fn diffs_can_ignore_whitespace_by_default() {
             diff_ignore_whitespace: on,
             ..Settings::default()
         };
-        let mut h = H::opened(settings, "a.txt", "a  b\nc\n");
-        diff_of(&mut h, "a b\nc\n");
+        // 空白の数の違いと、字下げのない行に足した字下げ (ADR-0105)
+        let mut h = H::opened(settings, "a.txt", "a  b\n  c\nd\n");
+        diff_of(&mut h, "a b\nc\nd\n");
         let lines = diff_text(&h).lines().count();
-        assert_eq!(lines, if on { 2 } else { 3 }, "{}", diff_text(&h));
+        assert_eq!(lines, if on { 3 } else { 5 }, "{}", diff_text(&h));
     }
 }
 

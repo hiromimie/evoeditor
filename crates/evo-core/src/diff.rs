@@ -80,7 +80,8 @@ pub fn diff_lines(before: &Text, after: &Text) -> Vec<LineHunk> {
     hunks
 }
 
-/// 行の空白の違い (行末の空白と改行、空白の数、タブと空白) をそろえた形 (v0.6.1。04 §10.7.8)。
+/// 行の空白の違い (行末の空白と改行、行の頭の字下げ、空白の数、タブと空白) をそろえた形 (v0.6.1。04 §10.7.8)。
+/// 字下げは、あるかないかも区別しない (ADR-0105)。
 pub fn normalize_whitespace(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut space = false;
@@ -89,7 +90,7 @@ pub fn normalize_whitespace(line: &str) -> String {
             space = true;
             continue;
         }
-        if space {
+        if space && !out.is_empty() {
             out.push(' ');
         }
         space = false;
@@ -457,7 +458,9 @@ mod tests {
 
     #[test]
     fn ignoring_whitespace() {
-        assert_eq!(normalize_whitespace("  a\t\tb  \r\n"), " a b");
+        assert_eq!(normalize_whitespace("  a\t\tb  \r\n"), "a b");
+        assert_eq!(normalize_whitespace("\ta b"), normalize_whitespace("a b"));
+        assert_ne!(normalize_whitespace("ab"), normalize_whitespace("a b"));
         assert_eq!(normalize_whitespace("a b"), "a b");
         assert_eq!(normalize_whitespace("   \n"), "");
         let a = Text::from_str("fn a() {\r\n    x;\r\n}\r\n");
