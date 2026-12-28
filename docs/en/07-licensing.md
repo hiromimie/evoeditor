@@ -111,7 +111,7 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | Clipboard (v0.6.20, macOS. Only inside evo-platform) | arboard | 3.7.0 | Same as Linux. On macOS it pulls in objc2, objc2-app-kit and objc2-foundation (MIT, or Zlib OR Apache-2.0 OR MIT) |
 | Keychain (v0.6.20, macOS. Only inside evo-platform) | security-framework | 3.7.0 | MIT OR Apache-2.0. The same version that rustls-platform-verifier uses |
 | Unifying how names are written (v0.6.20, macOS. evo-core and evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0. Its dependency tinyvec is Zlib OR Apache-2.0 OR MIT |
-| Waiting for terminal input (v0.6.20, macOS. From crossterm) | filedescriptor | 0.8.3 | MIT. Used by `use-dev-tty` of crossterm (06 §9.3) |
+| Waiting for terminal input (macOS since v0.6.20, Linux since v0.6.23. From crossterm) | filedescriptor | 0.8.3 | MIT. Used by `use-dev-tty` of crossterm (06 §9.2, §9.3) |
 | Tests (development) | insta | 1.49.0 | Apache-2.0 |
 | Tests (development) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | Tests (development) | vt100 | 0.18.1 | MIT (checked on crates.io on 2026-12-16. ADR-0050) |

@@ -157,6 +157,20 @@ fn types_saves_and_restores_the_terminal() {
     assert_eq!(std::fs::read_dir(h.0.join("work")).unwrap().count(), 1);
 }
 
+/// ウィンドウの大きさを変えたのと同時に打ったキーも、次のキーを待たずに届く (ADR-0105)。
+#[test]
+fn keys_typed_while_resizing_arrive() {
+    let h = Home::new("resize");
+    std::fs::write(h.work("a.txt"), "abc\n").unwrap();
+    let mut t = h.spawn(EXE, &["a.txt"]);
+    t.wait_for("abc");
+    for i in 1..=40 {
+        t.pty.resize(80 - (i % 2), 24).unwrap();
+        t.send("x");
+        t.wait_for(&format!("{}abc", "x".repeat(i.into())));
+    }
+}
+
 /// 標準入力が管でも、キーは端末から届く。
 #[test]
 fn piped_input_still_takes_keys() {

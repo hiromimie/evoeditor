@@ -456,7 +456,7 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 | 子プロセス | 使うのは v0.5 から (ADR-0056)。プロセスグループで、エディタが終わったら子プロセスも終わらせる |
 | クリップボード | 画面があるとき (X11、Wayland) は arboard で読み書きする。画面がないとき (SSH など) は、OSC 52 で書き込み、読み出しは端末の貼り付け (bracketed paste) とエディタの中の写しで行う |
 | ファイルの監視 | notify (inotify)。NFS、SMB、sshfs などのネットワークのファイルシステムは、`statfs` の種類で判定して監視しない (04 §5.6) |
-| 端末 | 入力は crossterm。端末が対応していれば、キーを区別して送る拡張 (kitty の方式) を有効にし、Ctrl+Shift+文字 などを区別する (05 §3.3)。終わるときに必ず戻す |
+| 端末 | 入力は crossterm。端末が対応していれば、キーを区別して送る拡張 (kitty の方式) を有効にし、Ctrl+Shift+文字 などを区別する (05 §3.3)。終わるときに必ず戻す。入力は poll で待つ (crossterm の `use-dev-tty`。v0.6.23、ADR-0105)。既定の待ち方は、大きさの変更と同時に来たキーを、次のキーまで読まない |
 | 確かめる端末 | GNOME Terminal、Konsole、WezTerm、kitty、Alacritty、tmux の中、Windows Terminal の中の WSL (manual-checks.md) |
 | 文字の幅 | Windows と同じ規則 (05 §4.4、§4.5)。曖昧幅の既定も同じ |
 

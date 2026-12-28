@@ -1676,11 +1676,12 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (read-only)**: a document that is read-only because another process has it open stays read-only after reloading, until the other process closes it.
 - **Decision (Git)**: symbols in names added to `.gitignore` are escaped so that only that file matches. The root is found correctly when opening through a link that points inside a repository. Switching works for branches of remotes with `/` in their names. Environment variables that change which repository is used are not passed to git. Messages from git are received in English to tell the reasons for failure (04 §10.6, §10.7).
 - **Decision (diff)**: add the setting `diff.ignore_whitespace`, which was in the specification but missing (04 §10.7.8). While ignoring whitespace, leading indentation is ignored entirely: not only its width but also whether there is any. This replaces, on this point only, the rule in ADR-0079 that leading indentation counts as one space, because adding indentation to a line that had none is also a whitespace-only difference. When a line is moved in a diff view, the neighbouring line it swapped with is updated at once.
+- **Decision (terminal input)**: Linux also waits for terminal input in the same way as macOS (`use-dev-tty` of crossterm). With the earlier way, a key typed at the moment the window was resized was not read until the next key was typed (06 §9.2).
 - **Decision (saving)**: when the owner cannot be copied, the group still is (06 §9.2).
 - **Decision (updates)**: check that the name of the distribution matches the version. Downloads have a size limit (256MB), and only https is used (06 §6.9).
 - **Decision (dependency checks)**: RUSTSEC-2026-0724 is added to the exceptions in `deny.toml`, because the dependencies in use cannot yet use the fixed zbus 6. The exception is removed once they can (07 §3.2).
 - **Decision (others)**: on Windows, `:` cannot be used in names given in the tree. When "Compare with Clipboard" cannot read the clipboard, the next paste is not affected. The new scan after converting a folder waits until open documents are saved.
-- **Boundary**: the boundary types do not change (still contract 0.9). No dependencies are added.
+- **Boundary**: the boundary types do not change (still contract 0.9). No new dependencies are added. filedescriptor, already used on macOS, is now also used on Linux (07 §3).
 - **Remaining limits**: because environment variables are removed for git, starting the editor with your own `GIT_DIR` and `GIT_WORK_TREE` is not supported.
 - Not adopted: releasing only the serious fixes first (checking once covers the minor ones too).
 

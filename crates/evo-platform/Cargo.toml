@@ -48,7 +48,9 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [target.'cfg(not(windows))'.dependencies]
-crossterm = { version = "0.29.0", default-features = false, features = ["events", "bracketed-paste"] }
+# use-dev-tty は、入力を poll (macOS は select) で待つ。既定の待ち方は、macOS では /dev/tty を待てず、
+# Linux では大きさの変更と同時に来たキーを、次のキーまで読まない (06 §9.2、§9.3)
+crossterm = { version = "0.29.0", default-features = false, features = ["events", "bracketed-paste", "use-dev-tty"] }
 # SIGHUP と SIGTERM (06 §9.2)。crossterm が使う版と同じ
 signal-hook = { version = "0.3.18", default-features = false, features = ["iterator"] }
 # statfs、fchown、プロセスの情報 (06 §9.2)。signal-hook と crossterm が使う版と同じ
@@ -64,8 +66,6 @@ arboard = { version = "3.7.0", default-features = false, features = ["wayland-da
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard のクリップボード (06 §9.3)。画像は使わない
 arboard = { version = "3.7.0", default-features = false }
-# キーが標準入力でなく /dev/tty から届くとき、macOS の kqueue は待てないので select で待つ (06 §9.3)
-crossterm = { version = "0.29.0", default-features = false, features = ["use-dev-tty"] }
 notify = { version = "9.0.0", default-features = false, features = ["macos_fsevent"] }
 # キーチェーン (06 §6.10)。rustls-platform-verifier が使う版と同じ
 security-framework = "3.7.0"

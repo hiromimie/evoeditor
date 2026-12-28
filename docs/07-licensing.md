@@ -109,7 +109,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | クリップボード (v0.6.20、macOS。evo-platform の中だけ) | arboard | 3.7.0 | Linux と同じ。macOS では objc2、objc2-app-kit、objc2-foundation (MIT、または Zlib OR Apache-2.0 OR MIT) を引く |
 | キーチェーン (v0.6.20、macOS。evo-platform の中だけ) | security-framework | 3.7.0 | MIT OR Apache-2.0。rustls-platform-verifier が使う版と同じ |
 | 名前の書き方をそろえる (v0.6.20、macOS。evo-core と evo-vcs) | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0。依存の tinyvec は Zlib OR Apache-2.0 OR MIT |
-| 端末の入力の待ち (v0.6.20、macOS。crossterm から) | filedescriptor | 0.8.3 | MIT。crossterm の `use-dev-tty` が使う (06 §9.3) |
+| 端末の入力の待ち (macOS は v0.6.20、Linux は v0.6.23 から。crossterm から) | filedescriptor | 0.8.3 | MIT。crossterm の `use-dev-tty` が使う (06 §9.2、§9.3) |
 | 試験 (開発用) | insta | 1.49.0 | Apache-2.0 |
 | 試験 (開発用) | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | 試験 (開発用) | vt100 | 0.18.1 | MIT (2026-12-16 に crates.io で確認。ADR-0050) |

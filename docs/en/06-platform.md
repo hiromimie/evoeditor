@@ -458,7 +458,7 @@ On Windows, only the portable version (zip) is released for now. The installed v
 | Child processes | Used from v0.5 (ADR-0056). With process groups, child processes are ended when the editor ends |
 | Clipboard | With a display (X11, Wayland), read and write with arboard. Without a display (SSH and the like), write with OSC 52, and read through the terminal's paste (bracketed paste) and the editor's internal copy |
 | File watching | notify (inotify). Network file systems such as NFS, SMB and sshfs are detected by the `statfs` type and not watched (04 §5.6) |
-| Terminal | Input with crossterm. If the terminal supports it, enable the extension that sends keys distinctly (the kitty method) to distinguish Ctrl+Shift+letter and the like (05 §3.3). Always restore on exit |
+| Terminal | Input with crossterm. If the terminal supports it, enable the extension that sends keys distinctly (the kitty method) to distinguish Ctrl+Shift+letter and the like (05 §3.3). Always restore on exit. Input is waited for with poll (`use-dev-tty` of crossterm. v0.6.23, ADR-0105); the default way does not read a key that arrives together with a resize until the next key |
 | Terminals checked | GNOME Terminal, Konsole, WezTerm, kitty, Alacritty, inside tmux, WSL inside Windows Terminal (manual-checks.md) |
 | Character width | The same rules as on Windows (05 §4.4, §4.5). The default for ambiguous width is the same too |
 

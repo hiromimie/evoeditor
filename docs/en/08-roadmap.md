@@ -516,6 +516,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - After a file is renamed or its language is chosen again, bring the language server and other parts in line.
 - Fix the lines added to `.gitignore`, repositories opened through a link, and the environment passed to git.
 - Add the setting `diff.ignore_whitespace`, which was in the specification but missing. While ignoring whitespace, whether a line is indented or not is ignored too.
+- On Linux, read keys typed at the moment the window is resized without delay.
 - Fix details of updates and dependency checks.
 - No new features are included.
 
