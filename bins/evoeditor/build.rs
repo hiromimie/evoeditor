@@ -1,4 +1,5 @@
-//! ヘルプの「バージョン情報」に出すビルドの情報を埋め込む (05 §2.11、ADR-0085)。
+//! ヘルプの「バージョン情報」に出すビルドの情報と、Windows の実行ファイルのアイコンを埋め込む
+//! (05 §2.11、ADR-0085。06 §7、ADR-0107)。
 //!
 //! git がない、リポジトリの外でビルドしたなど、分からないものは空にする (ビルドは止めない)。
 
@@ -55,6 +56,53 @@ fn main() {
     println!("cargo::rustc-env=EVO_TARGET={}", var("TARGET"));
     println!("cargo::rustc-env=EVO_PROFILE={}", var("PROFILE"));
     println!("cargo::rustc-env=EVO_RUSTC={rustc}");
+    if var("CARGO_CFG_TARGET_OS") == "windows" && var("CARGO_CFG_TARGET_ENV") == "msvc" {
+        let res = Path::new(&var("OUT_DIR")).join("icon.res");
+        let ico = std::fs::read("evoeditor.ico").expect("evoeditor.ico を読めない");
+        std::fs::write(&res, icon_res(&ico)).expect("icon.res を書けない");
+        println!("cargo::rustc-link-arg-bins={}", res.display());
+    }
+}
+
+/// ICO を、リンカにそのまま渡せる形 (.res) にする。rc.exe も追加の依存も要らない。
+///
+/// 絵を1枚ずつ `RT_ICON` に、その一覧を `RT_GROUP_ICON` に入れる。
+fn icon_res(ico: &[u8]) -> Vec<u8> {
+    const RT_ICON: u16 = 3;
+    const RT_GROUP_ICON: u16 = 14;
+    let count = u16::from_le_bytes([ico[4], ico[5]]);
+    // .res は空のリソースで始まる
+    let mut res = Vec::new();
+    push_resource(&mut res, 0, 0, &[]);
+    let mut group = ico[..6].to_vec();
+    for (entry, id) in ico[6..].chunks_exact(16).zip(1..=count) {
+        let at = |i: usize| {
+            let b = entry[i..i + 4].try_into().expect("4 バイト");
+            u32::from_le_bytes(b) as usize
+        };
+        let (len, start) = (at(8), at(12));
+        push_resource(&mut res, RT_ICON, id, &ico[start..start + len]);
+        // ICO の一覧との違いは、最後がファイルの中の位置ではなく番号になること
+        group.extend_from_slice(&entry[..12]);
+        group.extend_from_slice(&id.to_le_bytes());
+    }
+    push_resource(&mut res, RT_GROUP_ICON, 1, &group);
+    res
+}
+
+/// `RESOURCEHEADER` と中身を足し、4 バイトの境目までそろえる。
+fn push_resource(res: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
+    const HEADER_LEN: u32 = 32;
+    // 0 番は、最初の空のリソースだけ
+    let flags: u16 = if kind == 0 { 0 } else { 0x1010 };
+    let len = u32::try_from(data.len()).expect("アイコンが大きすぎる");
+    res.extend_from_slice(&len.to_le_bytes());
+    res.extend_from_slice(&HEADER_LEN.to_le_bytes());
+    for v in [0xffff, kind, 0xffff, id, 0, 0, flags, 0, 0, 0, 0, 0] {
+        res.extend_from_slice(&v.to_le_bytes());
+    }
+    res.extend_from_slice(data);
+    res.resize(res.len().next_multiple_of(4), 0);
 }
 
 fn git(args: &[&str]) -> Option<String> {

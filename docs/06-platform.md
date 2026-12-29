@@ -415,6 +415,7 @@ Windows は、当面はポータブル版 (zip) だけを出す。インスト�
 | ポータブル版 | zip。実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README |
 | インストール版 | 保留 (ADR-0041)。出すときは、利用者ごとのインストールで管理者権限を求めず、上書き更新とアンインストールで設定を残す (ADR-0038、OQ-19) |
 | C ランタイム | `+crt-static` で静的にリンクする。CI で実行ファイルの依存 DLL を調べ、VCRUNTIME が入っていたら失敗にする (09 §4) |
+| アイコン | 実行ファイルに埋め込む (v0.6.25。確定、細部は提案。ADR-0107)。元の絵は `bins/evoeditor/evoeditor.ico` |
 | 検証 | 配布物に SHA256SUMS と、その署名を付ける (NFR-305) |
 | コード署名 | Authenticode の署名がないと、SmartScreen が実行ファイルに警告を出す。v0.1 は署名しない (ADR-0051)。警告が出ることと回避の手順を README とダウンロードのページに書く |
 | 版番号 | SemVer。タグは `vX.Y.Z` (ADR-0037)。リリースは minor 単位、修正の再リリースは patch を1ずつ上げる (ADR-0047)。配布物の名前にも同じ版番号を使う |
