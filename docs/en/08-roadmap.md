@@ -43,7 +43,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.22 | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, converting `\uXXXX` (ADR-0104) | §6.10.18 | Confirmed |
 | v0.6.23 | Fixes for the problems found in the full review (ADR-0105) | §6.10.19 | Confirmed |
 | v0.6.24 | Fix for the crash when opening a conflicted file with Japanese text (ADR-0106) | §6.10.20 | Confirmed |
-| v0.6.25 | An icon for the Windows executable (ADR-0107) | §6.10.21 | Confirmed (version number: Proposed) |
+| v0.6.25 | An icon for the Windows executable (ADR-0107) | §6.10.21 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -536,7 +536,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.21 Contents of v0.6.25 (an icon for the Windows executable)
 
-**Confirmed** (giving the executable an icon. Decided by the user on 2026-12-29. ADR-0107). The version number and the details are Proposed.
+**Confirmed** (giving the executable an icon. Decided by the user on 2026-12-29. ADR-0107). The version number and the details are also confirmed.
 
 - `evoeditor.exe` gets an icon.
 - The editing features do not change.

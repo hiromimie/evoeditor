@@ -118,7 +118,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
 | [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
 | [ADR-0106](#adr-0106-fixes-for-crashes-from-cutting-the-text-in-the-middle-of-a-character-v0624) | Fixes for crashes from cutting the text in the middle of a character (v0.6.24) | Confirmed | 2026-12-28 |
-| [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed (version and details: Proposed) | 2026-12-29 |
+| [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed | 2026-12-29 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1699,7 +1699,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0107 An icon for the Windows executable (v0.6.25)
 
-**Confirmed** (the design of the icon, and using it on the website and in the Windows executable. Decided by the user on 2026-12-29). The version number and the details under "Decision" below are **Proposed**.
+**Confirmed** (the design of the icon, and using it on the website and in the Windows executable. Decided by the user on 2026-12-29). Releasing it as v0.6.25, and the details under "Decision" below, are also **Confirmed**.
 
 - **Reason**: `evoeditor.exe` has no icon, so it is hard to tell from other commands in Explorer and on the taskbar.
 - **Decision (design)**: two overlapping character tiles, with an "e" built up from small squares on the front one. It shows garbled text becoming readable. The color is the same violet as the website.
