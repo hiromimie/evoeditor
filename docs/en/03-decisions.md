@@ -118,6 +118,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0104](#adr-0104-the-cursor-after-formatting-faster-project-search-in-line-diff-going-by-name-indent-of-wrapped-lines-and-uxxxx-v0622) | The cursor after formatting, faster project search, in-line diff, going by name, indent of wrapped lines, and \uXXXX (v0.6.22) | Confirmed | 2026-12-27 |
 | [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
 | [ADR-0106](#adr-0106-fixes-for-crashes-from-cutting-the-text-in-the-middle-of-a-character-v0624) | Fixes for crashes from cutting the text in the middle of a character (v0.6.24) | Confirmed | 2026-12-28 |
+| [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed | 2026-12-29 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1695,6 +1696,19 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (going to a character that cannot be saved)**: the end of the selection is decided by finding the grapheme boundary, not by a number of bytes.
 - **Boundary**: the boundary types do not change (still contract 0.9). Dependencies do not change either.
 - Not adopted: making the function that cuts out text move a position in the middle of a character to a boundary by itself (it would no longer crash, but mistakes in positions would be hidden, and the wrong range could be edited).
+
+## ADR-0107 An icon for the Windows executable (v0.6.25)
+
+**Confirmed** (the design of the icon, and using it on the website and in the Windows executable. Decided by the user on 2026-12-29). Releasing it as v0.6.25, and the details under "Decision" below, are also **Confirmed**.
+
+- **Reason**: `evoeditor.exe` has no icon, so it is hard to tell from other commands in Explorer and on the taskbar.
+- **Decision (design)**: two overlapping character tiles, with an "e" built up from small squares on the front one. It shows garbled text becoming readable. The color is the same violet as the website.
+- **Decision (sizes)**: one ICO (`bins/evoeditor/evoeditor.ico`) holds nine sizes: 16, 20, 24, 32, 40, 48, 64, 128 and 256. Sizes of 24 and below use a drawing for small display, with untilted tiles and larger squares.
+- **Decision (embedding)**: the build script turns the ICO into a resource file (`.res`) and passes it to the linker. This applies only to Windows with MSVC. No dependency is added, and `rc.exe` is not used.
+- **Decision (rights)**: the icon counts as the logo. Its use is not licensed by the code licenses, and follows the rules in TRADEMARKS.md (07 §5).
+- **Boundary**: the boundary types do not change (still contract 0.9). Dependencies do not change either.
+- **Remaining limits**: the Linux deb and rpm packages and the macOS tar.gz get no icon. They are commands started from a terminal and are not registered in a menu.
+- Not adopted: using a crate that embeds resources (it adds a dependency, along with code that looks for `rc.exe`. All that is needed is rearranging the ICO, which is short).
 
 ## Open questions
 

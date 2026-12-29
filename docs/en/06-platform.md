@@ -417,6 +417,7 @@ On Windows, only the portable version (zip) is released for now. The installed v
 | Portable version | zip. The executable, an empty `evoeditor-config\`, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README |
 | Installed version | On hold (ADR-0041). When released, a per-user install that does not require administrator rights, keeping settings on upgrade and uninstall (ADR-0038, OQ-19) |
 | C runtime | Linked statically with `+crt-static`. CI inspects the executable's DLL dependencies, and fails if VCRUNTIME is included (09 §4) |
+| Icon | Embedded in the executable (v0.6.25. Confirmed, ADR-0107). The source is `bins/evoeditor/evoeditor.ico` |
 | Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
 | Code signing | Without an Authenticode signature, SmartScreen warns about the executable. v0.1 is not signed (ADR-0051). The warning and how to get past it are written in the README and on the download page |
 | Version number | SemVer. Tags are `vX.Y.Z` (ADR-0037). Releases are per minor version, and re-releases with fixes raise the patch number by one (ADR-0047). The same version number is used in the distribution's file names |
