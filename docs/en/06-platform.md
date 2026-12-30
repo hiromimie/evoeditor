@@ -263,6 +263,7 @@ For now, only the portable version is released (ADR-0041). The installed version
 - The file is written only for the first template and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.
 - Rereading while running is in §6.5 (from v0.6.9. Before that, changes take effect after a restart).
 - Unknown keys produce a warning and are ignored (NFR-502). However, `pro.*` keys belong to the paid version and produce no warning.
+- The values of `pro.*` are put in `pro` of `Settings` without being interpreted, so that the caller (the paid version) can read them. When settings are reread, the new values are passed. The free version does not use them. `pro.*` written in a folder's settings (§6.5) is not passed, even for a trusted folder, so that a folder received from someone does not change how the program works (v0.6.27. **Proposed**, ADR-0109).
 - For keys with values of an invalid form, a warning is shown and the default value is used; the settings file is not rewritten.
 - **Confirmed** (v0.5.1, ADR-0072). How keys are read (name, type, range of values, whether they can be written in workspace settings or per-language tables, whether trust is needed, whether they are user settings only) is collected in one table in evo-app. Reading, warnings and workspace handling are decided from that table. The table's content is as in the table above and §6.5, unchanged.
 
@@ -382,6 +383,8 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 
 **Confirmed** (ADR-0070). The screens are in 05 §2.10.
 
+The URL to check, the page listing the releases, the public key, and the product name from which the names of the distribution and the executable are made are passed by the executable at startup (v0.6.27. ADR-0109). The values below are those of the free version. Only a response in the same form as GitHub's Releases API is read.
+
 - **Checking**: read `https://api.github.com/repos/hiromimie/evoeditor/releases/latest`. Drafts and pre-releases are not returned. Compare the tag's version (`vX.Y.Z`) with the current version by semver, and continue only if it is newer.
 - **What is downloaded**: the distribution for that OS (on Windows `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc.zip`, on Linux the `x86_64-unknown-linux-musl` tar.gz, on macOS the `aarch64-apple-darwin` tar.gz), `SHA256SUMS` and `SHA256SUMS.minisig`. They are downloaded to a temporary folder (`update\`) under the settings location, and deleted when done. Only a file whose name has the same version as the release is used. The size limit is 256 MB, and only https is used (v0.6.23. Confirmed, ADR-0105).
 - **Verification**: verify `SHA256SUMS.minisig` with the public key embedded in the exe (minisign format), then compare the distribution's SHA256 with the line in `SHA256SUMS`. If either does not match, change nothing and report it. Releases without a signature are not installed.
@@ -399,7 +402,7 @@ What v0.6.12 adds (**Confirmed**. ADR-0092):
 
 ### 6.10 Where the GitHub token is kept (v0.5)
 
-**Confirmed** (ADR-0071).
+**Confirmed** (ADR-0071). The name of the credential, the name of the environment variable and the client ID are passed by the executable at startup (v0.6.27. ADR-0109). The values below are those of the free version.
 
 - **Location**: the OS credential store. On Windows, Credential Manager (a generic credential named `evoeditor:github.com`, called directly with windows-sys). On Linux, Secret Service (keyring-core and zbus-secret-service-keyring-store; no C library for D-Bus). On macOS, the login keychain (security-framework. v0.6.20). The content is JSON with the login name and the token. `github.status` only reads this and does not communicate. If the store cannot be used, the token is not saved and is kept only for that run (this is reported). It is never written to a file (not even to `evoeditor-config\` of the portable version).
 - **Device flow**: send the client ID and the `repo` scope to `https://github.com/login/device/code`, and poll `https://github.com/login/oauth/access_token` at the given interval. If it expires, stop and report it.
