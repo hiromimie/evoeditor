@@ -1,228 +1,91 @@
+<div align="center">
+
+<img src=".github/icon.svg" alt="evoeditor のアイコン" width="128">
+
 # evoeditor
+
+**もう、文字化けで手を止めない。**
+
+[ホームページ](https://evoeditor.evoref.com/) ・
+[ダウンロード](https://evoeditor.evoref.com/download.html) ・
+[機能一覧](https://evoeditor.evoref.com/features.html) ・
+[インストール](https://evoeditor.evoref.com/install.html) ・
+[キー一覧](https://evoeditor.evoref.com/keys.html) ・
+[よくある質問](https://evoeditor.evoref.com/faq.html)
 
 [English](README.md) | 日本語
 
-日本語の編集品質を重視した、Rust 製のテキストエディタです。Windows の端末 (Windows Terminal) で動く端末版 (TUI) を、無償・オープンソースで提供します。GUI 版 (evoeditor-pro) は有償で提供する予定です。
+</div>
+
+evoeditor は、日本語の編集品質を重視した、端末で動くテキストエディタです。Rust で作り、無償・オープンソースで公開しています。保存は Ctrl+S、元に戻すは Ctrl+Z で、特別なモードはありません。Windows、Linux、Apple シリコンの Mac (試験版) で動きます。
 
 ## 特長
 
-- 日本語の入力と表示: IME での入力、幅の広い文字や結合文字の表示、曖昧幅の設定。
-- 文字コード: UTF-8 (BOM の有無)、UTF-16、Shift_JIS、EUC-JP、ISO-2022-JP などを判定して開き、何も変えずに保存すれば元と同じバイト列に戻します。戻せない文字があるファイルは読み取り専用で開きます。日本語が短いファイルや、後ろの方にしかないファイルも判定し、決められないときは、それぞれの文字コードで読んだ結果を見て選べます (v0.6.19)。
-- 壊さない保存: 一時ファイルに書いてから置き換えます。保存の途中で失敗しても、元のファイルがどうなったかを知らせます。編集中の内容はスワップに書き、異常終了の後に復元できます。
-- 検索と置換 (正規表現)、保存済みの内容やほかのファイルとの差分の表示。
-- 本文に含まれる制御文字 (ESC、双方向テキストの制御文字など) は記号で見せ、端末にそのまま送りません。
-- 日本語と英語の表示 (OS の言語で選び、設定で変えられます)。
-- タブで複数のファイルを開き、画面を左右や上下に分けて同じ文書を別の位置で見られます (v0.2)。
-- 折り返し (日本語の禁則つき)、空白・全角空白・改行の表示、コマンドパレット (v0.2)。
-- 差分の左右並びの表示、行内の差分、ハンクごとの移動と取り消し (v0.2)。
-- 全角と半角、ひらがなとカタカナを区別しない検索 (v0.2)。
-- 開いているファイルがほかのプログラムで変更されたら知らせます。未保存の変更がなければ自動で読み直します (v0.2)。
-- 構文の色付け (Rust、C、C++、C#、Go、Java、PHP、Python、JavaScript、TypeScript、JSON、TOML、YAML、Markdown、HTML、CSS、XML、Bash、PowerShell) とテーマ (v0.3)。Go、Java、PHP は v0.6.13 から。SQL、INI、Properties (`.conf`、`.env` など)、バッチ、Dockerfile、Makefile、Visual Basic は v0.6.17 から。
-- ファイルツリー: フォルダを開いて、ファイルを見る、開く、新しく作る、名前を変える (v0.3)。
-- Linux (x86_64) の端末で動きます (v0.3)。
-- Apple シリコンの Mac の端末で動きます (**試験版**、v0.6.20)。
-- ファイルツリーでの削除 (ごみ箱へ)、移動とコピー、ドライブの一覧。.gitignore に当たるファイルは薄く出します (v0.4)。
-- プロジェクト全体の検索 (Ctrl+Shift+F、Ctrl+K F) (v0.4)。
-- 差分のビューの中で直接編集でき、自動で比べ直します。開いている文書同士も比べられます (v0.4)。
-- Git: 変更行の印、ブランチ名、ツリーの印、変更の一覧、ファイルとハンク単位のステージ、コミット (v0.4)。
-- フォルダごとの設定 (`.evoeditor\config.toml`) と、フォルダの信頼 (v0.4)。
-- 2MB を超え 10MB までのファイルにも、軽い方式で構文の色を付けます。状態表示に「(簡易)」と出ます (v0.4.2)。
-- 既定の配色は落ち着いた紫寄りの暗い配色です。編集の区画の右端に縦のスクロールバーを出します (v0.4.3)。
-- ファイル名の一部を打って、フォルダの下のファイルを開けます (Ctrl+P) (v0.4.4)。
-- 行番号で移動 (Ctrl+G)、コメントの切り替え (Ctrl+/)、行の移動 (Ctrl+K ↑ / Ctrl+K ↓) と複製 (Ctrl+K D / Ctrl+K Shift+D) (v0.4.5)。
-- ファイルを渡さずに起動すると、前回の終了のときのタブ、分割、カーソルの位置を戻します。未保存の内容は戻しません (終了のときに今までどおり尋ねます)。設定の `[session]` に `restore = false` と書くと戻しません (v0.4.6)。
-- 文字の扱いを強めました (v0.4.7)。Shift_JIS などで表せない文字に下線を引き、「次の保存できない文字へ」で探せます。カーソル位置の文字のコードポイントとバイト列を調べられます。選んだ範囲の全角と半角、ひらがなとカタカナを変えられます。クリップボードの中身と比べられます。どれもメニューとコマンドパレットから使えます。
-- ローカルの履歴: 保存でファイルを置き換える前のファイルを、PC ごとの場所に1ファイル 20 版まで残します。「ローカルの履歴と比べる」で版を選んで差分を見られます (v0.4.8)。
-- プロジェクト全体の置換: 検索の結果のタブで R を押し、置き換える文字列を入れると、置き換えた後の行を並べて見せます。Space で行を外し、Ctrl+Enter か Ctrl+D で置換します。開いていないファイルは文字コードと改行を保って保存し、前の版はローカルの履歴に残します (v0.4.8)。
-- ツリーで選んだフォルダを Ctrl+K ↓ で根にできます。プロジェクト全体の検索と置換の対象を、ツリーから選べます (v0.4.8)。
-- プロジェクト全体の検索の結果から開くと、その一致を選び、ファイルの中のほかの一致にも色を付けます (v0.4.8)。
-- フォルダ単位の文字コードと改行の一括変換: ツリーで選んだフォルダの下のファイルを、決めた文字コードと改行にそろえます。変えるファイルと、表せない文字があって変えられないファイル (`[!]`) を一覧で確かめてから、Ctrl+Enter か Ctrl+D で変えます。前の版はローカルの履歴に残します。メニューの「ファイル」とコマンドパレットから使えます (v0.4.10)。
-- フォルダの信頼の確認: フォルダを初めて開くと、信頼するかを尋ねます。git と言語サーバーは、信頼したフォルダでだけ動かします (v0.5)。
-- Git は PC に入っている git (2.30 以上) を使うようにしました。コミットのフックも動きます (飛ばすときは `git.commit_no_verify`)。git が入っていなければ、Git の機能は「未対応」と出します。fetch と push もできます (git の資格情報をそのまま使います) (v0.5)。
-- GitHub へのサインイン (`github.sign_in`): 出たコードをブラウザで入れると、fetch と push にそのトークンを使います。トークンは OS の資格情報の置き場所 (Windows は資格情報マネージャー、Mac はキーチェーン) に置きます (v0.5)。
-- 言語サーバー (LSP): 診断の表示 (F8 で次へ)、補完 (Ctrl+Space)、ホバー (Ctrl+K I)、定義へ移動 (F12、Ctrl+K B で戻る)、参照 (Shift+F12)、名前の変更 (F2)。PC に入っている言語サーバー (Rust は rust-analyzer、Go は gopls、Java は jdtls、PHP は intelephense か phpactor など) を使います。補完の一覧は1文字目から出ます (v0.6.13)。設定の `[lsp.<言語>]` で変えられます (v0.5)。
-- 複数カーソル: Ctrl+D で次の一致を選択に足す、Ctrl+Shift+L ですべての一致、Ctrl+K Shift+↑ / ↓ で上下にカーソルを足す、Alt+クリック (v0.5)。
-- 更新: メニューの「ヘルプ」の「更新を確かめる」か `evoeditor --update` で、新しい版を落として入れ替えます。`SHA256SUMS` の署名とハッシュを確かめてから入れ替えます。自分からは調べません (設定の `[update]` の `check_on_start = true` で、起動のときに1日1回調べます) (v0.5)。
-- Git のほとんどの操作を画面の中で行えます: ブランチ、pull、マージ、競合を解く、stash (v0.6)、履歴、blame、版の比較、行単位のステージ (v0.6.1)、タグ、remote、clone、サブモジュール (v0.6.2)、rebase、cherry-pick、revert、reset (v0.6.3)、reflog、作業ツリー、bisect、パッチ、Git LFS (v0.6.7)。
-- ファイルツリーでの複数の選択、複製、元に戻す、並べ替え、ファイルの情報、OS のファイラーで開く、2つのファイルやフォルダの比較 (v0.6.5)。
-- 改行で字下げを引き継ぎ、Tab キーをファイルの中身と `.editorconfig` に合わせます。行の削除、結合、並べ替え、大文字と小文字、文字数、ダブルクリックとトリプルクリックでの選択、戻る・進むも使えます (v0.6.8)。
-- 閉じたタブの開き直し、最近のファイル、すべて保存、分割の大きさの変更、対応する括弧への移動、選んだ範囲の中だけの置換、パスの入力欄の Tab での補完を足しました。タブ、メニュー、スクロールバー、状態表示、分割の境目はマウスでも使えます (どれもキーだけでも操作できます)。設定は保存するとすぐ反映します。保存のときに行末の空白を消す設定と、最後の改行を足す設定もあります (既定は切) (v0.6.9)。
-- 配色のテーマを10個から選べます (暗い4つ、明るい3つ、高コントラスト2つ、端末の16色)。Ctrl+K Y で枠を開き、↑↓で動かすと画面がその配色に変わり、Enter で決めると設定に残ります。自分のテーマは設定の場所の `themes` フォルダに置けます (v0.6.10)。
-- どの一覧でも同じキーで操作できます: Enter 開く、N 作る、F2 名前、Delete 消す、F5 更新、`/` 探す、Esc 閉じる。`?` でその場所の操作の一覧が出ます。いまキーが届く所は、1色の塗りで分かります (v0.6.10)。
-- ツリーで印を付けた複数の名前を、編集のタブでまとめて変えられます (F2)。複数カーソルや置換も使え、入れ替えもでき、1回で元に戻せます。時間のかかるコピーや移動は進み具合を出し、Ctrl+K Q でやめられます (v0.6.11)。
-- コードを書く基本の機能を足しました: 整形 (Ctrl+K E。保存のときの整形は設定 `editor.format_on_save`)、修正の提案 (Ctrl+K C) と import の整理、関数の引数の案内 (`(` を打つと出ます。Ctrl+K Shift+I)、シンボルの一覧と検索 (Ctrl+K N、Ctrl+K Shift+N)、括弧と引用符の自動閉じ (設定 `editor.auto_close` で切れます)、矩形選択 (Ctrl+K V か Alt+ドラッグ)、折りたたみ (Ctrl+K [)。整形、提案、引数の案内、プロジェクト全体のシンボルには言語サーバーが要ります。矩形選択は全角の幅に合わせ、折りたたみとシンボルの一覧は Markdown の見出しでも使えます (v0.6.14)。
-- 日本語と文字コードの機能を足しました (v0.6.15)。CSV と TSV は、列をそろえた表で見て直せます (Tab と Enter でセルを移り、Ctrl+K Shift+V で切り替え)。本文は変えないので、直していない所は Shift_JIS、CRLF、引用符の有無まで元のバイト列のままです。文字の点検 (Ctrl+K Shift+C) は、保存できない文字、分かれた濁点、半角カナ、機種依存文字、見分けにくい文字 (`力` と `カ` など) を一覧にし、印を付けたものだけを直します。重複した行の削除 (Ctrl+K Shift+X) と、条件に合う行の抜き出し (Ctrl+K Shift+F) もあります。
-- 端末のほかの道具とつなげて使えます (v0.6.16)。ビルドや試験などのタスクを動かし (Ctrl+K Shift+R)、出力の行からそのファイルの場所へ移れます (F4)。`Cargo.toml` や `package.json` などから決まったコマンドが候補に出て、自分のタスクは `.evoeditor\tasks.toml` に書けます。選んだ範囲を `sort` などの外部コマンドに通して、結果で置き換えられます (Ctrl+K Shift+P)。`git log | evoeditor -` で、ほかのコマンドの出力を開けます。書き足されていくログの末尾を追えます (Ctrl+K Shift+L か `--follow`。Shift_JIS のログも文字化けしません)。タスクと外部コマンドは、信頼したフォルダでだけ動きます。
-- 言語サーバーのない文書でも、開いている文書の中の単語を補完に出します (v0.6.17。2文字打つか Ctrl+Space。設定 `completion.words` で切れます)。スニペットは、埋める所を Tab で順に移りながら入れられます。言語サーバーの補完のほか、自分の定型文を `snippets.toml` に書いて使えます (Ctrl+K Shift+S で選ぶ)。言語サーバーが知らせたエラーは、開いていないファイルの分も1つの一覧で見られます (Ctrl+K Shift+M)。Ctrl+P は、前に開いたファイルを次の起動でも先に出します。
-- 「髙」や「﨑」などの機種依存文字を含む Shift_JIS のファイルも編集できます (v0.6.21)。同じ文字に番号が2つあるものは、そのファイルで使われていた番号のまま保存します。1つのファイルに両方の番号が混ざっているときは、読み取り専用で開きます。
-- キー操作を記録して、同じ操作を繰り返せます (v0.6.21)。Ctrl+K Shift+K で記録を始めて終え、Ctrl+K Shift+G で再生、Ctrl+K Shift+H で回数を決めて再生します。文書の端に着くか、次の一致がなくなると止まり、1回の「元に戻す」で全部戻せます。記録は1つだけで、閉じると消えます。
-- CSV と TSV の表で列を足す、消す (Ctrl+K +、Ctrl+K -)、カーソルのある名前と同じ名前の強調 (設定 `display.highlight_word` で切れます)、言語サーバーでの実装へ移動 (Ctrl+K Shift+J) と型の定義へ移動 (Ctrl+K Shift+Y) もできます (v0.6.21)。
-- 言語サーバーがなくても、定義へ移動 (F12) と使っている所の一覧 (Shift+F12) が使えます (v0.6.22)。フォルダの中の同じ言語のファイルを名前で探すので、同じ名前がいくつもあれば一覧に並べます。使えるのは Bash、C、C++、C#、Go、Java、JavaScript、PHP、PowerShell、Python、Rust、TypeScript です。
-- 整形やファイルの読み直しの後も、カーソルが元の単語に残ります。折り返しの続きの行は、元の行の字下げにそろいます (設定 `display.wrap_indent` で切れます)。選んだ範囲の文字と `\uXXXX` を相互に変換できます (編集メニュー)。全体検索が速くなりました (v0.6.22)。
-- 設定 `diff.ignore_whitespace` で、差分をはじめから空白の違いを無視して開けます (v0.6.23)。
+- **[日本語と文字コード](https://evoeditor.evoref.com/features.html#japanese)**: Shift_JIS、EUC-JP、UTF-16 などを自動で見分け、編集していない所は元のバイト列のまま保存します。CSV は列のそろった表で開けます。
+- **[編集とファイル](https://evoeditor.evoref.com/features.html#editing)**: 壊さない保存と復元、ローカルの履歴、フォルダ全体の置換、複数カーソル、ファイルツリー。
+- **[差分と Git](https://evoeditor.evoref.com/features.html#git)**: 左右に並べてそのまま書き込める差分と、ステージ、コミット、push、履歴、blame、競合の解決、rebase。
+- **[コードと端末](https://evoeditor.evoref.com/features.html#code)**: 言語サーバーによる補完とエラーの表示、26言語の色付け、タスクの実行、ログの追跡。
 
-## 動く環境
+機能ごとの画面と使い方は、[ホームページ](https://evoeditor.evoref.com/features.html)で1つずつ紹介しています。
 
-- Windows 11 (x86_64) と Windows Terminal。Windows 10 でも動くはずですが、確かめる範囲を絞っています。
-- 従来のコンソール (conhost) では、表示や入力の一部が正しく動かないため、起動時に警告を出します。
-- Linux (x86_64)。静的にリンクした1つの実行ファイルなので、ディストリビューションを選びません。GNOME Terminal、Konsole、WezTerm、kitty、Alacritty などの端末で使えます。
-- Apple シリコンの Mac、macOS 14 以降 (**試験版**、v0.6.20)。Intel の Mac では動きません。下の「Mac 版について」も見てください。
+## インストール
 
-## 入手と起動
+[ダウンロードのページ](https://evoeditor.evoref.com/download.html)か [GitHub Releases](https://github.com/hiromimie/evoeditor/releases/latest) から、お使いの OS のファイルを落とし、手順に進んでください。
 
-GitHub Releases から zip を落として、好きな場所に展開します。インストールは要りません。
+| OS | ファイル | 手順 |
+|---|---|---|
+| Windows 11 (x86_64)、Windows Terminal | zip (インストール不要) | [Windows](https://evoeditor.evoref.com/install.html#windows) |
+| Linux (x86_64) | deb、rpm、tar.gz | [Linux](https://evoeditor.evoref.com/install.html#linux) |
+| Apple シリコンの Mac、macOS 14 以降 (**試験版**) | tar.gz | [Mac](https://evoeditor.evoref.com/install.html#mac) |
 
-```powershell
-.\evoeditor.exe ファイル名.txt
-```
+実行ファイルにはコード署名がないので、初めての起動を Windows や macOS が止めることがあります。先に、落としたファイルの SHA256 を `SHA256SUMS` と比べて確かめてから、次のようにしてください。
 
-| 引数 | 動き |
-|---|---|
-| (なし) | 新しい空の文書で起動します |
-| `<ファイル>...` | そのファイルを開きます (複数ならタブで開きます)。フォルダを渡すと、ファイルツリーで開きます |
-| `<ファイル>:<行>`、`<ファイル>:<行>:<桁>` | そのファイルを開き、その行と桁へ移ります (v0.6.8) |
-| `-` | 標準入力を開きます (`git log \| evoeditor -`) (v0.6.16)。Windows に付いている PowerShell 5.1 など、PowerShell 7.3 までは `\|` で日本語が `?` などに壊れます。`cmd /c "git log \| evoeditor -"` のように `cmd` を通すか、PowerShell 7.4 以降を使ってください |
-| `--follow <ファイル>` | ファイルを開いて、末尾を追います (v0.6.16) |
-| `--encoding <名前>` | 判定をせず、その文字コードで開きます (`shift_jis`、`euc-jp`、`utf-16le` など) |
-| `--log` | ログを書きます (本文は書きません) |
-| `--update` | 画面を開かずに新しい版を確かめ、尋ねてから更新します (v0.5) |
-| `--keys` | 今効いているキーの割り当てを `keymap.toml` の形で出します (v0.6) |
-| `--version`、`--help` | 版、使い方、設定の場所を出します |
+- **Windows**: 「Windows によって PC が保護されました」と出たら、「詳細情報」から「実行」を選びます。
+- **Mac**: 実行ファイルに `xattr -d com.apple.quarantine` を実行し、落としたファイルに macOS が付ける印を外します。
 
-zip の SHA256 は、同じリリースの `SHA256SUMS` と比べて確かめられます。
+更新は、「ヘルプ」メニューの「更新を確かめる」か、`evoeditor --update` で行います。deb と rpm では、代わりに新しい版を入れるコマンドを示します。
 
-```powershell
-Get-FileHash -Algorithm SHA256 .\evoeditor-v0.6.9-x86_64-pc-windows-msvc.zip
-```
-
-Linux では tar.gz を展開し、実行ファイルを `~/.local/bin` などのパスの通った場所に置きます。
+## 最初の操作
 
 ```sh
-tar -xzf evoeditor-v0.6.9-x86_64-unknown-linux-musl.tar.gz
-cp evoeditor-v0.6.9-x86_64-unknown-linux-musl/evoeditor ~/.local/bin/
-sha256sum -c --ignore-missing SHA256SUMS
+evoeditor file.txt    # ファイルを開く (Windows で展開したフォルダからは .\evoeditor.exe file.txt)
+evoeditor .           # フォルダをファイルツリーで開く
+evoeditor --help      # すべての引数を見る
 ```
 
-deb と rpm もあります (v0.6.12)。落としたフォルダで、次のように入れます。`X.Y.Z` は落とした版に置き換えてください。
+- **F1** で操作を名前から探せます。メニューは **F10** か **Ctrl+K M**、すべてのキーの一覧は Ctrl+K H です。
+- **Ctrl+K G** のように書いたキーは、Ctrl+K を押して離し、次のキーを押します。日本語入力はオフにしてから押してください。
+- Mac では、F キーを Fn と一緒に押します。Ctrl+Space と Ctrl+矢印 はシステムが使うので、補完は Ctrl+K Space、移動は Ctrl+K と矢印を使ってください。
 
-```sh
-sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb       # Debian、Ubuntu など
-sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm      # Fedora、RHEL、AlmaLinux など
-sudo zypper install ./evoeditor-X.Y.Z-1.x86_64.rpm   # openSUSE
-```
-
-rpm には GPG の署名がないので、dnf は警告を出し、zypper は「Abort, retry, ignore?」と尋ねます (`i` で続けます)。先に上の `sha256sum` で確かめてください。更新は、新しい版を落として同じコマンドで入れます (`evoeditor --update` は新しい版と入れるコマンドを示すだけです)。消しても、設定は `~/.config/evoeditor/` に残ります。
-
-Mac では、ターミナルで tar.gz を展開し、実行ファイルをパスの通った場所に置きます (`~/.local/bin` にパスが通っていなければ、`~/.zshrc` で足します)。`X.Y.Z` は落とした版に置き換えてください。
-
-```sh
-cd ~/Downloads
-shasum -a 256 -c --ignore-missing SHA256SUMS
-tar -xzf evoeditor-vX.Y.Z-aarch64-apple-darwin.tar.gz
-mkdir -p ~/.local/bin
-cp evoeditor-vX.Y.Z-aarch64-apple-darwin/evoeditor ~/.local/bin/
-xattr -d com.apple.quarantine ~/.local/bin/evoeditor
-```
-
-最後の行は、ブラウザーで落としたファイルに macOS が付ける印を外します。evoeditor には Apple の署名と公証がないので、印が付いたままだと macOS が起動を止めます。ハッシュを確かめてから実行してください。「No such xattr」と出たら、印は付いていないので、そのまま進めます。一度起動して止められた後に、「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を選ぶ方法もあります。
-
-### Mac 版について (試験版)
-
-自動の試験は macOS 15 と 26 で全部通っていますが、本物の Mac で人が確かめていないことがあります。端末ごとの画面の見え方、日本語入力、Finder とのやり取りです。うまく動かないときは Issue で知らせてください。
-
-- 消したファイルはごみ箱に入りますが、Finder の「戻す」は使えないことがあります。
-- evoeditor を更新した後、GitHub のトークンを置いたキーチェーンを使ってよいか、macOS が尋ねることがあります。「常に許可」を選ぶと続けられます。
-- Git の機能には git が要ります。入っていなければ `xcode-select --install` で入れてください。
-
-### Windows の SmartScreen の警告について
-
-実行ファイルにはコード署名をしていないため、初めて起動するときに「Windows によって PC が保護されました」と出ることがあります。上の手順でハッシュを確かめたうえで、「詳細情報」から「実行」を選ぶと起動できます。zip のプロパティで「許可する」(ブロックの解除) にチェックを入れてから展開しても、警告を減らせます。
-
-## 使い方
-
-キーは Windows、Linux、macOS で同じです (v0.6)。Ctrl+文字と F キーのほか、多くの操作は **Ctrl+K に続けて1つのキー** を押します。Ctrl+K を押して離し、次のキーを押します (たとえば Ctrl+K G)。F1 でコマンドパレット、F10 か Ctrl+K M でメニュー、Ctrl+K H ですべてのキーの一覧を開けます。多くの操作は前のキー (Ctrl+Shift+P など) も別名として残しています。端末がそのキーを通すところでは、そのまま使えます。Alt を使う既定のキーはありません (OS やほかのアプリに取られやすく、macOS では届かないため)。Alt のキーは `keymap.toml` で足せます (v0.6.1)。Alt を押して離すとメニューが開くのは今までどおりです。
-
-| キー | 動き |
-|---|---|
-| Ctrl+O / Ctrl+S / Ctrl+K S | 開く / 保存 / 名前を付けて保存 |
-| Ctrl+P | ファイル名で開く (開いたフォルダか、今のファイルのフォルダの下を探します) |
-| Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
-| Ctrl+C / Ctrl+X / Ctrl+V | コピー / 切り取り / 貼り付け |
-| Ctrl+F / Ctrl+H / Ctrl+K F | 検索 / 置換 / プロジェクト全体の検索 |
-| F3 / Shift+F3 | 次を検索 / 前を検索 |
-| Ctrl+G | 行番号で移動 (`行` か `行:桁`) |
-| Ctrl+K / | コメントの切り替え |
-| Ctrl+K ↑ / Ctrl+K ↓ | 行を上へ / 下へ移す |
-| Ctrl+K D / Ctrl+K Shift+D | 行を下へ / 上へ複製する |
-| Ctrl+K X / Ctrl+K J | 行を削除 / 次の行をつなぐ (v0.6.8) |
-| Ctrl+K U / Ctrl+K Shift+U | 選んだ範囲を大文字に / 小文字に (v0.6.8) |
-| Ctrl+K B / Ctrl+K Shift+B | 移動の前の位置へ戻る / 進む |
-| Ctrl+K ← / Ctrl+K → | 単語ごとに移る (Shift を足すと選ぶ) |
-| Ctrl+N / Ctrl+W | 新しいタブ / タブを閉じる |
-| Ctrl+K Tab / Ctrl+K Shift+Tab | 次のタブ / 前のタブ |
-| Ctrl+K Shift+T / Ctrl+K O | 閉じたタブを開き直す / ほかのタブを閉じる (v0.6.9) |
-| Ctrl+K R / Ctrl+K A | 最近のファイル / すべて保存 (v0.6.9) |
-| Ctrl+K ] | 対応する括弧へ (v0.6.9) |
-| Ctrl+K E / Ctrl+K Shift+E | 文書を整形 / 選んだ範囲を整形 (v0.6.14) |
-| Ctrl+K C / Ctrl+K Shift+I | 修正の提案 / 引数の案内 (v0.6.14) |
-| Ctrl+K N / Ctrl+K Shift+N | この文書のシンボル / プロジェクトのシンボル (v0.6.14) |
-| Ctrl+K V | 矩形選択を始める、終える (v0.6.14) |
-| Ctrl+K [ / Ctrl+K 0 / Ctrl+K 9 | 折りたたみの開閉 / すべて折りたたむ / すべて開く (v0.6.14) |
-| Ctrl+K Shift+C | 文字の点検 (v0.6.15) |
-| Ctrl+K Shift+V | CSV と TSV の表の表示の切り替え (v0.6.15) |
-| Tab / Shift+Tab / Enter (表) | 次のセル / 前のセル / 下のセル (v0.6.15) |
-| Ctrl+K Enter / F7 (表) | 下に行を足す / 列の数が合わない行へ (v0.6.15) |
-| Ctrl+K + / Ctrl+K - (表) | 右に列を足す / 列を消す (v0.6.21) |
-| Ctrl+K Shift+X / Ctrl+K Shift+F | 重複した行を削除 / 条件に合う行を抜き出す (v0.6.15) |
-| Ctrl+K Shift+R / Ctrl+K Shift+A | タスクを動かす / もう一度動かす (v0.6.16) |
-| Ctrl+K Shift+O / Ctrl+K Shift+Q | タスクの出力を出す / 止める (v0.6.16) |
-| F4 / Shift+F4 | 出力の次の場所へ / 前の場所へ (v0.6.16) |
-| Ctrl+K Shift+P | 選んだ範囲を外部コマンドに通す (v0.6.16) |
-| Ctrl+K Shift+L | ファイルの末尾を追う / やめる (v0.6.16) |
-| Ctrl+K Shift+S | 定型文を選んで入れる (v0.6.17)。埋める所は Tab で次、Shift+Tab で前、Esc で終わり |
-| Ctrl+K Shift+M | 診断 (エラーと警告) の一覧 (v0.6.17) |
-| Ctrl+K Shift+K / Ctrl+K Shift+G | キー操作の記録を始める、終える / 再生する (v0.6.21)。Shift+F9 / F9 でも |
-| Ctrl+K Shift+H | 記録した操作を、回数を決めて再生する (v0.6.21) |
-| Ctrl+K Shift+J / Ctrl+K Shift+Y | 実装へ移動 / 型の定義へ移動 (v0.6.21) |
-| F6 / Shift+F6 | 次の区画 / 前の区画 (画面の分割はメニューから) |
-| Ctrl+K . / Ctrl+K , | 区画を広く / 狭く (v0.6.9) |
-| Ctrl+K PageUp / Ctrl+K PageDown / Ctrl+K = | 区画を高く / 低く / 等分に (v0.6.9) |
-| Ctrl+K Z | 折り返しの切り替え |
-| F1 | コマンドパレット |
-| F10 / Ctrl+K M | メニュー。続けて F、E、S、V、T、R、G、H で見出しへ移ります |
-| Ctrl+B / Ctrl+K T | ファイルツリーの表示と移動 (フォルダを開いていなければ、起動したときのカレントディレクトリを開きます。ほかのフォルダは「ファイル」メニューの「フォルダを開く」か、起動時の引数で開きます) |
-| (ツリーの中で) Backspace、Ctrl+O | 1つ上のフォルダへ移る、別のフォルダやドライブ (`D:\` など) を開く |
-| Ctrl+K G | Git の変更の一覧 |
-| F7 / Shift+F7 | 差分のビューで次のハンク / 前のハンク |
-| Ctrl+K W | 知らせの一覧 (v0.6.8) |
-| Ctrl+K H / Ctrl+K K | キーの一覧 / 今のキーの割り当てを書き出す |
-| Ctrl+Q | 終了 |
-
-キーは `keymap.toml` で変えられます (「ファイル」メニューの「キーの設定を開く」)。Ctrl+K K か、端末から `evoeditor --keys` で、今効いているすべての割り当てを `keymap.toml` に貼れる形で出せます。`os = "macos"` などで OS ごとに書き分けられます。日本語入力がオンのときは Ctrl+K の後のキーが届かないので、オフにしてから押してください。
-
-macOS では、F キーは Fn と一緒に押します。Ctrl+Space と Ctrl+矢印 はシステムが使うので、補完は Ctrl+K Space、移動は Ctrl+K と矢印を使ってください。
+キーの変え方も、[キー一覧](https://evoeditor.evoref.com/keys.html)にあります。
 
 ## 設定
 
-設定は、実行ファイルの隣の `evoeditor-config\` に置きます (`config.toml`、`keymap.toml`、`tasks.toml`、`snippets.toml`)。初めて起動したときに、説明付きの既定の設定を書き出します。書き込めない場所に置いたときは、警告を出して設定を保存せずに動きます。
+設定 (`config.toml`、`keymap.toml` など) は、初めて起動したときに説明付きで書き出します。
 
-スワップ (復元用のファイル)、保存中の印、ログは `%LOCALAPPDATA%\evoeditor\` に置きます。
+| OS | 設定 | 復元用のファイルとログ (`--log`) |
+|---|---|---|
+| Windows | 実行ファイルの隣の `evoeditor-config\` | `%LOCALAPPDATA%\evoeditor\` |
+| Linux、Mac | `~/.config/evoeditor/` | `~/.local/state/evoeditor/` |
 
-Linux と macOS では、新しいファイルの改行の既定は LF です (Windows は CRLF。設定の `editor.eol_default` で変えられます。v0.4.9)。コミットの確定と全体の置換の実行は、Ctrl+Enter が届かない端末でも Ctrl+D で行えます (v0.4.9)。
+Linux と Mac では、`$XDG_CONFIG_HOME` と `$XDG_STATE_HOME` にも従います。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、設定はそこに置きます (ポータブル)。
 
-Linux と macOS では、設定を `~/.config/evoeditor/` (`$XDG_CONFIG_HOME/evoeditor/`) に置きます。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、そこを使います (ポータブル)。スワップ、保存中の印、ログは `~/.local/state/evoeditor/` (`$XDG_STATE_HOME/evoeditor/`) に、本人だけが読める権限で置きます。
+## Mac の試験版について
+
+自動の試験は macOS 15 と 26 で全部通っていますが、端末ごとの画面の見え方、日本語入力、Finder とのやり取りは、本物の Mac で人が確かめていません。うまく動かないときは[知らせてください](https://evoeditor.evoref.com/report.html)。
+
+- 消したファイルはごみ箱に入りますが、Finder の「戻す」は使えないことがあります。
+- 更新の後、GitHub のトークンを置いたキーチェーンを使ってよいか、macOS が尋ねることがあります。「常に許可」を選んでください。
+- Git の機能には git (2.30 以降) が要ります。入っていなければ `xcode-select --install` で入れてください。
+
+## 開発に参加する
+
+不具合の報告と要望は、[Issue](https://github.com/hiromimie/evoeditor/issues) に日本語か英語で書いてください。寄稿の方法は [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md)、脆弱性の報告は [SECURITY.ja.md](SECURITY.ja.md) にあります。仕様と設計の記録は [docs/](docs/README.md) にあります。
 
 ## ライセンス
 
-MIT OR Apache-2.0 のデュアルライセンスです。利用者はどちらかを選べます。
+[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) のデュアルライセンスです。利用者はどちらかを選べます。依存するクレートのライセンスは、配布物の `THIRD-PARTY-NOTICES` にまとめています。
 
-- [LICENSE-MIT](LICENSE-MIT)
-- [LICENSE-APACHE](LICENSE-APACHE)
-
-依存するクレートのライセンスは、配布物の `THIRD-PARTY-NOTICES` にまとめています。
+名前とアイコンは、このライセンスの対象ではありません。[TRADEMARKS.md](TRADEMARKS.md) を見てください。有償の GUI 版 (evoeditor-pro) は、別に提供する予定です。
 
 Copyright (c) 2026 hiromimie
-
-## 開発
-
-仕様と設計の記録は [docs/](docs/README.md) にあります。寄稿の方法は [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md)、脆弱性の報告は [SECURITY.ja.md](SECURITY.ja.md)、名前とロゴの扱いは [TRADEMARKS.md](TRADEMARKS.md) を見てください。

@@ -55,7 +55,7 @@ cargo-deny の `[licenses] allow` に入れるもの。`OR` で結ばれた表�
 | GPUI の取り込み元 | — | crates.io 版だけを許す。git 依存は CI で失敗にする (ADR-0007) | 確定 |
 | 第三者ライセンスの一覧 | cargo-about で THIRD-PARTY-NOTICES を作り、配布物に同梱する | 同じ。加えてフォントなどの同梱物 | 提案 |
 
-- advisories の例外は、直した版をまだ使えないものだけを、理由と一緒に `deny.toml` に書く。使えるようになったら消す。今の例外は RUSTSEC-2026-0724 (zbus) だけ (v0.6.23。確定、ADR-0105)。
+- advisories の例外は、直した版をまだ使えないものだけを、理由と一緒に `deny.toml` に書く。使えるようになったら消す。今の例外はない。v0.6.23 で置いた RUSTSEC-2026-0724 (zbus) の例外 (ADR-0105) は、zbus 5 系に直した版 (5.19.2) が出たので消した (2026-12-30)。
 
 ### 3.3 同梱物の台帳
 
@@ -149,7 +149,7 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 3. 改変した版や fork を配布するときは、別の名前を使ってください。「based on evoeditor」のように元を示す説明は歓迎します。
 4. 「evoeditor Pro」「evoeditor-pro」は作者だけが使います。
 
-実行ファイルのアイコン (`bins/evoeditor/evoeditor.ico`) も、このロゴに当たる (ADR-0107)。
+実行ファイルのアイコン (`bins/evoeditor/evoeditor.ico`) と、README のアイコン (`.github/icon.svg`) も、このロゴに当たる (ADR-0107、ADR-0108)。
 
 登録商標がないので、この規則は主にお願いとして働く。必要になったら出願を検討する。
 

@@ -57,7 +57,7 @@ What goes into `[licenses] allow` of cargo-deny. An expression joined with `OR` 
 | Where GPUI comes from | — | Only the crates.io version is allowed. git dependencies fail CI (ADR-0007) | Confirmed |
 | List of third-party licenses | Generate THIRD-PARTY-NOTICES with cargo-about and include it in the distribution | The same, plus bundled material such as fonts | Proposed |
 
-- Exceptions to advisories are written in `deny.toml` with the reason, only for those whose fixed version cannot be used yet. They are removed once it can. The only exception now is RUSTSEC-2026-0724 (zbus) (v0.6.23. Confirmed, ADR-0105).
+- Exceptions to advisories are written in `deny.toml` with the reason, only for those whose fixed version cannot be used yet. They are removed once it can. There are no exceptions now. The exception for RUSTSEC-2026-0724 (zbus) added in v0.6.23 (ADR-0105) was removed because a fixed version is available in the zbus 5 series (5.19.2) (2026-12-30).
 
 ### 3.3 Inventory of bundled material
 
@@ -151,7 +151,7 @@ We do not apply for a trademark; we only publish usage rules (ADR-0008). Before 
 3. When distributing a modified version or a fork, use a different name. Descriptions that indicate the origin, such as "based on evoeditor", are welcome.
 4. "evoeditor Pro" and "evoeditor-pro" are used only by the author.
 
-The icon of the executable (`bins/evoeditor/evoeditor.ico`) also counts as this logo (ADR-0107).
+The icon of the executable (`bins/evoeditor/evoeditor.ico`) and the icon in the README (`.github/icon.svg`) also count as this logo (ADR-0107, ADR-0108).
 
 Since there is no registered trademark, these rules work mainly as a request. If it becomes necessary, we will consider applying.
 
