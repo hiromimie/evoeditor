@@ -30,7 +30,7 @@ The traits and their Windows implementations live in evo-platform, and evo-app a
 | `ProcessSpawner` | Starting child processes such as LSP servers and an external git (made in v0.4.1, used from v0.5) | Standard library process spawning plus job objects (§6.3) |
 | `Watcher` | Watching files for changes. Watches folders non-recursively and returns the path and kind (changed, removed, renamed, overflowed). Also answers whether a location cannot be watched (network drives, WSL's DrvFs, removable drives; judged with `GetDriveTypeW` and so on) | notify (v0.2. 04 §5.6. v0.1 checks on focus and before saving) |
 | `SecretStore` | Storing GitHub tokens and the like | Windows Credential Manager (directly with windows-sys), Linux Secret Service (keyring-core), macOS keychain |
-| `Dirs` | Returns locations split in two. The settings location (settings, key bindings, themes, the list of trusted workspaces; for now `evoeditor-config\` next to the executable) and the per-PC location (swap files, save-in-progress markers, logs, caches; independent of the kind of installation). Only this trait decides locations, so that adding an installed version only needs a check for the kind of installation (ADR-0038, ADR-0041) | §6.1 |
+| `Dirs` | Returns locations split in two. The settings location (settings, key bindings, themes, the list of trusted workspaces; `evoeditor-config\` next to the executable for the portable version, `%APPDATA%\evoeditor\` for the installed version) and the per-PC location (swap files, save-in-progress markers, logs, caches; independent of the kind of installation). Only this trait decides locations, so that adding an installed version only needs a check for the kind of installation (ADR-0038, ADR-0041) | §6.1 |
 | `Trash` | Sending to the recycle bin, and checking whether a location supports it (v0.4. 05 §2.7) | The trash crate (§6.7) |
 | `Volumes` | List of drives and mounts, their kinds and labels (v0.4. 05 §2.7) | `GetLogicalDrives` and others (§6.7) |
 | `Locale` | Default UI language | sys-locale |
@@ -133,24 +133,24 @@ Even when the contents of a paste arrive as they are, the line endings alone can
 
 ### 6.1 Locations
 
-For now, only the portable version is released (ADR-0041). The installed version (the form in ADR-0038 that keeps settings in `%APPDATA%\evoeditor\`) is on hold.
+On Windows, the portable version (zip) and, from v0.6.28, the installed version (an installer, §9.5) are released (ADR-0041, ADR-0110). Only the settings location and the location of the executable differ.
 
 | Item | Location |
 |---|---|
-| Settings, key bindings, themes, list of trusted workspaces (settings location) | `evoeditor-config\` next to the executable. The executable's path is obtained with `GetModuleFileNameW` |
+| Settings, key bindings, themes, list of trusted workspaces (settings location) | `evoeditor-config\` next to the executable for the portable version. `%APPDATA%\evoeditor\` for the installed version. The executable's path is obtained with `GetModuleFileNameW` |
 | Swap files, save-in-progress markers, logs, caches, session (per-PC location) | `%LOCALAPPDATA%\evoeditor\` (does not travel). The session is `session.toml` (v0.4.6. 04 §8.7). Recent files are in `recent-files.toml` (v0.6.9. 04 §8.8). Local history is in `history\` (v0.4.8. ADR-0065. The folder is readable only by the user) |
 | GitHub token | The OS credential store |
-| Location of the executable | Wherever the zip is extracted |
+| Location of the executable | Wherever the zip is extracted for the portable version. `%LOCALAPPDATA%\Programs\evoeditor\` for the installed version |
 
 | Item | Handling |
 |---|---|
-| When the folder does not exist | Create `evoeditor-config\` at startup (the zip contains an empty folder) |
+| When the folder does not exist | Create it at startup (the zip contains an empty `evoeditor-config\`) |
 | Places that cannot be written to | In places where the folder cannot be created or written to (read-only media, under `C:\Program Files\`, and so on), show a warning and run with the default settings and whatever settings can be read. Settings are not saved. Do not silently switch to another location |
 | Showing the location | Show the settings location in `--version` and the help (NFR-504) |
 | How settings are written | The settings file is written atomically with the same procedure as saving (§3.3, ADR-0029). Keep the original file before migrating settings (ADR-0040) |
 | What does not travel | Swap files and logs contain the text being edited and records of operations, so carrying them out on a USB memory would leak them, and they could not be recovered after pulling it out. The token is kept in the OS credential store so it does not leak when the folder is copied |
 | Paid version | Uses `evoeditor-pro-config\`. The per-PC location is `%LOCALAPPDATA%\evoeditor-pro\` |
-| When adding an installed version | Add a check for the kind of installation to `Dirs`, so that the settings location can be switched to `%APPDATA%\evoeditor\` (ADR-0038) |
+| Telling the portable and installed versions apart | It is the installed version if `package-type` is next to the executable and contains `setup`. Only the installer puts this file there. With the marker, it runs as the installed version even if `evoeditor-config\` is next to it (v0.6.28. Proposed, ADR-0110) |
 | Linux | §9.1 (confirmed in ADR-0054) |
 | macOS | Same as Linux (§9.3. ADR-0101) |
 
@@ -394,6 +394,7 @@ The URL to check, the page listing the releases, the public key, and the product
 - **Cleanup**: at startup, delete `evoeditor.exe.old` and `.new` next to the exe (if they cannot be deleted, try again at the next start).
 - **When writing is not possible**: if the exe's folder cannot be written to, refuse before downloading and show the URL of the release page.
 - **When installed from a deb or rpm** (v0.6.12. **Confirmed**, ADR-0091): if `../share/evoeditor/package-type`, seen from the executable, says `deb` or `rpm`, nothing is downloaded or replaced (also when running as root, where writing is possible). Instead, show the new version, the release page and the command to install it. The command is `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb` for deb and `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` for rpm (`sudo zypper install …` if `/usr/bin/zypper` exists). Because it is pasted into a shell, the file name is made from the version numbers, not from the release response. `--update` does not ask y/N; it writes this to standard output and exits.
+- **When installed with the Windows installer** (v0.6.28. Proposed, ADR-0110): the screens and the checks are the same as for the zip. Instead of the zip, `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe` is downloaded to `update\` in the per-PC location, its signature and hash are checked, and it is run without showing screens (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`). evoeditor waits until it ends, and treats it as a success if the exit code is 0 and the file of the running exe has become new. The downloaded file is deleted whether or not it succeeds. What the installer does is in §9.5.
 - **Opening the release page**: only `https://` URLs are passed to the default browser, with `ShellExecuteW` on Windows and `xdg-open` on Linux (evo-platform's `open_url`). If it cannot be opened, the URL is shown in a notice.
 - **Setting**: `update.check_on_start` (default false). When true, check in the background 5 seconds after startup, but not if 24 hours have not passed since the last check (the time is written in `update-checked` in the per-PC location). If there is a new version, only show "Update available (vX.Y.Z)" in the status bar.
 - **From the terminal** (`evoeditor --update`): do the same procedure without opening the screen, and ask y/N whether to proceed. Write the result to standard output and return success or failure with the exit code.
@@ -413,18 +414,18 @@ The URL to check, the page listing the releases, the public key, and the product
 
 ## 7. Distribution
 
-On Windows, only the portable version (zip) is released for now. The installed version is on hold (ADR-0041). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091). For macOS, a trial version is released as tar.gz from v0.6.20 (§9.3, ADR-0101).
+On Windows, the portable version (zip) and, from v0.6.28, the installed version are released (§9.5, ADR-0110). On Linux, the tar.gz and, from v0.6.12, deb and rpm packages are released (§9.1, §9.4, ADR-0091). For macOS, a trial version is released as tar.gz from v0.6.20 (§9.3, ADR-0101).
 
 | Item | Content |
 |---|---|
 | Portable version | zip. The executable, an empty `evoeditor-config\`, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README |
-| Installed version | On hold (ADR-0041). When released, a per-user install that does not require administrator rights, keeping settings on upgrade and uninstall (ADR-0038, OQ-19) |
+| Installed version | From v0.6.28. A per-user install that does not require administrator rights, keeping settings on upgrade and uninstall (§9.5, ADR-0110) |
 | C runtime | Linked statically with `+crt-static`. CI inspects the executable's DLL dependencies, and fails if VCRUNTIME is included (09 §4) |
 | Icon | Embedded in the executable (v0.6.25. Confirmed, ADR-0107). The source is `bins/evoeditor/evoeditor.ico` |
 | Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
-| Code signing | Without an Authenticode signature, SmartScreen warns about the executable. v0.1 is not signed (ADR-0051). The warning and how to get past it are written in the README and on the download page |
+| Code signing | Without an Authenticode signature, SmartScreen warns about the executable. Neither the executable nor the installer is signed (ADR-0051, ADR-0110). The warning and how to get past it are written in the README and on the download page |
 | Version number | SemVer. Tags are `vX.Y.Z` (ADR-0037). Releases are per minor version, and re-releases with fixes raise the patch number by one (ADR-0047). The same version number is used in the distribution's file names |
-| Package managers | winget, apt and dnf repositories and the like later |
+| Package managers | The installer is registered with winget after v0.6.28 is published (ADR-0110). apt and dnf repositories and the like later |
 | Updates | Only when the user checks with a command (`app.check_update`, `evoeditor --update`) (§6.9, ADR-0070). Checking at startup is off by default |
 
 ## 8. Tests
@@ -533,10 +534,30 @@ What is not written here is the same as on Linux (§9.1, §9.2).
 | How they are checked | `.github/package/check.sh` tries installing, starting and removing without a network, in containers of Debian, Ubuntu 22.04, Fedora, AlmaLinux 8 and openSUSE (09 §4) |
 | Verification | Included in SHA256SUMS and verified with the minisign signature. There is no signature inside the packages |
 
+### 9.5 Windows installer (v0.6.28)
+
+The outline of installing and removing is **confirmed**; the details are **proposed** (ADR-0110).
+
+| Item | Content |
+|---|---|
+| File name | `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe` |
+| Location | `%LOCALAPPDATA%\Programs\evoeditor\`. Installed per user, without administrator rights. The screens do not ask for the location (the argument `/DIR=` can change it) |
+| Contents | The same executable as the zip, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README, and the marker `package-type` (containing `setup`). The empty `evoeditor-config\` is not included |
+| Always added | "evoeditor" in the Start menu, and the entry in "Installed apps" in the Windows settings |
+| Added by choice | Adding to the user's PATH (selected at first). "Open with evoeditor" in the right-click menu of files and folders (not selected at first; on Windows 11 it appears under "Show more options"). The next upgrade follows the previous choice |
+| Language | Japanese or English, following the Windows display language |
+| Upgrade | Does not close a running evoeditor. If the executable is in use, it is renamed to `evoeditor.exe.old` before the new one is installed, and deleted at the next start. If `.old` is in use too, nothing is changed and the installer stops with a message asking to close evoeditor (exit code 7). If it fails partway, the name is restored |
+| Removal | Deletes the installed files, the Start menu entry, the right-click menu entries and the PATH entry. Other PATH entries are not changed. The settings (`%APPDATA%\evoeditor\`) and the per-PC location are kept. If evoeditor is running, it stops with a message asking to close it |
+| How it is made | `.github/package/windows-setup.ps1` makes it with Inno Setup and `windows.iss`. A fixed version of Inno Setup is downloaded, and its SHA256 and publisher signature are checked |
+| How it is checked | `.github/package/windows-check.ps1` tries installing, upgrading while running, refusing and removing on Windows in CI (09 §4) |
+| Verification | Included in SHA256SUMS and verified with the minisign signature. It is not code-signed |
+
+To move from the zip to the installed version, copy the contents of `evoeditor-config\` to `%APPDATA%\evoeditor\` to keep the same settings (the format is the same. ADR-0038).
+
 ## 10. Open questions
 
 | Number | Subject |
 |---|---|
-| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). Decided again when the installed version is released (ADR-0038, ADR-0041) |
-| OQ-19 | The tool for building an installer (WiX, Inno Setup, cargo-dist, and so on) (ADR-0038). On hold while the installed version is on hold (ADR-0041) |
+| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). The installed version is not signed either (ADR-0110) |
+| ~~OQ-19~~ | The tool for building an installer (ADR-0038) → Inno Setup (ADR-0110) |
 | ~~OQ-20~~ | Settings location on Linux and macOS and how to handle the portable version (ADR-0038). Linux was confirmed in ADR-0054 (§9.1); macOS was confirmed in ADR-0101 (§9.3) |

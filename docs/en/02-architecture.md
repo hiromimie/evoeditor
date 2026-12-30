@@ -236,7 +236,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | Boundary compatibility | The contract version number `CONTRACT_VERSION` is split into major and minor; major is raised for changes that break compatibility, minor for additions (ADR-0037). Only the boundary types for frontends are covered (ADR-0035) | Confirmed |
 | Compatibility checks | Boundary enums carry `#[non_exhaustive]`. The public CI (09 §4; enabled after v0.1 is published) runs cargo-semver-checks on evo-api, and the paid version's nightly build detects breakage (ADR-0040) | Confirmed |
 | AI and external control | The features are separate crates (candidates: evo-ai, evo-automation) built in through the evo-app extension points. They depend only on evo-api (like the paid version). The loop for `--headless` is in bins/evoeditor-pro, the listening traits in evo-platform, and the value type for command arguments in evo-ui (ADR-0045). All of them go only into the paid version and are not built into the free executable (ADR-0102). The crates are placed only in the evoeditor-pro repository | Confirmed |
-| Settings location | The paid version uses `evoeditor-pro-config\` next to the executable. The installed version is on hold, as for the free version (ADR-0038, ADR-0041) | Confirmed |
+| Settings location | The paid version uses `evoeditor-pro-config\` next to the executable. The form of the installed version is decided when the paid version is released, based on that of the free version (ADR-0110) (ADR-0038) | Confirmed |
 | License key | Checked only in the paid executable. In a form that can be verified offline | Proposed |
 
 ## 6. Main dependency crates

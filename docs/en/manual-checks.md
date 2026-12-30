@@ -65,13 +65,17 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [ ] Manual: make the maximum size of the recycle bin small (in its properties), then delete a file larger than that in the tree, and the editor asks whether to delete it permanently because it does not fit. A small file goes to the recycle bin without asking. It also asks on a drive set to "Don't move files to the Recycle Bin" (v0.6.12). Reason: it changes the recycle bin settings, so it is not automated.
 - [ ] Manual: a writable file inside a folder that denies writing can be saved. No `.tmp` or `.bak` is left (v0.6.12). Reason: there are many combinations of Windows permissions, and the common ones are checked on the real thing.
 
-## 4. Distribution (ADR-0041)
+## 4. Distribution (ADR-0041, ADR-0110)
 
 - [x] Auto: `evoeditor-config\` is created next to the executable, and swap files and logs (`--log`) are written in `%LOCALAPPDATA%\evoeditor\`. The F1 help shows the settings location (`config_and_local_folders_are_used`).
 - [x] Auto: `--version` and `--help` show the settings location and do not create the per-PC location (`version_and_help_show_config_path`).
 - [x] Auto: when placed somewhere that cannot be written to, a warning appears, the editor runs without saving settings, and it does not silently switch to another location (`unwritable_location_warns_and_does_not_move`. Checked by denying writes to the folder with an ACL).
 - [ ] Manual: placed on a read-only USB memory and under `C:\Program Files\`, the same warning appears. Reason: needs real media and administrator rights.
 - [ ] Manual: the distributed zip can be extracted and started. The SmartScreen warning that appears because it is not signed, and how to get past it, match the README (ADR-0051). Reason: SmartScreen appears only for files downloaded from the internet.
+- [x] Auto: installing with the installer, upgrading while evoeditor is running, and removing work, and the settings and other PATH entries do not change (`package-windows` in CI. v0.6.28).
+- [x] Auto: with the installer's marker, the settings location is `%APPDATA%\evoeditor\` (`setup_install_uses_appdata`. v0.6.28).
+- [ ] Manual: run an installer downloaded with a browser, and look at the warning, the Japanese on the screens, starting from the Start menu, `evoeditor` in a newly opened terminal, "Open with evoeditor" in the right-click menu, and removing from the Windows settings (v0.6.28). Reason: the warning, the look of the screens and what Explorer shows can only be judged by a person.
+- [ ] Manual: from a version installed with the installer, `evoeditor --update` moves to the next version, and the version shown in the Windows settings becomes new too (when v0.6.29 is released). Reason: needs the next published version.
 
 ## 5. Abnormal exit and recovery (ADR-0029, ADR-0030, ADR-0044)
 

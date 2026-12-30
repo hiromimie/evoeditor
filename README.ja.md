@@ -34,11 +34,11 @@ evoeditor は、日本語の編集品質を重視した、端末で動くテキ�
 
 | OS | ファイル | 手順 |
 |---|---|---|
-| Windows 11 (x86_64)、Windows Terminal | zip (インストール不要) | [Windows](https://evoeditor.evoref.com/install.html#windows) |
+| Windows 11 (x86_64)、Windows Terminal | インストーラー (`-setup.exe`) か zip | [Windows](https://evoeditor.evoref.com/install.html#windows) |
 | Linux (x86_64) | deb、rpm、tar.gz | [Linux](https://evoeditor.evoref.com/install.html#linux) |
 | Apple シリコンの Mac、macOS 14 以降 (**試験版**) | tar.gz | [Mac](https://evoeditor.evoref.com/install.html#mac) |
 
-実行ファイルにはコード署名がないので、初めての起動を Windows や macOS が止めることがあります。先に、落としたファイルの SHA256 を `SHA256SUMS` と比べて確かめてから、次のようにしてください。
+実行ファイルとインストーラーにはコード署名がないので、初めての起動を Windows や macOS が止めることがあります。先に、落としたファイルの SHA256 を `SHA256SUMS` と比べて確かめてから、次のようにしてください。
 
 - **Windows**: 「Windows によって PC が保護されました」と出たら、「詳細情報」から「実行」を選びます。
 - **Mac**: 実行ファイルに `xattr -d com.apple.quarantine` を実行し、落としたファイルに macOS が付ける印を外します。
@@ -48,7 +48,7 @@ evoeditor は、日本語の編集品質を重視した、端末で動くテキ�
 ## 最初の操作
 
 ```sh
-evoeditor file.txt    # ファイルを開く (Windows で展開したフォルダからは .\evoeditor.exe file.txt)
+evoeditor file.txt    # ファイルを開く (Windows の zip で展開したフォルダからは .\evoeditor.exe file.txt)
 evoeditor .           # フォルダをファイルツリーで開く
 evoeditor --help      # すべての引数を見る
 ```
@@ -65,7 +65,8 @@ evoeditor --help      # すべての引数を見る
 
 | OS | 設定 | 復元用のファイルとログ (`--log`) |
 |---|---|---|
-| Windows | 実行ファイルの隣の `evoeditor-config\` | `%LOCALAPPDATA%\evoeditor\` |
+| Windows (インストーラー) | `%APPDATA%\evoeditor\` | `%LOCALAPPDATA%\evoeditor\` |
+| Windows (zip) | 実行ファイルの隣の `evoeditor-config\` | `%LOCALAPPDATA%\evoeditor\` |
 | Linux、Mac | `~/.config/evoeditor/` | `~/.local/state/evoeditor/` |
 
 Linux と Mac では、`$XDG_CONFIG_HOME` と `$XDG_STATE_HOME` にも従います。実行ファイルの隣に `evoeditor-config/` フォルダがあれば、設定はそこに置きます (ポータブル)。

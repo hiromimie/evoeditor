@@ -188,6 +188,7 @@
 | ~~check-linux~~ (v0.2 まで) | Linux | push と PR ごと | `cargo check` だけ (Windows 専用の前提が入り込んでいないかを見る)。Linux では試験を回さない |
 | test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054)。v0.5 から rust-analyzer を入れ、本物の言語サーバーで診断、定義へ移動、名前の変更を1回ずつ試す (04 §11.4。入っていない環境の試験では飛ばす) |
 | package-linux | Linux | push と PR ごと (v0.6.12 から) | musl の静的なビルドから deb と rpm を作り、5つのディストリビューションのコンテナで、入れる、起動する、消す、を試す (06 §9.4、ADR-0091) |
+| package-windows | Windows | push と PR ごと (v0.6.28 から) | 配布と同じ形の実行ファイルからインストーラーを作り、入れる、evoeditor が動いている間に上書きする、前の版も動いているときに断る、選び直す、消す、を試す。PATH のほかの項目と設定が変わらないことも見る (06 §9.5、ADR-0110) |
 | test-macos | macOS 15 と 26 (arm64) | push と PR ごと (v0.6.20 から) | clippy、全試験、実ファイルの試験 (APFS)。クリップボード、ごみ箱、キーチェーンの試験は、環境変数 `EVO_DESKTOP_TESTS` があるときだけ動く (手元の環境に触らないため) (ADR-0101) |
 | package-macos | macOS 15 (arm64) | push と PR ごと (v0.6.20 から) | 配布と同じ tar.gz を作り、展開して、署名、使うライブラリ、動く macOS の下限、起動を確かめる (06 §9.3) |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
@@ -199,7 +200,7 @@
 | fuzz-short | Linux | PR ごと | §3 の短い fuzz |
 | fuzz-long | Linux | 週に1回 | §3 の長い fuzz |
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
-| release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
+| release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、インストーラー (v0.6.28 から。package-windows と同じ確認をする。06 §9.5)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
 | release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)、deb と rpm (v0.6.12 から。package-linux と同じ確認をする。06 §9.4)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
 | release-macos | macOS 15 (arm64) | タグ `vX.Y.Z` (v0.6.20 から) | 全試験、`aarch64-apple-darwin` のビルド、tar.gz (package-macos と同じ確認をする。06 §9.3)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0101) |
 

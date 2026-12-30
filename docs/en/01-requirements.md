@@ -197,7 +197,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 |---|---|---|
 | NFR-501 | Settings are TOML. They have a version number (`version`), and old settings are migrated automatically. Keys and default values are in 06 §6.4. The editor writes them only for the first template and for migration (ADR-0046). When they are saved in evoeditor, they take effect at once (v0.6.9. ADR-0088, 06 §6.5) | Confirmed |
 | NFR-502 | Unknown keys produce a warning and are ignored, and never prevent startup (the paid version's `pro.*` keys produce no warning in the free version. ADR-0040) | Proposed |
-| NFR-503 | Settings location: `evoeditor-config\` next to the executable (portable version only for now. ADR-0041). Created at startup if missing. Swap files, save-in-progress markers, logs and caches are kept in the per-PC location (`%LOCALAPPDATA%\evoeditor\`) in either case, and do not travel. Settings files are written atomically. In places that cannot be created or written to, show a warning and run without saving settings (06 §6.1) | Confirmed (ADR-0038, ADR-0041) |
+| NFR-503 | Settings location: `evoeditor-config\` next to the executable for the portable version (zip), and `%APPDATA%\evoeditor\` for the installed version (v0.6.28). Created at startup if missing. Swap files, save-in-progress markers, logs and caches are kept in the per-PC location (`%LOCALAPPDATA%\evoeditor\`) in either case, and do not travel. Settings files are written atomically. In places that cannot be created or written to, show a warning and run without saving settings (06 §6.1) | Confirmed (ADR-0038, ADR-0041, ADR-0110) |
 | NFR-504 | Show the settings location in `--version` and the help | Confirmed (ADR-0041) |
 
 ## 4. Scope of each version
