@@ -122,7 +122,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0108](#adr-0108-keep-the-readme-a-short-entrance-with-the-details-on-the-website) | Keep the README a short entrance, with the details on the website | Confirmed | 2026-12-30 |
 | [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
 | [ADR-0110](#adr-0110-release-an-installed-version-for-windows-v0628) | Release an installed version for Windows (v0.6.28) | Confirmed | 2026-12-30 |
-| [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Proposed | 2026-12-30 |
+| [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1747,7 +1747,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0110 Release an installed version for Windows (v0.6.28)
 
-**Confirmed** (the "Decisions" below. Decided by the user on 2026-12-30). The "Details" are **proposed**. This replaces the part of ADR-0041 that puts the installed version on hold. Details are in 06 §6.1, §6.9 and §9.5.
+**Confirmed** (the "Decisions" below. Decided by the user on 2026-12-30). The "Details" were also **confirmed** by the user on the same day after checking the trial build. This replaces the part of ADR-0041 that puts the installed version on hold. Details are in 06 §6.1, §6.9 and §9.5.
 
 - **Why**: with the zip, users have to choose where to extract it and set PATH themselves. If the zip were registered with winget as it is, an upgrade could replace the whole folder of the previous version, and the settings next to the executable could be lost (not checked on a real PC). With an installer, the settings are in a different place, so this is avoided.
 - **Decision (distribution)**: an installer for Windows is added to the releases from v0.6.28. The zip continues, and its behavior does not change.
@@ -1766,7 +1766,8 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0111 Stop a language server that cannot start, and report why (v0.6.28)
 
-- Status: Proposed (2026-12-30. The user asked for a remedy for the Rust language server crashing)
+**Confirmed** (the user asked for a remedy for the Rust language server crashing on 2026-12-30. The decisions below were confirmed on the same day together with the release of v0.6.28). Details are in 04 §11.1.
+
 - **Why**: on a PC with rustup, a proxy executable for `rust-analyzer` is found on PATH even when the real program is missing. It ends right after starting, so until now this was counted as a crash, restarted 3 times, and reported only as "crashed too often and was stopped". The real program is installed per toolchain, so it works in some folders and not in others, and the reason is not visible.
 - **Decision**: a language server that ends before initialization is done (before the answer to `initialize`) is not restarted. It is stopped, and one line chosen from its standard error, or the exit code, is reported. This is the same for every language. Restarting after a crash that follows initialization (up to 3 times within 3 minutes) does not change.
 - **Decision (rustup)**: if the cause is found to be that `rust-analyzer` is not in the toolchain, the command that installs it is shown. evoeditor does not run this command itself.

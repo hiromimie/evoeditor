@@ -150,7 +150,7 @@ On Windows, the portable version (zip) and, from v0.6.28, the installed version 
 | How settings are written | The settings file is written atomically with the same procedure as saving (§3.3, ADR-0029). Keep the original file before migrating settings (ADR-0040) |
 | What does not travel | Swap files and logs contain the text being edited and records of operations, so carrying them out on a USB memory would leak them, and they could not be recovered after pulling it out. The token is kept in the OS credential store so it does not leak when the folder is copied |
 | Paid version | Uses `evoeditor-pro-config\`. The per-PC location is `%LOCALAPPDATA%\evoeditor-pro\` |
-| Telling the portable and installed versions apart | It is the installed version if `package-type` is next to the executable and contains `setup`. Only the installer puts this file there. With the marker, it runs as the installed version even if `evoeditor-config\` is next to it (v0.6.28. Proposed, ADR-0110) |
+| Telling the portable and installed versions apart | It is the installed version if `package-type` is next to the executable and contains `setup`. Only the installer puts this file there. With the marker, it runs as the installed version even if `evoeditor-config\` is next to it (v0.6.28. **Confirmed**, ADR-0110) |
 | Linux | §9.1 (confirmed in ADR-0054) |
 | macOS | Same as Linux (§9.3. ADR-0101) |
 
@@ -394,7 +394,7 @@ The URL to check, the page listing the releases, the public key, and the product
 - **Cleanup**: at startup, delete `evoeditor.exe.old` and `.new` next to the exe (if they cannot be deleted, try again at the next start).
 - **When writing is not possible**: if the exe's folder cannot be written to, refuse before downloading and show the URL of the release page.
 - **When installed from a deb or rpm** (v0.6.12. **Confirmed**, ADR-0091): if `../share/evoeditor/package-type`, seen from the executable, says `deb` or `rpm`, nothing is downloaded or replaced (also when running as root, where writing is possible). Instead, show the new version, the release page and the command to install it. The command is `sudo apt install ./evoeditor_X.Y.Z-1_amd64.deb` for deb and `sudo dnf install ./evoeditor-X.Y.Z-1.x86_64.rpm` for rpm (`sudo zypper install …` if `/usr/bin/zypper` exists). Because it is pasted into a shell, the file name is made from the version numbers, not from the release response. `--update` does not ask y/N; it writes this to standard output and exits.
-- **When installed with the Windows installer** (v0.6.28. Proposed, ADR-0110): the screens and the checks are the same as for the zip. Instead of the zip, `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe` is downloaded to `update\` in the per-PC location, its signature and hash are checked, and it is run without showing screens (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`). evoeditor waits until it ends, and treats it as a success if the exit code is 0 and the file of the running exe has become new. The downloaded file is deleted whether or not it succeeds. What the installer does is in §9.5.
+- **When installed with the Windows installer** (v0.6.28. **Confirmed**, ADR-0110): the screens and the checks are the same as for the zip. Instead of the zip, `evoeditor-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe` is downloaded to `update\` in the per-PC location, its signature and hash are checked, and it is run without showing screens (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`). evoeditor waits until it ends, and treats it as a success if the exit code is 0 and the file of the running exe has become new. The downloaded file is deleted whether or not it succeeds. What the installer does is in §9.5.
 - **Opening the release page**: only `https://` URLs are passed to the default browser, with `ShellExecuteW` on Windows and `xdg-open` on Linux (evo-platform's `open_url`). If it cannot be opened, the URL is shown in a notice.
 - **Setting**: `update.check_on_start` (default false). When true, check in the background 5 seconds after startup, but not if 24 hours have not passed since the last check (the time is written in `update-checked` in the per-PC location). If there is a new version, only show "Update available (vX.Y.Z)" in the status bar.
 - **From the terminal** (`evoeditor --update`): do the same procedure without opening the screen, and ask y/N whether to proceed. Write the result to standard output and return success or failure with the exit code.
@@ -536,7 +536,7 @@ What is not written here is the same as on Linux (§9.1, §9.2).
 
 ### 9.5 Windows installer (v0.6.28)
 
-The outline of installing and removing is **confirmed**; the details are **proposed** (ADR-0110).
+**Confirmed** (ADR-0110).
 
 | Item | Content |
 |---|---|

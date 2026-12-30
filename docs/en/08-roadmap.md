@@ -569,11 +569,11 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ### 6.10.24 Contents of v0.6.28 (installed version for Windows)
 
-**Confirmed** (the scope and the version. Decided by the user on 2026-12-30. ADR-0110). The details are proposed (06 §6.1, §6.9, §9.5).
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-30. ADR-0110). The details are also confirmed (06 §6.1, §6.9, §9.5).
 
 - Contents: make and distribute an installer for Windows. Settings are kept in `%APPDATA%\evoeditor\` and stay after upgrades and removal. The update feature also works when installed with the installer.
 - The behavior of the zip version does not change.
-- A language server that cannot start is stopped, and the reason is reported (proposed, ADR-0111). This is also in the zip version.
+- A language server that cannot start is stopped, and the reason is reported (ADR-0111). This is also in the zip version.
 - After the release, this installer is registered with winget. The registration is done in winget's own repository, and nothing is added to this one.
 
 **Exit criteria**: installing, upgrading while running and removing pass on Windows in CI, without changing other PATH entries or the settings. The existing tests of the zip version pass without changing the expected values.
