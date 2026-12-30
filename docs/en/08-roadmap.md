@@ -46,6 +46,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.25 | An icon for the Windows executable (ADR-0107) | §6.10.21 | Confirmed |
 | v0.6.26 | Fixes for vulnerabilities in zbus and zvariant in the Linux version (addendum to ADR-0105) | §6.10.22 | Confirmed |
 | v0.6.27 | Restructuring so that the paid version can use the same parts. Appearance and behavior do not change (ADR-0109) | §6.10.23 | Confirmed |
+| v0.6.28 | Installed version for Windows (ADR-0110) | §6.10.24 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -565,6 +566,17 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Appearance and behavior do not change. The paid version itself, evo-api and the compatibility check are not included.
 
 **Exit criteria**: a test checks that the free version's product information has the same values as before. A test checks that passing a product with another name changes every update location and name. The existing tests pass with their expected values unchanged. CI passes on Windows, Linux and macOS.
+
+### 6.10.24 Contents of v0.6.28 (installed version for Windows)
+
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-30. ADR-0110). The details are also confirmed (06 §6.1, §6.9, §9.5).
+
+- Contents: make and distribute an installer for Windows. Settings are kept in `%APPDATA%\evoeditor\` and stay after upgrades and removal. The update feature also works when installed with the installer.
+- The behavior of the zip version does not change.
+- A language server that cannot start is stopped, and the reason is reported (ADR-0111). This is also in the zip version.
+- After the release, this installer is registered with winget. The registration is done in winget's own repository, and nothing is added to this one.
+
+**Exit criteria**: installing, upgrading while running and removing pass on Windows in CI, without changing other PATH entries or the settings. The existing tests of the zip version pass without changing the expected values.
 
 ### 6.11 Assignment after v0.6
 

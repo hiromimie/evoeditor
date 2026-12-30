@@ -12,7 +12,7 @@ pub mod rpc;
 pub mod servers;
 pub mod uri;
 
-pub use client::{Connection, Incoming, ResponseError};
+pub use client::{Connection, ExitReport, Incoming, ResponseError};
 pub use lsp_types::{Position, Range};
 pub use pos::PosEncoding;
 pub use protocol::{CompletionEntry, Diagnostic, ServerCaps, Severity, SyncKind};

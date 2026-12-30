@@ -68,6 +68,9 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | tree-sitter grammars | Check the license of each one (most are MIT). Limit the languages bundled (ADR-0018) |
 | Highlight queries | Under a license in the allow list, or written by us. MPL-2.0 is approved individually. GPL is forbidden (ADR-0007) |
 | Fonts | Paid version only. Under OFL-1.1 (Noto Sans JP and the like) |
+| Installer parts (v0.6.28, ADR-0110) | The setup and uninstaller parts of Inno Setup 7.1.1 are in the distributed installer. Inno Setup License (permissive. Commercial use is allowed, on condition that the copyright notice and URLs are not removed. Checked in license.txt on 2026-12-30). The notice that is already in the installer's "About" is kept. They are not in the executable itself |
+
+- The authors of Inno Setup ask for-profit users with more than 5,000 US dollars of revenue a year to buy a commercial license (it is not required; donations count as revenue. Checked on the order page on 2026-12-30). The free version is not expected to fall under this now. It is checked again if Inno Setup is used for the installer of the paid version.
 
 ### 3.4 Dependencies of v0.1
 

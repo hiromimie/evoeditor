@@ -49,10 +49,10 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0035](#adr-0035-structure-and-data-flow) | Structure and data flow | Confirmed | 2026-12-15 |
 | [ADR-0036](#adr-0036-specification-of-v01-operations) | Specification of v0.1 operations | Confirmed | 2026-12-15 |
 | [ADR-0037](#adr-0037-version-numbers-and-branch-operation) | Version numbers and branch operation | Confirmed | 2026-12-15 |
-| [ADR-0038](#adr-0038-installer-and-portable-editions) | Installer and portable editions | Partly replaced (ADR-0041) | 2026-12-15 |
+| [ADR-0038](#adr-0038-installer-and-portable-editions) | Installer and portable editions | Partly replaced (ADR-0041, ADR-0110) | 2026-12-15 |
 | [ADR-0039](#adr-0039-minimize-memory) | Minimize memory | Confirmed | 2026-12-15 |
 | [ADR-0040](#adr-0040-policy-in-preparation-for-extensions) | Policy in preparation for extensions | Confirmed | 2026-12-15 |
-| [ADR-0041](#adr-0041-release-only-the-portable-edition-for-now) | Release only the portable edition for now | Confirmed | 2026-12-15 |
+| [ADR-0041](#adr-0041-release-only-the-portable-edition-for-now) | Release only the portable edition for now | Partly replaced (ADR-0091, ADR-0110) | 2026-12-15 |
 | [ADR-0042](#adr-0042-keep-working-data-and-build-output-outside-the-repository) | Keep working data and build output outside the repository | Confirmed | 2026-12-15 |
 | [ADR-0043](#adr-0043-prepare-for-ai-integration-and-operation-from-external-agents) | Prepare for AI integration and operation from external agents | Confirmed | 2026-12-15 |
 | [ADR-0044](#adr-0044-safety-reinforcements-consistency-re-review-g1) | Safety reinforcements (consistency re-review G1) | Confirmed | 2026-12-15 |
@@ -121,6 +121,8 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed | 2026-12-29 |
 | [ADR-0108](#adr-0108-keep-the-readme-a-short-entrance-with-the-details-on-the-website) | Keep the README a short entrance, with the details on the website | Confirmed | 2026-12-30 |
 | [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
+| [ADR-0110](#adr-0110-release-an-installed-version-for-windows-v0628) | Release an installed version for Windows (v0.6.28) | Confirmed | 2026-12-30 |
+| [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -502,6 +504,7 @@ B1–B9 of the re-review. Only the policy is decided; details are worked out bef
 - **Preparing for the future**: Locations are decided only by `Dirs` in evo-platform. When the installer edition is added, it should be enough to add the mode detection to `Dirs`.
 - **Impact**: Building an installer is removed from the v0.1 work. OQ-19 (installer tool) is put on hold.
 - **Addendum** (2026-12-23, ADR-0091): On Linux, deb and rpm packages are also released from v0.6.12. The Windows installer edition stays on hold.
+- **Addendum** (2026-12-30, ADR-0110): The hold on the installed version for Windows is lifted, and it is released from v0.6.28. The behavior of the portable edition stays as in this ADR.
 
 ## ADR-0042 Keep working data and build output outside the repository
 
@@ -1742,6 +1745,36 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Remaining limits**: the name "evoeditor" in on-screen strings and in the explanations of the settings templates is changed after the paid version's name is decided. Only a response in the form of GitHub Releases is read for updates, so this is reviewed when the way of distributing the paid version is decided. Which colors a GUI uses for color names (such as `red`), and how character widths are measured, are decided after the GUI prototype.
 - Not adopted: including evo-api and the compatibility check in the same version (the shape of the entry point may change with the result of the GUI prototype, so fixing it first could mean redoing it).
 
+## ADR-0110 Release an installed version for Windows (v0.6.28)
+
+**Confirmed** (the "Decisions" below. Decided by the user on 2026-12-30). The "Details" were also **confirmed** by the user on the same day after checking the trial build. This replaces the part of ADR-0041 that puts the installed version on hold. Details are in 06 §6.1, §6.9 and §9.5.
+
+- **Why**: with the zip, users have to choose where to extract it and set PATH themselves. If the zip were registered with winget as it is, an upgrade could replace the whole folder of the previous version, and the settings next to the executable could be lost (not checked on a real PC). With an installer, the settings are in a different place, so this is avoided.
+- **Decision (distribution)**: an installer for Windows is added to the releases from v0.6.28. The zip continues, and its behavior does not change.
+- **Decision (installing)**: installed per user, without asking for administrator rights. It registers the Start menu entry and the `evoeditor` command (PATH), and can be removed from the Windows settings. "Open with evoeditor" in the right-click menu is added only for those who choose it.
+- **Decision (settings)**: kept in `%APPDATA%\evoeditor\`. They stay after upgrades and after removal. The per-PC location for swap files and so on is the same as for the zip (ADR-0038).
+- **Decision (signing)**: not code-signed for now. The README and the website explain how to get past the SmartScreen warning (OQ-15).
+- **Decision (winget)**: after v0.6.28 is published, the installer, not the zip, is registered with winget.
+- **Detail (tool. OQ-19)**: Inno Setup 7.1.1. It needs only one script, and has per-user installs, Japanese screens and an uninstaller. Its license is permissive and allows both free and commercial use (07 §3.3). A fixed version is downloaded with a fixed SHA256, and the publisher's signature is checked too.
+- **Detail (telling them apart)**: it is the installed version if `package-type` next to the executable contains `setup`. The rule in ADR-0038, "installed if there is no `evoeditor-config\`", is not used, because it would change the settings location for people who took only the executable out of the zip.
+- **Detail (updates)**: `evoeditor --update` and "Check for updates" download the new installer, check its signature and hash, and run it without showing screens. Replacing only the executable would leave the version that Windows and winget remember out of step.
+- **Detail (upgrading while running)**: evoeditor is not closed, because there may be unsaved documents. The running executable is renamed to `.old` and deleted at the next start (the same way as ADR-0070). The installer itself does this, so it works the same when run by hand and when upgraded by winget.
+- **Detail (not asking for the location)**: there is no screen for choosing the location. The zip is there for those who want to put it anywhere they like.
+- **Boundary**: the boundary types do not change (the contract stays at 0.9). The dependencies do not change either.
+- **Remaining limits**: "Stop" on the update screen works only until the download ends. If it is chosen after the installer has started (a few seconds), the new version may be installed even though "Update stopped" is shown. If the installed folder is copied elsewhere and used from there, an update goes to the original place, so it is reported as a failure. The settings of the zip are not moved automatically (they can be used by copying the contents of the folder).
+- Rejected: an MSI with WiX (more to write, and per-user installs take extra work). NSIS (the script for the same things gets longer). cargo-dist (it would replace the whole release procedure). MSIX (signing is mandatory). Only pointing to `winget upgrade` for updates (people who did not install with winget would be stuck). Letting the installer close evoeditor (unsaved documents could be lost).
+
+## ADR-0111 Stop a language server that cannot start, and report why (v0.6.28)
+
+**Confirmed** (the user asked for a remedy for the Rust language server crashing on 2026-12-30. The decisions below were confirmed on the same day together with the release of v0.6.28). Details are in 04 §11.1.
+
+- **Why**: on a PC with rustup, a proxy executable for `rust-analyzer` is found on PATH even when the real program is missing. It ends right after starting, so until now this was counted as a crash, restarted 3 times, and reported only as "crashed too often and was stopped". The real program is installed per toolchain, so it works in some folders and not in others, and the reason is not visible.
+- **Decision**: a language server that ends before initialization is done (before the answer to `initialize`) is not restarted. It is stopped, and one line chosen from its standard error, or the exit code, is reported. This is the same for every language. Restarting after a crash that follows initialization (up to 3 times within 3 minutes) does not change.
+- **Decision (rustup)**: if the cause is found to be that `rust-analyzer` is not in the toolchain, the command that installs it is shown. evoeditor does not run this command itself.
+- **Boundary**: `LspEvent::NotStarted` is added to the events that reach the Core.
+- **Remaining limits**: a server that happens to crash during initialization is not restarted automatically either. Use `lsp.restart`.
+- Alternatives not taken: asking rustup and using `rust-analyzer` from another toolchain that has it (it may not match the Rust version the folder chose). Installing the missing program automatically (this would change the user's Rust environment without asking).
+
 ## Open questions
 
 | Number | Subject | Related documents |
@@ -1760,10 +1793,10 @@ Until now the keys followed common Windows editors, and other keys were added fo
 | ~~OQ-12~~ | How LayoutQuery is passed → confirmed in ADR-0028 (argument) | 05 |
 | ~~OQ-13~~ | Theme format → confirmed in ADR-0054 (TOML, name hierarchy, `inherits`) | 05 |
 | ~~OQ-14~~ | Windows 10 → confirmed in ADR-0024 (best effort) | 06 |
-| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed; decided again when the installer edition is released) | 06 |
+| ~~OQ-15~~ | Code signing → confirmed in ADR-0051 (v0.1 is not signed). The installed version is not signed either (ADR-0110) | 06 |
 | ~~OQ-16~~ | Legacy console → confirmed in ADR-0025 (not supported) | 06 |
 | ~~OQ-17~~ | Vulnerability reporting channel → confirmed in ADR-0051 (GitHub private vulnerability reporting) | 07 |
 | ~~OQ-18~~ | rustls root certificates → decided in ADR-0071 to use the OS certificate store (rustls-platform-verifier) | 02, 07 |
-| OQ-19 | Tool for building the installer (WiX, Inno Setup, cargo-dist, etc.) (ADR-0038). On hold while the installer edition is on hold (ADR-0041) | 06 |
+| ~~OQ-19~~ | Tool for building the installer (ADR-0038) → Inno Setup (ADR-0110) | 06 |
 | ~~OQ-20~~ | Settings locations and portable handling on Linux and macOS (ADR-0038. Linux confirmed in ADR-0054: XDG by default, portable if `evoeditor-config/` is next to it. macOS confirmed in ADR-0101: same as Linux) | 01, 06 |
 | ~~OQ-21~~ | How to split AI integration and external operation features between the free and paid editions → confirmed in ADR-0102 (all in the paid edition only) | 01, 02 |

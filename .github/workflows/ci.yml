@@ -106,6 +106,30 @@ jobs:
           .github/package/build.sh target/x86_64-unknown-linux-musl/release/evoeditor THIRD-PARTY-NOTICES "$ver" dist
           .github/package/check.sh dist "$ver"
 
+  # Windows のインストーラーを作り、入れる、上書きする、消す、を確かめる (06 §9.5、ADR-0110)
+  package-windows:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p evoeditor --locked --target x86_64-pc-windows-msvc
+      - shell: pwsh
+        run: |
+          $ver = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object { $_.name -eq "evoeditor" } | Select-Object -ExpandProperty version
+          # ライセンスの一覧は deny のジョブで作れるかを確かめている
+          Set-Content THIRD-PARTY-NOTICES "(CI)"
+          .github/package/windows-setup.ps1 target/x86_64-pc-windows-msvc/release/evoeditor.exe THIRD-PARTY-NOTICES $ver dist
+          .github/package/windows-check.ps1 "dist/evoeditor-v$ver-x86_64-pc-windows-msvc-setup.exe" $ver
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-setup-check
+          path: dist/*-setup.exe
+          retention-days: 7
+
   layers:
     runs-on: ubuntu-latest
     steps:

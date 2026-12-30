@@ -40,7 +40,9 @@ pub use fs::{
 pub use http::{HttpClient, HttpResponse, UreqClient};
 pub use open::open_url;
 pub(crate) use process::reap;
-pub use process::{ChildProcess, OsProcessSpawner, ProcessCommand, ProcessSpawner, find_program};
+pub use process::{
+    ChildProcess, OsProcessSpawner, ProcessCommand, ProcessSpawner, find_program, run_setup,
+};
 pub use secret::{MemorySecretStore, SecretStore, os_secret_store};
 pub use terminal::{
     Key, KeyMods, LEAVE_SEQ, MouseButton, MouseKind, TermEvent, TermInput, Terminal, open_terminal,
@@ -122,7 +124,7 @@ pub fn to_lf(text: &str) -> String {
 /// 置き場所 (06 §6.1、ADR-0038、ADR-0041)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dirs {
-    /// 設定の場所 (実行ファイルの隣の `evoeditor-config\`)
+    /// 設定の場所 (実行ファイルの隣の `evoeditor-config\`、インストーラーで入れたら `%APPDATA%\evoeditor\`)
     pub config: PathBuf,
     /// PC ごとの場所 (`%LOCALAPPDATA%\evoeditor\`)
     pub local: PathBuf,
@@ -132,6 +134,7 @@ impl Dirs {
     /// 製品の名前から決める (`evoeditor` か `evoeditor-pro`)。
     ///
     /// Windows は実行ファイルの隣の `<product>-config\` と `%LOCALAPPDATA%\<product>\` (ADR-0041)。
+    /// インストーラーで入れたときは、設定を `%APPDATA%\<product>\` に置く (ADR-0110)。
     /// Linux と macOS は、実行ファイルの隣に `<product>-config/` があればそこ (ポータブル)、なければ
     /// `$XDG_CONFIG_HOME/<product>/`。PC ごとの場所は `$XDG_STATE_HOME/<product>/` (06 §9.1)。
     pub fn detect(product: &str) -> Option<Self> {
@@ -146,8 +149,13 @@ impl Dirs {
         let home = || var("HOME");
         if cfg!(windows) {
             let base = var("LOCALAPPDATA")?;
+            let config = if installed_by_setup(&dir) {
+                var("APPDATA")?.join(product)
+            } else {
+                portable
+            };
             return Some(Self {
-                config: portable,
+                config,
                 local: base.join(product),
             });
         }
@@ -190,6 +198,14 @@ impl Dirs {
     pub fn logs(&self) -> PathBuf {
         self.local.join("logs")
     }
+}
+
+/// Windows のインストーラーで入れたフォルダか (06 §6.1、ADR-0110)。
+///
+/// インストーラーだけが、実行ファイルの隣に印のファイル `package-type` (中身は `setup`) を置く。
+/// zip を展開した場所にはないので、今までどおりポータブルとして動く。
+pub fn installed_by_setup(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("package-type")).is_ok_and(|s| s.trim() == "setup")
 }
 
 /// フォルダに書き込めるかを、小さなファイルを作って消して確かめる。
@@ -356,6 +372,20 @@ mod tests {
     #[test]
     fn lf() {
         assert_eq!(to_lf("a\nb\r\nc\rd"), "a\nb\nc\nd");
+    }
+
+    #[test]
+    fn setup_mark_is_read() {
+        let dir = std::env::var_os("EVO_TMP")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(format!("evo-setup-mark-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!installed_by_setup(&dir));
+        std::fs::write(dir.join("package-type"), "deb\n").unwrap();
+        assert!(!installed_by_setup(&dir));
+        std::fs::write(dir.join("package-type"), "setup\r\n").unwrap();
+        assert!(installed_by_setup(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

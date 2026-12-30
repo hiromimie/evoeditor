@@ -3,6 +3,7 @@
 //! GitHub の最新のリリースを調べ、新しい版があれば、その OS 向けの配布物と `SHA256SUMS` と
 //! `SHA256SUMS.minisig` を落とす。署名とハッシュを確かめてから、exe を入れ替える。
 //! exe の横の `evoeditor-config` には触れない。動いているエディタは前の版のまま続ける。
+//! Windows のインストーラーで入れたときは、新しいインストーラーを動かす ([`setup`])。
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use crate::Product;
 
 mod package;
 mod service;
+mod setup;
 pub use package::PackageKind;
 pub use service::{UpdateService, message};
 use sha2::Digest;
@@ -66,6 +68,8 @@ pub struct Release {
     pub page: String,
     /// この OS 向けの配布物
     pub archive: Option<Asset>,
+    /// Windows のインストーラー (v0.6.28 から。ADR-0110)
+    pub setup: Option<Asset>,
     /// `SHA256SUMS`
     pub sums: Option<Asset>,
     /// `SHA256SUMS.minisig`
@@ -128,6 +132,9 @@ fn archive_suffix() -> &'static str {
     }
 }
 
+/// Windows のインストーラーの名前の終わり。
+const SETUP_SUFFIX: &str = "-x86_64-pc-windows-msvc-setup.exe";
+
 /// exe の名前。`name` は製品の名前。
 fn exe_name(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
@@ -148,7 +155,9 @@ pub fn parse_release(body: &[u8], name: &str) -> Result<Release, UpdateError> {
     let tag = s("tag_name");
     let version = parse_version(&tag).ok_or_else(|| UpdateError::BadResponse(tag.clone()))?;
     let archive_name = format!("{name}-{tag}{}", archive_suffix());
+    let setup_name = format!("{name}-{tag}{SETUP_SUFFIX}");
     let mut archive = None;
+    let mut setup = None;
     let mut sums = None;
     let mut signature = None;
     for a in v
@@ -175,6 +184,8 @@ pub fn parse_release(body: &[u8], name: &str) -> Result<Release, UpdateError> {
             signature = asset;
         } else if name == archive_name {
             archive = asset;
+        } else if name == setup_name {
+            setup = asset;
         }
     }
     let page = s("html_url");
@@ -188,6 +199,7 @@ pub fn parse_release(body: &[u8], name: &str) -> Result<Release, UpdateError> {
             String::new()
         },
         archive,
+        setup,
         sums,
         signature,
     })
@@ -452,6 +464,28 @@ pub fn cleanup(exe: &Path) {
     }
 }
 
+/// 署名のある `SHA256SUMS` と突き合わせながら、`asset` を落とす。
+fn fetch_verified(
+    http: &dyn HttpClient,
+    rel: &Release,
+    asset: &Asset,
+    key: Option<&str>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, UpdateError> {
+    let key = key.ok_or(UpdateError::NotSigned)?;
+    let (Some(sums), Some(sig)) = (&rel.sums, &rel.signature) else {
+        return Err(UpdateError::NotSigned);
+    };
+    let mut quiet = |_: u64, _: Option<u64>| {};
+    let sums_data = fetch(http, &sums.url, &mut quiet, cancel)?;
+    let sig_data = fetch(http, &sig.url, &mut quiet, cancel)?;
+    verify_signature(key, &sums_data, &sig_data)?;
+    let data = fetch(http, &asset.url, progress, cancel)?;
+    verify_hash(&sums_data, &asset.name, &data)?;
+    Ok(data)
+}
+
 /// 更新する: 落として、確かめて、入れ替える。
 pub fn install(
     http: &dyn HttpClient,
@@ -467,18 +501,12 @@ pub fn install(
             kind.command(product.name, rel.version),
         ));
     }
-    let key = key.ok_or(UpdateError::NotSigned)?;
+    if key.is_none() {
+        return Err(UpdateError::NotSigned);
+    }
     check_writable(exe)?;
     let archive = rel.archive.as_ref().ok_or(UpdateError::NoAsset)?;
-    let (Some(sums), Some(sig)) = (&rel.sums, &rel.signature) else {
-        return Err(UpdateError::NotSigned);
-    };
-    let mut quiet = |_: u64, _: Option<u64>| {};
-    let sums_data = fetch(http, &sums.url, &mut quiet, cancel)?;
-    let sig_data = fetch(http, &sig.url, &mut quiet, cancel)?;
-    verify_signature(key, &sums_data, &sig_data)?;
-    let data = fetch(http, &archive.url, progress, cancel)?;
-    verify_hash(&sums_data, &archive.name, &data)?;
+    let data = fetch_verified(http, rel, archive, key, progress, cancel)?;
     let inner = exe_name(product.name);
     let unpacked = if archive.name.ends_with(".zip") {
         unpack_zip(&data, &inner)?

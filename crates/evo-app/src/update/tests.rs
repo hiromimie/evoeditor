@@ -406,6 +406,131 @@ fn packaged_exe_is_not_replaced() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 偽のインストーラーつきのリリースを置く。返すのは公開鍵。
+fn publish_setup(http: &FakeHttp, tag: &str, setup: &[u8], hash: Option<&str>) -> String {
+    let kp =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+    let name = format!("evoeditor-{tag}{SETUP_SUFFIX}");
+    let hash = hash.map_or_else(|| sha_hex(setup), str::to_string);
+    let sums = format!("{hash}  {name}\n");
+    let sig = minisign::sign(
+        Some(&kp.pk),
+        &kp.sk,
+        std::io::Cursor::new(sums.as_bytes()),
+        None,
+        None,
+    )
+    .unwrap()
+    .to_string();
+    let base = "https://example.invalid/dl";
+    http.put(&format!("{base}/{name}"), 200, setup);
+    http.put(&format!("{base}/SHA256SUMS"), 200, sums);
+    http.put(&format!("{base}/SHA256SUMS.minisig"), 200, sig);
+    let assets: Vec<_> = [name.as_str(), "SHA256SUMS", "SHA256SUMS.minisig"]
+        .iter()
+        .map(|n| serde_json::json!({"name": n, "browser_download_url": format!("{base}/{n}")}))
+        .collect();
+    let json = serde_json::json!({"tag_name": tag, "assets": assets});
+    http.put(PRODUCT.latest_url, 200, json.to_string());
+    kp.pk.to_base64()
+}
+
+/// 偽のインストーラー。渡されたファイルの中身を、`<作業フォルダ>/app` の exe に写す。
+/// 中身が `fail` なら失敗し、`other` なら何も入れ替えずに成功する。
+fn fake_setup(file: &Path, args: &[&str]) -> std::io::Result<Option<i32>> {
+    assert!(args.contains(&"/VERYSILENT") && args.contains(&"/SUPPRESSMSGBOXES"));
+    assert!(file.extension().is_some_and(|e| e == "exe"));
+    let data = std::fs::read(file)?;
+    match data.as_slice() {
+        b"fail" => return Ok(Some(7)),
+        b"other" => {}
+        _ => {
+            let root = file.parent().and_then(Path::parent).unwrap();
+            std::fs::write(root.join("app").join(exe_name(PRODUCT.name)), data)?;
+        }
+    }
+    Ok(Some(0))
+}
+
+/// インストーラーで入れたとき (v0.6.28。ADR-0110): 確かめたインストーラーを動かす。
+#[test]
+fn setup_is_verified_and_run() {
+    let root = tmp("setup");
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let exe = app.join(exe_name(PRODUCT.name));
+    let dir = root.join("update");
+    let run = |content: &[u8], hash: Option<&str>, with_key: bool| {
+        std::fs::write(&exe, b"old").unwrap();
+        let http = FakeHttp::default();
+        let key = publish_setup(&http, "v9.0.0", content, hash);
+        let rel = check(&http, &PRODUCT, "0.6.28").unwrap().unwrap();
+        let r = setup::install(
+            &http,
+            &rel,
+            &exe,
+            &dir,
+            with_key.then_some(key.as_str()),
+            fake_setup,
+            &mut |_, _| {},
+            &AtomicBool::new(false),
+        );
+        // 落としたものは、成否によらず残さない
+        assert!(!dir.exists());
+        (r, std::fs::read(&exe).unwrap())
+    };
+    assert_eq!(
+        run(b"new-version", None, true),
+        (Ok(()), b"new-version".to_vec())
+    );
+    let zeros = "0".repeat(64);
+    let (r, now) = run(b"new-version", Some(&zeros), true);
+    assert_eq!((r, now), (Err(UpdateError::BadHash), b"old".to_vec()));
+    let (r, now) = run(b"new-version", None, false);
+    assert_eq!((r, now), (Err(UpdateError::NotSigned), b"old".to_vec()));
+    let (r, now) = run(b"fail", None, true);
+    assert!(matches!(r, Err(UpdateError::Replace(s)) if s.contains('7')));
+    assert_eq!(now, b"old");
+    // 別の場所が更新されたとき (フォルダを写して使っている) は、成功と言わない
+    let (r, _) = run(b"other", None, true);
+    assert!(matches!(r, Err(UpdateError::Replace(_))));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// インストーラーの印があるときだけ、インストーラーで更新する。
+#[cfg(windows)]
+#[test]
+fn service_updates_a_setup_install_with_the_setup() {
+    let root = tmp("setup-service");
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let exe = app.join(exe_name(PRODUCT.name));
+    std::fs::write(&exe, b"old").unwrap();
+    let http = std::sync::Arc::new(FakeHttp::default());
+    let key = publish_setup(&http, "v9.0.0", b"new-version", None);
+    let s = UpdateService::for_test(
+        PRODUCT,
+        http,
+        Some(exe.clone()),
+        root.join("update-checked"),
+        Some(key),
+        "0.6.28",
+    )
+    .with_setup_runner(fake_setup);
+    let install = || s.run_install("v9.0.0", &mut |_, _| {}, &AtomicBool::new(false));
+    // 印がなければ zip を探す (このリリースにはない)
+    assert_eq!(install().unwrap_err().id, "notice-update-no-asset");
+    std::fs::write(app.join("package-type"), "setup\n").unwrap();
+    let found = s
+        .run_check(false, std::time::SystemTime::now())
+        .unwrap()
+        .expect("新しい版");
+    assert_eq!(found.package_command, None); // 「更新する」を選べる
+    assert_eq!(install(), Ok("v9.0.0".to_string()));
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new-version");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn package_commands() {
     let v = (0, 6, 12);

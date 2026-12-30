@@ -84,6 +84,20 @@ pub(crate) fn reap(mut child: std::process::Child) {
         .spawn(move || child.wait());
 }
 
+/// 確かめたインストーラーを動かし、終わるまで待つ (06 §6.9、ADR-0110)。返すのは終了コード。
+///
+/// [`OsProcessSpawner`] を使わないのは、エディタを閉じたときに巻き添えで止めないため。
+/// 入れ替えの途中で止まると、実行ファイルがなくなる。
+pub fn run_setup(program: &Path, args: &[&str]) -> io::Result<Option<i32>> {
+    let status = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(status.code())
+}
+
 /// 子プロセスを起こす。
 pub trait ProcessSpawner: Send + Sync {
     /// 起動する。`cmd.program` が絶対パスでなければ断る。

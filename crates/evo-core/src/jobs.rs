@@ -597,6 +597,17 @@ pub enum LspEvent {
         /// 起こし直しをやめたか
         gave_up: bool,
     },
+    /// 起動したが、使えるようになる前に終わった。起こし直さない (ADR-0111)
+    NotStarted {
+        /// 言語の ID
+        language: String,
+        /// 終了コード
+        code: Option<i32>,
+        /// 言語サーバーが出した誤りの行
+        reason: Option<String>,
+        /// 直すために打つコマンド (分かるときだけ)
+        fix: Option<String>,
+    },
     /// 起動に失敗した
     Failed {
         /// 言語の ID

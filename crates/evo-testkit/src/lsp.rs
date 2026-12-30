@@ -17,6 +17,8 @@ struct State {
     received: Vec<Value>,
     spawned: Vec<ProcessCommand>,
     fail: bool,
+    stderr: Vec<u8>,
+    code: i32,
 }
 
 /// 偽の言語サーバー。`ProcessSpawner` として渡す。
@@ -96,6 +98,13 @@ impl FakeLanguageServer {
         self.st().fail = fail;
     }
 
+    /// 標準エラー出力に出すものと、終わったときの終了コードを決める (次の起動から)。
+    pub fn set_exit(&self, stderr: &str, code: i32) {
+        let mut st = self.st();
+        st.stderr = stderr.as_bytes().to_vec();
+        st.code = code;
+    }
+
     /// 届いたものが条件を満たすまで待つ (最大 5 秒)。
     pub fn wait_for(&self, f: impl Fn(&[Value]) -> bool) -> bool {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -138,13 +147,14 @@ fn write_one(w: &mut dyn Write, v: &Value) -> std::io::Result<()> {
 
 impl ProcessSpawner for FakeLanguageServer {
     fn spawn(&self, cmd: &ProcessCommand) -> std::io::Result<Box<dyn ChildProcess>> {
-        {
+        let (stderr, code) = {
             let mut st = self.st();
             st.spawned.push(cmd.clone());
             if st.fail {
                 return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "fake"));
             }
-        }
+            (st.stderr.clone(), st.code)
+        };
         let (in_r, in_w) = std::io::pipe()?;
         let (out_r, mut out_w) = std::io::pipe()?;
         let handler = self.handler.clone();
@@ -184,7 +194,9 @@ impl ProcessSpawner for FakeLanguageServer {
         Ok(Box::new(FakeChild {
             stdin: Some(Box::new(in_w)),
             stdout: Some(Box::new(out_r)),
+            stderr: Some(Box::new(std::io::Cursor::new(stderr))),
             done,
+            code,
         }))
     }
 }
@@ -192,7 +204,9 @@ impl ProcessSpawner for FakeLanguageServer {
 struct FakeChild {
     stdin: Option<Box<dyn Write + Send>>,
     stdout: Option<Box<dyn Read + Send>>,
+    stderr: Option<Box<dyn Read + Send>>,
     done: Arc<Mutex<bool>>,
+    code: i32,
 }
 
 impl std::fmt::Debug for FakeChild {
@@ -209,19 +223,19 @@ impl ChildProcess for FakeChild {
         self.stdout.take()
     }
     fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>> {
-        None
+        self.stderr.take()
     }
     fn id(&self) -> u32 {
         0
     }
     fn try_wait(&mut self) -> std::io::Result<Option<Option<i32>>> {
-        Ok((*self.done.lock().unwrap_or_else(|e| e.into_inner())).then_some(Some(0)))
+        Ok((*self.done.lock().unwrap_or_else(|e| e.into_inner())).then_some(Some(self.code)))
     }
     fn wait(&mut self) -> std::io::Result<Option<i32>> {
         while !*self.done.lock().unwrap_or_else(|e| e.into_inner()) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        Ok(Some(0))
+        Ok(Some(self.code))
     }
     fn kill(&mut self) -> std::io::Result<()> {
         // 入力を閉じれば、偽物の読み取りが終わる

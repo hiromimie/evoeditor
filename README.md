@@ -34,11 +34,11 @@ Get the file for your system from the [download page](https://evoeditor.evoref.c
 
 | System | File | Steps |
 |---|---|---|
-| Windows 11 (x86_64), Windows Terminal | zip (no installer) | [Windows](https://evoeditor.evoref.com/en/install.html#windows) |
+| Windows 11 (x86_64), Windows Terminal | installer (`-setup.exe`) or zip | [Windows](https://evoeditor.evoref.com/en/install.html#windows) |
 | Linux (x86_64) | deb, rpm, tar.gz | [Linux](https://evoeditor.evoref.com/en/install.html#linux) |
 | Mac with Apple silicon, macOS 14 or later (**trial version**) | tar.gz | [Mac](https://evoeditor.evoref.com/en/install.html#mac) |
 
-The executables are not code-signed, so Windows and macOS may stop the first start. Check the SHA-256 of your download against `SHA256SUMS` first, and then:
+The executables and the installer are not code-signed, so Windows and macOS may stop the first start. Check the SHA-256 of your download against `SHA256SUMS` first, and then:
 
 - **Windows**: when you see "Windows protected your PC", choose "More info" and then "Run anyway".
 - **Mac**: run `xattr -d com.apple.quarantine` on the executable to remove the mark that macOS puts on downloaded files.
@@ -48,7 +48,7 @@ To update, choose "Check for updates" in the "Help" menu or run `evoeditor --upd
 ## First steps
 
 ```sh
-evoeditor file.txt    # open a file (in the extracted folder on Windows: .\evoeditor.exe file.txt)
+evoeditor file.txt    # open a file (with the Windows zip, in the extracted folder: .\evoeditor.exe file.txt)
 evoeditor .           # open a folder in the file tree
 evoeditor --help      # see all the options
 ```
@@ -65,7 +65,8 @@ Settings (`config.toml`, `keymap.toml` and so on) are written with comments on t
 
 | System | Settings | Recovery files and logs (`--log`) |
 |---|---|---|
-| Windows | `evoeditor-config\` next to the executable | `%LOCALAPPDATA%\evoeditor\` |
+| Windows (installer) | `%APPDATA%\evoeditor\` | `%LOCALAPPDATA%\evoeditor\` |
+| Windows (zip) | `evoeditor-config\` next to the executable | `%LOCALAPPDATA%\evoeditor\` |
 | Linux, Mac | `~/.config/evoeditor/` | `~/.local/state/evoeditor/` |
 
 On Linux and Mac, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` are followed. If there is an `evoeditor-config/` folder next to the executable, the settings are kept there instead (portable).

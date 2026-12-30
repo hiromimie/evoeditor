@@ -260,6 +260,7 @@ impl Term {
 
     /// 一番上の行に `text` が出る (`shown` が偽なら消える) まで待つ。
     /// 遅い機械では、キーを送った後の出力が、落ち着いたと見なす時間より後に始まることがある。
+    #[track_caller]
     pub fn wait_top(&mut self, text: &str, shown: bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.row(0).contains(text) != shown {

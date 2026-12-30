@@ -1,6 +1,6 @@
 # リリース (09 §4 の release、06 §7、ADR-0037、ADR-0047)。
 # タグ vX.Y.Z (数字だけ。v0.1.0-alpha.N などの印のタグでは動かない) で、
-# +crt-static のビルド、ポータブル版の zip、Linux の tar.gz (v0.3 から。06 §9.1)、deb と rpm (v0.6.12 から。06 §9.4)、
+# +crt-static のビルド、ポータブル版の zip、インストーラー (v0.6.28 から。06 §9.5)、Linux の tar.gz (v0.3 から。06 §9.1)、deb と rpm (v0.6.12 から。06 §9.4)、
 # macOS の tar.gz (v0.6.20 から。06 §9.3)、SHA256SUMS を作り、
 # GitHub Releases に下書きを作る。
 # 公開は、手元で zip を確かめてから人が行う。v0.1 はコード署名をしない (ADR-0051)。
@@ -123,6 +123,12 @@ jobs:
         with:
           name: macos
           path: dist
+      - name: インストーラーを作り、入れて確かめる
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          .github/package/windows-setup.ps1 target/x86_64-pc-windows-msvc/release/evoeditor.exe THIRD-PARTY-NOTICES $ver dist
+          .github/package/windows-check.ps1 "dist/evoeditor-v$ver-x86_64-pc-windows-msvc-setup.exe" $ver
       - name: zip と SHA256SUMS を作る
         shell: pwsh
         run: |
@@ -135,10 +141,10 @@ jobs:
           Set-Content -Path "$dir/evoeditor-config/.keep" -Value "" -NoNewline
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           Push-Location dist
-          # zip、tar.gz、deb、rpm を1つの SHA256SUMS にまとめる (ADR-0054、ADR-0091)。
+          # zip、インストーラー、tar.gz、deb、rpm を1つの SHA256SUMS にまとめる (ADR-0054、ADR-0091、ADR-0110)。
           # 改行は LF にする (sha256sum -c で確かめられるように)
           $sums = ""
-          foreach ($f in (Get-ChildItem *.zip, *.tar.gz, *.deb, *.rpm | Sort-Object Name)) {
+          foreach ($f in (Get-ChildItem *.zip, *-setup.exe, *.tar.gz, *.deb, *.rpm | Sort-Object Name)) {
             $h = (Get-FileHash -Algorithm SHA256 $f.Name).Hash.ToLower()
             $sums += "$h  $($f.Name)`n"
           }
@@ -151,4 +157,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" --draft --verify-tag `
             --title "evoeditor ${{ github.ref_name }}" --notes "(ノートを書く)" `
-            (Get-ChildItem dist/*.zip, dist/*.tar.gz, dist/*.deb, dist/*.rpm).FullName dist/SHA256SUMS
+            (Get-ChildItem dist/*.zip, dist/*-setup.exe, dist/*.tar.gz, dist/*.deb, dist/*.rpm).FullName dist/SHA256SUMS
