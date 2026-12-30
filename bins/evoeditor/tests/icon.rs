@@ -16,7 +16,7 @@ fn executable_has_every_icon_size() {
     assert_eq!(count, 9);
 
     let mut group = ico[..6].to_vec();
-    for (entry, id) in ico[6..].chunks_exact(16).zip(1..=count) {
+    for (entry, id) in ico[6..].as_chunks::<16>().0.iter().zip(1..=count) {
         let at = |i: usize| u32::from_le_bytes(entry[i..i + 4].try_into().unwrap()) as usize;
         assert!(has(&ico[at(12)..at(12) + at(8)]), "{id} 枚目の絵がない");
         group.extend_from_slice(&entry[..12]);

@@ -75,7 +75,7 @@ fn icon_res(ico: &[u8]) -> Vec<u8> {
     let mut res = Vec::new();
     push_resource(&mut res, 0, 0, &[]);
     let mut group = ico[..6].to_vec();
-    for (entry, id) in ico[6..].chunks_exact(16).zip(1..=count) {
+    for (entry, id) in ico[6..].as_chunks::<16>().0.iter().zip(1..=count) {
         let at = |i: usize| {
             let b = entry[i..i + 4].try_into().expect("4 バイト");
             u32::from_le_bytes(b) as usize

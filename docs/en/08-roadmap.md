@@ -47,6 +47,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.26 | Fixes for vulnerabilities in zbus and zvariant in the Linux version (addendum to ADR-0105) | §6.10.22 | Confirmed |
 | v0.6.27 | Restructuring so that the paid version can use the same parts. Appearance and behavior do not change (ADR-0109) | §6.10.23 | Confirmed |
 | v0.6.28 | Installed version for Windows (ADR-0110) | §6.10.24 | Confirmed |
+| v0.6.29 | Raise the Rust used for building to 1.101. Appearance and behavior do not change (ADR-0112) | §6.10.25 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -55,7 +56,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 - OQ-01, 03, 09 and 12, the open questions to decide before implementing v0.1, have been decided (ADR-0019, 0026 to 0028). For OQ-11 (whether to allow editing while a large file is loading), after measurement we decided that v0.1 stays read-only (ADR-0046, ADR-0051).
 - Create the Cargo workspace and place empty skeletons of the first seven crates (evo-text, evo-ui, evo-core, evo-app, evo-tui, evo-platform, evo-testkit) and bins/evoeditor (02 §1, ADR-0035). Keep the rule of confining crossterm and windows-sys to evo-platform from day one. evo-app is a separate crate from M1 (ADR-0045).
 - Version numbers are kept in step across the workspace crates (ADR-0037). Until v0.1 is published, commit directly to main, and at milestone boundaries add unpublished marker tags `v0.1.0-alpha.N` (ADR-0047).
-- Pin the Rust toolchain to 1.97 with `rust-toolchain.toml`. The MSRV is 1.88 or later (required by encoding_rs and proptest. ADR-0046). From v0.3, 1.91 or later (ADR-0054). From v0.4, 1.95 or later (ADR-0056).
+- Pin the Rust toolchain to 1.97 with `rust-toolchain.toml` (1.101 from v0.6.29. ADR-0112). The MSRV is 1.88 or later (required by encoding_rs and proptest. ADR-0046). From v0.3, 1.91 or later (ADR-0054). From v0.4, 1.95 or later (ADR-0056).
 - Set up the local working environment: create `tmp\` at the same level as the project, and point the build output and working data there with `.cargo\config.toml` outside the repository. Keep only the minimum files and a minimal `.gitignore` in the repository (ADR-0042).
 - Build the base of CI. The items follow 09 §4 (ADR-0046). Add BSL-1.0 (xxhash-rust) to the allow list in deny.toml (07 §3).
 
@@ -577,6 +578,15 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - After the release, this installer is registered with winget. The registration is done in winget's own repository, and nothing is added to this one.
 
 **Exit criteria**: installing, upgrading while running and removing pass on Windows in CI, without changing other PATH entries or the settings. The existing tests of the zip version pass without changing the expected values.
+
+### 6.10.25 Contents of v0.6.29 (Rust 1.101)
+
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-31. ADR-0112).
+
+- Raise the Rust used for building from 1.97 to 1.101, and make the fixes this requires.
+- Appearance and behavior do not change. The dependency versions and the MSRV (1.95) do not change either.
+
+**Exit criteria**: clippy of 1.101 passes with no findings. The existing tests pass with their expected values unchanged. `cargo check` also passes with the MSRV, 1.95. CI passes on Windows, Linux and macOS.
 
 ### 6.11 Assignment after v0.6
 
