@@ -661,6 +661,7 @@ mod tests {
             fs.put(p, body);
         }
         let app = crate::App::new(crate::AppOptions {
+            product: crate::Product::for_test(),
             fs: Arc::new(fs.clone()),
             dirs: evo_platform::Dirs::at(root().join("c"), root().join("l")),
             settings: Default::default(),

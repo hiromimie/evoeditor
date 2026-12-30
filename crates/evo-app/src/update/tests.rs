@@ -6,6 +6,8 @@ use std::sync::Mutex;
 
 use evo_platform::HttpResponse;
 
+const PRODUCT: Product = Product::for_test();
+
 /// URL ごとに決めた応答を返す偽の窓口。
 #[derive(Default)]
 struct FakeHttp {
@@ -78,7 +80,7 @@ fn package(tag: &str, exe: &[u8]) -> (String, Vec<u8>) {
     let top = top.trim_end_matches(".zip").trim_end_matches(".tar.gz");
     let name = format!("evoeditor-{tag}{}", archive_suffix());
     let files: Vec<(String, Vec<u8>)> = vec![
-        (format!("{top}/{}", exe_name()), exe.to_vec()),
+        (format!("{top}/{}", exe_name(PRODUCT.name)), exe.to_vec()),
         (format!("{top}/LICENSE-MIT"), b"mit".to_vec()),
         (format!("{top}/evoeditor-config/.keep"), Vec::new()),
     ];
@@ -149,7 +151,7 @@ fn publish(http: &FakeHttp, tag: &str, exe: &[u8], break_hash: bool) -> String {
             {"name": "evil", "browser_download_url": "http://example.invalid/evil"},
         ],
     });
-    http.put(LATEST_URL, 200, json.to_string());
+    http.put(PRODUCT.latest_url, 200, json.to_string());
     kp.pk.to_base64()
 }
 
@@ -165,17 +167,17 @@ fn versions() {
 #[test]
 fn check_finds_only_newer_versions() {
     let http = FakeHttp::default();
-    assert_eq!(check(&http, "0.5.0"), Ok(None)); // まだリリースがない
+    assert_eq!(check(&http, &PRODUCT, "0.5.0"), Ok(None)); // まだリリースがない
     publish(&http, "v0.5.1", b"new", false);
-    let r = check(&http, "0.5.0").unwrap().expect("新しい版");
+    let r = check(&http, &PRODUCT, "0.5.0").unwrap().expect("新しい版");
     assert_eq!(r.version, (0, 5, 1));
     assert!(r.archive.is_some() && r.sums.is_some() && r.signature.is_some());
     assert!(r.notes.contains("変更"));
-    assert_eq!(check(&http, "0.5.1"), Ok(None));
-    assert_eq!(check(&http, "0.6.0"), Ok(None)); // 古い版へは戻さない
-    http.put(LATEST_URL, 500, "x");
+    assert_eq!(check(&http, &PRODUCT, "0.5.1"), Ok(None));
+    assert_eq!(check(&http, &PRODUCT, "0.6.0"), Ok(None)); // 古い版へは戻さない
+    http.put(PRODUCT.latest_url, 500, "x");
     assert!(matches!(
-        check(&http, "0.5.0"),
+        check(&http, &PRODUCT, "0.5.0"),
         Err(UpdateError::BadResponse(_))
     ));
 }
@@ -183,16 +185,25 @@ fn check_finds_only_newer_versions() {
 #[test]
 fn install_replaces_exe_and_keeps_config() {
     let dir = tmp("ok");
-    let exe = dir.join(exe_name());
+    let exe = dir.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     std::fs::create_dir_all(dir.join("evoeditor-config")).unwrap();
     std::fs::write(dir.join("evoeditor-config").join("config.toml"), b"mine").unwrap();
     let http = FakeHttp::default();
     let key = publish(&http, "v9.0.0", b"new-exe", false);
-    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    let rel = check(&http, &PRODUCT, "0.5.0").unwrap().unwrap();
     let cancel = AtomicBool::new(false);
     let mut seen = 0;
-    install(&http, &rel, &exe, Some(&key), &mut |d, _| seen = d, &cancel).unwrap();
+    install(
+        &http,
+        &PRODUCT,
+        &rel,
+        &exe,
+        Some(&key),
+        &mut |d, _| seen = d,
+        &cancel,
+    )
+    .unwrap();
     assert!(seen > 0);
     assert_eq!(std::fs::read(&exe).unwrap(), b"new-exe");
     assert_eq!(std::fs::read(dir.join("LICENSE-MIT")).unwrap(), b"mit");
@@ -210,16 +221,16 @@ fn install_replaces_exe_and_keeps_config() {
 #[test]
 fn install_refuses_bad_hash_signature_or_key() {
     let dir = tmp("bad");
-    let exe = dir.join(exe_name());
+    let exe = dir.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     let cancel = AtomicBool::new(false);
     let mut quiet = |_: u64, _: Option<u64>| {};
     // ハッシュが合わない
     let http = FakeHttp::default();
     let key = publish(&http, "v9.0.0", b"new", true);
-    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    let rel = check(&http, &PRODUCT, "0.5.0").unwrap().unwrap();
     assert_eq!(
-        install(&http, &rel, &exe, Some(&key), &mut quiet, &cancel),
+        install(&http, &PRODUCT, &rel, &exe, Some(&key), &mut quiet, &cancel),
         Err(UpdateError::BadHash)
     );
     // 別の鍵で署名した
@@ -228,21 +239,37 @@ fn install_refuses_bad_hash_signature_or_key() {
         .pk
         .to_base64();
     let key = publish(&http, "v9.0.0", b"new", false);
-    let rel = check(&http, "0.5.0").unwrap().unwrap();
+    let rel = check(&http, &PRODUCT, "0.5.0").unwrap().unwrap();
     assert_eq!(
-        install(&http, &rel, &exe, Some(&other), &mut quiet, &cancel),
+        install(
+            &http,
+            &PRODUCT,
+            &rel,
+            &exe,
+            Some(&other),
+            &mut quiet,
+            &cancel
+        ),
         Err(UpdateError::BadSignature)
     );
     // 鍵がまだない
     assert_eq!(
-        install(&http, &rel, &exe, None, &mut quiet, &cancel),
+        install(&http, &PRODUCT, &rel, &exe, None, &mut quiet, &cancel),
         Err(UpdateError::NotSigned)
     );
     // 署名がない
     let mut unsigned = rel.clone();
     unsigned.signature = None;
     assert_eq!(
-        install(&http, &unsigned, &exe, Some(&key), &mut quiet, &cancel),
+        install(
+            &http,
+            &PRODUCT,
+            &unsigned,
+            &exe,
+            Some(&key),
+            &mut quiet,
+            &cancel
+        ),
         Err(UpdateError::NotSigned)
     );
     // どれでも exe は変えない
@@ -272,7 +299,7 @@ fn not_writable_folder_is_refused_before_download() {
         return;
     }
     let dir = tmp("ro");
-    let exe = dir.join(exe_name());
+    let exe = dir.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
     assert!(matches!(
@@ -287,12 +314,13 @@ fn not_writable_folder_is_refused_before_download() {
 fn service_checks_once_a_day_on_start_and_installs_the_checked_version() {
     use std::time::{Duration, SystemTime};
     let dir = tmp("service");
-    let exe = dir.join(exe_name());
+    let exe = dir.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     let http = std::sync::Arc::new(FakeHttp::default());
     let key = publish(&http, "v9.0.0", b"new-exe", false);
     let state = dir.join("local").join("update-checked");
     let s = UpdateService::for_test(
+        PRODUCT,
         http.clone(),
         Some(exe.clone()),
         state.clone(),
@@ -327,19 +355,13 @@ fn service_checks_once_a_day_on_start_and_installs_the_checked_version() {
         .unwrap_err();
     assert_eq!(e.id, "notice-update-gone");
     // 鍵がなければ断る
-    let s2 = UpdateService::for_test(http, Some(exe.clone()), state, None, "0.5.0");
+    let s2 = UpdateService::for_test(PRODUCT, http, Some(exe.clone()), state, None, "0.5.0");
     s2.run_check(false, t0).unwrap();
     let e = s2
         .run_install("v9.0.0", &mut |_, _| {}, &cancel)
         .unwrap_err();
     assert_eq!(e.id, "notice-update-not-signed");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn embedded_public_key_is_valid() {
-    let key = PUBLIC_KEY.expect("公開鍵が埋め込まれている");
-    assert!(minisign_verify::PublicKey::from_base64(key).is_ok());
 }
 
 /// deb と rpm で入れたとき (v0.6.12。ADR-0091): 落とさず、書き換えず、コマンドを案内する。
@@ -350,18 +372,19 @@ fn packaged_exe_is_not_replaced() {
     let share = dir.join("share").join("evoeditor");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&share).unwrap();
-    let exe = bin.join(exe_name());
+    let exe = bin.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     // 印がない (tar.gz を置いた) とき
-    assert_eq!(PackageKind::of(&exe), None);
+    assert_eq!(PackageKind::of(&exe, PRODUCT.name), None);
     std::fs::write(share.join("package-type"), "rpm\n").unwrap();
-    assert_eq!(PackageKind::of(&exe), Some(PackageKind::Rpm));
+    assert_eq!(PackageKind::of(&exe, PRODUCT.name), Some(PackageKind::Rpm));
     std::fs::write(share.join("package-type"), "deb\n").unwrap();
-    assert_eq!(PackageKind::of(&exe), Some(PackageKind::Deb));
+    assert_eq!(PackageKind::of(&exe, PRODUCT.name), Some(PackageKind::Deb));
 
     let http = std::sync::Arc::new(FakeHttp::default());
     let key = publish(&http, "v9.0.0", b"new-exe", false);
     let s = UpdateService::for_test(
+        PRODUCT,
         http,
         Some(exe.clone()),
         dir.join("update-checked"),
@@ -387,11 +410,11 @@ fn packaged_exe_is_not_replaced() {
 fn package_commands() {
     let v = (0, 6, 12);
     assert_eq!(
-        PackageKind::Rpm.command_with(v, false),
+        PackageKind::Rpm.command_with(PRODUCT.name, v, false),
         "sudo dnf install ./evoeditor-0.6.12-1.x86_64.rpm"
     );
     assert_eq!(
-        PackageKind::Rpm.command_with(v, true),
+        PackageKind::Rpm.command_with(PRODUCT.name, v, true),
         "sudo zypper install ./evoeditor-0.6.12-1.x86_64.rpm"
     );
 }
@@ -401,10 +424,10 @@ fn package_commands() {
 fn archive_name_matches_the_release() {
     let http = FakeHttp::default();
     publish(&http, "v0.5.1", b"x", false);
-    let (_, body) = http.page(LATEST_URL);
+    let (_, body) = http.page(PRODUCT.latest_url);
     let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     v["tag_name"] = "v0.6.0".into();
-    let r = parse_release(v.to_string().as_bytes()).unwrap();
+    let r = parse_release(v.to_string().as_bytes(), PRODUCT.name).unwrap();
     assert!(r.archive.is_none() && r.sums.is_some());
 }
 
@@ -417,4 +440,70 @@ fn downloads_are_capped() {
     };
     assert!(c.write_all(b"abcd").is_ok());
     assert!(c.write_all(b"e").is_err());
+}
+
+/// ほかの製品を渡すと、確認先、配布物と exe の名前、案内がすべてその値になる (ADR-0109)。
+#[test]
+fn another_product_uses_its_own_names() {
+    let other = Product {
+        name: "other",
+        version: "2.0.0",
+        latest_url: "https://example.invalid/other/latest",
+        releases_page: "https://example.invalid/other/releases",
+        ..PRODUCT
+    };
+    assert_eq!(
+        other.user_agent(),
+        "other/2.0.0 (+https://example.invalid/evoeditor)"
+    );
+    let dir = tmp("other");
+    let (bin, share) = (dir.join("bin"), dir.join("share").join("other"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join(exe_name(other.name));
+    let http = std::sync::Arc::new(FakeHttp::default());
+    let service = |exe: &Path| {
+        UpdateService::for_test(
+            other,
+            http.clone(),
+            Some(exe.to_path_buf()),
+            dir.join("update-checked"),
+            None,
+            other.version,
+        )
+    };
+    let now = std::time::SystemTime::now();
+    // evoeditor の更新は見えない
+    publish(&http, "v9.0.0", b"new-exe", false);
+    assert_eq!(service(&exe).run_check(false, now), Ok(None));
+    http.put(other.latest_url, 500, "x");
+    assert!(service(&exe).run_check(false, now).is_err());
+    let json = serde_json::json!({
+        "tag_name": "v2.1.0",
+        "html_url": other.releases_page,
+        "assets": [
+            {"name": format!("evoeditor-v2.1.0{}", archive_suffix()), "browser_download_url": "https://a.invalid/1"},
+            {"name": format!("other-v2.1.0{}", archive_suffix()), "browser_download_url": "https://a.invalid/2"},
+        ],
+    });
+    http.put(other.latest_url, 200, json.to_string());
+    let rel = check(&*http, &other, other.version).unwrap().unwrap();
+    assert_eq!(rel.archive.unwrap().url, "https://a.invalid/2");
+    // 印は、その製品の名前の場所のものだけを見る
+    std::fs::create_dir_all(&share).unwrap();
+    std::fs::write(share.join("package-type"), "deb").unwrap();
+    assert_eq!(PackageKind::of(&exe, PRODUCT.name), None);
+    let found = service(&exe).run_check(false, now).unwrap().unwrap();
+    assert_eq!(
+        found.package_command.as_deref(),
+        Some("sudo apt install ./other_2.1.0-1_amd64.deb")
+    );
+    // 配布物の中の evoeditor は、この製品の exe ではない
+    let (_, data) = package("v2.1.0", b"x");
+    let r = if cfg!(windows) {
+        unpack_zip(&data, &exe_name(other.name))
+    } else {
+        unpack_tar_gz(&data, &exe_name(other.name))
+    };
+    assert!(matches!(r, Err(UpdateError::BadArchive(_))));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,6 +1,7 @@
 //! evoeditor の実行ファイル。組み立てだけを行う (02 §1.1)。起動の順序は 04 §8.2。
 
 mod about;
+mod product;
 
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
@@ -9,12 +10,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
-use evo_app::ui::{Capabilities, Host as _, Message, Notice};
-use evo_app::{App, AppOptions, TextEncoding, UiLanguage};
+use evo_app::startup::{OpenArgs, Startup};
+use evo_app::ui::{Capabilities, Message, Notice};
+use evo_app::{App, TextEncoding, UiLanguage};
 use evo_platform::{Dirs, FileSystem, OsClipboard, OsFs};
 use evo_tui::{CellMeasure, Lang, Tui, TuiOptions};
 
-const PRODUCT: &str = "evoeditor";
+use product::PRODUCT;
 
 /// コマンドラインの引数 (04 §8.1)。
 #[derive(Debug, Default)]
@@ -69,35 +71,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
     Ok(a)
 }
 
-/// 引数のファイル。
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FileArg {
-    path: PathBuf,
-    /// 開いた後に動かす行と桁 (どちらも1から)
-    goto: Option<(usize, Option<usize>)>,
-}
-
-/// 引数を `ファイル:行[:桁]` として読む (04 §8.1)。その名前のものがあれば、名前として扱う。
-fn file_arg(arg: &std::path::Path, exists: &dyn Fn(&std::path::Path) -> bool) -> FileArg {
-    let whole = FileArg {
-        path: arg.to_path_buf(),
-        goto: None,
-    };
-    let Some(s) = arg.to_str() else {
-        return whole;
-    };
-    let (name, goto) = evo_app::split_goto(s);
-    // Windows の `C:10` は、ドライブ C の今のフォルダの `10`
-    let drive = cfg!(windows) && name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic();
-    if goto.is_none() || name.is_empty() || drive || exists(arg) {
-        return whole;
-    }
-    FileArg {
-        path: PathBuf::from(name),
-        goto,
-    }
-}
-
 fn ui_lang(setting: &UiLanguage) -> Lang {
     match setting {
         UiLanguage::Ja => Lang::Ja,
@@ -133,7 +106,7 @@ fn usage(tr_ja: bool, config: &str) -> String {
 fn main() -> ExitCode {
     let lang = Lang::from_tag(evo_platform::system_language().as_deref());
     let ja = lang == Lang::Ja;
-    let dirs = Dirs::detect(PRODUCT);
+    let dirs = Dirs::detect(PRODUCT.name);
     let config_shown = dirs
         .as_ref()
         .map(|d| d.config.display().to_string())
@@ -236,9 +209,10 @@ fn color_depth() -> evo_app::ui::ColorDepth {
 fn git_credential(op: &str) -> ExitCode {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    let token = std::env::var(evo_app::github::TOKEN_ENV).ok();
+    let token = std::env::var(PRODUCT.github_token_env).ok();
     let store = evo_platform::os_secret_store();
     match evo_app::github::credential_helper(
+        &PRODUCT,
         op,
         &mut stdin.lock(),
         &mut stdout.lock(),
@@ -270,7 +244,7 @@ fn update_cli(lang: Lang, dirs: Option<&Dirs>) -> ExitCode {
         || std::env::temp_dir().join("evoeditor-update-checked"),
         |d| d.local.join("update-checked"),
     );
-    let svc = UpdateService::new(std::env::current_exe().ok(), state);
+    let svc = UpdateService::new(PRODUCT, std::env::current_exe().ok(), state);
     println!("{}", tr.tr(&Message::new("status-update-checking")));
     let found = match svc.run_check(false, std::time::SystemTime::now()) {
         Ok(Some(f)) => f,
@@ -375,41 +349,25 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         evo_app::update::cleanup(&exe);
     }
 
-    // 4. 設定の場所と設定
-    let writable = evo_app::prepare_dirs(fs.as_ref(), &dirs);
-    let (settings, binds, mut warnings) =
-        evo_app::config::load_from(fs.as_ref(), &dirs.config, writable);
-    // ワークスペースの設定 (06 §6.5)。引数の最初のフォルダを根にする。動作中には読み直さない
-    // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
-    // 残ったファイルの検索が、起動した場所によらないように)
-    let files: Vec<FileArg> = args
-        .files
-        .iter()
-        .map(|p| {
-            let mut a = file_arg(p, &std::path::Path::exists);
-            if let Ok(p) = std::path::absolute(&a.path) {
-                a.path = p;
-            }
-            a
-        })
-        .collect();
-    let root = files.iter().map(|a| a.path.clone()).find(|p| p.is_dir());
-    let settings = match &root {
-        Some(root) => {
-            let (trust, _) = evo_app::config::read_trust(fs.as_ref(), &dirs.config);
-            let trusted = evo_app::config::is_trusted(&trust, root);
-            let (s, w) = evo_app::config::apply_workspace(fs.as_ref(), root, settings, trusted);
-            warnings.extend(w);
-            s
-        }
-        None => settings,
-    };
+    // 4. 設定の場所と設定。引数の最初のフォルダの設定も重ねる
+    let has_stdin = args.stdin.is_some();
+    let mut startup = Startup::load(
+        PRODUCT,
+        fs.clone(),
+        dirs.clone(),
+        OpenArgs {
+            files: args.files,
+            stdin: args.stdin,
+            follow: args.follow,
+            encoding: args.encoding,
+        },
+    );
 
     // 5. ログ (--log のときだけ)
     if args.log
         && let Err(e) = evo_app::logger::init(&dirs.logs())
     {
-        warnings.push(
+        startup.warnings.push(
             Message::new("notice-open-failed")
                 .arg("path", dirs.logs().display().to_string())
                 .arg("reason", e.to_string()),
@@ -417,24 +375,22 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     }
     log::info!("evoeditor {} を起動", env!("CARGO_PKG_VERSION"));
 
-    let lang = ui_lang(&settings.ui_language);
+    let lang = ui_lang(&startup.settings.ui_language);
     // コアが自分で作る文言 (状態表示の「(簡易)」。04 §9.5) のために、OS の言語に決めたものを渡す
-    let mut settings = settings;
-    settings.ui_language = match lang {
+    startup.settings.ui_language = match lang {
         Lang::Ja => UiLanguage::Ja,
         _ => UiLanguage::En,
     };
     let measure = CellMeasure {
-        ambiguous_wide: settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
+        ambiguous_wide: startup.settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
     };
-    let expire = settings.swap_expire_days;
-    let restore = settings.session_restore && args.files.is_empty() && args.stdin.is_none();
     // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
     let colors = color_depth();
-    let (chain, w) = evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &settings.theme);
-    warnings.extend(w);
+    let (chain, w) =
+        evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &startup.settings.theme);
+    startup.warnings.extend(w);
     let (theme, w) = build_theme(&chain, colors);
-    warnings.extend(w);
+    startup.warnings.extend(w);
     // Capabilities は #[non_exhaustive] なので、外のクレートからは作った後に変える
     #[allow(clippy::field_reassign_with_default)]
     let capabilities = {
@@ -442,15 +398,7 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         c.colors = colors;
         c
     };
-    let mut app = App::new(AppOptions {
-        fs: fs.clone(),
-        dirs: dirs.clone(),
-        settings,
-        binds,
-        warnings,
-        capabilities,
-        clock: Box::new(Instant::now),
-    });
+    let (mut app, first) = startup.into_app(capabilities, Box::new(Instant::now));
     app.set_help_footer(vec![
         Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
     ]);
@@ -502,35 +450,11 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
         app.notify(Notice::warning(Message::new("tui-legacy-console")));
     }
 
-    // 6. 復旧
-    app.startup_recovery(expire);
-    // 引数がなければ、前回のセッションを戻す (04 §8.7)
-    if restore {
-        app.restore_session();
-    }
-
-    // 7. 引数のファイル
-    // すべてをタブで開き、最初のファイルを前に出す (04 §8.1、05 §2.5.3)
-    let encoding = args.encoding.as_deref();
-    let mut first_events = Vec::new();
-    for (i, a) in files.iter().enumerate() {
-        if args.stdin == Some(i) {
-            first_events.push(App::stdin_event(encoding, i > 0));
-        }
-        let background = !first_events.is_empty();
-        first_events.push(if args.follow && !a.path.is_dir() {
-            App::follow_event(&a.path, encoding, background)
-        } else {
-            App::open_event(&a.path, encoding, background, a.goto)
-        });
-    }
-    if args.stdin == Some(files.len()) {
-        first_events.push(App::stdin_event(encoding, !files.is_empty()));
-    }
-    if args.stdin.is_some() {
+    // 6 と 7. 復旧、前回のタブ、引数のファイル
+    if has_stdin {
         app.set_stdin(Box::new(std::io::stdin()));
     }
-    let _ = app.handle(first_events);
+    app.start(first);
 
     // 8. 画面
     let tui = Tui::new(TuiOptions {
@@ -603,28 +527,6 @@ mod tests {
             let id = format!("theme-about-{n}");
             assert_ne!(tr.id(&id), id);
         }
-    }
-
-    #[test]
-    fn file_and_line() {
-        let none = |_: &std::path::Path| false;
-        let arg = |s: &str| {
-            let a = file_arg(std::path::Path::new(s), &none);
-            (a.path.to_string_lossy().into_owned(), a.goto)
-        };
-        assert_eq!(arg("a.txt"), ("a.txt".into(), None));
-        assert_eq!(arg("a.txt:12"), ("a.txt".into(), Some((12, None))));
-        assert_eq!(arg("d/a.txt:12:3"), ("d/a.txt".into(), Some((12, Some(3)))));
-        assert_eq!(arg("a.txt:0"), ("a.txt:0".into(), None));
-        assert_eq!(arg("a.txt:x"), ("a.txt:x".into(), None));
-        assert_eq!(arg(":12"), (":12".into(), None));
-        if cfg!(windows) {
-            assert_eq!(arg("C:10"), ("C:10".into(), None));
-            assert_eq!(arg("C:\\a.txt:10"), ("C:\\a.txt".into(), Some((10, None))));
-        }
-        // その名前のファイルがあれば、名前として扱う
-        let a = file_arg(std::path::Path::new("a.txt:12"), &|_| true);
-        assert_eq!((a.path, a.goto), (PathBuf::from("a.txt:12"), None));
     }
 
     #[test]

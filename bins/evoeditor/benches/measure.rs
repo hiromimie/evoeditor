@@ -146,6 +146,7 @@ impl Run {
         )
         .expect("信頼の一覧を書ける");
         let app = App::new(AppOptions {
+            product: evo_app::Product::for_test(),
             fs,
             dirs,
             settings,

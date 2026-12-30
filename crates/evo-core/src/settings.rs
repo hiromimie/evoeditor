@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use evo_text::Eol;
 use evo_text::layout::DisplayOptions;
+use evo_ui::Value;
 
 /// 設定ファイルの形式の版。
 pub const SETTINGS_VERSION: i64 = 1;
@@ -149,6 +150,8 @@ pub struct Settings {
     pub completion_snippets: bool,
     /// 利用者の定型文 (`snippets.toml`。フォルダのものが先)
     pub snippets: std::sync::Arc<Vec<crate::snippet::Snippet>>,
+    /// `pro.*` (有償版のキー)。解釈しない。ユーザーの設定に書いた値だけが入る (ADR-0109)
+    pub pro: BTreeMap<String, Value>,
 }
 
 /// 言語サーバーの設定 `[lsp.<言語>]` (04 §11.1)。書いていないキーは `None`。
@@ -296,6 +299,7 @@ impl Default for Settings {
             completion_words: true,
             completion_snippets: true,
             snippets: Default::default(),
+            pro: BTreeMap::new(),
             lsp_signature_help: true,
             lsp: BTreeMap::new(),
             tree_show_ignored: true,

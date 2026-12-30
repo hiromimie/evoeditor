@@ -6,9 +6,7 @@
 #![warn(missing_docs)]
 
 pub mod draw;
-pub mod i18n;
 pub mod screen;
-pub mod theme;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -24,8 +22,9 @@ use evo_ui::{
     ViewRequest, Waker,
 };
 
+pub use evo_i18n::{Lang, Translator};
 pub use evo_text::layout::CellMeasure;
-pub use i18n::{Lang, Translator};
+pub use evo_theme as theme;
 
 use draw::Layout;
 use screen::{Hit, Screen};

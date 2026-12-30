@@ -14,17 +14,10 @@ use evo_platform::{HttpClient, SecretStore, UreqClient};
 use evo_ui::Message;
 use serde_json::Value;
 
+use crate::Product;
+
 #[cfg(test)]
 mod tests;
-
-/// GitHub の OAuth アプリのクライアント ID (hiromimie が登録。device flow は秘密を使わない)。
-pub const CLIENT_ID: &str = "Ov23liPN5jq7ipSRXhDa";
-
-/// 資格情報ストアでの名前 (06 §6.10)。
-pub const SECRET_NAME: &str = "evoeditor:github.com";
-
-/// 資格情報ストアに置けなかったとき、git に渡すトークンの環境変数。
-pub const TOKEN_ENV: &str = "EVOEDITOR_GITHUB_TOKEN";
 
 /// 求める権限 (非公開のリポジトリへの push に要る)。
 const SCOPE: &str = "repo";
@@ -66,6 +59,7 @@ impl Saved {
 
 /// サインインのジョブに渡すもの。
 pub struct GithubService {
+    product: Product,
     http: OnceLock<Arc<dyn HttpClient>>,
     store: Arc<dyn SecretStore>,
     /// この起動の間に持つもの (保存できなかったときも)
@@ -117,8 +111,9 @@ fn field<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 
 impl GithubService {
     /// 作る。`exe` は git に資格情報の仕組みとして呼ばせる実行ファイル。
-    pub fn new(store: Arc<dyn SecretStore>, exe: Option<PathBuf>) -> Self {
+    pub fn new(product: Product, store: Arc<dyn SecretStore>, exe: Option<PathBuf>) -> Self {
         Self {
+            product,
             http: OnceLock::new(),
             store,
             session: Mutex::new(None),
@@ -130,6 +125,7 @@ impl GithubService {
     /// 試験用: HTTP の窓口と、問い合わせの間隔の単位を決める。
     #[doc(hidden)]
     pub fn for_test(
+        product: Product,
         http: Arc<dyn HttpClient>,
         store: Arc<dyn SecretStore>,
         exe: Option<PathBuf>,
@@ -137,7 +133,7 @@ impl GithubService {
     ) -> Self {
         let s = Self {
             tick,
-            ..Self::new(store, exe)
+            ..Self::new(product, store, exe)
         };
         let _ = s.http.set(http);
         s
@@ -145,12 +141,7 @@ impl GithubService {
 
     fn http(&self) -> &dyn HttpClient {
         self.http
-            .get_or_init(|| {
-                Arc::new(UreqClient::new(&format!(
-                    "evoeditor/{} (+https://github.com/hiromimie/evoeditor)",
-                    env!("CARGO_PKG_VERSION")
-                )))
-            })
+            .get_or_init(|| Arc::new(UreqClient::new(&self.product.user_agent())))
             .as_ref()
     }
 
@@ -162,7 +153,7 @@ impl GithubService {
     ) -> Result<GithubAccount, Message> {
         let saved = self.device_flow(on_code, cancel).map_err(|f| message(&f))?;
         let mut saved = saved;
-        match self.store.set(SECRET_NAME, &saved.to_json()) {
+        match self.store.set(self.product.github_secret, &saved.to_json()) {
             Ok(()) => saved.stored = true,
             Err(e) => {
                 log::info!("GitHub のトークンを資格情報ストアに置けない: {e}");
@@ -185,7 +176,10 @@ impl GithubService {
             .post_form(
                 DEVICE_CODE_URL,
                 &accept,
-                &[("client_id", CLIENT_ID), ("scope", SCOPE)],
+                &[
+                    ("client_id", self.product.github_client_id),
+                    ("scope", SCOPE),
+                ],
             )
             .map_err(|e| Failure::Network(e.to_string()))?;
         if r.status != 200 {
@@ -220,7 +214,7 @@ impl GithubService {
                     TOKEN_URL,
                     &accept,
                     &[
-                        ("client_id", CLIENT_ID),
+                        ("client_id", self.product.github_client_id),
                         ("device_code", device_code),
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                     ],
@@ -299,7 +293,7 @@ impl GithubService {
         if let Some(s) = self.session.lock().expect("サインイン").clone() {
             return Ok(Some(s));
         }
-        match self.store.get(SECRET_NAME) {
+        match self.store.get(self.product.github_secret) {
             Ok(v) => Ok(v.as_deref().and_then(Saved::from_json)),
             Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(None),
             Err(e) => Err(e),
@@ -317,7 +311,7 @@ impl GithubService {
     /// `github.sign_out`。資格情報ストアから消す。
     pub fn sign_out(&self) -> Result<Option<GithubAccount>, Message> {
         *self.session.lock().expect("サインイン") = None;
-        match self.store.delete(SECRET_NAME) {
+        match self.store.delete(self.product.github_secret) {
             Ok(()) => Ok(None),
             Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(None),
             Err(e) => Err(Message::new("notice-github-store-failed")
@@ -336,7 +330,8 @@ impl GithubService {
         };
         if !saved.stored {
             // 資格情報ストアに置けなかったときは、呼ばれた evoeditor に環境変数で渡す
-            auth.env.push((TOKEN_ENV.to_string(), saved.token));
+            auth.env
+                .push((self.product.github_token_env.to_string(), saved.token));
         }
         auth
     }
@@ -357,6 +352,7 @@ pub fn helper_command(exe: &Path) -> String {
 /// `evoeditor --git-credential <操作>` (06 §6.10)。
 /// `get` で github.com の HTTPS のときだけトークンを返す。`store` と `erase` は何もしない。
 pub fn credential_helper(
+    product: &Product,
     op: &str,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
@@ -389,7 +385,7 @@ pub fn credential_helper(
     let token = match env_token.filter(|t| !t.is_empty()) {
         Some(t) => Some(t),
         None => store
-            .get(SECRET_NAME)
+            .get(product.github_secret)
             .ok()
             .flatten()
             .as_deref()

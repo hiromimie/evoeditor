@@ -123,7 +123,7 @@ fn dependency_names(manifest: &toml::Table, kind: &str) -> BTreeSet<String> {
 
 /// 02 §4.1 の層の表。依存してよい evo-* を並べる。
 /// まだ切り出していないクレートは、§1.2 の置き場所に合わせて読み替える
-/// (evo-layout は evo-text の中、evo-i18n は evo-tui の中、evo-diff と evo-encoding は evo-core の中)。
+/// (evo-layout は evo-text の中、evo-diff と evo-encoding は evo-core の中)。
 fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
     const LAYER0_3: &[&str] = &[
         "evo-text",
@@ -133,6 +133,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
         "evo-diff",
         "evo-encoding",
         "evo-i18n",
+        "evo-theme",
         "evo-core",
         "evo-workspace",
         "evo-syntax",
@@ -146,7 +147,8 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("evo-layout", &["evo-text"][..]),
         ("evo-diff", &["evo-text"][..]),
         ("evo-encoding", &["evo-text"][..]),
-        ("evo-i18n", &[][..]),
+        ("evo-i18n", &["evo-ui"][..]),
+        ("evo-theme", &["evo-ui"][..]),
         (
             "evo-core",
             &[
@@ -203,6 +205,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "evo-layout",
                 "evo-platform",
                 "evo-i18n",
+                "evo-theme",
                 "evo-text",
             ][..],
         ),
@@ -216,6 +219,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "evo-diff",
                 "evo-encoding",
                 "evo-i18n",
+                "evo-theme",
                 "evo-core",
                 "evo-workspace",
                 "evo-syntax",

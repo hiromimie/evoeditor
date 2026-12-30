@@ -11,13 +11,15 @@ use evo_core::jobs::UpdateFound;
 use evo_platform::{HttpClient, UreqClient};
 use evo_ui::Message;
 
-use super::{CURRENT, PUBLIC_KEY, PackageKind, Release, UpdateError, check, install};
+use super::{PackageKind, Release, UpdateError, check, install};
+use crate::Product;
 
 /// 起動のときの確認の間隔 (06 §6.9)。
 const AUTO_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// 更新のジョブに渡すもの。
 pub struct UpdateService {
+    product: Product,
     http: OnceLock<Arc<dyn HttpClient>>,
     exe: Option<PathBuf>,
     state: PathBuf,
@@ -37,13 +39,14 @@ impl std::fmt::Debug for UpdateService {
 
 impl UpdateService {
     /// 作る。`exe` は入れ替える実行ファイル、`state` は前に調べた時刻を書くファイル。
-    pub fn new(exe: Option<PathBuf>, state: PathBuf) -> Self {
+    pub fn new(product: Product, exe: Option<PathBuf>, state: PathBuf) -> Self {
         Self {
+            product,
             http: OnceLock::new(),
             exe,
             state,
-            key: PUBLIC_KEY.map(str::to_string),
-            current: CURRENT.to_string(),
+            key: product.public_key.map(str::to_string),
+            current: product.version.to_string(),
             last: Mutex::new(None),
         }
     }
@@ -51,6 +54,7 @@ impl UpdateService {
     /// 試験用: HTTP の窓口、署名の鍵、今の版を決める。
     #[doc(hidden)]
     pub fn for_test(
+        product: Product,
         http: Arc<dyn HttpClient>,
         exe: Option<PathBuf>,
         state: PathBuf,
@@ -58,12 +62,9 @@ impl UpdateService {
         current: &str,
     ) -> Self {
         let s = Self {
-            http: OnceLock::new(),
-            exe,
-            state,
             key,
             current: current.to_string(),
-            last: Mutex::new(None),
+            ..Self::new(product, exe, state)
         };
         let _ = s.http.set(http);
         s
@@ -71,11 +72,7 @@ impl UpdateService {
 
     fn http(&self) -> &dyn HttpClient {
         self.http
-            .get_or_init(|| {
-                Arc::new(UreqClient::new(&format!(
-                    "evoeditor/{CURRENT} (+https://github.com/hiromimie/evoeditor)"
-                )))
-            })
+            .get_or_init(|| Arc::new(UreqClient::new(&self.product.user_agent())))
             .as_ref()
     }
 
@@ -98,18 +95,26 @@ impl UpdateService {
         true
     }
 
+    fn latest(&self) -> Result<Option<Release>, Message> {
+        check(self.http(), &self.product, &self.current)
+            .map_err(|e| message(&e, self.product.releases_page))
+    }
+
     /// 新しい版があるかを調べる (`app.check_update`)。
     pub fn run_check(&self, auto: bool, now: SystemTime) -> Result<Option<UpdateFound>, Message> {
         if auto && !self.due(now) {
             return Ok(None);
         }
-        let found = check(self.http(), &self.current).map_err(|e| message(&e, RELEASES_PAGE))?;
-        let package = self.exe.as_deref().and_then(PackageKind::of);
+        let found = self.latest()?;
+        let package = self
+            .exe
+            .as_deref()
+            .and_then(|e| PackageKind::of(e, self.product.name));
         let out = found.as_ref().map(|r| UpdateFound {
             tag: r.tag.clone(),
             notes: r.notes.clone(),
             page: r.page.clone(),
-            package_command: package.map(|k| k.command(r.version)),
+            package_command: package.map(|k| k.command(self.product.name, r.version)),
         });
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = found;
         Ok(out)
@@ -132,7 +137,7 @@ impl UpdateService {
             .clone()
             .filter(|r| r.tag == tag);
         if rel.is_none() {
-            rel = check(self.http(), &self.current).map_err(|e| message(&e, RELEASES_PAGE))?;
+            rel = self.latest()?;
         }
         let rel = match rel {
             Some(r) if r.tag == tag => r,
@@ -140,6 +145,7 @@ impl UpdateService {
         };
         install(
             self.http(),
+            &self.product,
             &rel,
             exe,
             self.key.as_deref(),
@@ -150,9 +156,6 @@ impl UpdateService {
         Ok(rel.tag)
     }
 }
-
-/// リリースの一覧のページ。
-pub const RELEASES_PAGE: &str = "https://github.com/hiromimie/evoeditor/releases";
 
 /// 失敗を知らせの文言にする。`page` は書けないときに示すページ。
 pub fn message(e: &UpdateError, page: &str) -> Message {

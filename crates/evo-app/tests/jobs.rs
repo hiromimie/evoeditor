@@ -22,6 +22,7 @@ fn app(fs: &FakeFs) -> App {
         fs.mkdir(base(d));
     }
     App::new(AppOptions {
+        product: evo_app::Product::for_test(),
         fs: Arc::new(fs.clone()),
         dirs: Dirs::at(base("config"), base("local")),
         settings: Settings::default(),
@@ -157,6 +158,7 @@ fn a_running_task_is_stopped() {
     )
     .unwrap();
     let mut a = App::new(AppOptions {
+        product: evo_app::Product::for_test(),
         fs: Arc::new(evo_platform::OsFs::new()),
         dirs: Dirs::at(dir.join("config"), dir.join("local")),
         settings: Settings::default(),

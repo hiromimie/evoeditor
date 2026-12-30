@@ -10,24 +10,13 @@ use std::sync::atomic::AtomicBool;
 
 use evo_platform::HttpClient;
 
+use crate::Product;
+
 mod package;
 mod service;
 pub use package::PackageKind;
-pub use service::{RELEASES_PAGE, UpdateService, message};
+pub use service::{UpdateService, message};
 use sha2::Digest;
-
-/// リリースを調べる API の URL。
-pub const LATEST_URL: &str = "https://api.github.com/repos/hiromimie/evoeditor/releases/latest";
-
-/// `SHA256SUMS` の署名を確かめる公開鍵 (minisign の形)。
-///
-/// 秘密鍵は作者の PC だけに置く (06 §6.9)。`None` のときは更新を断る。
-/// 鍵 ID は 467FBD94B197EF9B。
-pub const PUBLIC_KEY: Option<&str> =
-    Some("RWSb75exlL1/RgN9JB8RW3WkLsa/DKC3f7o4O5m8Ij8ygdsqttbSfBiw");
-
-/// 今の版。
-pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// 配布物に入っていて、exe と一緒に置き換える添付のファイル。
 const ATTACHMENTS: &[&str] = &[
@@ -139,13 +128,9 @@ fn archive_suffix() -> &'static str {
     }
 }
 
-/// exe の名前。
-fn exe_name() -> &'static str {
-    if cfg!(windows) {
-        "evoeditor.exe"
-    } else {
-        "evoeditor"
-    }
+/// exe の名前。`name` は製品の名前。
+fn exe_name(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
 fn headers() -> [(&'static str, &'static str); 2] {
@@ -155,14 +140,14 @@ fn headers() -> [(&'static str, &'static str); 2] {
     ]
 }
 
-/// API の応答を読む。
-pub fn parse_release(body: &[u8]) -> Result<Release, UpdateError> {
+/// API の応答を読む。`name` は製品の名前。
+pub fn parse_release(body: &[u8], name: &str) -> Result<Release, UpdateError> {
     let v: serde_json::Value =
         serde_json::from_slice(body).map_err(|e| UpdateError::BadResponse(e.to_string()))?;
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let tag = s("tag_name");
     let version = parse_version(&tag).ok_or_else(|| UpdateError::BadResponse(tag.clone()))?;
-    let archive_name = format!("evoeditor-{tag}{}", archive_suffix());
+    let archive_name = format!("{name}-{tag}{}", archive_suffix());
     let mut archive = None;
     let mut sums = None;
     let mut signature = None;
@@ -209,9 +194,13 @@ pub fn parse_release(body: &[u8]) -> Result<Release, UpdateError> {
 }
 
 /// 最新のリリースを調べる。今の版より新しければ `Some`。
-pub fn check(http: &dyn HttpClient, current: &str) -> Result<Option<Release>, UpdateError> {
+pub fn check(
+    http: &dyn HttpClient,
+    product: &Product,
+    current: &str,
+) -> Result<Option<Release>, UpdateError> {
     let r = http
-        .get(LATEST_URL, &headers())
+        .get(product.latest_url, &headers())
         .map_err(|e| UpdateError::Network(e.to_string()))?;
     if r.status == 404 {
         return Ok(None); // リリースがまだない
@@ -219,7 +208,7 @@ pub fn check(http: &dyn HttpClient, current: &str) -> Result<Option<Release>, Up
     if r.status != 200 {
         return Err(UpdateError::BadResponse(format!("HTTP {}", r.status)));
     }
-    let rel = parse_release(&r.body)?;
+    let rel = parse_release(&r.body, product.name)?;
     let cur = parse_version(current).unwrap_or((0, 0, 0));
     Ok((rel.version > cur).then_some(rel))
 }
@@ -328,16 +317,16 @@ fn inner_name(path: &str) -> Result<Option<String>, UpdateError> {
     Ok((rest.len() == 1).then(|| rest[0].to_string()))
 }
 
-fn take(u: &mut Unpacked, name: &str, data: Vec<u8>) {
-    if name == exe_name() {
+fn take(u: &mut Unpacked, exe: &str, name: &str, data: Vec<u8>) {
+    if name == exe {
         u.exe = data;
     } else if ATTACHMENTS.contains(&name) {
         u.attachments.push((name.to_string(), data));
     }
 }
 
-/// zip を開く。
-pub fn unpack_zip(data: &[u8]) -> Result<Unpacked, UpdateError> {
+/// zip を開く。`exe` は中の実行ファイルの名前。
+pub fn unpack_zip(data: &[u8], exe: &str) -> Result<Unpacked, UpdateError> {
     let bad = |e: zip::result::ZipError| UpdateError::BadArchive(e.to_string());
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(bad)?;
     let mut u = Unpacked::default();
@@ -352,16 +341,16 @@ pub fn unpack_zip(data: &[u8]) -> Result<Unpacked, UpdateError> {
         let mut buf = Vec::new();
         f.read_to_end(&mut buf)
             .map_err(|e| UpdateError::BadArchive(e.to_string()))?;
-        take(&mut u, &name, buf);
+        take(&mut u, exe, &name, buf);
     }
     if u.exe.is_empty() {
-        return Err(UpdateError::BadArchive(format!("no {}", exe_name())));
+        return Err(UpdateError::BadArchive(format!("no {exe}")));
     }
     Ok(u)
 }
 
-/// tar.gz を開く。
-pub fn unpack_tar_gz(data: &[u8]) -> Result<Unpacked, UpdateError> {
+/// tar.gz を開く。`exe` は中の実行ファイルの名前。
+pub fn unpack_tar_gz(data: &[u8], exe: &str) -> Result<Unpacked, UpdateError> {
     let bad = |e: std::io::Error| UpdateError::BadArchive(e.to_string());
     let mut a = tar::Archive::new(flate2::read::GzDecoder::new(data));
     let mut u = Unpacked::default();
@@ -376,10 +365,10 @@ pub fn unpack_tar_gz(data: &[u8]) -> Result<Unpacked, UpdateError> {
         };
         let mut buf = Vec::new();
         e.read_to_end(&mut buf).map_err(bad)?;
-        take(&mut u, &name, buf);
+        take(&mut u, exe, &name, buf);
     }
     if u.exe.is_empty() {
-        return Err(UpdateError::BadArchive(format!("no {}", exe_name())));
+        return Err(UpdateError::BadArchive(format!("no {exe}")));
     }
     Ok(u)
 }
@@ -466,14 +455,17 @@ pub fn cleanup(exe: &Path) {
 /// 更新する: 落として、確かめて、入れ替える。
 pub fn install(
     http: &dyn HttpClient,
+    product: &Product,
     rel: &Release,
     exe: &Path,
     key: Option<&str>,
     progress: &mut dyn FnMut(u64, Option<u64>),
     cancel: &AtomicBool,
 ) -> Result<(), UpdateError> {
-    if let Some(kind) = PackageKind::of(exe) {
-        return Err(UpdateError::Packaged(kind.command(rel.version)));
+    if let Some(kind) = PackageKind::of(exe, product.name) {
+        return Err(UpdateError::Packaged(
+            kind.command(product.name, rel.version),
+        ));
     }
     let key = key.ok_or(UpdateError::NotSigned)?;
     check_writable(exe)?;
@@ -487,10 +479,11 @@ pub fn install(
     verify_signature(key, &sums_data, &sig_data)?;
     let data = fetch(http, &archive.url, progress, cancel)?;
     verify_hash(&sums_data, &archive.name, &data)?;
+    let inner = exe_name(product.name);
     let unpacked = if archive.name.ends_with(".zip") {
-        unpack_zip(&data)?
+        unpack_zip(&data, &inner)?
     } else {
-        unpack_tar_gz(&data)?
+        unpack_tar_gz(&data, &inner)?
     };
     replace_exe(exe, &unpacked.exe)?;
     if let Some(dir) = exe.parent() {

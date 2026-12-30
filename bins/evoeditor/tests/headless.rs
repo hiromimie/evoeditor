@@ -30,6 +30,7 @@ impl Harness {
         )
         .unwrap();
         let mut app = App::new(AppOptions {
+            product: evo_app::Product::for_test(),
             fs: dyn_fs,
             dirs,
             settings: Settings::default(),
@@ -73,6 +74,7 @@ impl Harness {
         let dirs = Dirs::at("C:\\app\\evoeditor-config", "C:\\local");
         evo_app::prepare_dirs(dyn_fs.as_ref(), &dirs);
         let mut app = App::new(AppOptions {
+            product: evo_app::Product::for_test(),
             fs: dyn_fs,
             dirs,
             // 表示の言語は、実行ファイルと同じく Core にも伝える

@@ -2,15 +2,18 @@
 //!
 //! スタイルの名前 (`syntax.keyword`、`diff.added` など) から、色と書体への対応を持つ。
 //! ファイルを探して読むのは evo-app で、ここは読んだ値 ([`Value`]) を組み立てるだけにする
-//! (境界には色の値を入れない。05 B1)。
+//! (境界には色の値を入れない。05 B1)。描き方は持たず、どのフロントエンドからも使う (ADR-0109)。
+
+#![warn(missing_docs)]
 
 use std::collections::BTreeMap;
 
 use evo_ui::{Message, Value};
 
-use crate::screen::{Color, Style};
-
+mod color;
 mod palette;
+
+pub use color::{Color, ansi256, nearest16, nearest256};
 
 use palette::Palette;
 
@@ -49,28 +52,6 @@ pub struct ThemeStyle {
     pub italic: Option<bool>,
     /// 下線
     pub underline: Option<bool>,
-}
-
-impl ThemeStyle {
-    /// 見た目に重ねる。背景があれば、反転をやめてその色で描く (ADR-0059)。
-    pub fn apply(&self, s: &mut Style) {
-        if let Some(c) = self.fg {
-            s.fg = c;
-        }
-        if let Some(c) = self.bg {
-            s.bg = c;
-            s.reverse = false;
-        }
-        if let Some(b) = self.bold {
-            s.bold = b;
-        }
-        if let Some(b) = self.italic {
-            s.italic = b;
-        }
-        if let Some(b) = self.underline {
-            s.underline = b;
-        }
-    }
 }
 
 /// テーマ。
@@ -464,25 +445,6 @@ mod tests {
         assert_eq!(t, Theme::builtin());
     }
 
-    /// 背景のある項目は反転をやめる (ADR-0059)。
-    #[test]
-    fn bg_cancels_reverse() {
-        let mut s = Style::reversed();
-        ThemeStyle {
-            bg: Some(Color::Blue),
-            ..Default::default()
-        }
-        .apply(&mut s);
-        assert!(!s.reverse);
-        let mut s = Style::reversed();
-        ThemeStyle {
-            fg: Some(Color::Blue),
-            ..Default::default()
-        }
-        .apply(&mut s);
-        assert!(s.reverse);
-    }
-
     fn luminance(c: Color) -> f64 {
         let Color::Rgb(r, g, b) = c else {
             panic!("default は24ビット色で書く: {c:?}")
@@ -605,7 +567,7 @@ mod tests {
     fn readable_in_256_colors() {
         let to256 = |c: u32| {
             let [r, g, b] = [16, 8, 0].map(|s| (c >> s & 0xff) as u8);
-            let (r, g, b) = crate::screen::ansi256(crate::screen::nearest256(r, g, b));
+            let (r, g, b) = ansi256(nearest256(r, g, b));
             u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
         };
         for (name, p) in PALETTES {

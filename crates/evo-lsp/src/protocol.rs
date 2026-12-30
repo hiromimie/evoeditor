@@ -74,8 +74,13 @@ pub struct ServerCaps {
 
 /// `initialize` の中身。
 ///
-/// `snippets` なら、スニペットを使えると伝える (04 §2.7)。2行目からの字下げはこちらで直す。
-pub fn initialize_params(root: &Path, init_options: Option<Value>, snippets: bool) -> Value {
+/// `client` は名乗る名前と版。`snippets` なら、スニペットを使えると伝える (04 §2.7)。2行目からの字下げはこちらで直す。
+pub fn initialize_params(
+    client: (&str, &str),
+    root: &Path,
+    init_options: Option<Value>,
+    snippets: bool,
+) -> Value {
     let uri = path_to_uri(root);
     let name = root
         .file_name()
@@ -83,7 +88,7 @@ pub fn initialize_params(root: &Path, init_options: Option<Value>, snippets: boo
         .unwrap_or_default();
     let mut v = json!({
         "processId": std::process::id(),
-        "clientInfo": {"name": "evoeditor", "version": env!("CARGO_PKG_VERSION")},
+        "clientInfo": {"name": client.0, "version": client.1},
         "rootUri": uri,
         "workspaceFolders": [{"uri": uri, "name": name}],
         "capabilities": {
