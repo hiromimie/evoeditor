@@ -149,7 +149,7 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 3. 改変した版や fork を配布するときは、別の名前を使ってください。「based on evoeditor」のように元を示す説明は歓迎します。
 4. 「evoeditor Pro」「evoeditor-pro」は作者だけが使います。
 
-実行ファイルのアイコン (`bins/evoeditor/evoeditor.ico`) も、このロゴに当たる (ADR-0107)。
+実行ファイルのアイコン (`bins/evoeditor/evoeditor.ico`) と、README のアイコン (`.github/icon.svg`) も、このロゴに当たる (ADR-0107、ADR-0108)。
 
 登録商標がないので、この規則は主にお願いとして働く。必要になったら出願を検討する。
 

@@ -119,6 +119,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0105](#adr-0105-fixes-for-the-problems-found-in-the-full-review-v0623) | Fixes for the problems found in the full review (v0.6.23) | Confirmed | 2026-12-28 |
 | [ADR-0106](#adr-0106-fixes-for-crashes-from-cutting-the-text-in-the-middle-of-a-character-v0624) | Fixes for crashes from cutting the text in the middle of a character (v0.6.24) | Confirmed | 2026-12-28 |
 | [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed | 2026-12-29 |
+| [ADR-0108](#adr-0108-keep-the-readme-a-short-entrance-with-the-details-on-the-website) | Keep the README a short entrance, with the details on the website | Confirmed | 2026-12-30 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -524,6 +525,7 @@ B1–B9 of the re-review. Only the policy is decided; details are worked out bef
 - **CI**: CI is self-contained within the repository and uses the OS temporary folder when `EVO_TMP` is not set.
 - **Addendum** (2026-12-16, user instruction): The key rules to follow every time in AI work are placed in `CLAUDE.md` and managed in the repository (both repositories). Personal settings (choice of models, how discussions proceed, local layout) are placed in `CLAUDE.local.md` and excluded with `.gitignore`.
 - **Addendum** (2026-12-20, ADR-0073): The Japanese entry documents (`README.ja.md`, `CONTRIBUTING.ja.md`, `SECURITY.ja.md`) and the English translations of docs (`docs/en/`) are placed in the repository.
+- **Addendum** (2026-12-30, ADR-0108): The icon shown in the README (`.github/icon.svg`) is placed in the repository.
 
 ## ADR-0043 Prepare for AI integration and operation from external agents
 
@@ -1709,6 +1711,17 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (still contract 0.9). Dependencies do not change either.
 - **Remaining limits**: the Linux deb and rpm packages and the macOS tar.gz get no icon. They are commands started from a terminal and are not registered in a menu.
 - Not adopted: using a crate that embeds resources (it adds a dependency, along with code that looks for `rc.exe`. All that is needed is rearranging the ICO, which is short).
+
+## ADR-0108 Keep the README a short entrance, with the details on the website
+
+**Confirmed** (adding the icon, tidying the contents, and pointing to the website for details. Decided by the user on 2026-12-30). The "Details" below are **Proposed**.
+
+- **Reason**: the README grew longer as features were added with each version, and it became hard for newcomers to find what they need. The full explanations of features, keys and installation are now on the website (https://evoeditor.evoref.com/en/).
+- **Decision**: put the icon at the top of `README.md` and `README.ja.md`. The README does not list every feature, every key, or the installation steps for each OS. It points to the pages of the website instead.
+- **Details (icon)**: the image is `.github/icon.svg`. It is the same design as ADR-0107 and counts as the logo (07 §5).
+- **Details (what stays in the README)**: the main features, supported systems, the warnings that appear because there is no signature and how to get past them (ADR-0051, ADR-0101), first steps, where the settings are, what has not been checked in the Mac trial version (ADR-0101), contributing, and the license. The README is also included in the distributions and is read where there is no network.
+- **Details (upkeep)**: new features are not added to the README. They go on the website and in the release notes. The README is changed only when something listed above changes.
+- **Details (headings)**: the website links to the "License" heading of the README (「ライセンス」 in Japanese), so this heading is not changed.
 
 ## Open questions
 

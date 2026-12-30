@@ -151,7 +151,7 @@ We do not apply for a trademark; we only publish usage rules (ADR-0008). Before 
 3. When distributing a modified version or a fork, use a different name. Descriptions that indicate the origin, such as "based on evoeditor", are welcome.
 4. "evoeditor Pro" and "evoeditor-pro" are used only by the author.
 
-The icon of the executable (`bins/evoeditor/evoeditor.ico`) also counts as this logo (ADR-0107).
+The icon of the executable (`bins/evoeditor/evoeditor.ico`) and the icon in the README (`.github/icon.svg`) also count as this logo (ADR-0107, ADR-0108).
 
 Since there is no registered trademark, these rules work mainly as a request. If it becomes necessary, we will consider applying.
 
