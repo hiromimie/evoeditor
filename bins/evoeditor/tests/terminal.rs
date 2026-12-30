@@ -148,6 +148,9 @@ fn os_clipboard_paste_copy_cut() {
 fn alt_alone_and_f10_open_menu() {
     let sb = Sandbox::new("menu");
     let mut t = sb.spawn(&[]);
+    // 画面が出るまで待つ。遅い機械では起動に時間がかかり、入力の設定を変える前に届いた Alt は、
+    // 文字を持たないので読めずに消える
+    t.wait_for("新規");
     t.key(ALT);
     t.wait_top("ファイル", true);
     t.key(ESC);
