@@ -1684,7 +1684,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (saving)**: when the owner cannot be copied, the group still is (06 §9.2).
 - **Decision (updates)**: check that the name of the distribution matches the version. Downloads have a size limit (256MB), and only https is used (06 §6.9).
 - **Decision (dependency checks)**: RUSTSEC-2026-0724 is added to the exceptions in `deny.toml`, because the dependencies in use cannot yet use the fixed zbus 6. The exception is removed once they can (07 §3.2).
-- **Addendum** (2026-12-30): a fixed version is now available in the zbus 5 series (5.19.2), so `Cargo.lock` was updated to it and the exception for RUSTSEC-2026-0724 was removed. The same update also fixes RUSTSEC-2026-0740 and RUSTSEC-2026-0741.
+- **Addendum** (2026-12-30): a fixed version is now available in the zbus 5 series (5.19.2), so `Cargo.lock` was updated to it and the exception for RUSTSEC-2026-0724 was removed. The same update also fixes RUSTSEC-2026-0740 and RUSTSEC-2026-0741. This fix is released on its own as v0.6.26 (decided by the user on 2026-12-30).
 - **Decision (others)**: on Windows, `:` cannot be used in names given in the tree. When "Compare with Clipboard" cannot read the clipboard, the next paste is not affected. The new scan after converting a folder waits until open documents are saved.
 - **Boundary**: the boundary types do not change (still contract 0.9). No new dependencies are added. filedescriptor, already used on macOS, is now also used on Linux (07 §3).
 - **Remaining limits**: because environment variables are removed for git, starting the editor with your own `GIT_DIR` and `GIT_WORK_TREE` is not supported.

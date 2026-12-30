@@ -44,6 +44,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.23 | Fixes for the problems found in the full review (ADR-0105) | §6.10.19 | Confirmed |
 | v0.6.24 | Fix for the crash when opening a conflicted file with Japanese text (ADR-0106) | §6.10.20 | Confirmed |
 | v0.6.25 | An icon for the Windows executable (ADR-0107) | §6.10.21 | Confirmed |
+| v0.6.26 | Fixes for vulnerabilities in zbus and zvariant in the Linux version (addendum to ADR-0105) | §6.10.22 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -542,6 +543,15 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - The editing features do not change.
 
 **Exit criteria**: a test checks that the executable holds every size of the icon. On a real Windows machine, it shows correctly in Explorer. All tests pass. CI passes on Windows, Linux and macOS.
+
+### 6.10.22 Contents of v0.6.26 (vulnerability fixes for the Linux version)
+
+**Confirmed** (releasing this fix on its own first. Decided by the user on 2026-12-30. Addendum to ADR-0105).
+
+- Release a version with zbus 5.19.2 and zvariant 5.15.2, which the Linux version uses to store the GitHub sign-in (RUSTSEC-2026-0724, 0740 and 0741).
+- The features do not change. The Windows and macOS versions do not contain zbus and are not affected.
+
+**Exit criteria**: the dependency check (cargo-deny) passes with no exceptions. All tests pass. CI passes on Windows, Linux and macOS.
 
 ### 6.11 Assignment after v0.6
 
