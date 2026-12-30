@@ -278,6 +278,63 @@ fn missing_server_is_reported_and_detached() {
 }
 
 #[test]
+fn server_that_quits_before_initialize_is_not_restarted() {
+    let quits = || FakeLanguageServer::new(Arc::new(|_: &Value| None));
+    let run = |stderr: &str, code: i32| {
+        let server = quits();
+        server.set_exit(stderr, code);
+        let r = rig(server, true);
+        r.h.send(LspRequest::Open(Box::new(open("a\n"))));
+        let e = next(&r.rx, |e| {
+            matches!(e, LspEvent::NotStarted { .. } | LspEvent::Crashed { .. })
+        });
+        next(&r.rx, |e| {
+            matches!(
+                e,
+                LspEvent::State {
+                    state: LspServerState::Stopped,
+                    ..
+                }
+            )
+        });
+        assert_eq!(r.server.spawned().len(), 1);
+        e
+    };
+    // rustup の中継用だけがあり、本体がない
+    let e = run(
+        "error: Unknown binary 'rust-analyzer.exe' in official toolchain 'stable-x86_64-pc-windows-msvc'.\n",
+        1,
+    );
+    let LspEvent::NotStarted { code, fix, .. } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        fix.as_deref(),
+        Some("rustup component add rust-analyzer --toolchain stable-x86_64-pc-windows-msvc")
+    );
+    // ほかのわけ
+    assert_eq!(
+        run("\nstarting\nError: no config\n", 3),
+        LspEvent::NotStarted {
+            language: "rust".into(),
+            code: Some(3),
+            reason: Some("Error: no config".into()),
+            fix: None,
+        }
+    );
+    assert_eq!(
+        run("", 0),
+        LspEvent::NotStarted {
+            language: "rust".into(),
+            code: Some(0),
+            reason: None,
+            fix: None,
+        }
+    );
+}
+
+#[test]
 fn crashed_server_is_restarted_up_to_the_limit() {
     // 本文の変更を受けたら落ちる
     let server = FakeLanguageServer::standard(|m| {

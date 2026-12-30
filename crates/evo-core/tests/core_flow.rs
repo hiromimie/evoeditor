@@ -2994,6 +2994,32 @@ fn language_server_commands_say_why_not_attached() {
     );
 }
 
+#[test]
+fn lsp_that_cannot_start_reports_why() {
+    let mut h = H::new();
+    let mut told = |code, reason: Option<&str>, fix: Option<&str>| {
+        h.send(CoreEvent::Service(ServiceEvent::Lsp(
+            evo_core::jobs::LspEvent::NotStarted {
+                language: "rust".into(),
+                code,
+                reason: reason.map(Into::into),
+                fix: fix.map(Into::into),
+            },
+        )));
+        h.core.shell().notice.map(|n| n.message.id.to_string())
+    };
+    // 直し方が分かれば、それを出す
+    assert_eq!(
+        told(Some(1), Some("error: x"), Some("rustup component add")).as_deref(),
+        Some("notice-lsp-not-in-toolchain")
+    );
+    assert_eq!(
+        told(Some(1), Some("error: x"), None).as_deref(),
+        Some("notice-lsp-failed")
+    );
+    assert_eq!(told(None, None, None).as_deref(), Some("notice-lsp-quit"));
+}
+
 /// 出たファイルの操作のジョブと、その中身。
 fn file_ops(out: &[CoreEffect]) -> Option<(JobRequest, Vec<evo_core::jobs::FileOp>)> {
     let j = job_of(out, |k| matches!(k, JobKind::FileOps(_)))?;

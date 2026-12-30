@@ -321,6 +321,25 @@ impl Core {
                     Message::new(id).arg("language", sanitize(&language)),
                 ));
             }
+            LspEvent::NotStarted {
+                language,
+                code,
+                reason,
+                fix,
+            } => {
+                let language = sanitize(&language);
+                let m = match (fix, reason) {
+                    (Some(fix), _) => {
+                        Message::new("notice-lsp-not-in-toolchain").arg("fix", sanitize(&fix))
+                    }
+                    (None, Some(reason)) => {
+                        Message::new("notice-lsp-failed").arg("reason", sanitize(&reason))
+                    }
+                    (None, None) => Message::new("notice-lsp-quit")
+                        .arg("code", code.map_or_else(|| "?".into(), |c| c.to_string())),
+                };
+                self.notify(Notice::warning(m.arg("language", language)));
+            }
             LspEvent::Failed { language, reason } => {
                 self.notify(Notice::warning(
                     Message::new("notice-lsp-failed")

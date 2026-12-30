@@ -122,6 +122,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0108](#adr-0108-keep-the-readme-a-short-entrance-with-the-details-on-the-website) | Keep the README a short entrance, with the details on the website | Confirmed | 2026-12-30 |
 | [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
 | [ADR-0110](#adr-0110-release-an-installed-version-for-windows-v0628) | Release an installed version for Windows (v0.6.28) | Confirmed | 2026-12-30 |
+| [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Proposed | 2026-12-30 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1762,6 +1763,16 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (the contract stays at 0.9). The dependencies do not change either.
 - **Remaining limits**: "Stop" on the update screen works only until the download ends. If it is chosen after the installer has started (a few seconds), the new version may be installed even though "Update stopped" is shown. If the installed folder is copied elsewhere and used from there, an update goes to the original place, so it is reported as a failure. The settings of the zip are not moved automatically (they can be used by copying the contents of the folder).
 - Rejected: an MSI with WiX (more to write, and per-user installs take extra work). NSIS (the script for the same things gets longer). cargo-dist (it would replace the whole release procedure). MSIX (signing is mandatory). Only pointing to `winget upgrade` for updates (people who did not install with winget would be stuck). Letting the installer close evoeditor (unsaved documents could be lost).
+
+## ADR-0111 Stop a language server that cannot start, and report why (v0.6.28)
+
+- Status: Proposed (2026-12-30. The user asked for a remedy for the Rust language server crashing)
+- **Why**: on a PC with rustup, a proxy executable for `rust-analyzer` is found on PATH even when the real program is missing. It ends right after starting, so until now this was counted as a crash, restarted 3 times, and reported only as "crashed too often and was stopped". The real program is installed per toolchain, so it works in some folders and not in others, and the reason is not visible.
+- **Decision**: a language server that ends before initialization is done (before the answer to `initialize`) is not restarted. It is stopped, and one line chosen from its standard error, or the exit code, is reported. This is the same for every language. Restarting after a crash that follows initialization (up to 3 times within 3 minutes) does not change.
+- **Decision (rustup)**: if the cause is found to be that `rust-analyzer` is not in the toolchain, the command that installs it is shown. evoeditor does not run this command itself.
+- **Boundary**: `LspEvent::NotStarted` is added to the events that reach the Core.
+- **Remaining limits**: a server that happens to crash during initialization is not restarted automatically either. Use `lsp.restart`.
+- Alternatives not taken: asking rustup and using `rust-analyzer` from another toolchain that has it (it may not match the Rust version the folder chose). Installing the missing program automatically (this would change the user's Rust environment without asking).
 
 ## Open questions
 

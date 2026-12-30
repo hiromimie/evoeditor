@@ -29,6 +29,8 @@ use crate::Product;
 /// 起こし直す上限 (この間にこの回数まで。04 §11.1)。
 const CRASH_WINDOW: Duration = Duration::from_secs(180);
 const CRASH_LIMIT: usize = 3;
+/// 起こせなかったわけの、知らせに出す長さ (文字)。
+const MAX_REASON: usize = 200;
 /// 終えるときに待つ時間。
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 /// エディタを終えるときに、係が終わるのを待つ時間。
@@ -1369,10 +1371,33 @@ impl Manager {
         if s.stopping || s.conn.is_none() {
             return;
         }
-        s.conn = None;
+        let conn = s.conn.take();
         s.caps = None;
         s.published = Published::default();
         s.crash_count += 1;
+        // 初期化が済む前に終わったら、起こし直しても同じなので、わけを知らせて止める (ADR-0111)
+        if s.init_id.take().is_some() {
+            s.state = LspServerState::Stopped;
+            let language = s.language.clone();
+            let report = conn.map(|c| c.exit_report()).unwrap_or_default();
+            log::warn!(
+                "言語サーバー ({language}) が初期化の前に終わった (終了コード {:?})",
+                report.code
+            );
+            self.forget_requests(id);
+            self.emit(LspEvent::NotStarted {
+                language,
+                code: report.code,
+                reason: servers::error_line(&report.stderr).map(|l| clip(l, MAX_REASON)),
+                fix: servers::rustup_fix(&report.stderr),
+            });
+            for e in self.docs.values_mut().filter(|e| e.server == id) {
+                e.opened = false;
+            }
+            self.emit_state(id);
+            return;
+        }
+        drop(conn);
         let now = Instant::now();
         s.crashes.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
         s.crashes.push(now);
@@ -1470,6 +1495,14 @@ fn fill_after(t: &Text, list: &mut [LspTextEdit]) {
 }
 
 /// 1つの言語サーバーを終える (待たずに `exit` まで送り、つながりを捨てる)。
+/// 長すぎる行を切る。
+fn clip(line: &str, max: usize) -> String {
+    match line.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_string(),
+    }
+}
+
 fn stop_server(s: &mut Server) {
     s.stopping = true;
     s.caps = None;

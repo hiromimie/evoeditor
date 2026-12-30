@@ -9,6 +9,7 @@ use std::io::{self, BufReader, Write};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use evo_platform::{ChildProcess, ProcessCommand, ProcessSpawner};
 use serde_json::{Value, json};
@@ -54,6 +55,27 @@ pub enum Incoming {
 
 /// サーバーが読まないまま溜めておける大きさ。超えたら応答しないものとみなす。
 pub const MAX_QUEUED: usize = 64 * 1024 * 1024;
+
+/// 覚えておく標準エラー出力の大きさ (最初の部分だけ)。
+const MAX_STDERR: usize = 4 * 1024;
+/// 終わったわけを調べるときに待つ時間 (標準出力が閉じてから、終わるまでに少し間がある)。
+const EXIT_WAIT: Duration = Duration::from_millis(500);
+
+/// 言語サーバーが終わったわけ。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExitReport {
+    /// 終了コード (分からなければ `None`)
+    pub code: Option<i32>,
+    /// 標準エラー出力の最初の部分
+    pub stderr: String,
+}
+
+/// 標準エラー出力の、覚えておく部分。
+#[derive(Default)]
+struct Stderr {
+    head: Vec<u8>,
+    closed: bool,
+}
 
 /// 書くスレッドへの窓口。
 #[derive(Clone)]
@@ -109,6 +131,7 @@ pub struct Connection {
     outbox: Outbox,
     child: Mutex<Box<dyn ChildProcess>>,
     next_id: AtomicI64,
+    stderr: Arc<Mutex<Stderr>>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -132,8 +155,11 @@ impl Connection {
             .take_stdout()
             .ok_or_else(|| io::Error::other("no stdout"))?;
         let outbox = Outbox::start(stdin)?;
+        let stderr = Arc::new(Mutex::new(Stderr::default()));
         if let Some(mut err) = child.take_stderr() {
-            // 標準エラー出力は読み捨てる (詰まらないように)。ログには最初の部分だけ
+            // 標準エラー出力は読み捨てる (詰まらないように)。ログには最初の部分だけ。
+            // 起こせなかったわけを知らせるために、最初の少しだけ覚える (ADR-0111)
+            let kept = stderr.clone();
             let name = cmd.program.display().to_string();
             std::thread::Builder::new()
                 .name("evo-lsp-stderr".into())
@@ -144,6 +170,11 @@ impl Connection {
                         if n == 0 {
                             break;
                         }
+                        {
+                            let mut k = kept.lock().unwrap_or_else(|e| e.into_inner());
+                            let room = MAX_STDERR.saturating_sub(k.head.len());
+                            k.head.extend_from_slice(&buf[..n.min(room)]);
+                        }
                         if logged < 16 * 1024 {
                             logged += n;
                             log::debug!(
@@ -152,7 +183,10 @@ impl Connection {
                             );
                         }
                     }
+                    kept.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
                 })?;
+        } else {
+            stderr.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
         }
         let w = outbox.clone();
         std::thread::Builder::new()
@@ -171,6 +205,7 @@ impl Connection {
             outbox,
             child: Mutex::new(child),
             next_id: AtomicI64::new(1),
+            stderr,
         })
     }
 
@@ -210,6 +245,27 @@ impl Connection {
     pub fn exited(&self) -> bool {
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         !matches!(c.try_wait(), Ok(None))
+    }
+
+    /// 終わったわけ。終了コードと標準エラー出力がそろうのを、少しだけ待つ。
+    pub fn exit_report(&self) -> ExitReport {
+        let deadline = Instant::now() + EXIT_WAIT;
+        loop {
+            let code = {
+                let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+                c.try_wait()
+            };
+            let e = self.stderr.lock().unwrap_or_else(|e| e.into_inner());
+            let ended = !matches!(code, Ok(None));
+            if (ended && e.closed) || Instant::now() >= deadline {
+                return ExitReport {
+                    code: code.ok().flatten().flatten(),
+                    stderr: String::from_utf8_lossy(&e.head).into_owned(),
+                };
+            }
+            drop(e);
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// 止める。
