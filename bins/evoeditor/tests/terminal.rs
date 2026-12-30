@@ -490,6 +490,28 @@ fn version_and_help_show_config_path() {
     );
 }
 
+/// インストーラーで入れたとき (印のファイルがある) は、設定を `%APPDATA%` に置く (ADR-0110)。
+#[test]
+fn setup_install_uses_appdata() {
+    let sb = Sandbox::new("setup-dirs");
+    let appdata = sb.root.join("roaming");
+    let version = || {
+        let out = std::process::Command::new(&sb.exe)
+            .arg("--version")
+            .env("APPDATA", &appdata)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(version().contains("evoeditor-config"));
+    std::fs::write(sb.root.join("app").join("package-type"), "setup\n").unwrap();
+    let s = version();
+    let config = appdata.join("evoeditor").display().to_string();
+    assert!(s.contains(&config), "{s}");
+    // zip の設定のフォルダが隣にあっても、混ぜない
+    assert!(!s.contains("evoeditor-config"), "{s}");
+}
+
 #[test]
 fn unwritable_location_warns_and_does_not_move() {
     let sb = Sandbox::new("unwritable");

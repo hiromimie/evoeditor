@@ -11,7 +11,7 @@ use evo_core::jobs::UpdateFound;
 use evo_platform::{HttpClient, UreqClient};
 use evo_ui::Message;
 
-use super::{PackageKind, Release, UpdateError, check, install};
+use super::{PackageKind, Release, UpdateError, check, install, setup};
 use crate::Product;
 
 /// 起動のときの確認の間隔 (06 §6.9)。
@@ -26,6 +26,7 @@ pub struct UpdateService {
     key: Option<String>,
     current: String,
     last: Mutex<Option<Release>>,
+    run_setup: setup::Runner,
 }
 
 impl std::fmt::Debug for UpdateService {
@@ -48,6 +49,7 @@ impl UpdateService {
             key: product.public_key.map(str::to_string),
             current: product.version.to_string(),
             last: Mutex::new(None),
+            run_setup: evo_platform::run_setup,
         }
     }
 
@@ -68,6 +70,13 @@ impl UpdateService {
         };
         let _ = s.http.set(http);
         s
+    }
+
+    /// 試験用: インストーラーを動かすものを決める。
+    #[cfg(all(test, windows))]
+    pub(super) fn with_setup_runner(mut self, run: setup::Runner) -> Self {
+        self.run_setup = run;
+        self
     }
 
     fn http(&self) -> &dyn HttpClient {
@@ -143,15 +152,15 @@ impl UpdateService {
             Some(r) if r.tag == tag => r,
             _ => return Err(Message::new("notice-update-gone").arg("version", tag.to_string())),
         };
-        install(
-            self.http(),
-            &self.product,
-            &rel,
-            exe,
-            self.key.as_deref(),
-            progress,
-            cancel,
-        )
+        let key = self.key.as_deref();
+        if setup::installed(exe) {
+            // PC ごとの場所の下に落とす (06 §6.1)
+            let dir = self.state.with_file_name("update");
+            let run = self.run_setup;
+            setup::install(self.http(), &rel, exe, &dir, key, run, progress, cancel)
+        } else {
+            install(self.http(), &self.product, &rel, exe, key, progress, cancel)
+        }
         .map_err(|e| message(&e, &rel.page))?;
         Ok(rel.tag)
     }
