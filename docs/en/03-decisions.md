@@ -1715,7 +1715,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0108 Keep the README a short entrance, with the details on the website
 
-**Confirmed** (adding the icon, tidying the contents, and pointing to the website for details. Decided by the user on 2026-12-30). The "Details" below are **Proposed**.
+**Confirmed** (adding the icon, tidying the contents, and pointing to the website for details. Decided by the user on 2026-12-30). The user also **confirmed** the "Details" below on the same day.
 
 - **Reason**: the README grew longer as features were added with each version, and it became hard for newcomers to find what they need. The full explanations of features, keys and installation are now on the website (https://evoeditor.evoref.com/en/).
 - **Decision**: put the icon at the top of `README.md` and `README.ja.md`. The README does not list every feature, every key, or the installation steps for each OS. It points to the pages of the website instead.
