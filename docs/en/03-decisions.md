@@ -123,6 +123,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
 | [ADR-0110](#adr-0110-release-an-installed-version-for-windows-v0628) | Release an installed version for Windows (v0.6.28) | Confirmed | 2026-12-30 |
 | [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
+| [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV is proposed) | 2026-12-31 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -602,6 +603,7 @@ G3 (10 items) of the consistency re-review of 2026-12-15. Approved by the user a
 - **Dependencies and Rust version**: v0.1 dependencies and versions follow the table in 07 (checked on crates.io on 2026-12-15). Arguments use lexopt, logs use log and our own file output, settings use toml (toml_edit only when keeping comments during migration), and character segmentation and width use unicode-segmentation and unicode-width. `rust-toolchain.toml` pins 1.97, and the MSRV is 1.88 or later (required by encoding_rs and proptest). xxhash-rust's BSL-1.0 is added to the allow list in deny.toml.
 - **CI**: 09 §4 is the only authoritative source for CI. fmt, clippy, tests on Windows, layer dependency checks (xtask), checks that windows-sys and crossterm are not used outside evo-platform, checks for VCRUNTIME dependency, cargo-deny and cargo-about, only cargo check on Linux, the release job (zip, SHA256SUMS; v0.1 is not code-signed, ADR-0051), and cargo-semver-checks targeting evo-api, enabled after v0.1 is published.
 - **Addendum** (2026-12-18): The proposals to raise the MSRV to 1.91 and to run all tests in CI on Linux too were decided in ADR-0054 (1.91; Linux tests are added in the v0.3 foundation).
+- **Addendum** (2026-12-31): The pinned toolchain was raised from 1.97 to 1.101 (ADR-0112).
 
 ## ADR-0047 Branch and release flow
 
@@ -1774,6 +1776,17 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: `LspEvent::NotStarted` is added to the events that reach the Core.
 - **Remaining limits**: a server that happens to crash during initialization is not restarted automatically either. Use `lsp.restart`.
 - Alternatives not taken: asking rustup and using `rust-analyzer` from another toolchain that has it (it may not match the Rust version the folder chose). Installing the missing program automatically (this would change the user's Rust environment without asking).
+
+## ADR-0112 Raise the Rust used for building to 1.101 (v0.6.29)
+
+**Confirmed** (raising it to 1.101, and releasing this as v0.6.29. Decided by the user on 2026-12-31). Leaving the MSRV unchanged is **proposed**.
+
+- **Why**: the candidate for the GUI of the paid version (OQ-05) could not be built with 1.97 and could be built with 1.101. The paid version uses the crates of the free version, so the free version moves to the same Rust first.
+- **Decision**: the pinned version in `rust-toolchain.toml` goes from 1.97 to 1.101 (revises ADR-0046). Local builds, CI and the distributed files are all built with this version.
+- **Proposal (MSRV)**: it stays at 1.95 (ADR-0056). So far the MSRV has been raised only when a dependency required it. None of the current dependencies requires anything newer than 1.95. `cargo check` of the whole workspace was confirmed to pass with 1.95 as well. It is raised when a feature added in 1.96 or later is used, or when a dependency requires it.
+- **Fixed**: three places that split data into fixed lengths were rewritten to follow a new clippy lint (`chunks_exact_to_as_chunks`). The behavior does not change.
+- **Boundary**: the boundary types do not change (the contract stays at 0.9). The dependency versions do not change either.
+- Alternatives not taken: raising the MSRV to 1.101 as well (this would shut out people who build with an older Rust for no reason). Using the latest stable without pinning (CI could fail on the day a new version comes out, with no change on our side).
 
 ## Open questions
 

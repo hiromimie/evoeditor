@@ -143,13 +143,15 @@ fn begin(h: &mut dyn ReadHandle, r: &mut FollowReader, size: u64, cap: u64) -> F
 
 /// 次の行の頭 (改行がなければ、文字の頭)。
 fn line_start(bytes: &[u8], encoding: TextEncoding) -> usize {
-    let unit = |u: &[u8]| match encoding {
-        TextEncoding::Utf16Le => u == [b'\n', 0],
-        _ => u == [0, b'\n'],
+    let unit = |u: &[u8; 2]| match encoding {
+        TextEncoding::Utf16Le => *u == [b'\n', 0],
+        _ => *u == [0, b'\n'],
     };
     match encoding {
         TextEncoding::Utf16Le | TextEncoding::Utf16Be => bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .position(unit)
             .map_or(0, |i| (i + 1) * 2),
         _ => match bytes.iter().position(|b| *b == b'\n') {

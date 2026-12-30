@@ -135,7 +135,7 @@ Dependencies added and removed in v0.5 (**Confirmed**. ADR-0068 to ADR-0071. Ver
 | Removed | gix, gix-fs | — | Git now uses the PC's git (ADR-0069) |
 
 - Add BSL-1.0 (xxhash-rust) to the allow list in `deny.toml`. Without it, cargo-deny fails.
-- Rust is pinned to 1.97 with `rust-toolchain.toml`. The MSRV is 1.91 or later (from v0.3; tree-sitter 0.27 needs 1.90 and notify 9 needs 1.91. ADR-0054. 1.88 up to v0.2). From v0.4, 1.95 or later (gix 0.91 needs 1.95. ADR-0056).
+- Rust is pinned to 1.101 with `rust-toolchain.toml` (from v0.6.29. ADR-0112. 1.97 before that). The MSRV is 1.91 or later (from v0.3; tree-sitter 0.27 needs 1.90 and notify 9 needs 1.91. ADR-0054. 1.88 up to v0.2). From v0.4, 1.95 or later (gix 0.91 needs 1.95. ADR-0056).
 - Versions were pinned in `Cargo.lock` at M0, and cargo-deny and cargo-about are run on every update.
 
 ## 4. Code from other projects
