@@ -120,6 +120,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0106](#adr-0106-fixes-for-crashes-from-cutting-the-text-in-the-middle-of-a-character-v0624) | Fixes for crashes from cutting the text in the middle of a character (v0.6.24) | Confirmed | 2026-12-28 |
 | [ADR-0107](#adr-0107-an-icon-for-the-windows-executable-v0625) | An icon for the Windows executable (v0.6.25) | Confirmed | 2026-12-29 |
 | [ADR-0108](#adr-0108-keep-the-readme-a-short-entrance-with-the-details-on-the-website) | Keep the README a short entrance, with the details on the website | Confirmed | 2026-12-30 |
+| [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1723,6 +1724,23 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Details (what stays in the README)**: the main features, supported systems, the warnings that appear because there is no signature and how to get past them (ADR-0051, ADR-0101), first steps, where the settings are, what has not been checked in the Mac trial version (ADR-0101), contributing, and the license. The README is also included in the distributions and is read where there is no network.
 - **Details (upkeep)**: new features are not added to the README. They go on the website and in the release notes. The README is changed only when something listed above changes.
 - **Details (headings)**: the website links to the "License" heading of the README (「ライセンス」 in Japanese), so this heading is not changed.
+
+## ADR-0109 Restructure the public side so that the paid version can use it (v0.6.27)
+
+**Confirmed** (the four decisions below, and releasing them in v0.6.27. Decided by the user on 2026-12-30). The "Details" are **proposed**.
+
+- **Reason**: the paid version is a separate executable that uses the public crates (ADR-0002). As things stand, where to check for updates and the names of credentials are fixed to evoeditor, strings and themes are inside the terminal screen's crate, and the startup procedure is inside the free executable. These are fixed as an update of the free version before the paid version is started.
+- **Decision (product information)**: the name, the version, where to check for updates and the public key, and the names used for the GitHub sign-in are collected in `Product`, which the executable passes. The free version's values are in bins/evoeditor and are not written in the other public crates.
+- **Decision (strings and themes)**: split evo-i18n (strings) and evo-theme (themes and the color type) out of evo-tui.
+- **Decision (startup procedure)**: move reading the settings, recovery, restoring the previous tabs, and opening the files in the arguments to `startup` in evo-app. The order stays as in 04 §8.2.
+- **Decision (`pro.*` settings)**: put the values in `Settings` without interpreting them, so that the caller can read them. The free version does not use them.
+- **Details (two crates)**: evo-theme depends on no external crates, and evo-i18n depends on Fluent. They are separate so that each can be used alone. Both depend only on evo-ui, for boundary types such as `Message`. Writing out terminal color codes and laying a style over a cell stay in evo-tui.
+- **Details (every item of `Product` is required)**: when an item is added, an executable that does not give a value fails to build. This prevents it from running with the free version's value by oversight.
+- **Details (`pro.*` in a folder's settings)**: not passed, so that a folder received from someone does not change how the paid version works. If a key needs it, it is decided together with how trust is handled.
+- **Details (names kept the same for both)**: the folder settings `.evoeditor`, the formats of the swap and the saving marker, the names of temporary files and log files, the description of a stash, and the user name of the credential do not change. They are kept in a separate place for each product, or are better readable by both.
+- **Boundary**: the boundary types do not change (the contract stays at 0.9). External dependencies do not change either.
+- **Remaining limits**: the name "evoeditor" in on-screen strings and in the explanations of the settings templates is changed after the paid version's name is decided. Only a response in the form of GitHub Releases is read for updates, so this is reviewed when the way of distributing the paid version is decided. Which colors a GUI uses for color names (such as `red`), and how character widths are measured, are decided after the GUI prototype.
+- Not adopted: including evo-api and the compatibility check in the same version (the shape of the entry point may change with the result of the GUI prototype, so fixing it first could mean redoing it).
 
 ## Open questions
 

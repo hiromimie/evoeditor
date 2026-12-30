@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod load;
 pub mod logger;
 pub mod lsp;
+mod product;
 pub mod project;
 pub mod recent;
 pub mod recovery;
@@ -19,6 +20,7 @@ mod runner;
 pub mod save;
 pub mod session;
 mod snippetlist;
+pub mod startup;
 pub mod stdin;
 pub mod swap;
 pub mod tail;
@@ -43,6 +45,8 @@ use evo_ui::{
     ViewModel, ViewRequest, Waker,
 };
 
+pub use product::Product;
+
 pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
 pub use evo_core::sanitize::sanitize;
@@ -57,6 +61,8 @@ pub type Clock = Box<dyn Fn() -> Instant + Send>;
 
 /// 起動に要るもの。
 pub struct AppOptions {
+    /// 製品の情報
+    pub product: Product,
     /// ファイルシステム
     pub fs: Arc<dyn FileSystem>,
     /// 置き場所
@@ -102,6 +108,7 @@ pub type ThemeHook = Box<dyn FnMut(&str) -> Vec<Message> + Send>;
 
 /// `Host` の実装。
 pub struct App {
+    product: Product,
     core: Core,
     layout: CellLayout,
     fs: Arc<dyn FileSystem>,
@@ -170,14 +177,17 @@ impl App {
             Arc::new(evo_platform::OsProcessSpawner::new()),
         ));
         let update = Arc::new(update::UpdateService::new(
+            opts.product,
             std::env::current_exe().ok(),
             opts.dirs.local.join("update-checked"),
         ));
         let github = Arc::new(github::GithubService::new(
+            opts.product,
             evo_platform::os_secret_store(),
             std::env::current_exe().ok(),
         ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        core.set_product_version(opts.product.version);
         core.schedule_update_check((opts.clock)());
         core.set_home_dir(
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -212,6 +222,7 @@ impl App {
             let _ = tx.send(ServiceEvent::Notice(Notice::warning(w)));
         }
         Self {
+            product: opts.product,
             core,
             layout,
             fs: opts.fs,
@@ -651,6 +662,7 @@ impl App {
                     }
                     let w = self.waker.clone();
                     self.lsp = Some(lsp::LspHandle::spawn(
+                        self.product,
                         self.lsp_spawner.clone(),
                         self.lsp_resolve.clone(),
                         self.fs.clone(),

@@ -808,6 +808,8 @@ For unknown arguments, show the reason and a pointer to `--help`, and do not sta
 7. Open the files from the arguments (§8.3). If a file is the same as a swap recovery candidate, ask first whether to recover. If it cannot be opened, report the reason and start with an empty document. A recovered document goes into the current tab if it is untouched, or into a new tab. It never replaces one recovered earlier (v0.6.23. Confirmed, ADR-0105).
 8. Draw the first screen. Startup time (NFR-201) is measured until this drawing finishes (ADR-0040, 09 §5). Loading continues after the first screen (§4.1).
 
+Reading the settings in step 4, and steps 6 and 7, are the same for the terminal and a GUI, so they are collected in `startup` in evo-app. Parsing the arguments, preparing the terminal or window, and applying the theme stay in the executable (v0.6.27. ADR-0109. The order does not change).
+
 ### 8.3 Opening
 
 | What is being opened | Handling |

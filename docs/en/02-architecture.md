@@ -31,7 +31,8 @@ hiromimie/evoeditor (to be published, MIT OR Apache-2.0)
     evo-layout     Wrapping and display columns (through a measurement trait), wrap markers  ← the rest are added when needed
     evo-diff       Diff computation (no I/O)
     evo-encoding   Encoding detection and conversion (no I/O)
-    evo-i18n       Resolving strings with Fluent
+    evo-i18n       Resolving strings with Fluent. The string files are here too (v0.6.27. ADR-0109)
+    evo-theme      Building themes, the built-in themes, and the color type (v0.6.27. ADR-0109)
     evo-workspace  Projects, file tree
     evo-syntax     tree-sitter
     evo-lsp        LSP client
@@ -58,11 +59,12 @@ hiromimie/evoeditor-pro (private)
 |---|---|---|
 | evo-ui | Boundary types and the `Host` trait (`handle`, `view`, `shell`). Effects for the frontend (redraw, clipboard, Notice, quit) are here too. A JSON-like value type for command arguments is also here (no dependency on serde_json). Depends on no external crates | ADR-0035, 05 §2, §6 |
 | evo-core | Core holds one whole workspace. It holds `Document` (text, undo, save state, version number) and `View` (selection, scroll anchor, sticky column) separately by ID, and also holds input focus. It defines the `Env` and `LayoutQuery` traits (the measurement types are in evo-layout) and the effects for services (jobs and their results). It has no I/O and no threads | ADR-0006, ADR-0028, ADR-0035 |
-| evo-app | Implements `Host`. Holds the Core, builds `Env` and calls the Core. Runs service effects on threads and returns results and shell notifications to the Core. Holds the evo-app extension points (a list of traits) and takes on running the command IDs registered by extensions (there is one registry, in the Core. §5). Has no loop | ADR-0035, ADR-0040 |
+| evo-app | Implements `Host`. Holds the Core, builds `Env` and calls the Core. Runs service effects on threads and returns results and shell notifications to the Core. Holds the evo-app extension points (a list of traits) and takes on running the command IDs registered by extensions (there is one registry, in the Core. §5). Has no loop. It also holds the part of the startup procedure that does not depend on how the screen is built (v0.6.27. 04 §8.2) | ADR-0035, ADR-0040, ADR-0109 |
+| evo-i18n, evo-theme | Strings and themes, used by every frontend. They do not hold the way of drawing (writing out terminal color codes, fonts) (v0.6.27) | ADR-0012, ADR-0109 |
 | evo-tui, evo-gui | Have the loop, collect input and pass it to `Host`, and draw the view model. They do not know evo-core or evo-app | ADR-0035 |
 | evo-platform | Traits for OS-dependent processing and their implementations (06 §2). The traits for listening for external connections (named pipes, stdio) are here too | ADR-0009, ADR-0019, ADR-0045 |
 | evo-api (tentative name) | The entry point that re-exports the public API that the paid version, evo-ai and evo-automation may use. These crates depend only on evo-api. cargo-semver-checks targets evo-api | ADR-0045, ADR-0040 |
-| bins | Only assemble: connect the platform implementation, the frontend's measurement and capabilities, evo-app and the registrations to extension points, and start the loop. The loop for `--headless` is in bins/evoeditor-pro (it does not use evo-tui) | ADR-0035, ADR-0045 |
+| bins | Only assemble: connect the product information (name, version, where to check for updates, and so on. v0.6.27, ADR-0109), the platform implementation, the frontend's measurement and capabilities, evo-app and the registrations to extension points, and start the loop. The loop for `--headless` is in bins/evoeditor-pro (it does not use evo-tui) | ADR-0035, ADR-0045 |
 | evo-testkit | Used only in tests. Headless frontend, fake evo-platform implementation, fixed-width measurement | 09 §2 |
 
 ### 1.2 Where things live before they are split out
@@ -73,9 +75,9 @@ Crates not yet split out start as modules in the following places (proposed). ev
 |---|---|---|
 | evo-layout | The `layout` module of evo-text | Used by both evo-core and evo-tui. evo-tui cannot depend on evo-core, so it is placed below both |
 | evo-diff, evo-encoding | Modules of evo-core | They have no I/O, and in v0.1 they are used mainly by evo-core and evo-app |
-| evo-i18n | A module of evo-tui | Translation is done by the frontend (ADR-0012). Split out when sharing is needed for the evo-gui prototype |
+| evo-i18n, evo-theme | Modules of evo-tui up to v0.6.26. Split out in v0.6.27 (ADR-0109) | Translation and coloring are done by the frontend (ADR-0012). The terminal and the GUI use the same ones |
 | (Settings and argument parsing) | Types, defaults and parsing of key strings are in evo-core. Reading TOML, warnings and writing the template are in evo-app. The command line is in bins (lexopt) | No new crate is made (confirmed, ADR-0048) |
-| (Where strings live) | `locales/ja/*.ftl` and `locales/en/*.ftl` in evo-i18n (at first a module of evo-tui) | Embedded in the executable. String IDs are `area-item-detail`. Falls back to English if not found. bins decides the language (the setting `ui.language`; if `auto`, the OS language from `Locale`) and passes it to evo-tui. `--help` is shown in the OS language. CI checks that the Japanese and English keys match (09 §4, ADR-0046) |
+| (Where strings live) | `locales/ja/*.ftl` and `locales/en/*.ftl` in evo-i18n | Embedded in the executable. String IDs are `area-item-detail`. Falls back to English if not found. bins decides the language (the setting `ui.language`; if `auto`, the OS language from `Locale`) and passes it to evo-tui. `--help` is shown in the OS language. CI checks that the Japanese and English keys match (09 §4, ADR-0046) |
 | evo-workspace, evo-syntax, evo-lsp, evo-vcs | Separate crates from the start. evo-syntax and evo-workspace in v0.3 (ADR-0054), evo-vcs in v0.4, evo-lsp in v0.5 (ADR-0056) | Outside the v0.1 scope (ADR-0020) |
 | evo-api, evo-ai, evo-automation | Made before starting the paid version or AI integration. Separate crates from the start | Outside the v0.1 scope (ADR-0043, ADR-0045) |
 
@@ -192,14 +194,15 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | 1 | evo-layout | evo-text | unicode-segmentation, unicode-width | evo-core, OS and screen crates |
 | 1 | evo-diff | evo-text | imara-diff | evo-core, I/O |
 | 1 | evo-encoding | evo-text | encoding_rs, chardetng | evo-core, I/O |
-| 1 | evo-i18n | none | fluent-bundle, unic-langid | evo-core, OS crates (the default language is received from evo-platform's `Locale`) |
+| 1 | evo-i18n | evo-ui | fluent-bundle, unic-langid | evo-core, OS crates (the default language is received from evo-platform's `Locale`) |
+| 1 | evo-theme | evo-ui | none | evo-core, OS and screen crates |
 | 2 | evo-core | evo-text, evo-ui, evo-layout, evo-diff, evo-encoding | regex, regex-cursor | evo-platform, layer 3 and above, OS and screen crates |
 | 3 | evo-workspace, evo-syntax, evo-lsp, evo-vcs | layers 0–2 (evo-platform only through its traits) | tree-sitter, lsp-types, gix, ureq, rustls | evo-app, frontends |
 | 4 | evo-app | all of layers 0–3 | serde, toml, toml_edit (reading and writing settings; toml_edit only when keeping comments during migration), log | evo-tui, evo-gui, screen frameworks |
-| 5 | evo-api (tentative name) | evo-app (extension points), and the re-exported evo-ui, evo-text, evo-diff, evo-vcs, evo-platform, evo-layout, evo-i18n. Re-exports only; no implementation | — | internals of evo-core, evo-tui, evo-gui |
+| 5 | evo-api (tentative name) | evo-app (extension points), and the re-exported evo-ui, evo-text, evo-diff, evo-vcs, evo-platform, evo-layout, evo-i18n, evo-theme. Re-exports only; no implementation | — | internals of evo-core, evo-tui, evo-gui |
 | 6 | evo-ai, evo-automation (candidates) | evo-api only | — | every evo-* other than evo-api, screen and OS crates |
-| 7 | evo-tui | evo-ui, evo-layout, evo-platform, evo-i18n | none (crossterm and windows-sys only through evo-platform) | evo-core, evo-app, layer 3 |
-| 7 | evo-gui (paid version) | only the frontend crates re-exported by evo-api (evo-ui, evo-layout, evo-platform, evo-i18n). Does not use the evo-app extension points | gpui | evo-core, evo-app, layer 3 |
+| 7 | evo-tui | evo-ui, evo-layout, evo-platform, evo-i18n, evo-theme | none (crossterm and windows-sys only through evo-platform) | evo-core, evo-app, layer 3 |
+| 7 | evo-gui (paid version) | only the frontend crates re-exported by evo-api (evo-ui, evo-layout, evo-platform, evo-i18n, evo-theme). Does not use the evo-app extension points | gpui | evo-core, evo-app, layer 3 |
 | 7 | evo-pro-* (paid version) | evo-api only (§5) | — | evo-tui, evo-gui, internals of evo-core |
 | 8 | bins/evoeditor | evo-app, evo-tui, evo-platform | lexopt (arguments), log | evo-gui |
 | 8 | bins/evoeditor-pro | evo-app, evo-gui, evo-pro-*, evo-ai, evo-automation, evo-platform | — | evo-tui |
@@ -207,7 +210,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 
 ### 4.2 Key points
 
-- evo-tui and evo-gui use only `Host` (evo-ui), evo-layout, evo-i18n and evo-platform, and do not depend on evo-core or evo-app. evo-app does not depend on evo-tui. The two meet only in bins (ADR-0035).
+- evo-tui and evo-gui use only `Host` (evo-ui), evo-layout, evo-i18n, evo-theme and evo-platform, and do not depend on evo-core or evo-app. evo-app does not depend on evo-tui. The two meet only in bins (ADR-0035).
 - evo-platform does not depend on evo-core. evo-tui depends on evo-platform, so a dependency there would make evo-tui depend on evo-core indirectly.
 - evo-core does not depend on evo-platform. It receives the time and measurement through `Env` (ADR-0028), and requests I/O from evo-app as service effects.
 - evo-i18n is among the frontend's dependencies because translation is done by the frontend (ADR-0012, 05 §6). evo-i18n does not depend on evo-core, so ADR-0035's "does not depend on evo-core or evo-app" is kept.
@@ -223,11 +226,13 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | Item | Content | Status |
 |---|---|---|
 | Form of dependency | evoeditor-pro uses the public crates pinned by a git tag (`vX.Y.Z`). The versions of the public crates are kept in step (ADR-0002, ADR-0037) | Confirmed |
-| Public API that may be used | Only what is re-exported from the entry-point crate evo-api (tentative name). Its content is the boundary types of evo-ui, the extension points of evo-app, the change sets of evo-text, evo-diff, evo-vcs, the traits of evo-platform, evo-layout, evo-i18n and so on. The paid version, evo-ai and evo-automation depend only on evo-api. The paid GUI (evo-gui) uses only the frontend parts of these (evo-ui, evo-layout, evo-platform, evo-i18n). No other public items are used (ADR-0040, ADR-0045) | Confirmed |
+| Public API that may be used | Only what is re-exported from the entry-point crate evo-api (tentative name). Its content is the boundary types of evo-ui, the extension points of evo-app, the change sets of evo-text, evo-diff, evo-vcs, the traits of evo-platform, evo-layout, evo-i18n, evo-theme and so on. The paid version, evo-ai and evo-automation depend only on evo-api. The paid GUI (evo-gui) uses only the frontend parts of these (evo-ui, evo-layout, evo-platform, evo-i18n, evo-theme). No other public items are used (ADR-0040, ADR-0045) | Confirmed |
 | Extension points | Paid features register with the evo-app extension points (traits for commands, views, jobs, shell regions, external input sources and decoration providers) in bins/evoeditor-pro. An external input source passes input (commands) to the Core, receives results (command results, query results), and wakes the Core with `Waker`'s notify. A decoration provider passes named decorations, virtual text and blocks between lines. Extensions can call semantic queries (05 §3.2.1) (ADR-0040, ADR-0045) | Confirmed |
 | Command registry | There is only one registry, in the Core. Extensions only register names and argument schemas in it, and running the IDs registered by extensions is left to evo-app. A command has an origin and a caller (key, palette, external, extension). The ID and type of `edit.apply`, which applies a change set from outside, are reserved in v0.1 (ADR-0045, 05 §3.1) | Confirmed |
 | How screens are expressed | The paid version's screens are expressed only with the public side's generic elements (named decorations, panels, floating elements, blocks between lines). Paid-version concepts (merge, PRs, and so on) are not put into the public types (ADR-0040, 05 §5, §7) | Confirmed |
 | Namespace | The paid version's command IDs and settings keys are `pro.*`. The free version does not warn about `pro.*` settings keys (ADR-0040) | Confirmed |
+| Values of `pro.*` settings | evo-app does not interpret them; it passes only the values in the user settings to the caller. The free version does not use them. Values in a folder's settings are not passed (v0.6.27. ADR-0109, 06 §6.4) | Proposed |
+| Product information | The executable passes evo-app the name, the version, where to check for updates and the public key, and the names used for the GitHub sign-in. They are not written in the public crates (v0.6.27. ADR-0109) | Confirmed |
 | Boundary compatibility | The contract version number `CONTRACT_VERSION` is split into major and minor; major is raised for changes that break compatibility, minor for additions (ADR-0037). Only the boundary types for frontends are covered (ADR-0035) | Confirmed |
 | Compatibility checks | Boundary enums carry `#[non_exhaustive]`. The public CI (09 §4; enabled after v0.1 is published) runs cargo-semver-checks on evo-api, and the paid version's nightly build detects breakage (ADR-0040) | Confirmed |
 | AI and external control | The features are separate crates (candidates: evo-ai, evo-automation) built in through the evo-app extension points. They depend only on evo-api (like the paid version). The loop for `--headless` is in bins/evoeditor-pro, the listening traits in evo-platform, and the value type for command arguments in evo-ui (ADR-0045). All of them go only into the paid version and are not built into the free executable (ADR-0102). The crates are placed only in the evoeditor-pro repository | Confirmed |

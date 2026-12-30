@@ -1,7 +1,7 @@
 //! `config.toml` と `keymap.toml` の読み込み (06 §6.4、05 §3.5、ADR-0048)。
 //!
-//! 知らないキーは警告して無視する (`pro.*` は警告しない)。値の形が不正なキーは警告して
-//! 既定の値を使い、設定ファイルは書き換えない。
+//! 知らないキーは警告して無視する (`pro.*` は警告せず、値を [`Settings::pro`] に入れる)。
+//! 値の形が不正なキーは警告して既定の値を使い、設定ファイルは書き換えない。
 
 use std::path::Path;
 
@@ -681,7 +681,14 @@ fn parse_onto(mut s: Settings, src: &str, file: &str, scope: Scope) -> (Settings
                 Some(_) => {}
                 None => warnings.push(warn_bad("version")),
             },
-            ("pro", _) => {}
+            // 有償版のキー。解釈せずに渡す。フォルダの設定のものは渡さない (ADR-0109)
+            ("pro", v) => {
+                if scope == Scope::User
+                    && let Value::Object(t) = to_value(v)
+                {
+                    s.pro = t;
+                }
+            }
             ("language", Toml::Table(langs)) => {
                 for (name, v) in langs {
                     let key = format!("language.{name}");

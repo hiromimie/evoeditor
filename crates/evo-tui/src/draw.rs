@@ -9,11 +9,11 @@ use evo_ui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::i18n::Translator;
+use evo_i18n::Translator;
 use evo_text::layout::CellMeasure;
 
 use crate::screen::{Color, CursorState, Hit, Screen, Style};
-use crate::theme::Theme;
+use evo_theme::Theme;
 
 /// 画面の矩形 (左の列、上の行、幅、行数)。
 type Rect = (u16, u16, u16, u16);
@@ -560,7 +560,7 @@ fn disabled(scr: &Screen, base: Style) -> Style {
 fn ui(scr: &Screen, name: &str, fallback: Style) -> Style {
     let mut s = fallback;
     if let Some(t) = scr.theme().lookup(name) {
-        t.apply(&mut s);
+        s.overlay(t);
     }
     s
 }
@@ -576,7 +576,7 @@ fn fg(c: Color) -> Style {
 /// テーマに名前があれば重ねる。
 fn themed(theme: &Theme, d: &Decoration, s: &mut Style) {
     if let Some(st) = style_name(d).and_then(|n| theme.lookup(&n).copied()) {
-        st.apply(s);
+        s.overlay(&st);
     }
 }
 
@@ -640,7 +640,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
                 ..Style::default()
             };
             if let Some(t) = scr.theme().lookup(name) {
-                t.apply(&mut st);
+                st.overlay(t);
             }
             (m, st)
         }
@@ -675,7 +675,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
             .theme()
             .lookup(&format!("diagnostic.gutter.{}", sev.name()))
         {
-            t.apply(&mut st);
+            st.overlay(t);
         }
         scr.put_str(dx, y, m, st, gend);
     }
@@ -1055,7 +1055,7 @@ fn draw_tree(
             ..base
         };
         if let Some(ts) = scr.theme().lookup("ui.hint") {
-            ts.apply(&mut st);
+            st.overlay(ts);
         }
         scr.fill(rows + 1, 0, width, st);
         scr.put_str(0, rows + 1, &format!(" {}", t.hint), st, width);
@@ -1175,7 +1175,7 @@ fn draw_tree(
         {
             st.fg = fg;
             if let Some(ts) = scr.theme().lookup(name) {
-                ts.apply(&mut st);
+                st.overlay(ts);
             }
         }
         // 印を付けた行: 行の頭に `*` と色 (v0.6.5。スタイル `tree.marked`)
@@ -1183,7 +1183,7 @@ fn draw_tree(
             if !(r.selected && focused) {
                 st.fg = Color::Yellow;
                 if let Some(ts) = scr.theme().lookup("tree.marked") {
-                    ts.apply(&mut st);
+                    st.overlay(ts);
                 }
             }
             st.bold = true;

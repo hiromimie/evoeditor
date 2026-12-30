@@ -24,6 +24,8 @@ use evo_text::Text;
 use evo_ui::DiagSeverity;
 use serde_json::{Value, json};
 
+use crate::Product;
+
 /// 起こし直す上限 (この間にこの回数まで。04 §11.1)。
 const CRASH_WINDOW: Duration = Duration::from_secs(180);
 const CRASH_LIMIT: usize = 3;
@@ -75,6 +77,7 @@ impl std::fmt::Debug for LspHandle {
 impl LspHandle {
     /// 係のスレッドを起こす。
     pub fn spawn(
+        product: Product,
         spawner: Arc<dyn ProcessSpawner>,
         resolve: Resolver,
         fs: Arc<dyn FileSystem>,
@@ -89,6 +92,7 @@ impl LspHandle {
             .spawn(move || {
                 let _alive = alive;
                 let mut m = Manager {
+                    product,
                     spawner,
                     resolve,
                     fs,
@@ -231,6 +235,7 @@ struct Pending {
 }
 
 struct Manager {
+    product: Product,
     spawner: Arc<dyn ProcessSpawner>,
     resolve: Resolver,
     fs: Arc<dyn FileSystem>,
@@ -1144,8 +1149,12 @@ impl Manager {
         });
         match Connection::start(self.spawner.as_ref(), &cmd, on_message) {
             Ok(conn) => {
-                let params =
-                    protocol::initialize_params(&s.root, s.init_options.clone(), s.snippets);
+                let params = protocol::initialize_params(
+                    (self.product.name, self.product.version),
+                    &s.root,
+                    s.init_options.clone(),
+                    s.snippets,
+                );
                 s.init_id = conn.request("initialize", params).ok();
                 s.conn = Some(conn);
             }

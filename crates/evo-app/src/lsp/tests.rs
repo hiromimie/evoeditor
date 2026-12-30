@@ -25,6 +25,7 @@ fn rig(server: FakeLanguageServer, found: bool) -> Rig {
         found.then(|| PathBuf::from(if cfg!(windows) { r"C:\bin" } else { "/bin" }).join(name))
     });
     let h = LspHandle::spawn(
+        Product::for_test(),
         Arc::new(server.clone()),
         resolve,
         Arc::new(fs.clone()),
@@ -83,6 +84,12 @@ fn opens_syncs_and_reports_diagnostics() {
     next(
         &r.rx,
         |e| matches!(e, LspEvent::State { state: LspServerState::Running, docs } if docs == &[DocId(1)]),
+    );
+    // 渡した製品の名前と版で名乗る (ADR-0109)
+    let product = Product::for_test();
+    assert_eq!(
+        r.server.received_method("initialize")[0]["params"]["clientInfo"],
+        json!({"name": product.name, "version": product.version})
     );
     // 根の印 (Cargo.toml) のあるフォルダで起こす
     let spawned = r.server.spawned();
@@ -676,6 +683,7 @@ impl Real {
         let (tx, rx) = channel();
         let resolve: Resolver = Arc::new(move |_: &str| Some(ra.clone()));
         let h = LspHandle::spawn(
+            Product::for_test(),
             Arc::new(evo_platform::OsProcessSpawner::new()),
             resolve,
             Arc::new(evo_platform::OsFs::new()),

@@ -38,6 +38,16 @@ pub(crate) struct UpdateState {
 }
 
 impl Core {
+    /// 製品の版を渡す (`0.6.27`。更新の案内に「今の版」として出す。ADR-0109)。
+    pub fn set_product_version(&mut self, version: &str) {
+        self.product_version = version.to_owned();
+    }
+
+    /// 今の版 (`v0.5.0` の形)。
+    fn version_tag(&self) -> String {
+        format!("v{}", self.product_version)
+    }
+
     /// 起動のときの確認を予約する (`update.check_on_start` が真のときだけ。06 §6.9)。
     pub fn schedule_update_check(&mut self, now: Instant) {
         if self.settings.update_check_on_start {
@@ -128,7 +138,7 @@ impl Core {
             (Phase::Checking { .. }, JobOutcome::UpdateChecked(Ok(None))) => {
                 self.update.available = None;
                 self.notify(Notice::info(
-                    Message::new("notice-update-latest").arg("version", crate_version()),
+                    Message::new("notice-update-latest").arg("version", self.version_tag()),
                 ));
             }
             (Phase::Checking { .. }, JobOutcome::UpdateChecked(Err(m))) => {
@@ -176,7 +186,7 @@ impl Core {
         };
         let mut c = ConfirmState::new(
             message
-                .arg("current", crate_version())
+                .arg("current", self.version_tag())
                 .arg("version", sanitize(&f.tag)),
             choices,
         );
@@ -227,9 +237,4 @@ impl Core {
             self.emit(crate::jobs::ServiceEffect::OpenUrl(url));
         }
     }
-}
-
-/// 今の版 (`v0.5.0` の形)。
-fn crate_version() -> String {
-    format!("v{}", env!("CARGO_PKG_VERSION"))
 }

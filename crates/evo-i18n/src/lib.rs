@@ -1,6 +1,8 @@
-//! 文言の翻訳 (ADR-0012、ADR-0046)。evo-i18n を切り出すまでの置き場所 (02 §1.2)。
+//! 文言の翻訳 (ADR-0012、ADR-0046)。どのフロントエンドからも使う (ADR-0109)。
 //!
 //! 文言は実行ファイルに埋め込む。見つからなければ英語に戻り、それもなければ ID を出す。
+
+#![warn(missing_docs)]
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use unic_langid::LanguageIdentifier;
