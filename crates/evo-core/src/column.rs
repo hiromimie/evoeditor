@@ -191,9 +191,11 @@ impl Core {
             "line_end" => head.1 = widest(anchor.0, head.0),
             // 行の文字の上では1文字ずつ、行の外では1桁ずつ動く
             "right" if head.1 >= width => {
-                head.1 = (head.1 + 1).min(widest(anchor.0, head.0).max(head.1));
+                head.1 = (head.1 + m.space()).min(widest(anchor.0, head.0).max(head.1));
             }
-            "left" if head.1 > width => head.1 -= 1,
+            "left" if head.1 > width => {
+                head.1 = head.1.saturating_sub(m.space()).max(width);
+            }
             "left" | "right" | "word_left" | "word_right" => {
                 let start = text.line_start(head.0);
                 let end = text.line_end(head.0);
@@ -284,7 +286,7 @@ impl Core {
         let mut cols = doc.cols(&opts);
         let mut after = p.start();
         let mut delta = 0isize;
-        let spaces = |n: u32| " ".repeat(if table { 0 } else { n as usize });
+        let spaces = |n: u32| " ".repeat(if table { 0 } else { m.blanks(n) });
         let row_width = |row: &str| {
             let mut to = col;
             layout_range(&Text::from_str(row), 0..row.len(), col, &plain, m, |g| {

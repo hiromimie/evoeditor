@@ -8,18 +8,17 @@
 pub mod draw;
 pub mod screen;
 
-use std::collections::BTreeMap;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use evo_front::{Fit, Frame, PaneSize, Sizes, Track};
 use evo_platform::{Clipboard, Key, KeyMods, MouseButton, MouseKind, TermEvent, Terminal};
 use evo_ui::{
-    ClipboardRequest, Effect, Event, Host, KeyCode, KeyEvent, Modifiers, PaneId, PasteSource,
-    PointerButton, PointerEvent, PointerKind, ScrollAmount, ShellModel, Value, ViewModel,
-    ViewRequest, Waker,
+    ClipboardRequest, Event, Host, KeyCode, KeyEvent, Modifiers, PasteSource, PointerButton,
+    PointerEvent, PointerKind, ScrollAmount, ShellModel, Value, ViewModel, Waker,
 };
 
 pub use evo_i18n::{Lang, Translator};
@@ -105,11 +104,11 @@ fn map_mods(m: KeyMods) -> Modifiers {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Grab {
     /// 分割の境目
-    Split(draw::Boundary),
+    Split(evo_front::Boundary),
     /// ツリーの右の境目
     Tree,
     /// スクロールバー (区画の番号、つまみの上の端からつかんだ所までの行数)
-    Bar(usize, u16),
+    Bar(usize, u32),
     /// 押しただけで済んだもの (離すまでの動きを捨てる)
     Done,
 }
@@ -133,9 +132,7 @@ pub struct Frontend {
     height: u16,
     prev: Option<Screen>,
     layout: Layout,
-    sent_size: BTreeMap<PaneId, (u32, u32)>,
-    /// 送ったツリーの行数
-    sent_tree_rows: Option<u32>,
+    fit: Fit,
     views: Vec<ViewModel>,
     last_shell: Option<ShellModel>,
     /// 左のボタンで引いている区画 (`layout.panes` の番号)
@@ -158,8 +155,7 @@ impl Frontend {
             height: height.max(1),
             prev: None,
             layout: Layout::default(),
-            sent_size: BTreeMap::new(),
-            sent_tree_rows: None,
+            fit: Fit::new(),
             views: Vec::new(),
             last_shell: None,
             dragging: None,
@@ -507,21 +503,14 @@ impl Frontend {
                 p.scrollbar && col == p.x + p.width && row >= p.y && row < p.y + p.rows
             });
         if let Some((i, p)) = bar {
-            let (top, len) = draw::scroll_thumb(p.rows, &self.views.get(i)?.scroll);
-            let at = row - p.y;
-            // つまみの上なら、つかんだ所を保つ。外なら、つまみの真ん中をそこへ
-            let offset = if at >= top && at < top + len {
-                at - top
-            } else {
-                len / 2
-            };
+            let track = Track::cells(u32::from(p.rows));
+            let offset = track.grab(&self.views.get(i)?.scroll, u32::from(row - p.y));
             return Some(Grab::Bar(i, offset));
         }
-        // 内側の分割の境目が先に入っている
         self.layout
             .boundaries
             .iter()
-            .find(|b| b.contains(col, row))
+            .find(|b| b.rect.contains(u32::from(col), u32::from(row)))
             .cloned()
             .map(Grab::Split)
     }
@@ -539,24 +528,21 @@ impl Frontend {
                         Value::Array(b.path.iter().map(|i| int(*i)).collect()),
                     ),
                     ("index", int(b.index)),
-                    ("permille", int(b.permille(col, row))),
+                    ("permille", int(b.permille(u32::from(col), u32::from(row)))),
                 ],
             ),
             Grab::Bar(i, offset) => {
                 let (Some(p), Some(v)) = (self.layout.panes.get(*i), self.views.get(*i)) else {
                     return Vec::new();
                 };
-                let top = row.saturating_sub(p.y).min(p.rows).saturating_sub(*offset);
-                if top == draw::scroll_thumb(p.rows, &v.scroll).0 {
-                    return Vec::new(); // つまみは動かない
-                }
-                let Some(line) = draw::scroll_line_at(p.rows, v.scroll.total_lines, top) else {
-                    return Vec::new();
-                };
-                vec![Event::Scroll {
-                    view: p.view,
-                    amount: ScrollAmount::ToLine(u32::try_from(line).unwrap_or(u32::MAX)),
-                }]
+                Track::cells(u32::from(p.rows))
+                    .drag(&v.scroll, u32::from(row.saturating_sub(p.y)), *offset)
+                    .map(|amount| Event::Scroll {
+                        view: p.view,
+                        amount,
+                    })
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -569,75 +555,24 @@ impl Frontend {
 
     /// 画面を描き、端末に書くバイト列を返す。区画の大きさが変わればホストに知らせる。
     pub fn render(&mut self, host: &mut dyn Host) -> String {
-        let mut shell = host.shell();
-        let mut digits: BTreeMap<PaneId, u32> = self
-            .layout
-            .panes
-            .iter()
-            .zip(&self.views)
-            .map(|(p, v)| (p.pane, v.gutter_digits))
-            .collect();
-        let mut lay;
-        let mut views;
-        // 区画の大きさをホストに合わせる。行番号の桁が変わると幅も変わるので、桁が落ち着くまで繰り返す
-        let mut tries = 0;
-        loop {
-            lay = draw::layout(
-                &shell,
-                &self.tr,
-                &self.measure,
-                self.width,
-                self.height,
-                &|id| digits.get(&id).copied().unwrap_or(1),
-            );
-            let mut resize = Vec::new();
-            for p in &lay.panes {
-                let size = (u32::from(p.rows), u32::from(p.text_width));
-                if self.sent_size.get(&p.pane) != Some(&size) {
-                    self.sent_size.insert(p.pane, size);
-                    resize.push(Event::Resize {
-                        pane: (!shell.panes.is_empty()).then_some(p.pane),
-                        rows: size.0,
-                        width: size.1,
-                    });
-                }
-            }
-            self.sent_size
-                .retain(|id, _| lay.panes.iter().any(|p| p.pane == *id));
-            if let Some((_, rows)) = lay.tree
-                && self.sent_tree_rows != Some(u32::from(rows))
-            {
-                self.sent_tree_rows = Some(u32::from(rows));
-                resize.push(Event::TreeResize {
-                    rows: u32::from(rows),
-                });
-            }
-            if !resize.is_empty() {
-                let _ = host.handle(resize);
-                shell = host.shell();
-            }
-            views = lay
-                .panes
-                .iter()
-                .map(|p| {
-                    host.view(&ViewRequest {
-                        view: p.view,
-                        rows: u32::from(p.rows),
-                    })
-                })
-                .collect::<Vec<_>>();
-            tries += 1;
-            let mut settled = true;
-            for (p, v) in lay.panes.iter().zip(&views) {
-                if digits.get(&p.pane).copied().unwrap_or(1) != v.gutter_digits {
-                    digits.insert(p.pane, v.gutter_digits);
-                    settled = false;
-                }
-            }
-            if settled || tries >= 4 {
-                break;
-            }
-        }
+        let Frame {
+            shell,
+            layout: lay,
+            views,
+        } = self.fit.frame(
+            host,
+            |shell, digits| {
+                draw::layout(
+                    shell,
+                    &self.tr,
+                    &self.measure,
+                    self.width,
+                    self.height,
+                    digits,
+                )
+            },
+            sizes,
+        );
         let mut scr = Screen::new(self.width, self.height, self.measure);
         scr.set_theme(self.theme.clone());
         scr.set_color_depth(self.depth);
@@ -651,6 +586,23 @@ impl Frontend {
         self.views = views;
         self.last_shell = Some(shell);
         out
+    }
+}
+
+/// ホストに知らせる大きさ。
+fn sizes(lay: &Layout) -> Sizes {
+    Sizes {
+        panes: lay
+            .panes
+            .iter()
+            .map(|p| PaneSize {
+                pane: p.pane,
+                view: p.view,
+                rows: u32::from(p.rows),
+                width: u32::from(p.text_width),
+            })
+            .collect(),
+        tree_rows: lay.tree.map(|(_, rows)| u32::from(rows)),
     }
 }
 
@@ -773,34 +725,17 @@ impl Tui {
                 }
             }
             first = false;
-            // 効果を処理して、追いの入力 (クリップボードの読み出し) があれば続ける
-            let mut quit = false;
-            for _ in 0..8 {
-                let effects = host.handle(std::mem::take(&mut pending));
-                for e in effects {
-                    match e {
-                        Effect::Clipboard(ClipboardRequest::Write(s)) => {
-                            if !clipboard.set(&s) {
-                                log::warn!("クリップボードに書けない");
-                            }
-                        }
-                        Effect::Clipboard(ClipboardRequest::Read) => {
-                            if let Some(text) = clipboard.get() {
-                                pending.push(Event::Paste {
-                                    text,
-                                    source: PasteSource::Clipboard,
-                                });
-                            }
-                        }
-                        Effect::Quit => quit = true,
-                        _ => {}
+            let done = evo_front::pump(host, &mut pending, |c| match c {
+                ClipboardRequest::Write(s) => {
+                    if !clipboard.set(&s) {
+                        log::warn!("クリップボードに書けない");
                     }
+                    None
                 }
-                if pending.is_empty() {
-                    break;
-                }
-            }
-            if quit {
+                ClipboardRequest::Read => clipboard.get(),
+                _ => None,
+            });
+            if done.quit {
                 return Ok(());
             }
             let (w, h) = term.size().unwrap_or((80, 24));

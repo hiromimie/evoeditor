@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 evo-ui.workspace = true
 evo-text.workspace = true
+evo-front.workspace = true
 evo-i18n.workspace = true
 evo-theme.workspace = true
 evo-platform.workspace = true

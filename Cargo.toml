@@ -18,6 +18,7 @@ evo-ui = { path = "crates/evo-ui" }
 evo-core = { path = "crates/evo-core" }
 evo-app = { path = "crates/evo-app" }
 evo-i18n = { path = "crates/evo-i18n" }
+evo-front = { path = "crates/evo-front" }
 evo-theme = { path = "crates/evo-theme" }
 evo-tui = { path = "crates/evo-tui" }
 evo-platform = { path = "crates/evo-platform" }

@@ -135,6 +135,7 @@ impl Startup {
             warnings: self.warnings,
             capabilities,
             clock,
+            layout: None,
         });
         (app, first)
     }

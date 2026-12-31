@@ -316,7 +316,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let indent = opts.line_indent(from).max(r.from_col).min(right);
     if indent > left {
         let w = indent - left;
-        b.push_virtual(" ".repeat(w as usize), w, Vec::new(), None);
+        b.push_virtual(" ".repeat(m.blanks(w)), w, Vec::new(), None);
     }
     layout_with(&c.reader, from..end, r.from_col, opts, m, |g, s| {
         if g.col >= right {
@@ -410,7 +410,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         if g.col < left {
             // 左の端で切れた幅の広い文字は空白で埋める
             let w = g.col + g.width - left;
-            b.push_virtual(" ".repeat(w as usize), w, base.clone(), Some(range));
+            b.push_virtual(" ".repeat(m.blanks(w)), w, base.clone(), Some(range));
             return true;
         }
         match &g.glyph {
@@ -444,15 +444,21 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
             Glyph::Tab => {
                 if view.show_whitespace {
                     with(&mut extra, &[Decoration::Whitespace(WhitespaceKind::Tab)]);
-                    b.push(&" ".repeat(g.width as usize), range, g.width, &extra, false);
+                    b.push(
+                        &" ".repeat(m.blanks(g.width)),
+                        range,
+                        g.width,
+                        &extra,
+                        false,
+                    );
                 } else {
-                    b.push(&" ".repeat(g.width as usize), range, g.width, &base, false);
+                    b.push(&" ".repeat(m.blanks(g.width)), range, g.width, &base, false);
                 }
             }
             Glyph::Separator => {
                 // 区切りの文字を、次の列までの空きと縦の線で描く (04 §2.5)
                 let sep = opts.table.as_ref().map_or(1, |t| t.separator_width());
-                let pad = " ".repeat(g.width.saturating_sub(sep) as usize);
+                let pad = " ".repeat(m.blanks(g.width.saturating_sub(sep)));
                 let named = Decoration::Named("table.separator".into());
                 with(&mut extra, &[named]);
                 let line = evo_text::table::SEPARATOR;

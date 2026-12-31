@@ -237,13 +237,13 @@ impl Core {
                 let doc = self.main();
                 let mut cols = doc.cols(&opts);
                 let reader = Reader::new(&text);
+                let m = env.layout.measure();
+                let step = m.tab_unit(tab as u32);
                 sel.ranges()
                     .iter()
                     .map(|r| {
-                        let col = cols
-                            .column_at(&reader, r.start(), &opts, env.layout.measure())
-                            .col as usize;
-                        " ".repeat(tab - col % tab)
+                        let col = cols.column_at(&reader, r.start(), &opts, m).col;
+                        " ".repeat(m.blanks(step - col % step))
                     })
                     .collect()
             } else {

@@ -31,6 +31,18 @@ pub trait LayoutQuery {
     }
 }
 
+impl Env<'_> {
+    /// 半角と全角の区別 (桁) で数える計測。描くときの計測と関係なく、文字の種類を決めるのに使う。
+    pub(crate) fn cell_measure(
+        &self,
+        settings: &crate::settings::Settings,
+    ) -> evo_text::layout::CellMeasure {
+        self.layout
+            .cells()
+            .unwrap_or_else(|| settings.cell_measure())
+    }
+}
+
 /// 固定幅 (端末のセル幅) の問い合わせ。試験と TUI で使う。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CellLayout(pub evo_text::layout::CellMeasure);
@@ -695,6 +707,27 @@ impl Core {
     /// 画面全体の構成。
     pub fn shell(&self) -> evo_ui::ShellModel {
         crate::render::shell_model(self)
+    }
+
+    /// 計測 ([`LayoutQuery`]) を取り替えた後に呼ぶ (05 §2.2)。前の幅で覚えたものを捨てる。
+    pub fn layout_changed(&mut self, env: &Env<'_>) {
+        for d in self.docs.values() {
+            d.forget_cols();
+        }
+        for v in self.views.values_mut() {
+            v.sticky_col = None;
+            v.scroll_col = 0;
+        }
+        let tables: Vec<_> = self
+            .docs
+            .iter()
+            .filter_map(|(id, d)| Some((*id, d.table.as_ref()?.delimiter())))
+            .collect();
+        for (id, delimiter) in tables {
+            self.table_start(id, delimiter, env);
+        }
+        self.ensure_visible(env);
+        self.redraw = true;
     }
 
     /// ビューの本文の一部 (05 §2.19)。
@@ -1669,7 +1702,8 @@ impl Core {
         let side_by_side = self.side_by_side();
         let width = if side_by_side {
             // 左右並びは、区画の幅を2つの列で分ける
-            (width / 2).saturating_sub(1).max(1)
+            let space = env.layout.measure().space();
+            (width / space / 2).saturating_sub(1).max(1) * space
         } else {
             width
         };
@@ -1712,11 +1746,12 @@ impl Core {
                 top
             };
         }
-        let margin = (width / 8).min(8);
+        let space = env.layout.measure().space();
+        let margin = (width / space / 8).min(8) * space;
         if col < v.scroll_col {
             v.scroll_col = col.saturating_sub(margin);
-        } else if col >= v.scroll_col + width {
-            v.scroll_col = col + 1 + margin - width.min(col + 1 + margin);
+        } else if col + space > v.scroll_col + width {
+            v.scroll_col = (col + space + margin).saturating_sub(width);
         }
     }
 

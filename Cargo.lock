@@ -721,6 +721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "evo-front"
+version = "0.6.31"
+dependencies = [
+ "evo-i18n",
+ "evo-ui",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "evo-i18n"
 version = "0.6.31"
 dependencies = [
@@ -825,6 +834,7 @@ dependencies = [
 name = "evo-tui"
 version = "0.6.31"
 dependencies = [
+ "evo-front",
  "evo-i18n",
  "evo-platform",
  "evo-text",

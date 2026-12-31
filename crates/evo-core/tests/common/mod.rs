@@ -13,17 +13,38 @@ use evo_core::jobs::{
     JobRequest, Loaded, ServiceEffect, ServiceEvent, TimerId,
 };
 use evo_core::settings::Settings;
-use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
+use evo_core::{Core, CoreEffect, CoreEvent, Env, LayoutQuery};
+use evo_text::layout::{CellMeasure, Measure};
 use evo_text::{EolCounts, Selection, Text};
 use evo_ui::{
-    Capabilities, CommandRequest, Effect, Event, Invoker, KeyCode, KeyEvent, Modifiers, Value,
+    Capabilities, CommandRequest, Effect, Event, Invoker, KeyCode, KeyEvent, Modifiers,
+    PointerEvent, ScrollAmount, Value,
 };
+
+/// 端末の桁の `0` 倍で数える計測。GUI のように、桁でない単位で数えても同じに動くことを確かめる。
+#[derive(Debug, Clone, Copy)]
+pub struct Scaled(pub u32);
+
+impl Measure for Scaled {
+    fn width(&self, s: &str) -> u32 {
+        CellMeasure::default().width(s) * self.0
+    }
+}
+
+impl LayoutQuery for Scaled {
+    fn measure(&self) -> &dyn Measure {
+        self
+    }
+    fn cells(&self) -> Option<CellMeasure> {
+        (self.0 == 1).then(CellMeasure::default)
+    }
+}
 
 /// Core と、それを動かすのに要るもの。
 pub struct H {
     pub core: Core,
     pub now: Instant,
-    pub layout: CellLayout,
+    pub layout: Scaled,
     /// これまでに出た効果
     pub effects: Vec<CoreEffect>,
     /// 画面の入力のたびに進める時間 (入力のまとまりを切りたいとき)
@@ -39,7 +60,7 @@ impl H {
         Self {
             core: Core::new(settings, Keymap::defaults(), Capabilities::default()),
             now: Instant::now(),
-            layout: CellLayout::default(),
+            layout: Scaled(1),
             effects: Vec::new(),
             step: Duration::ZERO,
         }
@@ -48,6 +69,13 @@ impl H {
     /// 名前と本文を決めて、ファイルを1つ開いた状態にする。
     pub fn opened(settings: Settings, name: &str, text: &str) -> Self {
         let mut h = Self::with(settings);
+        h.open_first(name, text);
+        h
+    }
+
+    /// 画面の大きさを決めて、ファイルを1つ開く。
+    pub fn open_first(&mut self, name: &str, text: &str) {
+        let h = self;
         h.ui(Event::Resize {
             pane: None,
             rows: 10,
@@ -58,7 +86,6 @@ impl H {
         let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("読み込み");
         h.done(&load, loaded(text));
         h.effects.clear();
-        h
     }
 
     /// 選択を (起点、頭) の組で決める。主選択は最初のもの。
@@ -94,7 +121,17 @@ impl H {
         out
     }
 
-    pub fn ui(&mut self, e: Event) -> Vec<CoreEffect> {
+    /// 画面の入力。幅と桁は端末の桁で書いてよい (計測の単位に直す)。
+    pub fn ui(&mut self, mut e: Event) -> Vec<CoreEffect> {
+        match &mut e {
+            Event::Resize { width, .. } => *width = (*width).max(1) * self.layout.0,
+            Event::Scroll {
+                amount: ScrollAmount::Columns(n),
+                ..
+            } => *n *= self.layout.0 as i32,
+            Event::Pointer(PointerEvent { col: Some(c), .. }) => *c *= self.layout.0,
+            _ => {}
+        }
         self.now += self.step;
         self.send(CoreEvent::Ui(e))
     }

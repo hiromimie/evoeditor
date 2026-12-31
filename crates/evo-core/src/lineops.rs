@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use evo_text::layout::Measure as _;
 use evo_text::{ChangeSet, Edit, LineSpan, Origin, Range, Reader, Selection, Text};
 use evo_ui::{InputKind, Message, Value};
 
@@ -392,7 +393,7 @@ impl Core {
         }
         let text = self.main().text.clone();
         let sel = self.cur_view().selection.clone();
-        let measure = env.layout.measure();
+        let measure = env.cell_measure(&self.settings);
         let wide = |c: char| measure.width(c.encode_utf8(&mut [0; 4])) == 2;
         let reader = Reader::new(&text);
         let edits: Vec<Edit> = line_blocks(&text, &sel)

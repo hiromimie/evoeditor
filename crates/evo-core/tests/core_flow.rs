@@ -93,7 +93,7 @@ fn preedit_belongs_to_the_place_that_received_it() {
     h.cmd("palette.open");
     assert_eq!(shown(&h), (false, false));
     compose(&mut h, "ほ");
-    assert_eq!(shown(&h).1, true);
+    assert!(shown(&h).1);
     h.ui(Event::Ime(ImeEvent::Commit { text: "保".into() }));
     let p = h.core.shell().palette.unwrap();
     assert_eq!((p.query.as_str(), p.preedit), ("保", None));

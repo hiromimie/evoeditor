@@ -196,9 +196,17 @@ fn is_noncharacter(c: char) -> bool {
 pub trait Measure {
     /// 描く文字列 (書記素1つか、制御文字の表記) の幅。
     fn width(&self, s: &str) -> u32;
+    /// 空白1つの幅 (1以上)。設定で決める幅 (タブ、列の幅、画面の端の余白) は、この何個分かで数える。
+    fn space(&self) -> u32 {
+        self.width(" ").max(1)
+    }
     /// タブの1段の幅 (空白の幅 × タブの幅)。
     fn tab_unit(&self, tab_width: u32) -> u32 {
-        tab_width.max(1)
+        tab_width.max(1) * self.space()
+    }
+    /// 幅を埋めるのに要る空白の数。割り切れなければ多いほうにする。
+    fn blanks(&self, width: u32) -> usize {
+        width.div_ceil(self.space()) as usize
     }
 }
 
@@ -267,6 +275,10 @@ fn is_regional_pair(g: &str) -> bool {
 }
 
 impl Measure for CellMeasure {
+    fn space(&self) -> u32 {
+        1
+    }
+
     fn width(&self, s: &str) -> u32 {
         if s.len() == 1 && matches!(s.as_bytes()[0], 0x20..=0x7e) {
             return 1;

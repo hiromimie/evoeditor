@@ -38,6 +38,7 @@ impl Harness {
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
+            layout: None,
         });
         app.disable_job_threads();
         let tr = evo_tui::Translator::new(Lang::Ja);
@@ -93,6 +94,7 @@ impl Harness {
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
+            layout: None,
         });
         app.disable_job_threads();
         let tr = evo_tui::Translator::new(lang);

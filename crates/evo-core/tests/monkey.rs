@@ -277,6 +277,73 @@ fn step(h: &mut H, r: &mut Rng, ids: &[String], log: &mut Vec<String>) {
     }
 }
 
+/// 見えている行を、幅を端末の桁に直して文字にしたもの。
+fn seen(h: &H) -> String {
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let view = h.core.active_view();
+    let v = h.core.view(&ViewRequest { view, rows: 8 }, &env);
+    let unit = h.layout.0;
+    let mut out = String::new();
+    for l in v.lines.iter().chain(v.columns.iter().flatten()) {
+        out += &format!("{:?}@{}:", l.range, l.start_col / unit);
+        for s in &l.segments {
+            out += &format!("[{}|{}]", s.text, s.width / unit);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// 幅を10倍に数える計測でも、本文、選択、見える行が同じになること (05 §2.2)。
+/// GUI のように、桁でない単位で測るときのため。
+#[test]
+fn unit_of_measure_does_not_matter() {
+    for i in 0..60u64 {
+        let seed = (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let run = |scale: u32| {
+            let mut r = Rng(seed);
+            let name = *r.pick(&["a.rs", "a.csv", "a.tsv", "a.txt"]);
+            let body = text(&mut r, 200);
+            let mut h = H::with(Settings::default());
+            h.layout = common::Scaled(scale);
+            h.open_first(name, &body);
+            let ids: Vec<String> = h
+                .core
+                .registry()
+                .all()
+                .iter()
+                .map(|s| s.id.clone())
+                .filter(|i| {
+                    [
+                        "edit.",
+                        "table.",
+                        "cursor.",
+                        "select.",
+                        "selection.",
+                        "view.",
+                    ]
+                    .iter()
+                    .any(|k| i.starts_with(k))
+                })
+                .collect();
+            let mut log = vec![format!("open {name} {body:?}")];
+            let mut out = Vec::new();
+            for _ in 0..40 {
+                step(&mut h, &mut r, &ids, &mut log);
+                out.push((h.marked(), seen(&h)));
+            }
+            (log, out)
+        };
+        let ((log, a), (_, b)) = (run(1), run(10));
+        for (n, (x, y)) in a.iter().zip(&b).enumerate() {
+            assert_eq!(x, y, "seed {i}: {:?}", &log[..n + 2]);
+        }
+    }
+}
+
 #[test]
 fn monkey() {
     let iters: u64 = std::env::var("MONKEY_ITERS")

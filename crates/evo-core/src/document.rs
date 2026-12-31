@@ -510,6 +510,11 @@ impl Document {
         }
     }
 
+    /// 計測が変わった: 覚えている表示桁を捨てる。
+    pub(crate) fn forget_cols(&self) {
+        *self.cols.borrow_mut() = ColState::default();
+    }
+
     /// 長い行の表示桁の目印。本文と表示の設定に合わせてから返す。
     pub(crate) fn cols(
         &self,

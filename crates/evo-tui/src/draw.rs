@@ -3,12 +3,12 @@
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
     DriveKind, FoldMark, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel,
-    PaneId, PaneModel, PopupKind, PopupModel, ScrollInfo, Segment, Severity, ShellModel,
-    SignatureModel, SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRowKind, ViewId,
-    ViewModel, WhitespaceKind,
+    PaneId, PaneModel, PopupKind, PopupModel, Segment, Severity, ShellModel, SignatureModel,
+    TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use evo_front::{Boundary, Gaps, Rect, Track};
 use evo_i18n::Translator;
 use evo_text::layout::CellMeasure;
 
@@ -16,7 +16,19 @@ use crate::screen::{Color, CursorState, Hit, Screen, Style};
 use evo_theme::Theme;
 
 /// 画面の矩形 (左の列、上の行、幅、行数)。
-type Rect = (u16, u16, u16, u16);
+type Cells = (u16, u16, u16, u16);
+
+/// 左右の分割は境目に1列を使う。上下は、下の区画のタブの行をつかむ (05 §2.13)。
+const GAPS: Gaps = Gaps {
+    across: 1,
+    down: 0,
+    grab: 1,
+    min: 1,
+};
+
+fn cells(r: &Rect) -> Cells {
+    (r.x as u16, r.y as u16, r.w as u16, r.h as u16)
+}
 
 /// 区画1つの場所 (05 §7.1)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,41 +59,6 @@ impl PaneRect {
     /// 画面の位置が、この区画の本文の中にあるか。
     pub fn contains_text(&self, col: u16, row: u16) -> bool {
         col >= self.x && col < self.x + self.width && row >= self.y && row < self.y + self.rows
-    }
-}
-
-/// ドラッグで動かせる分割の境目 (05 §2.13)。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Boundary {
-    /// 分割の節 (根からの子の番号の列)
-    pub path: Vec<usize>,
-    /// 境目の前の子の番号
-    pub index: usize,
-    /// 向き
-    pub dir: SplitDir,
-    /// つかめる所 (左の列、上の行、幅、行数)。上下の分割では、下の区画のタブの行
-    pub rect: (u16, u16, u16, u16),
-    /// 境目が 0 のときの位置 (前の子の間の仕切りを足したもの)
-    pub start: u16,
-    /// 子に使える大きさ
-    pub len: u16,
-}
-
-impl Boundary {
-    /// 画面の位置がつかめる所にあるか。
-    pub fn contains(&self, col: u16, row: u16) -> bool {
-        let (x, y, w, h) = self.rect;
-        col >= x && col < x + w && row >= y && row < y + h
-    }
-
-    /// ポインタの位置に境目を置くときの割合 (千分率)。
-    pub fn permille(&self, col: u16, row: u16) -> u32 {
-        let at = match self.dir {
-            SplitDir::Horizontal => col,
-            _ => row,
-        };
-        let at = u32::from(at.saturating_sub(self.start).min(self.len));
-        (at * 1000 + u32::from(self.len) / 2) / u32::from(self.len.max(1))
     }
 }
 
@@ -212,7 +189,7 @@ pub fn layout(
         _ => 0,
     };
     let split = shell.panes.len() > 1;
-    let mut place = |id: PaneId, (x, y, w, h): Rect, lay: &mut Layout| {
+    let place = |id: PaneId, (x, y, w, h): Cells, lay: &mut Layout| {
         let Some(p) = shell.panes.iter().find(|p| p.id == id) else {
             return;
         };
@@ -257,13 +234,21 @@ pub fn layout(
             scrollbar,
         });
     } else {
-        split_rects(
-            &shell.layout,
-            (left, 0, width.saturating_sub(left).max(1), editor_rows),
-            &mut Vec::new(),
-            &mut lay,
-            &mut place,
-        );
+        let area = Rect {
+            x: u32::from(left),
+            y: 0,
+            w: u32::from(width.saturating_sub(left).max(1)),
+            h: u32::from(editor_rows),
+        };
+        let s = evo_front::split(&shell.layout, area, &GAPS);
+        for (id, r) in &s.panes {
+            place(*id, cells(r), &mut lay);
+        }
+        lay.separators.extend(s.separators.iter().map(|r| {
+            let (x, y, _, h) = cells(r);
+            (x, y, h)
+        }));
+        lay.boundaries = s.boundaries;
     }
     lay
 }
@@ -278,39 +263,6 @@ fn with_scrollbar(w: u16, gutter: u16) -> (u16, bool) {
     }
 }
 
-/// つまみの位置と長さ (溝の中の行。05 §4.7)。
-pub(crate) fn scroll_thumb(rows: u16, s: &ScrollInfo) -> (u16, u16) {
-    let rows64 = u64::from(rows.max(1));
-    let total = s.total_lines.max(1);
-    if total <= rows64 {
-        return (0, rows.max(1));
-    }
-    let len = (rows64 * rows64).div_ceil(total).clamp(1, rows64);
-    let range = total - rows64;
-    let room = rows64 - len;
-    let top = (s.first_line.min(range) * room + range / 2) / range;
-    (top as u16, len as u16)
-}
-
-/// つまみの上の端を溝の `top` 行目に置くときの、表示の一番上の行。全体が入るなら `None`。
-pub(crate) fn scroll_line_at(rows: u16, total: u64, top: u16) -> Option<u64> {
-    let rows64 = u64::from(rows.max(1));
-    let (_, len) = scroll_thumb(
-        rows,
-        &ScrollInfo {
-            total_lines: total,
-            first_line: 0,
-            ..ScrollInfo::default()
-        },
-    );
-    let room = rows64 - u64::from(len);
-    let range = total.checked_sub(rows64).filter(|r| *r > 0)?;
-    if room == 0 {
-        return None;
-    }
-    Some((u64::from(top).min(room) * range + room / 2) / room)
-}
-
 /// 縦のスクロールバーを区画の右の外の1桁に描く (05 §4.7)。
 fn draw_scrollbar(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel) {
     if !lay.scrollbar {
@@ -319,96 +271,15 @@ fn draw_scrollbar(scr: &mut Screen, lay: &PaneRect, vm: &ViewModel) {
     let x = lay.x + lay.width;
     let track = ui(scr, "ui.scrollbar", Style::default());
     let thumb = ui(scr, "ui.scrollbar.thumb", Style::reversed());
-    let (top, len) = scroll_thumb(lay.rows, &vm.scroll);
+    let t = Track::cells(u32::from(lay.rows)).thumb(&vm.scroll);
     for r in 0..lay.rows {
-        let st = if r >= top && r < top + len {
+        let at = u32::from(r);
+        let st = if at >= t.top && at < t.top + t.len {
             thumb
         } else {
             track
         };
         scr.put_str(x, lay.y + r, " ", st, x + 1);
-    }
-}
-
-/// 割合 (千分率) に従って、大きさ `len` を分ける。どの子も、入るなら1以上。
-fn sizes(weights: &[u32], n: usize, len: u16) -> Vec<u16> {
-    // 割合を持たないホストでは等分にする
-    let w: Vec<u64> = if weights.len() == n && weights.iter().any(|w| *w > 0) {
-        weights.iter().map(|w| u64::from(*w)).collect()
-    } else {
-        vec![1; n]
-    };
-    let total: u64 = w.iter().sum();
-    let mut out = Vec::with_capacity(n);
-    let (mut sum, mut used) = (0u64, 0u16);
-    for (i, x) in w.iter().enumerate() {
-        sum += x;
-        let left = (n - 1 - i) as u16;
-        let end = ((sum * u64::from(len) + total / 2) / total) as u16;
-        let end = end
-            .min(len.saturating_sub(left))
-            .max((used + 1).min(len))
-            .max(used);
-        out.push(end - used);
-        used = end;
-    }
-    out
-}
-
-/// 分割の木に従って区画を置く。`path` は根からの子の番号の列。
-fn split_rects(
-    node: &SplitModel,
-    (x, y, w, h): Rect,
-    path: &mut Vec<usize>,
-    lay: &mut Layout,
-    place: &mut dyn FnMut(PaneId, Rect, &mut Layout),
-) {
-    match node {
-        SplitModel::Leaf(id) => place(*id, (x, y, w, h), lay),
-        SplitModel::Node {
-            dir,
-            children,
-            weights,
-        } => {
-            let n = children.len().max(1);
-            // 左右の分割では、境目に1列ずつ使う
-            let across = *dir == SplitDir::Horizontal;
-            let avail = if across {
-                w.saturating_sub(n as u16 - 1)
-            } else {
-                h
-            };
-            let mut at = if across { x } else { y };
-            for (i, (c, size)) in children.iter().zip(sizes(weights, n, avail)).enumerate() {
-                let rect = if across {
-                    (at, y, size.max(1), h)
-                } else {
-                    (x, at, w, size.max(1))
-                };
-                path.push(i);
-                split_rects(c, rect, path, lay, place);
-                path.pop();
-                at += size;
-                if i + 1 == n {
-                    break;
-                }
-                let grab = if across {
-                    lay.separators.push((at, y, h));
-                    (at, y, 1, h)
-                } else {
-                    (x, at, w, 1)
-                };
-                lay.boundaries.push(Boundary {
-                    path: path.clone(),
-                    index: i,
-                    dir: *dir,
-                    rect: grab,
-                    start: if across { x + i as u16 } else { y },
-                    len: avail,
-                });
-                at += u16::from(across);
-            }
-        }
     }
 }
 
@@ -713,81 +584,15 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
 }
 
 /// 論理位置の画面の列 (本文の領域の中の 0 から)。見つからなければ `None`。
-pub fn column_of(scr: &Screen, line: &DisplayLine, pos: usize) -> Option<u16> {
-    if pos < line.range.start || pos > line.range.end {
-        return None;
-    }
-    let mut col: u32 = 0;
-    for seg in &line.segments {
-        if seg.is_virtual {
-            if let Some(s) = &seg.source
-                && s.start <= pos
-                && pos < s.end
-            {
-                return Some(col as u16);
-            }
-            // 未確定の文字列などは、その後ろにカーソルを置く
-            col += seg.width;
-            continue;
-        }
-        let Some(s) = &seg.source else {
-            col += seg.width;
-            continue;
-        };
-        if pos < s.start {
-            return Some(col as u16);
-        }
-        if pos < s.end {
-            if seg.text.len() == s.len() {
-                let off = pos - s.start;
-                let w: u32 = seg.text[..off]
-                    .graphemes(true)
-                    .map(|g| u32::from(scr.grapheme_width(g)))
-                    .sum();
-                return Some((col + w) as u16);
-            }
-            return Some(col as u16);
-        }
-        col += seg.width;
-    }
-    Some(col as u16)
+fn column_of(scr: &Screen, line: &DisplayLine, pos: usize) -> Option<u16> {
+    let width = |g: &str| u32::from(scr.grapheme_width(g));
+    evo_front::column_of(line, pos, &width).map(|c| c as u16)
 }
 
 /// 画面の列から論理位置へ (マウス)。
-pub fn pos_at(scr: &Screen, line: &DisplayLine, x: u16) -> usize {
-    let mut col: u32 = 0;
-    let x = u32::from(x);
-    let mut last = line.range.start;
-    for seg in &line.segments {
-        let end = col + seg.width;
-        if let Some(s) = &seg.source {
-            last = s.end;
-            if x < end {
-                if seg.is_virtual || seg.text.len() != s.len() {
-                    return s.start;
-                }
-                let mut c = col;
-                let mut off = 0;
-                for g in seg.text.graphemes(true) {
-                    let w = u32::from(scr.grapheme_width(g));
-                    if x < c + w {
-                        return s.start + off;
-                    }
-                    c += w;
-                    off += g.len();
-                }
-                return s.end;
-            }
-        }
-        col = end;
-    }
-    last.max(line.range.start)
-        .min(line.range.end)
-        .max(if line.segments.is_empty() {
-            line.range.start
-        } else {
-            line.range.end
-        })
+pub(crate) fn pos_at(scr: &Screen, line: &DisplayLine, x: u16) -> usize {
+    let width = |g: &str| u32::from(scr.grapheme_width(g));
+    evo_front::pos_at(line, u32::from(x), &width)
 }
 
 /// 区画の本文の列 (左右並びの差分のビューなら2つ) と、その表示行。
@@ -899,45 +704,6 @@ fn draw_lines(
     }
 }
 
-/// タブの名前。
-fn tab_label(tr: &Translator, t: &TabModel) -> String {
-    let mut s = match (&t.diff_title, &t.title) {
-        (Some(d), _) => tr.tr(d),
-        (None, Some(n)) => n.clone(),
-        (None, None) => tr.id("tui-status-untitled"),
-    };
-    if t.modified {
-        s.push_str(" *");
-    }
-    format!(" {s} ")
-}
-
-/// 入りきらないときに出すタブの範囲 (先頭と、終わりの次)。前に出ているタブが必ず入る。
-/// 隠れたタブがある側には、数の印の分を空ける。
-fn tab_window(widths: &[u16], active: usize, avail: u16) -> (usize, usize) {
-    let n = widths.len();
-    let mark = |hidden: usize| {
-        if hidden == 0 {
-            0
-        } else {
-            hidden.to_string().len() as u16 + 2
-        }
-    };
-    let mut first = 0;
-    loop {
-        let mut used = mark(first);
-        let mut end = first;
-        while end < n && used + widths[end] + mark(n - end - 1) <= avail {
-            used += widths[end];
-            end += 1;
-        }
-        if active < end || first >= active {
-            return (first, end.max(first + 1).min(n));
-        }
-        first += 1;
-    }
-}
-
 /// 区画のタブの行を描く。入りきらなければ左右を省き、隠れた数を出す (05 §2.13)。
 fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel, focused: bool) {
     let Some(y) = lay.tab_row else {
@@ -954,9 +720,20 @@ fn draw_tabs(scr: &mut Screen, tr: &Translator, lay: &PaneRect, pane: &PaneModel
     );
     let active = ui(scr, "ui.tab.active", Style::default());
     scr.fill(y, lay.x, end, bar);
-    let labels: Vec<String> = pane.tabs.iter().map(|t| tab_label(tr, t)).collect();
-    let widths: Vec<u16> = labels.iter().map(|l| scr.text_width(l) + 1).collect();
-    let (first, last) = tab_window(&widths, pane.active, end - lay.x);
+    let labels: Vec<String> = pane
+        .tabs
+        .iter()
+        .map(|t| format!(" {} ", evo_front::tab_title(tr, t)))
+        .collect();
+    let widths: Vec<u32> = labels
+        .iter()
+        .map(|l| u32::from(scr.text_width(l)) + 1)
+        .collect();
+    // 印は、向きの記号と数と空白
+    let (first, last) =
+        evo_front::tab_window(&widths, pane.active, u32::from(end - lay.x), &|hidden| {
+            hidden.to_string().len() as u32 + 2
+        });
     // 曖昧幅を全角で数える設定では、1列の記号に替える
     let mark = |scr: &Screen, s: &'static str, ascii: &'static str| {
         if scr.text_width(s) == 1 { s } else { ascii }
@@ -1206,146 +983,16 @@ fn draw_tree(
     }
 }
 
-/// 状態表示の部分 (左の列と、右の列)。右の列は、押したときに使うコマンドを添える (05 §2.13)。
-type StatusParts = (Vec<String>, Vec<(String, Option<&'static str>)>);
-
-fn status_parts(tr: &Translator, items: &[StatusItem]) -> StatusParts {
-    let mut left: Vec<String> = Vec::new();
-    let mut right: Vec<String> = Vec::new();
-    let mut commands: Vec<Option<&'static str>> = Vec::new();
-    for it in items {
-        commands.resize(right.len(), None);
-        let command = match it {
-            StatusItem::Branch(_) => Some("git.branches"),
-            StatusItem::Language { .. } => Some("view.set_language"),
-            StatusItem::Encoding { .. } => Some("file.choose_encoding"),
-            StatusItem::Eol { .. } => Some("file.set_eol"),
-            _ => None,
-        };
-        match it {
-            StatusItem::FileName(n) => left.push(n.clone()),
-            StatusItem::Untitled => left.push(tr.id("tui-status-untitled")),
-            StatusItem::DiffTitle(m) => left.push(tr.tr(m)),
-            StatusItem::Modified => left.push(format!("[{}]", tr.id("tui-status-modified"))),
-            StatusItem::ReadOnly(m) => left.push(format!("[{}]", tr.tr(m))),
-            StatusItem::Loading { done, total } => {
-                let pct = if *total == 0 { 100 } else { done * 100 / total };
-                left.push(tr.tr(&Message::new("tui-status-loading").arg("percent", pct)));
-            }
-            StatusItem::LowConfidence => {
-                left.push(format!("[{}]", tr.id("tui-status-low-confidence")));
-            }
-            StatusItem::Restricted => {
-                right.push(format!("[{}]", tr.id("tui-status-restricted")));
-            }
-            StatusItem::Branch(b) => {
-                right.push(tr.tr(&Message::new("tui-status-branch").arg("name", b.as_str())));
-            }
-            StatusItem::GitAheadBehind { ahead, behind } => {
-                let mut s = String::new();
-                if *ahead > 0 {
-                    s.push_str(&format!("↑{ahead}"));
-                }
-                if *behind > 0 {
-                    if !s.is_empty() {
-                        s.push(' ');
-                    }
-                    s.push_str(&format!("↓{behind}"));
-                }
-                right.push(s);
-            }
-            StatusItem::GitUnavailable => right.push(tr.id("tui-status-git-unavailable")),
-            StatusItem::GitRestricted => right.push(tr.id("tui-status-git-restricted")),
-            StatusItem::Job(m) => left.push(tr.tr(m)),
-            StatusItem::SwapUnavailable => {
-                left.push(format!("[{}]", tr.id("tui-status-swap-unavailable")));
-            }
-            StatusItem::LanguageServer { starting } => {
-                // 言語の名前 (直前の項目) の横に印を付ける (05 §2.9)
-                let mark = if *starting { "…" } else { "!" };
-                match right.last_mut() {
-                    Some(l) => l.push_str(mark),
-                    None => right.push(mark.to_string()),
-                }
-            }
-            StatusItem::Diagnostics { errors, warnings } => {
-                let mut s = Vec::new();
-                if *errors > 0 {
-                    s.push(format!("E{errors}"));
-                }
-                if *warnings > 0 {
-                    s.push(format!("W{warnings}"));
-                }
-                right.push(s.join(" "));
-            }
-            StatusItem::DiagnosticHere(_, text) => left.push(text.clone()),
-            StatusItem::Language { name, stopped } => {
-                if *stopped {
-                    right.push(tr.tr(
-                        &Message::new("tui-status-language-stopped").arg("name", name.as_str()),
-                    ));
-                } else {
-                    right.push(name.clone());
-                }
-            }
-            StatusItem::Search {
-                current,
-                total,
-                capped,
-            } => {
-                let m = if *capped {
-                    Message::new("tui-status-search-capped").arg("total", *total)
-                } else if let Some(c) = current {
-                    Message::new("tui-status-search")
-                        .arg("current", *c)
-                        .arg("total", *total)
-                } else {
-                    Message::new("tui-status-search-total").arg("total", *total)
-                };
-                right.push(tr.tr(&m));
-            }
-            StatusItem::Cursors(n) => {
-                right.push(tr.tr(&Message::new("tui-status-cursors").arg("count", *n)));
-            }
-            StatusItem::Position { line, column } => right.push(
-                tr.tr(&Message::new("tui-status-position")
-                    .arg("line", *line)
-                    .arg("column", *column)),
-            ),
-            StatusItem::Encoding { name, bom } => {
-                if *bom {
-                    right.push(format!("{name} {}", tr.id("tui-status-bom")));
-                } else {
-                    right.push(name.clone());
-                }
-            }
-            StatusItem::Eol { name, mixed } => {
-                let name = name.to_ascii_uppercase();
-                if *mixed {
-                    right.push(tr.tr(&Message::new("tui-status-eol-mixed").arg("eol", name)));
-                } else {
-                    right.push(name);
-                }
-            }
-            _ => {}
-        }
-        if command.is_some() && right.len() > commands.len() {
-            commands.resize(right.len(), command);
-        }
-    }
-    commands.resize(right.len(), None);
-    (left, right.into_iter().zip(commands).collect())
-}
-
 fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellModel) {
     let y = lay.status_row;
     let st = ui(scr, "ui.statusbar", Style::reversed());
     scr.fill(y, 0, scr.width, st);
-    let (left, parts) = status_parts(tr, &shell.status);
-    let left = left.join(" ");
+    let text = evo_front::status_text(tr, &shell.status);
+    let left = text.left.join(" ");
+    let parts = text.right;
     let mut right = parts
         .iter()
-        .map(|(s, _)| s.as_str())
+        .map(|p| p.text.as_str())
         .collect::<Vec<_>>()
         .join("  ");
     // 右側が入りきらなければ、位置を残して前から削る
@@ -1359,9 +1006,9 @@ fn draw_status(scr: &mut Screen, lay: &Layout, tr: &Translator, shell: &ShellMod
     let rx = w.saturating_sub(rw + 1).max(lx + 1);
     let mut end = scr.put_str(rx, y, &right, st, w);
     // 前から削ることがあるので、押せる所は後ろから数える
-    for (text, command) in parts.iter().rev() {
-        let start = end.saturating_sub(scr.text_width(text)).max(rx);
-        if let Some(c) = command.filter(|_| start < end) {
+    for p in parts.iter().rev() {
+        let start = end.saturating_sub(scr.text_width(&p.text)).max(rx);
+        if let Some(c) = p.command.filter(|_| start < end) {
             scr.add_hit(y, start, end, Hit::Command(c));
         }
         end = start.saturating_sub(2);
@@ -2202,88 +1849,6 @@ mod tests {
         assert_eq!(s.fg, t.lookup("syntax.keyword").unwrap().fg.unwrap());
         assert_eq!(s.bg, t.lookup("selection").unwrap().bg.unwrap());
         assert!(!s.reverse);
-    }
-
-    #[test]
-    fn scrollbar_thumb() {
-        let si = |total, first| ScrollInfo {
-            total_lines: total,
-            first_line: first,
-            ..ScrollInfo::default()
-        };
-        // 画面に入るなら全体
-        assert_eq!(scroll_thumb(10, &si(5, 0)), (0, 10));
-        // 100 行を 10 行で見る: 長さ 1、先頭と末尾
-        assert_eq!(scroll_thumb(10, &si(100, 0)), (0, 1));
-        assert_eq!(scroll_thumb(10, &si(100, 90)), (9, 1));
-        // 末尾より先へスクロールしても下に留まる
-        assert_eq!(scroll_thumb(10, &si(100, 99)), (9, 1));
-        // 20 行を 10 行で見る: 長さ 5、半分で真ん中
-        assert_eq!(scroll_thumb(10, &si(20, 5)), (3, 5));
-    }
-
-    /// つまみを置いた行へ送ると、つまみはそこに描かれる (05 §4.7)。
-    #[test]
-    fn scrollbar_inverse() {
-        for total in [12u64, 20, 57, 100, 12_345] {
-            let (_, len) = scroll_thumb(
-                10,
-                &ScrollInfo {
-                    total_lines: total,
-                    first_line: 0,
-                    ..ScrollInfo::default()
-                },
-            );
-            for top in 0..=(10 - len) {
-                let first = scroll_line_at(10, total, top).unwrap();
-                assert!(first <= total - 10);
-                let s = ScrollInfo {
-                    total_lines: total,
-                    first_line: first,
-                    ..ScrollInfo::default()
-                };
-                // 短い文書では、つまみの刻みより行が少ない
-                let got = scroll_thumb(10, &s).0;
-                assert!(got.abs_diff(top) <= u16::from(total < 20), "{total} {top}");
-            }
-            assert_eq!(scroll_line_at(10, total, 99), Some(total - 10));
-        }
-        assert_eq!(scroll_line_at(10, 10, 3), None);
-    }
-
-    #[test]
-    fn split_sizes() {
-        assert_eq!(sizes(&[500, 500], 2, 79), [40, 39]);
-        assert_eq!(sizes(&[], 3, 9), [3, 3, 3]);
-        assert_eq!(sizes(&[100, 900], 2, 5), [1, 4]);
-        assert_eq!(sizes(&[900, 100], 2, 5), [4, 1]);
-        assert_eq!(sizes(&[900, 100], 2, 1), [1, 0]);
-        // 境目を置いた所に、そのまま出る
-        for len in [20u16, 79, 80, 213] {
-            for at in 2..len - 2 {
-                let b = Boundary {
-                    path: vec![],
-                    index: 0,
-                    dir: SplitDir::Horizontal,
-                    rect: (0, 0, 1, 1),
-                    start: 5,
-                    len,
-                };
-                let p = b.permille(5 + at, 0);
-                assert_eq!(sizes(&[p, 1000 - p], 2, len)[0], at, "{len}");
-            }
-        }
-    }
-
-    #[test]
-    fn tab_windows() {
-        assert_eq!(tab_window(&[5, 5, 5], 2, 15), (0, 3));
-        // 入りきらない: 右の印 (3桁) を残す
-        assert_eq!(tab_window(&[5, 5, 5, 5], 0, 15), (0, 2));
-        assert_eq!(tab_window(&[5, 5, 5, 5], 3, 15), (2, 4));
-        assert_eq!(tab_window(&[5, 5, 5, 5], 2, 11), (2, 3));
-        // 1つも入らない幅でも、前に出ているタブは出す
-        assert_eq!(tab_window(&[50, 50], 1, 10), (1, 2));
     }
 
     #[test]
