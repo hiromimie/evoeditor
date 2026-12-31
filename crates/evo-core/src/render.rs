@@ -510,8 +510,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 _ => nums.1,
             };
             (
-                dk.map(|k| vec![Decoration::DiffLine(k)])
-                    .unwrap_or_default(),
+                dk.map_or_default(|k| vec![Decoration::DiffLine(k)]),
                 Gutter {
                     number: number.map(|n| n as u64),
                     diff: dk,
@@ -527,8 +526,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 .conflicts
                 .as_deref()
                 .and_then(|bs| crate::conflict::role_at(bs, line))
-                .map(|role| vec![Decoration::Named(role.style().to_owned())])
-                .unwrap_or_default(),
+                .map_or_default(|role| vec![Decoration::Named(role.style().to_owned())]),
             Gutter {
                 number: Some(line as u64 + 1),
                 // Git の変更行 (04 §10.2)

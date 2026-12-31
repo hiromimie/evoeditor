@@ -188,7 +188,7 @@ fn query(out: &[CoreEffect]) -> Option<(u64, LspQuery)> {
 }
 
 fn notice(h: &H) -> String {
-    h.notice().map(|m| m.id).unwrap_or_default()
+    h.notice().map_or_default(|m| m.id)
 }
 
 fn save_job(out: &[CoreEffect]) -> Option<String> {
@@ -240,7 +240,7 @@ fn format_applies_only_the_changes_in_one_undo() {
     // 選んだ範囲
     h.select(&[(0, 4)]);
     let (_, kind) = query(&h.cmd("lsp.format_selection")).unwrap();
-    assert!(matches!(kind, LspQuery::Format { range: Some(r), .. } if r == (0..4)));
+    std::assert_matches!(kind, LspQuery::Format { range: Some(r), .. } if r == (0..4));
 }
 
 fn saving() -> (H, DocId) {
@@ -424,22 +424,22 @@ fn code_actions_are_picked_and_applied() {
         }],
     };
     let out = lsp(&mut h, ask(1, run, version));
-    assert!(matches!(
+    std::assert_matches!(
         requests(&out).last(),
         Some(LspRequest::EditApplied {
             token: 1,
             applied: true
         })
-    ));
+    );
     assert_eq!(h.text(), "var _x = 1;\n");
     // 終わった後と、古い版の編集は断る
     answer(&mut h, run, LspAnswer::Executed);
     let version = h.doc().version;
     let out = lsp(&mut h, ask(2, run, version));
-    assert!(matches!(
+    std::assert_matches!(
         requests(&out).last(),
         Some(LspRequest::EditApplied { applied: false, .. })
-    ));
+    );
     h.cmd("edit.undo");
     h.cmd("edit.undo");
     assert_eq!(h.text(), "let x = 1;\n");

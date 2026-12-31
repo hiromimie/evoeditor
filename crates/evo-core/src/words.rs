@@ -58,7 +58,7 @@ fn runs(s: &str) -> impl Iterator<Item = (usize, &str)> {
     s.split(|c| !is_part(c))
         .filter(|w| !w.is_empty())
         // 切り出した所は `s` の中なので、番地の差が位置になる
-        .map(|w| (w.as_ptr() as usize - s.as_ptr() as usize, w))
+        .filter_map(|w| Some((s.substr_range(w)?.start, w)))
 }
 
 /// 候補にする単語か。`first` は打った頭の文字。

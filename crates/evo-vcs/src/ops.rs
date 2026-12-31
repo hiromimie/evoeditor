@@ -565,7 +565,7 @@ impl Git {
             .split(|b| *b == 0)
             .filter(|r| !r.is_empty())
             .map(|r| {
-                let r = r.strip_suffix(b"/").unwrap_or(r);
+                let r = r.trim_suffix(b"/");
                 join(workdir, r)
             })
             .filter(|p| !p.join(".git").exists())

@@ -125,12 +125,7 @@ impl Core {
 
     /// v0.6.7 の入力欄で決めた。
     pub(crate) fn git_more_input_accept(&mut self, purpose: &InputPurpose, fields: &[String]) {
-        let field = |i: usize| {
-            fields
-                .get(i)
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default()
-        };
+        let field = |i: usize| fields.get(i).map_or_default(|s| s.trim().to_string());
         match purpose {
             InputPurpose::GitWorktreeAdd(start) => {
                 let branch = field(0);
@@ -611,7 +606,7 @@ impl Core {
             self.git_list_open(GitListKind::Bisect);
             return;
         }
-        let good = self.git_log_row().map(|h| short(&h)).unwrap_or_default();
+        let good = self.git_log_row().map_or_default(|h| short(&h));
         let mut input = InputState::new(
             InputKind::Name,
             InputPurpose::GitBisectStart,
@@ -715,7 +710,7 @@ impl Core {
             }
         }
         out.push('\n');
-        for c in b.map(|b| b.commits.as_slice()).unwrap_or_default() {
+        for c in b.map_or_default(|b| b.commits.as_slice()) {
             let cur = if c.current { '>' } else { ' ' };
             let mark = match c.mark {
                 Some(GitBisectMark::Bad) => 'x',
@@ -765,8 +760,7 @@ impl Core {
             .unwrap_or_else(|| "HEAD".into());
         let dir = self
             .git_repo_place()
-            .map(|(p, _)| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|(p, _)| p.to_string_lossy().into_owned());
         self.open_input(InputState::new(
             InputKind::Name,
             InputPurpose::GitPatchCreate,
@@ -995,8 +989,7 @@ impl Core {
             .as_deref()
             .and_then(Path::extension)
             .and_then(|e| e.to_str())
-            .map(|e| format!("*.{e}"))
-            .unwrap_or_default();
+            .map_or_default(|e| format!("*.{e}"));
         self.open_input(InputState::new(
             InputKind::Name,
             InputPurpose::GitLfsTrack,
@@ -1023,12 +1016,7 @@ impl Core {
     }
 
     fn git_fill_lfs(&mut self, l: &GitLfs) {
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let mut out = format!("{}\n", self.git_list_hint(Context::Lfs));
         let mut rows = vec![None];
         if !l.installed {

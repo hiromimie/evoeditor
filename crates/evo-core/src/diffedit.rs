@@ -110,10 +110,7 @@ impl Core {
         };
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (
-                d.text.clone(),
-                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
-            )
+            (d.text.clone(), d.diff().map_or_default(|x| x.lines.clone()))
         };
         let view = self.views[&vid].clone();
         // カーソルの行で、編集する側を決める (削除の行は左、ほかは右)
@@ -193,10 +190,7 @@ impl Core {
         // 選択を差分のビューへ写し戻す
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (
-                d.text.clone(),
-                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
-            )
+            (d.text.clone(), d.diff().map_or_default(|x| x.lines.clone()))
         };
         let mapped: Option<Vec<Range>> = sel
             .ranges()
@@ -224,7 +218,7 @@ impl Core {
         let Some(d) = self.docs.get(&ddoc) else {
             return false;
         };
-        let lines = d.diff().map(|x| x.lines.clone()).unwrap_or_default();
+        let lines = d.diff().map_or_default(|x| x.lines.clone());
         let dtext = d.text.clone();
         let mut edits = Vec::new();
         for &sl in touched {
@@ -393,10 +387,7 @@ impl Core {
         r.title = ws_title(r.title, ignore_ws);
         let (dtext, lines) = {
             let d = &self.docs[&ddoc];
-            (
-                d.text.clone(),
-                d.diff().map(|x| x.lines.clone()).unwrap_or_default(),
-            )
+            (d.text.clone(), d.diff().map_or_default(|x| x.lines.clone()))
         };
         let view = self.views[&vid].clone();
         // カーソルの元の文書での位置 (側、行、列)
@@ -580,7 +571,7 @@ impl Core {
         };
         let Some(on) = self.docs.get_mut(&ddoc).and_then(|d| match &mut d.role {
             DocRole::Diff(x) => {
-                x.extra.ignore_ws = !x.extra.ignore_ws;
+                x.extra.ignore_ws.toggle();
                 Some(x.extra.ignore_ws)
             }
             _ => None,

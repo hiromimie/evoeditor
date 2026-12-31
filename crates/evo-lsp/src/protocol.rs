@@ -84,8 +84,7 @@ pub fn initialize_params(
     let uri = path_to_uri(root);
     let name = root
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let mut v = json!({
         "processId": std::process::id(),
         "clientInfo": {"name": client.0, "version": client.1},
@@ -211,14 +210,11 @@ pub fn parse_capabilities(result: &Value) -> ServerCaps {
             Some(CodeActionProviderCapability::Options(o)) if o.resolve_provider == Some(true)
         ),
         signature: c.signature_help_provider.is_some(),
-        signature_triggers: c
-            .signature_help_provider
-            .map(|p| {
-                let mut v = p.trigger_characters.unwrap_or_default();
-                v.extend(p.retrigger_characters.unwrap_or_default());
-                v
-            })
-            .unwrap_or_default(),
+        signature_triggers: c.signature_help_provider.map_or_default(|p| {
+            let mut v = p.trigger_characters.unwrap_or_default();
+            v.extend(p.retrigger_characters.unwrap_or_default());
+            v
+        }),
         document_symbols: on(&c.document_symbol_provider),
         workspace_symbols: on(&c.workspace_symbol_provider),
     }

@@ -183,16 +183,16 @@ fn patches_from_commits() {
     let out = r.dir.join("out");
     let one = r.g.format_patch(&r.dir, &g, "HEAD", &out).unwrap();
     assert_eq!(one.len(), 1);
-    assert!(matches!(
+    std::assert_matches!(
         r.g.format_patch(&r.dir, &g, "HEAD~2..HEAD", &r.dir.join("out2"))
             .map(|v| v.len()),
         Ok(2)
-    ));
+    );
     // 同じ名前があれば書かない
-    assert!(matches!(
+    std::assert_matches!(
         r.g.format_patch(&r.dir, &g, "HEAD", &out),
         Err(Error::Exists(_))
-    ));
+    );
     let info = r.g.patch_info(&r.dir, &one[0]).unwrap();
     assert!(info.mail && info.commits == 1);
     assert_eq!(info.files, ["日本 語.txt"]);
@@ -228,10 +228,10 @@ fn patches_from_commits() {
     assert_eq!(Git::operation(&g), None);
 
     // 変更だけを当てる。当たらなければ何も変えない
-    assert!(matches!(
+    std::assert_matches!(
         r.g.patch_apply(&r.dir, &one[0], false),
         Err(Error::PatchFailed(_))
-    ));
+    );
     assert!(r.g.status(&r.dir).unwrap().staged.is_empty());
     assert_eq!(
         r.g.patch_apply(&r.dir, &one[0], true),
@@ -254,10 +254,10 @@ fn patches_from_changes() {
         r.g.diff_patch(&r.dir, PatchSource::Unstaged, &file)
             .unwrap()
     );
-    assert!(matches!(
+    std::assert_matches!(
         r.g.diff_patch(&r.dir, PatchSource::Both, &file),
         Err(Error::Exists(_))
-    ));
+    );
     let info = r.g.patch_info(&r.dir, &file).unwrap();
     assert!(!info.mail);
     assert_eq!(info.files, std::slice::from_ref(&name));

@@ -78,8 +78,7 @@ pub fn desktop_from(get: impl Fn(&str) -> Option<OsString>, native: bool) -> boo
 pub fn is_launchable(path: &Path) -> bool {
     let ext = path
         .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_lowercase());
     if !ext.is_empty() && LAUNCHABLE.contains(&ext.as_str()) {
         return true;
     }

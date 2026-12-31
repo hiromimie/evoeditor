@@ -61,7 +61,7 @@ impl EditorConfig {
             if line.is_empty() || line.starts_with(['#', ';']) {
                 continue;
             }
-            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            if let Some(name) = line.strip_circumfix('[', ']') {
                 out.sections.extend(current.take());
                 current = Some(Section {
                     patterns: patterns(name),

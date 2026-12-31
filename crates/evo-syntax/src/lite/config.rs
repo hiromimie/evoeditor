@@ -80,7 +80,7 @@ fn scalar(v: &str) -> Option<Style> {
     if WORDS.iter().any(|w| v.eq_ignore_ascii_case(w)) {
         return Some(Style::ConstantBuiltin);
     }
-    let digits = v.strip_prefix(['-', '+']).unwrap_or(v);
+    let digits = v.trim_prefix(['-', '+']);
     let number = digits.starts_with(|c: char| c.is_ascii_digit())
         && digits
             .chars()
@@ -332,7 +332,7 @@ fn dockerfile(s: &str, state: &State, out: &mut Out) -> State {
                 continue;
             }
             if let Some(t) = w.strip_prefix("<<") {
-                let t = t.strip_prefix('-').unwrap_or(t);
+                let t = t.trim_prefix('-');
                 let name = t.trim_matches(['"', '\'']);
                 if !name.is_empty() && name.chars().all(is_ident) {
                     out.push(i..e, Style::Label);

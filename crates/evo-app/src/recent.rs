@@ -21,16 +21,13 @@ pub fn read_recent(fs: &dyn FileSystem, local: &Path) -> Vec<PathBuf> {
         log::warn!("{RECENT_FILE} を読めない");
         return Vec::new();
     };
-    t.get("files")
-        .and_then(Toml::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Toml::as_str)
-                .map(|s| evo_core::paths::from_input(s, None))
-                .filter(|p| p.is_absolute())
-                .collect()
-        })
-        .unwrap_or_default()
+    t.get("files").and_then(Toml::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(Toml::as_str)
+            .map(|s| evo_core::paths::from_input(s, None))
+            .filter(|p| p.is_absolute())
+            .collect()
+    })
 }
 
 /// 今の中身に、この起動の分を合わせて書く (原子的に、本人だけが読めるファイルで)。

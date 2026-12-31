@@ -39,7 +39,7 @@ pub(crate) fn clone_url(input: &str) -> String {
         && s.split('/').count() == 2
         && s.split('/').all(part_ok);
     if short {
-        let s = s.strip_suffix(".git").unwrap_or(s);
+        let s = s.trim_suffix(".git");
         format!("https://github.com/{s}.git")
     } else {
         s.to_string()
@@ -50,7 +50,7 @@ pub(crate) fn clone_url(input: &str) -> String {
 pub(crate) fn folder_name(url: &str) -> String {
     let s = url.trim().trim_end_matches(['/', '\\']);
     let last = s.rsplit(['/', '\\', ':']).next().unwrap_or(s);
-    let name = last.strip_suffix(".git").unwrap_or(last);
+    let name = last.trim_suffix(".git");
     if name.is_empty() {
         "repo".to_string()
     } else {
@@ -144,9 +144,7 @@ impl Core {
                         Field::new("input-clone-url", String::new()),
                         Field::new(
                             "input-clone-parent",
-                            parent
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
+                            parent.map_or_default(|p| p.to_string_lossy().into_owned()),
                         ),
                         Field::new("input-clone-name", String::new()),
                     ],
@@ -173,12 +171,7 @@ impl Core {
 
     /// v0.6.2 の入力欄で決めた。扱ったら真。
     pub(crate) fn git_repo_input_accept(&mut self, purpose: &InputPurpose, fields: &[String]) {
-        let field = |i: usize| {
-            fields
-                .get(i)
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default()
-        };
+        let field = |i: usize| fields.get(i).map_or_default(|s| s.trim().to_string());
         match purpose {
             InputPurpose::GitTagCreate(target) => {
                 let (name, message) = (field(0), field(1));

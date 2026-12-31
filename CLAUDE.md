@@ -32,7 +32,7 @@ Rust で作る Windows 向けのテキストエディタ (コア＋TUI)。公開
 
 ## Rust
 
-- `rust-toolchain.toml` で Rust 1.101 に固定する (v0.6.29 から。ADR-0112)。MSRV は 1.95 以上 (ADR-0056)。
+- `rust-toolchain.toml` で Rust 1.101 に固定する (v0.6.29 から。ADR-0112)。MSRV は 1.101 以上 (v0.6.30 から。ADR-0113)。
 - 依存の版は 07 の表に従う。crossterm と windows-sys は evo-platform の中だけで使う (ADR-0035)。
 - 変更の前後で `cargo fmt`、`cargo clippy`、`cargo test` を通す。CI の項目は 09 §4 が正本。
 

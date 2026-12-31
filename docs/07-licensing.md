@@ -83,7 +83,7 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | Win32 API | windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | 引数 | lexopt | 0.3.2 | MIT |
 | 設定 | toml | 1.2.3 | MIT OR Apache-2.0 |
-| 設定 (移行でコメントを残すとき) | toml_edit | 0.25.21 | MIT OR Apache-2.0 |
+| 設定 (移行でコメントを残すとき) | toml_edit | 0.25.22 | MIT OR Apache-2.0 |
 | 設定の型 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | 文字の区切り | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | 文字の幅 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
@@ -94,16 +94,16 @@ tree-sitter の文法、ハイライトのクエリ、テーマ、フォント�
 | OS の言語 | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
 | ハッシュ | xxhash-rust | 0.8.21 | BSL-1.0 |
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
-| ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 9.0.0 | CC0-1.0。macOS は `macos_fsevent` の機能を使い、objc2-core-services (Zlib OR Apache-2.0 OR MIT) を引く。依存の inotify は ISC、walkdir は Unlicense/MIT。v0.2 は MSRV が 1.88 だったので 8.2.2 を使い、v0.3 で MSRV を 1.91 にして 9.0 に上げた (ADR-0054)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
+| ファイルの監視 (v0.2。evo-platform の中だけ) | notify | 9.0.1 | CC0-1.0。macOS は `macos_fsevent` の機能を使い、objc2-core-services (Zlib OR Apache-2.0 OR MIT) を引く。依存の inotify は ISC、walkdir は Unlicense/MIT。v0.2 は MSRV が 1.88 だったので 8.2.2 を使い、v0.3 で MSRV を 1.91 にして 9.0 に上げた (ADR-0054)。windows-sys 0.61 を別に引く (cargo-deny は警告だけ) |
 | ログ | log | 0.4.35 | MIT OR Apache-2.0 |
 | 構文解析 (v0.3。evo-syntax の中だけ) | tree-sitter | 0.27.3 | MIT。Rust 1.90 以上 (2026-12-18 に crates.io で確認) |
 | 文法 (v0.3) | tree-sitter-rust 0.24.2、-c 0.24.2、-cpp 0.23.4、-c-sharp 0.25.0、-python 0.25.0、-javascript 0.25.0、-typescript 0.23.2、-json 0.24.8、-toml-ng 0.7.0、-yaml 0.7.2、-md 0.5.4、-html 0.23.2、-css 0.25.0、-xml 0.7.0、-bash 0.25.1、-powershell 0.26.6 | 左の版 | どれも MIT (2026-12-18 に crates.io で確認)。色付けの規則 (highlights.scm) はクレートに入っているものをそのまま使うので、クレートのライセンスとして cargo-about の一覧に載る。クレートの外から写したファイルはないので、台帳 (§3.3) に足すものはない |
-| 文法 (v0.6.13、ADR-0093) | tree-sitter-go 0.25.0、-java 0.23.5、-php 0.25.2 | 左の版 | どれも MIT (2026-12-23 に crates.io で確認)。色付けの規則の扱いは上と同じ |
+| 文法 (v0.6.13、ADR-0093) | tree-sitter-go 0.25.0、-java 0.23.5、-php 0.26.0 | 左の版 | どれも MIT (2026-12-23 に crates.io で確認)。色付けの規則の扱いは上と同じ |
 | 構文解析の補助 (v0.3。evo-syntax の中だけ) | streaming-iterator | 0.1.9 | MIT OR Apache-2.0。tree-sitter の検索の結果を回すのに使う |
 | 簡易の色付けの字句解析 (v0.4.2。evo-syntax の中だけ) | logos | 0.16.2 | MIT OR Apache-2.0。Rust 1.80 以上。マクロで字句解析のコードを作る (ビルドのときだけ regex-syntax、regex-automata、syn などを使う。どれも MIT OR Apache-2.0、aho-corasick と memchr は Unlicense OR MIT)。2026-12-18 に crates.io で確認 (ADR-0058) |
 | クリップボード (v0.3、Linux。evo-platform の中だけ) | arboard | 3.7.0 | MIT OR Apache-2.0。画像の機能は切り、Wayland の data-control を有効にする。X11 と Wayland の通信は Rust だけで書かれた依存 (x11rb、wayland-client) で、musl の静的なビルドで C のライブラリを要らない |
 | シグナル (v0.3、Windows 以外。evo-platform の中だけ) | signal-hook | 0.3.18 | MIT OR Apache-2.0。crossterm が使う版と同じ |
-| OS の呼び出し (v0.3、Windows 以外。evo-platform の中だけ) | libc | 0.2.191 | MIT OR Apache-2.0。`statfs` に使う。crossterm と signal-hook が使う版と同じ |
+| OS の呼び出し (v0.3、Windows 以外。evo-platform の中だけ) | libc | 0.2.192 | MIT OR Apache-2.0。`statfs` に使う。crossterm と signal-hook が使う版と同じ |
 | .gitignore の判定とファイルの一覧 (v0.4。evo-workspace の中だけ) | ignore | 0.4.35 | Unlicense OR MIT。glob の絞り込みも ignore の overrides で行う (依存の globset も同じライセンス) |
 | ごみ箱 (v0.4、Linux。evo-platform の中だけ) | trash | 5.4.2 | MIT。FreeDesktop の方式だけを使う (`default-features = false`、`features = ["freedesktop"]`)。Windows は windows-sys の `SHFileOperationW` を直接呼ぶ (06 §6.7)。macOS (v0.6.20) は `NSFileManager` の方式を使う |
 | Git (v0.4。evo-vcs の中だけ) | gix | 0.91.0 | MIT OR Apache-2.0。Rust 1.95 以上。機能は `sha1`、`status`、`index` だけ (通信と外部のプロセスの機能は入れない。curl と OpenSSL を引かない)。2026-12-18 に crates.io で確認 |
@@ -128,13 +128,14 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 | LSP の型 (evo-lsp の中だけ) | lsp-types | MIT | |
 | JSON (evo-lsp、evo-app、evo-vcs) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
 | 更新の確かめ (evo-app の中だけ) | sha2 0.11.3、minisign-verify 0.3.2 | MIT OR Apache-2.0、MIT | |
-| 更新の展開 (evo-app の中だけ) | zip 9.10.0 (`deflate-flate2` だけ)、flate2 1.1.11、tar 0.4.47 (既定の機能なし) | MIT、MIT OR Apache-2.0、MIT OR Apache-2.0 | 展開の機能だけを使う。zip と tar は両方の OS で入れる (試験で両方を作るため) |
+| 更新の展開 (evo-app の中だけ) | zip 9.10.1 (`deflate-flate2` だけ)、flate2 1.1.11、tar 0.4.47 (既定の機能なし) | MIT、MIT OR Apache-2.0、MIT OR Apache-2.0 | 展開の機能だけを使う。zip と tar は両方の OS で入れる (試験で両方を作るため) |
 | 試験 (開発用、evo-app) | minisign 0.11.0 | MIT | 偽のリリースに署名する。製品には入れない |
 | 外す | gix、gix-fs | — | Git は PC の git にする (ADR-0069) |
 
 - BSL-1.0 (xxhash-rust) を `deny.toml` の許可リストに足す。足さないと cargo-deny が失敗する。
-- Rust は `rust-toolchain.toml` で 1.101 に固定する (v0.6.29 から。ADR-0112。それまでは 1.97)。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。v0.4 から 1.95 以上 (gix 0.91 が 1.95 を求める。ADR-0056)。
+- Rust は `rust-toolchain.toml` で 1.101 に固定する (v0.6.29 から。ADR-0112。それまでは 1.97)。MSRV は 1.91 以上 (v0.3 から。tree-sitter 0.27 が 1.90、notify 9 が 1.91 を求める。ADR-0054。v0.2 までは 1.88)。v0.4 から 1.95 以上 (gix 0.91 が 1.95 を求める。ADR-0056)。v0.6.30 から 1.101 以上 (標準ライブラリと Cargo の新しい機能を使う。ADR-0113)。
 - 版は M0 で `Cargo.lock` に固定し、更新のたびに cargo-deny と cargo-about を通す。
+- 依存を上げるときは、公開から7日たった版だけを選ぶ (ADR-0113)。乗っ取られた版をつかむ危険を減らすため。Cargo の `CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE="7 days"` を付けて `cargo update` を動かす。脆弱性の修正は7日を待たない。この設定では、すでに入れた7日未満の版が古い版へ戻ることがあるので、更新の後に `Cargo.lock` の差分を見て、下がったものは `cargo update --precise` で元へ戻す。
 
 ## 4. 他のプロジェクトのコード
 

@@ -456,7 +456,7 @@ fn mostly_utf8(bytes: &[u8]) -> bool {
 /// ファイルの中の、文字コードの宣言 (HTML、XML、CSS、`coding:`、`fileencoding=`)。
 fn declared(head: &[u8]) -> Option<&'static Encoding> {
     const LOOK: usize = 1024;
-    let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    let head = head.trim_prefix(b"\xEF\xBB\xBF");
     let head: String = head[..head.len().min(LOOK)]
         .iter()
         .map(|b| if b.is_ascii() { *b as char } else { ' ' })
@@ -611,7 +611,7 @@ fn read(enc: TextEncoding, bytes: &[u8]) -> Read {
 
 fn measure(text: &str) -> Read {
     // 終わりで切れた文字は数えない
-    let text = text.strip_suffix('\u{FFFD}').unwrap_or(text);
+    let text = text.trim_suffix('\u{FFFD}');
     let mut r = Read::default();
     let mut sum = 0.0;
     // ー と ア〜ソ。キリル文字の文書を Shift_JIS で読むと、半角カナは タ〜゜ だけになる

@@ -48,8 +48,7 @@ impl Core {
         self.main()
             .path
             .as_ref()
-            .map(|p| sanitize(&p.to_string_lossy()))
-            .unwrap_or_default()
+            .map_or_default(|p| sanitize(&p.to_string_lossy()))
     }
 
     // ---- 開く (04 §8.3) ----
@@ -135,14 +134,13 @@ impl Core {
             .path
             .as_ref()
             .and_then(|p| p.parent())
-            .map(|d| {
+            .map_or_default(|d| {
                 let mut s = d.to_string_lossy().into_owned();
                 if !s.is_empty() && !s.ends_with(['\\', '/']) {
                     s.push(std::path::MAIN_SEPARATOR);
                 }
                 s
-            })
-            .unwrap_or_default();
+            });
         self.open_input(InputState::new(
             InputKind::OpenPath,
             InputPurpose::Open,
@@ -342,8 +340,7 @@ impl Core {
         let path = self.main().path.clone();
         let name = path
             .as_ref()
-            .map(|p| sanitize(&p.to_string_lossy()))
-            .unwrap_or_default();
+            .map_or_default(|p| sanitize(&p.to_string_lossy()));
         let req = self.main().last_load.clone();
         match e {
             LoadError::NotFound if self.recent_missing() => {}
@@ -522,8 +519,7 @@ impl Core {
             .main()
             .path
             .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|p| p.to_string_lossy().into_owned());
         self.open_input(InputState::new(
             InputKind::SavePath,
             InputPurpose::SaveAs(then),
@@ -694,8 +690,7 @@ impl Core {
             .main()
             .last_save
             .as_ref()
-            .map(|(r, _)| sanitize(&r.path.to_string_lossy()))
-            .unwrap_or_default();
+            .map_or_default(|(r, _)| sanitize(&r.path.to_string_lossy()));
         match f.kind {
             SaveFailKind::Unencodable(pos) => {
                 let (line, column) = crate::render::line_col(&self.main().text, pos);
@@ -835,11 +830,7 @@ impl Core {
         let (id, v) = (d.id, d.version);
         self.delete_swap(id, v);
         if auto {
-            let name = self
-                .main()
-                .file_name()
-                .map(|n| sanitize(&n))
-                .unwrap_or_default();
+            let name = self.main().file_name().map_or_default(|n| sanitize(&n));
             self.notice_info(match changed {
                 Some(e) => Message::new("notice-auto-reloaded-encoding")
                     .arg("name", name)
@@ -1168,7 +1159,7 @@ impl Core {
             .values()
             .filter(|d| d.deferred.is_none())
             .filter_map(|d| d.path.as_deref()?.parent().map(Path::to_path_buf))
-            .filter(|p| !p.as_os_str().is_empty())
+            .filter(|p| !p.is_empty())
             .collect();
         if let Some(t) = &self.tree {
             dirs.extend(t.watched_dirs().iter().cloned());
@@ -1205,8 +1196,7 @@ impl Core {
             .main()
             .path
             .as_ref()
-            .map(|p| sanitize(&p.to_string_lossy()))
-            .unwrap_or_default();
+            .map_or_default(|p| sanitize(&p.to_string_lossy()));
         match s {
             ExternalState::Unchanged => {}
             ExternalState::Changed(stamp) => {
@@ -1251,8 +1241,7 @@ impl Core {
             .main()
             .path
             .as_ref()
-            .map(|p| sanitize(&p.to_string_lossy()))
-            .unwrap_or_default();
+            .map_or_default(|p| sanitize(&p.to_string_lossy()));
         self.main_mut().external_pending = None;
         self.push_confirm(ConfirmState::new(
             Message::new("confirm-external-changed").arg("path", name),
@@ -1623,8 +1612,7 @@ impl Core {
             } => {
                 let name = original
                     .as_ref()
-                    .map(|p| sanitize(&p.to_string_lossy()))
-                    .unwrap_or_default();
+                    .map_or_default(|p| sanitize(&p.to_string_lossy()));
                 let mut details = Vec::new();
                 if let Some(orig) = original_text {
                     let v = crate::diff::build_view(orig, text);

@@ -923,12 +923,7 @@ impl Core {
     }
 
     fn git_fill_commit(&mut self, rev: String, info: GitCommitInfo) {
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let mut out = String::new();
         let mut rows = Vec::new();
         let line = |out: &mut String, rows: &mut Vec<Option<GitRow>>, s: String| {
@@ -1414,7 +1409,7 @@ impl Core {
         } else {
             unstaged == Some(GitChangeKind::Untracked)
         };
-        let root = self.git_dirs().map(|(w, _)| w).unwrap_or_default();
+        let root = self.git_dirs().map_or_default(|(w, _)| w);
         let name = sanitize(
             &relative(&path, &root)
                 .unwrap_or_else(|| path.clone())
@@ -1542,7 +1537,7 @@ impl Core {
             self.info("notice-git-nothing-to-discard");
             return;
         }
-        let root = self.git_dirs().map(|(w, _)| w).unwrap_or_default();
+        let root = self.git_dirs().map_or_default(|(w, _)| w);
         let details: Vec<String> = paths
             .iter()
             .take(10)
@@ -1622,10 +1617,7 @@ impl Core {
                     run(format!("*.{}", ignore_pattern(ext))),
                 ));
             }
-            if let Some(parent) = Path::new(&rel)
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-            {
+            if let Some(parent) = Path::new(&rel).parent().filter(|p| !p.is_empty()) {
                 let p = ignore_pattern(&slashed(parent));
                 choices.push(("choice-git-ignore-folder", run(format!("/{p}/"))));
             }
@@ -2408,7 +2400,7 @@ impl Core {
             self.info("notice-git-nothing-to-clean");
             return;
         }
-        let root = self.git_dirs().map(|(w, _)| w).unwrap_or_default();
+        let root = self.git_dirs().map_or_default(|(w, _)| w);
         let details: Vec<String> = paths
             .iter()
             .take(10)

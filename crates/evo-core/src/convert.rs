@@ -91,7 +91,7 @@ impl ConvertList {
         };
         let folder = root
             .and_then(|r| relative(&self.folder, r))
-            .filter(|p| !p.as_os_str().is_empty())
+            .filter(|p| !p.is_empty())
             .unwrap_or_else(|| {
                 self.folder
                     .file_name()
@@ -264,7 +264,7 @@ impl Core {
             cap: PROJECT_REPLACE_MAX_FILES * 10,
             target: list.target,
         };
-        let root = self.tree_root().map(PathBuf::from).unwrap_or_default();
+        let root = self.tree_root().map_or_default(PathBuf::from);
         let doc = self.results_tab(Results::for_convert(root, list));
         let job = self.start_job(
             doc,
@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(parse_eol(""), Some(None));
         assert_eq!(parse_eol("CRLF"), Some(Some(Eol::CrLf)));
         assert_eq!(parse_eol("x"), None);
-        assert!(matches!(parse_encoding("utf-8-bom"), Some(Some((_, true)))));
+        std::assert_matches!(parse_encoding("utf-8-bom"), Some(Some((_, true))));
         assert_eq!(parse_encoding("nope"), None);
         assert_eq!(describe(Some((TextEncoding::Utf8, false)), None), "UTF-8 =");
     }

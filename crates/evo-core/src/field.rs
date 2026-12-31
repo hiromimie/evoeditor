@@ -140,7 +140,7 @@ impl Field {
             self.replace("");
             return Some(FieldEdit::Changed);
         }
-        let what = op.strip_prefix("cursor_").unwrap_or(op);
+        let what = op.trim_prefix("cursor_");
         // 選んでいるときの左右は、選択の端へ縮める
         let at = match (what, self.selection()) {
             ("left", Some(r)) => r.start,

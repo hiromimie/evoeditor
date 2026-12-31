@@ -459,7 +459,7 @@ impl Core {
                 .ancestors()
                 .find_map(|a| map.get(&key(a)).map(|to| (a, *to)))?;
             let rest = relative(p, from)?;
-            Some(if rest.as_os_str().is_empty() {
+            Some(if rest.is_empty() {
                 to.clone()
             } else {
                 to.join(rest)
@@ -555,7 +555,7 @@ impl Core {
         } else {
             String::new()
         };
-        let percent = p.percent.map(|n| format!(" {n}%")).unwrap_or_default();
+        let percent = p.percent.map_or_default(|n| format!(" {n}%"));
         let name = sanitize(&p.name);
         let mut v = vec![StatusItem::Job(
             Message::new(r.kind.status())

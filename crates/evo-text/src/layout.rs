@@ -510,20 +510,20 @@ mod tests {
         assert_eq!(classify("\t", &o), Glyph::Tab);
         assert_eq!(classify("\r\n", &o), Glyph::Eol);
         assert_eq!(classify("あ", &o), Glyph::Text);
-        assert!(matches!(
+        std::assert_matches!(
             classify("\u{301}", &o),
             Glyph::Control {
                 kind: ControlKind::Invalid,
                 ..
             }
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             classify("\u{FFFE}", &o),
             Glyph::Control {
                 kind: ControlKind::Invalid,
                 ..
             }
-        ));
+        );
     }
 
     #[test]

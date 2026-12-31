@@ -1024,7 +1024,7 @@ pub fn write_theme(fs: &dyn FileSystem, dir: &Path, name: &str) -> Result<(), Me
 /// 本文の `display.theme` を書き換えたもの。
 fn with_theme(src: &str, name: &str) -> Result<String, String> {
     let parse = |s: &str| {
-        let s = s.strip_prefix('\u{feff}').unwrap_or(s);
+        let s = s.trim_prefix('\u{feff}');
         s.parse::<Table>().map_err(|e| e.to_string())
     };
     let old = parse(src)?;
@@ -1042,8 +1042,7 @@ fn with_theme(src: &str, name: &str) -> Result<String, String> {
         if t.starts_with('[') {
             let head = t.split('#').next().unwrap_or(t).trim();
             inside = head
-                .strip_prefix('[')
-                .and_then(|h| h.strip_suffix(']'))
+                .strip_circumfix('[', ']')
                 .is_some_and(|h| h.trim() == "display");
             if inside && after.is_none() {
                 after = Some(i);
@@ -1554,7 +1553,7 @@ mod tests {
         let template: Vec<String> = CONFIG_TEMPLATE
             .lines()
             .filter_map(|l| {
-                if let Some(name) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                if let Some(name) = l.strip_circumfix('[', ']') {
                     section = name;
                     return None;
                 }

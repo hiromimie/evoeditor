@@ -323,12 +323,7 @@ impl Core {
 
     /// 決める前の確認。`ignored` は、フォルダごと消えることがある無視されたファイル。
     pub(crate) fn git_sparse_ask(&mut self, chosen: Vec<String>, ignored: &[PathBuf]) {
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let msg = if ignored.is_empty() {
             Message::new("confirm-git-sparse-set")
         } else {

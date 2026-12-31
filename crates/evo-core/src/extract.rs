@@ -299,7 +299,7 @@ impl Core {
             .as_ref()
             .is_some_and(|i| i.purpose == InputPurpose::ExtractLines);
         if open {
-            self.search.invert = !self.search.invert;
+            self.search.invert.toggle();
             self.redraw = true;
         } else {
             self.info("notice-invert-only-extract");

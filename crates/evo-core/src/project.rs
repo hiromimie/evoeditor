@@ -216,8 +216,7 @@ impl Results {
                                 .after
                                 .get(fi)
                                 .and_then(|v| v.get(hi))
-                                .map(|s| sanitize(&s.replace('\t', " ")))
-                                .unwrap_or_default();
+                                .map_or_default(|s| sanitize(&s.replace('\t', " ")));
                             out.push_str(&format!("     -> {after}\n"));
                             self.targets.push(target.clone());
                             self.items.push(Some((fi, hi)));
@@ -267,7 +266,7 @@ impl Core {
         }
         let d = self.main();
         if let DocRole::Results(r) = &d.role {
-            return Some(r.root.clone()).filter(|p| !p.as_os_str().is_empty());
+            return Some(r.root.clone()).filter(|p| !p.is_empty());
         }
         if let DocRole::Task(t) = &d.role {
             return Some(t.root.clone());

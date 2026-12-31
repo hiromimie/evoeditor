@@ -421,7 +421,7 @@ impl Git {
         path_var: Option<&OsStr>,
         spawner: Arc<dyn ProcessSpawner>,
     ) -> std::result::Result<Git, Missing> {
-        let program = match setting.filter(|p| !p.as_os_str().is_empty()) {
+        let program = match setting.filter(|p| !p.is_empty()) {
             Some(p) => find_program(p.as_os_str(), path_var).ok_or(Missing::NotFound)?,
             None => find_program(OsStr::new("git"), path_var).ok_or(Missing::NotFound)?,
         };

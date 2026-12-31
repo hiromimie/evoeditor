@@ -23,7 +23,7 @@ fn answer(h: &mut H, job: &JobRequest, r: Result<GitReply, GitError>) -> Vec<Cor
 }
 
 fn notice(h: &H) -> String {
-    h.notice().map(|m| m.id).unwrap_or_default()
+    h.notice().map_or_default(|m| m.id)
 }
 
 /// コミットすると、メッセージの文書を閉じ、開いている履歴の一覧を読み直す。

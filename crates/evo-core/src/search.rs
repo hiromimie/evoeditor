@@ -717,8 +717,7 @@ fn expand_template(text: &Text, caps: &Captures, template: &str, eol: Eol) -> St
             (None, Some(n)) => caps.get_group_by_name(n),
             _ => None,
         };
-        span.map(|s| text.slice_to_string(s.start..s.end))
-            .unwrap_or_default()
+        span.map_or_default(|s| text.slice_to_string(s.start..s.end))
     };
     let mut out = String::new();
     let mut chars = template.char_indices().peekable();

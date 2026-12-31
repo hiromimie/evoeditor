@@ -103,7 +103,7 @@ fn item(t: &Toml) -> Result<Snippet, &'static str> {
         Some(v) => strings(v).ok_or("body")?.join("\n"),
         None => return Err("body"),
     };
-    let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
+    let body = body.trim_suffix('\n').to_owned();
     if body.is_empty() || body.contains('\0') {
         return Err("body");
     }

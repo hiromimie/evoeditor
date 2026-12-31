@@ -280,7 +280,7 @@ impl<'a> Builder<'a> {
             None => "",
         };
         let lead = &line[..line.len() - line.trim_start().len()];
-        let extra = lead.strip_prefix(self.p.base).unwrap_or(lead).to_owned();
+        let extra = lead.trim_prefix(self.p.base).to_owned();
         for (i, l) in s.lines().enumerate() {
             if i > 0 {
                 self.out.text.push_str(self.p.eol);

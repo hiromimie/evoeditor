@@ -123,7 +123,8 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0109](#adr-0109-restructure-the-public-side-so-that-the-paid-version-can-use-it-v0627) | Restructure the public side so that the paid version can use it (v0.6.27) | Confirmed | 2026-12-30 |
 | [ADR-0110](#adr-0110-release-an-installed-version-for-windows-v0628) | Release an installed version for Windows (v0.6.28) | Confirmed | 2026-12-30 |
 | [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
-| [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV is proposed) | 2026-12-31 |
+| [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV was revised by ADR-0113) | 2026-12-31 |
+| [ADR-0113](#adr-0113-update-dependencies-and-use-new-features-of-rust-1101-v0630) | Update dependencies and use new features of Rust 1.101 (v0.6.30) | Confirmed (details are proposed) | 2026-12-31 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1779,7 +1780,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0112 Raise the Rust used for building to 1.101 (v0.6.29)
 
-**Confirmed** (raising it to 1.101, and releasing this as v0.6.29. Decided by the user on 2026-12-31). Leaving the MSRV unchanged is **proposed**.
+**Confirmed** (raising it to 1.101, and releasing this as v0.6.29. Decided by the user on 2026-12-31). Leaving the MSRV unchanged was **proposed**, and was revised by ADR-0113.
 
 - **Why**: the candidate for the GUI of the paid version (OQ-05) could not be built with 1.97 and could be built with 1.101. The paid version uses the crates of the free version, so the free version moves to the same Rust first.
 - **Decision**: the pinned version in `rust-toolchain.toml` goes from 1.97 to 1.101 (revises ADR-0046). Local builds, CI and the distributed files are all built with this version.
@@ -1787,6 +1788,20 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Fixed**: three places that split data into fixed lengths were rewritten to follow a new clippy lint (`chunks_exact_to_as_chunks`). The behavior does not change.
 - **Boundary**: the boundary types do not change (the contract stays at 0.9). The dependency versions do not change either.
 - Alternatives not taken: raising the MSRV to 1.101 as well (this would shut out people who build with an older Rust for no reason). Using the latest stable without pinning (CI could fail on the day a new version comes out, with no change on our side).
+
+## ADR-0113 Update dependencies and use new features of Rust 1.101 (v0.6.30)
+
+**Confirmed** (the scope, and raising the MSRV. Decided by the user as recommended on 2026-12-31). The details of how dependency versions are chosen are **proposed**.
+
+- **Why**: the toolchain is pinned to 1.101 (ADR-0112), so features added in 1.96 and later can be used. The dependencies also have newer versions with bug fixes.
+- **Decision (MSRV)**: raise it from 1.95 to 1.101 (revises ADR-0056 and the proposal in ADR-0112). Cargo 1.95 cannot read a `Cargo.toml` that has `trim-paths` (below). This affects only people who build from source, not people who use the distributed files.
+- **Decision (dependencies)**: raise them to versions published at least 7 days ago (the procedure is in 07 §3.4). The PHP grammar for syntax highlighting goes to 0.26.
+  - The YAML grammar 0.8 and zbus 6 (zbus-secret-service-keyring-store 2) have only just come out, so they are considered for a later version. signal-hook 0.4 is not used, because crossterm 0.29 uses 0.3.
+- **Decision (leave no paths)**: release builds use `trim-paths = "object"`. The paths of the place where it was built (which can include a user name) no longer remain in the executable.
+- **Decision (child processes)**: on Windows, a child is started suspended and is resumed after it is in the job object (06 §6.3). Until now, a grandchild born before that could remain after the editor ended.
+- **Decision (code style)**: use the shorter forms added to the standard library (`map_or_default`, `trim_prefix`, `strip_circumfix`, `bool::toggle`, `substr_range` and others). The behavior does not change. `assert!(matches!(…))` in tests becomes `assert_matches!`, which shows the actual value on failure.
+- **Boundary**: the boundary types do not change (the contract stays at 0.9).
+- Alternatives not taken: keeping the MSRV at 1.95 and raising only the dependencies (the two improvements above could not be used). Taking versions right after they are published (risk of picking up a hijacked release).
 
 ## Open questions
 

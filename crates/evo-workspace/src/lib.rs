@@ -312,7 +312,7 @@ fn natural_path_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
 /// 小さなテキストのファイルを読む (規則のファイル)。なければ `None`。
 fn read(fs: &dyn FileSystem, path: &Path) -> Option<String> {
     let out = evo_platform::read_file(fs, path, 4 * 1024 * 1024).ok()??;
-    Some(String::from_utf8_lossy(&out).into_owned())
+    Some(String::from_utf8_lossy_owned(out))
 }
 
 /// フォルダの中身を読み、隠す名前を除いて並べる。`ignore` があれば .gitignore などに当たる
@@ -494,7 +494,7 @@ mod tests {
         // 途中で失敗したら、全部を元に戻す
         fs.inject(Fault::once(Op::Rename, evo_platform::FsErrorKind::AccessDenied).on("zzz"));
         let e = op(&fs, &many(&[("a", "b"), ("b", "a"), ("c", "zzz")])).unwrap_err();
-        assert!(matches!(e, FileOpError::At(p, _) if p == r.join("zzz")));
+        std::assert_matches!(e, FileOpError::At(p, _) if p == r.join("zzz"));
         assert_eq!(
             (body("a"), body("b"), body("c")),
             ("a".into(), "b".into(), "c".into())

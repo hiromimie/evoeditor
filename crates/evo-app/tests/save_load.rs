@@ -258,7 +258,7 @@ fn replace_errors_follow_the_table() {
         let (fs, rec) = setup(b"old");
         fs.inject(Fault::once(Op::Replace, kind).times(100));
         let f = save(&fs, &req("new", Some(rec)), Path::new(MARKERS)).unwrap_err();
-        assert!(matches!(f.kind, SaveFailKind::Plain { .. }), "{kind:?}");
+        std::assert_matches!(f.kind, SaveFailKind::Plain { .. }, "{kind:?}");
         assert_eq!(fs.get_string(FILE).unwrap(), "old", "{kind:?}");
         assert!(leftovers(&fs).is_empty(), "{kind:?}");
     }
@@ -588,11 +588,8 @@ fn a_file_with_a_long_name_can_be_saved() {
     let (one, all) = (found(Some(path.as_path())), found(None));
     let _ = std::fs::remove_dir_all(&dir);
     for list in [one, all] {
-        assert!(
-            matches!(&list[..], [evo_core::jobs::RecoveryItem::Leftover { original, path: p, backup: true }]
-                if *original == path && *p == left),
-            "{list:?}"
-        );
+        std::assert_matches!(&list[..], [evo_core::jobs::RecoveryItem::Leftover { original, path: p, backup: true }]
+                if *original == path && *p == left, "{list:?}");
     }
     assert!(res.is_ok(), "{:?}", res.err());
     assert_eq!(now, "new");
@@ -615,11 +612,8 @@ fn leftovers_of_a_name_with_another_case_are_not_mixed_up() {
     let all = evo_app::recovery::scan_leftovers(&fs, &dir, None);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(one.is_empty(), "{one:?}");
-    assert!(
-        matches!(&all[..], [evo_core::jobs::RecoveryItem::Leftover { original, .. }]
-            if *original == dir.join("makefile")),
-        "{all:?}"
-    );
+    std::assert_matches!(&all[..], [evo_core::jobs::RecoveryItem::Leftover { original, .. }]
+            if *original == dir.join("makefile"), "{all:?}");
 }
 
 // ---- 日本語の文字コード (04 §4.2、ADR-0099) ----

@@ -196,8 +196,10 @@ impl ProcessSpawner for OsProcessSpawner {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // コンソールの窓を出さない
-            c.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            // コンソールの窓を出さない。止めたまま起こし、ジョブオブジェクトに入れてから動かす。
+            // 先に動くと、入れる前に生まれた孫が、ジョブオブジェクトの外に残る (06 §6.3)
+            c.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
             if let Some(raw) = &cmd.raw_args {
                 c.raw_arg(raw);
             }
@@ -208,7 +210,8 @@ impl ProcessSpawner for OsProcessSpawner {
             // 自分のプロセスグループにして、止めるときに孫まで届くようにする
             c.process_group(0);
         }
-        let child = c.spawn()?;
+        #[cfg_attr(not(windows), expect(unused_mut, reason = "Windows だけで止める"))]
+        let mut child = c.spawn()?;
         // 管の書く側を持ち続けると、読む側に終わりが届かない
         drop(c);
         #[cfg(windows)]
@@ -231,6 +234,13 @@ impl ProcessSpawner for OsProcessSpawner {
                 }
                 None => log::warn!("ジョブオブジェクトを作れない"),
             }
+        }
+        #[cfg(windows)]
+        if let Err(e) = crate::win::process::resume(&child) {
+            // 止まったままの子を残さない
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
         }
         Ok(Box::new(OsChild {
             child,
@@ -412,6 +422,24 @@ mod tests {
         let mut s = String::new();
         out.read_to_string(&mut s).expect("読める");
         assert_eq!(s, "started\n");
+        assert!(t.elapsed() < std::time::Duration::from_secs(30));
+    }
+
+    /// 起きてすぐに孫を起こして終わる子でも、孫がジョブオブジェクトに入っていて止まる (06 §6.3)。
+    #[cfg(windows)]
+    #[test]
+    fn a_grandchild_left_behind_is_killed() {
+        let sp = OsProcessSpawner::new();
+        let mut cmd = shell("start /b ping -n 60 127.0.0.1 & echo started");
+        cmd.tree = true;
+        let mut child = sp.spawn(&cmd).expect("起動できる");
+        let mut out = child.take_stdout().expect("出力");
+        assert_eq!(child.wait().expect("待てる"), Some(0));
+        child.kill().expect("止められる");
+        let t = std::time::Instant::now();
+        let mut s = Vec::new();
+        out.read_to_end(&mut s).expect("読める");
+        assert!(String::from_utf8_lossy_owned(s).contains("started"));
         assert!(t.elapsed() < std::time::Duration::from_secs(30));
     }
 

@@ -4,9 +4,9 @@ members = ["crates/*", "bins/*", "xtask"]
 default-members = ["crates/*", "bins/*"]
 
 [workspace.package]
-version = "0.6.29"
+version = "0.6.30"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.101"
 license = "MIT OR Apache-2.0"
 authors = ["hiromimie"]
 repository = "https://github.com/hiromimie/evoeditor"
@@ -41,6 +41,8 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "unwind"
+# 組み立てた所のパスを、実行ファイルに残さない (ADR-0113)
+trim-paths = "object"
 
 # たまにしか動かない部品は、速さより小ささを取る (ADR-0098)。起動、画面、編集、補完の道のものは入れない
 [profile.release.package.zbus]

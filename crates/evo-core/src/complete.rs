@@ -129,7 +129,7 @@ impl Core {
         if let Some(j) = old {
             self.cancel_job(j);
         }
-        if dir.as_os_str().is_empty() {
+        if dir.is_empty() {
             self.info("notice-no-completion");
             return true;
         }

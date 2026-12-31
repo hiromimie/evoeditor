@@ -322,11 +322,7 @@ pub(crate) fn copy_mode_owner(from: &Path, to: &Path) -> io::Result<()> {
 /// フォルダを fsync する (名前の変更を確かにディスクへ書く)。
 pub(crate) fn sync_dir(path: &Path) {
     if let Some(dir) = path.parent() {
-        let dir = if dir.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            dir
-        };
+        let dir = if dir.is_empty() { Path::new(".") } else { dir };
         if let Ok(f) = std::fs::File::open(dir) {
             let _ = sync_file(&f);
         }

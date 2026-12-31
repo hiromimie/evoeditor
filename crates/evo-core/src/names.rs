@@ -105,8 +105,7 @@ impl Core {
             .tree_root()
             .filter(|r| within(&path, r))
             .or(path.parent())
-            .map(PathBuf::from)
-            .unwrap_or_default();
+            .map_or_default(PathBuf::from);
         let open = self
             .docs
             .values()

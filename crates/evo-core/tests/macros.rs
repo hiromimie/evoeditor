@@ -88,7 +88,7 @@ fn play_times(h: &mut H, n: i64) -> Vec<CoreEffect> {
 }
 
 fn notice(h: &H) -> String {
-    h.notice().map(|m| m.id).unwrap_or_default()
+    h.notice().map_or_default(|m| m.id)
 }
 
 /// 止まったわけ。

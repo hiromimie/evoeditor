@@ -402,10 +402,7 @@ impl Core {
             return;
         }
         let path = d.path.clone().expect("ある");
-        let dir = path
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_default();
+        let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
         if !self.trusted_now(&dir) {
             let root = self
                 .tree_root()
@@ -625,8 +622,7 @@ impl Core {
         }
         let root = self
             .tree_root()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_default();
+            .map_or_default(std::path::Path::to_path_buf);
         let title = Message::new("lsp-diagnostics-title")
             .arg("count", count as u64)
             .arg("files", files.len() as u64);

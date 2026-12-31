@@ -1379,7 +1379,7 @@ impl Manager {
         if s.init_id.take().is_some() {
             s.state = LspServerState::Stopped;
             let language = s.language.clone();
-            let report = conn.map(|c| c.exit_report()).unwrap_or_default();
+            let report = conn.map_or_default(|c| c.exit_report());
             log::warn!(
                 "言語サーバー ({language}) が初期化の前に終わった (終了コード {:?})",
                 report.code

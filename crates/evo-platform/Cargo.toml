@@ -11,7 +11,7 @@ publish.workspace = true
 
 [dependencies]
 log = "0.4.35"
-notify = { version = "9.0.0", default-features = false }
+notify = { version = "9.0.1", default-features = false }
 sys-locale = "0.3.2"
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 # HTTP と TLS (v0.5。ADR-0071、06 §6.8)。ルート証明書は OS の証明書ストア、暗号は ring
@@ -54,7 +54,7 @@ crossterm = { version = "0.29.0", default-features = false, features = ["events"
 # SIGHUP と SIGTERM (06 §9.2)。crossterm が使う版と同じ
 signal-hook = { version = "0.3.18", default-features = false, features = ["iterator"] }
 # statfs、fchown、プロセスの情報 (06 §9.2)。signal-hook と crossterm が使う版と同じ
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # GitHub のトークンの置き場所 (Secret Service。06 §6.10、ADR-0071)。D-Bus は Rust だけで話す
@@ -66,7 +66,7 @@ arboard = { version = "3.7.0", default-features = false, features = ["wayland-da
 [target.'cfg(target_os = "macos")'.dependencies]
 # NSPasteboard のクリップボード (06 §9.3)。画像は使わない
 arboard = { version = "3.7.0", default-features = false }
-notify = { version = "9.0.0", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9.0.1", default-features = false, features = ["macos_fsevent"] }
 # キーチェーン (06 §6.10)。rustls-platform-verifier が使う版と同じ
 security-framework = "3.7.0"
 
