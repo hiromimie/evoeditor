@@ -41,16 +41,7 @@ impl Harness {
             layout: None,
         });
         app.disable_job_threads();
-        let tr = evo_tui::Translator::new(Lang::Ja);
-        let labels = app
-            .label_ids()
-            .into_iter()
-            .map(|id| {
-                let t = tr.id(&id);
-                (id, t)
-            })
-            .collect();
-        app.set_labels(labels);
+        app.set_language(&evo_tui::Translator::new(Lang::Ja));
         let fe = Frontend::new(Lang::Ja, CellMeasure::default(), w, h);
         let mut hs = Self {
             app,
@@ -97,16 +88,7 @@ impl Harness {
             layout: None,
         });
         app.disable_job_threads();
-        let tr = evo_tui::Translator::new(lang);
-        let labels = app
-            .label_ids()
-            .into_iter()
-            .map(|id| {
-                let t = tr.id(&id);
-                (id, t)
-            })
-            .collect();
-        app.set_labels(labels);
+        app.set_language(&evo_tui::Translator::new(lang));
         let fe = Frontend::new(lang, CellMeasure::default(), w, h);
         let mut hs = Self { app, fe, fs };
         hs.render();

@@ -12,9 +12,9 @@ use std::time::Instant;
 
 use evo_app::startup::{OpenArgs, Startup};
 use evo_app::ui::{Capabilities, Message, Notice};
-use evo_app::{App, TextEncoding, UiLanguage};
+use evo_app::{App, TextEncoding};
 use evo_platform::{Dirs, FileSystem, OsClipboard, OsFs};
-use evo_tui::{CellMeasure, Lang, Tui, TuiOptions};
+use evo_tui::{Lang, Tui, TuiOptions};
 
 use product::PRODUCT;
 
@@ -69,14 +69,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
         }
     }
     Ok(a)
-}
-
-fn ui_lang(setting: &UiLanguage) -> Lang {
-    match setting {
-        UiLanguage::Ja => Lang::Ja,
-        UiLanguage::En => Lang::En,
-        _ => Lang::from_tag(evo_platform::system_language().as_deref()),
-    }
 }
 
 fn usage(tr_ja: bool, config: &str) -> String {
@@ -327,20 +319,6 @@ fn update_cli(lang: Lang, dirs: Option<&Dirs>) -> ExitCode {
     }
 }
 
-/// 読んだテーマを組み立てる。16色しか使えない端末では、地の色の違いが黒にまとまるので、
-/// 24ビット色の組み込みの代わりに terminal を下に置く (ADR-0059、ADR-0088)。
-fn build_theme(
-    chain: &evo_app::config::ThemeChain,
-    colors: evo_app::ui::ColorDepth,
-) -> (evo_tui::theme::Theme, Vec<Message>) {
-    let base = if colors == evo_app::ui::ColorDepth::Ansi16 {
-        evo_tui::theme::TERMINAL_THEME
-    } else {
-        chain.base.as_str()
-    };
-    evo_tui::theme::Theme::build(base, &chain.chain)
-}
-
 fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     let fs: Arc<dyn FileSystem> = Arc::new(OsFs::new());
     // 前の更新の残り (`.old`、`.new`) を消す (06 §6.9)
@@ -374,22 +352,9 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     }
     log::info!("evoeditor {} を起動", env!("CARGO_PKG_VERSION"));
 
-    let lang = ui_lang(&startup.settings.ui_language);
-    // コアが自分で作る文言 (状態表示の「(簡易)」。04 §9.5) のために、OS の言語に決めたものを渡す
-    startup.settings.ui_language = match lang {
-        Lang::Ja => UiLanguage::Ja,
-        _ => UiLanguage::En,
-    };
-    let measure = CellMeasure {
-        ambiguous_wide: startup.settings.ambiguous_width == evo_app::AmbiguousWidth::Wide,
-    };
-    // テーマ (05 §5.3)。読めなければ警告して組み込みの default を使う
+    // 表示の言語、テーマ (05 §5.3)、文字の幅
     let colors = color_depth();
-    let (chain, w) =
-        evo_app::config::theme_chain(fs.as_ref(), &dirs.config, &startup.settings.theme);
-    startup.warnings.extend(w);
-    let (theme, w) = build_theme(&chain, colors);
-    startup.warnings.extend(w);
+    let look = startup.look(colors);
     // Capabilities は #[non_exhaustive] なので、外のクレートからは作った後に変える
     #[allow(clippy::field_reassign_with_default)]
     let capabilities = {
@@ -401,18 +366,9 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
     app.set_help_footer(vec![
         Message::new("tui-help-config").arg("path", dirs.config.display().to_string()),
     ]);
-    let tr = evo_tui::Translator::new(lang);
+    let tr = evo_tui::Translator::new(look.lang);
     app.set_about(about::text(&tr, &dirs, colors));
-    // パレットの絞り込みは、今の表示の言語の名前で行う
-    let labels = app
-        .label_ids()
-        .into_iter()
-        .map(|id| {
-            let t = tr.id(&id);
-            (id, t)
-        })
-        .collect();
-    app.set_labels(labels);
+    app.set_language(&tr);
     // フォルダを開いていないときに Ctrl+B で開くフォルダ (05 §2.7)
     if let Ok(d) = std::env::current_dir() {
         app.set_working_dir(d);
@@ -457,49 +413,21 @@ fn run(args: Args, dirs: Dirs) -> std::io::Result<()> {
 
     // 8. 画面
     let tui = Tui::new(TuiOptions {
-        lang,
-        measure,
-        theme: Arc::new(theme),
+        lang: look.lang,
+        measure: look.measure,
+        theme: look.theme.clone(),
         colors,
     });
     app.set_waker(tui.waker());
-    // 設定を読み直したら、テーマと文字の幅を替える (06 §6.5)
+    // 設定を読み直したり、画面からテーマを選んだりしたら、次に描くときに替える (06 §6.5、05 §5.6)
     let slot = tui.appearance();
-    let (fs2, config) = (fs.clone(), dirs.config.clone());
-    // 画面からテーマを選んだとき (選んでいる途中の試し見も。05 §5.6)
-    let (slot3, fs3, config3) = (slot.clone(), fs.clone(), dirs.config.clone());
-    let now = Arc::new(std::sync::Mutex::new(measure));
-    let now2 = now.clone();
-    app.set_theme_hook(Box::new(move |name| {
-        let (chain, mut w) = evo_app::config::theme_chain(fs3.as_ref(), &config3, name);
-        let (theme, w2) = build_theme(&chain, colors);
-        w.extend(w2);
-        *slot3.lock().unwrap_or_else(|e| e.into_inner()) = Some(evo_tui::Appearance {
-            theme: Arc::new(theme),
-            colors,
-            measure: *now2.lock().unwrap_or_else(|e| e.into_inner()),
-        });
-        w
-    }));
-    app.set_settings_hook(Box::new(move |s| {
-        s.ui_language = match ui_lang(&s.ui_language) {
-            Lang::Ja => UiLanguage::Ja,
-            _ => UiLanguage::En,
-        };
-        let measure = CellMeasure {
-            ambiguous_wide: s.ambiguous_width == evo_app::AmbiguousWidth::Wide,
-        };
-        *now.lock().unwrap_or_else(|e| e.into_inner()) = measure;
-        let (chain, mut w) = evo_app::config::theme_chain(fs2.as_ref(), &config, &s.theme);
-        let (theme, w2) = build_theme(&chain, colors);
-        w.extend(w2);
+    app.follow_look(&look, move |l| {
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(evo_tui::Appearance {
-            theme: Arc::new(theme),
-            colors,
-            measure,
+            theme: l.theme,
+            colors: l.colors,
+            measure: l.measure,
         });
-        w
-    }));
+    });
     let mut clipboard = OsClipboard::new();
     let result = tui.run(&mut app, term.as_mut(), &mut clipboard, App::next_deadline);
     swap.wait_idle(evo_app::CLOSE_WAIT);
@@ -515,17 +443,6 @@ mod tests {
 
     fn parse(v: &[&str]) -> Result<Args, String> {
         parse_args(v.iter().map(OsString::from))
-    }
-
-    /// 選ぶ枠に並ぶ組み込みのテーマは、色のある組み込みのテーマと同じ (05 §5.3)。
-    #[test]
-    fn theme_names_match() {
-        assert!(evo_tui::theme::Theme::builtin_names().eq(evo_app::BUILTIN_THEMES.iter().copied()));
-        let tr = evo_tui::Translator::new(Lang::Ja);
-        for n in evo_app::BUILTIN_THEMES {
-            let id = format!("theme-about-{n}");
-            assert_ne!(tr.id(&id), id);
-        }
     }
 
     #[test]

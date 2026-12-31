@@ -11,6 +11,7 @@ pub mod history;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod look;
 pub mod lsp;
 mod product;
 pub mod project;
@@ -395,11 +396,6 @@ impl App {
     /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。
     pub fn label_ids(&self) -> Vec<String> {
         self.core.label_ids()
-    }
-
-    /// 訳した名前を渡す (文言 ID、訳)。パレットの絞り込みに使う (05 §3.2.2)。
-    pub fn set_labels(&mut self, labels: Vec<(String, String)>) {
-        self.core.set_labels(labels);
     }
 
     /// 起動したときのカレントディレクトリを渡す (05 §2.7)。

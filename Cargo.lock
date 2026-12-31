@@ -685,11 +685,13 @@ name = "evo-app"
 version = "0.6.31"
 dependencies = [
  "evo-core",
+ "evo-i18n",
  "evo-lsp",
  "evo-platform",
  "evo-syntax",
  "evo-testkit",
  "evo-text",
+ "evo-theme",
  "evo-ui",
  "evo-vcs",
  "evo-workspace",
