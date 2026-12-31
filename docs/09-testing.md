@@ -189,13 +189,13 @@
 | test-linux | Linux | push と PR ごと (v0.3 から。check-linux を置き換える) | ビルド、全試験、実ファイルの試験 (ext4)。tree-sitter の C のビルドも確かめる (ADR-0054)。v0.5 から rust-analyzer を入れ、本物の言語サーバーで診断、定義へ移動、名前の変更を1回ずつ試す (04 §11.4。入っていない環境の試験では飛ばす) |
 | package-linux | Linux | push と PR ごと (v0.6.12 から) | musl の静的なビルドから deb と rpm を作り、5つのディストリビューションのコンテナで、入れる、起動する、消す、を試す (06 §9.4、ADR-0091) |
 | package-windows | Windows | push と PR ごと (v0.6.28 から) | 配布と同じ形の実行ファイルからインストーラーを作り、入れる、evoeditor が動いている間に上書きする、前の版も動いているときに断る、選び直す、消す、を試す。PATH のほかの項目と設定が変わらないことも見る (06 §9.5、ADR-0110) |
-| test-macos | macOS 15 と 26 (arm64) | push と PR ごと (v0.6.20 から) | clippy、全試験、実ファイルの試験 (APFS)。クリップボード、ごみ箱、キーチェーンの試験は、環境変数 `EVO_DESKTOP_TESTS` があるときだけ動く (手元の環境に触らないため) (ADR-0101) |
-| package-macos | macOS 15 (arm64) | push と PR ごと (v0.6.20 から) | 配布と同じ tar.gz を作り、展開して、署名、使うライブラリ、動く macOS の下限、起動を確かめる (06 §9.3) |
+| macos | macOS 15 (arm64) | push と PR ごと (v0.6.20 から。v0.6.30 の後に、試験の test-macos と配布物の package-macos を1つにまとめた。ADR-0114) | clippy、全試験、実ファイルの試験 (APFS)。クリップボード、ごみ箱、キーチェーンの試験は、環境変数 `EVO_DESKTOP_TESTS` があるときだけ動く (手元の環境に触らないため) (ADR-0101)。続けて、配布と同じ tar.gz を作り、展開して、署名、使うライブラリ、動く macOS の下限、起動を確かめる (06 §9.3) |
+| macos-26 | macOS 26 (arm64) | main への push と手動 (PR では回さない。ADR-0114) | 全試験、実ファイルの試験 (APFS)。`EVO_DESKTOP_TESTS` の扱いは macos と同じ |
 | layers | Linux | push と PR ごと | 層の依存の検査 (xtask で `cargo metadata` を読む。02 §4) |
 | platform-only | Linux | push と PR ごと | windows-sys と crossterm を evo-platform の外で使っていないかの検査 (ADR-0035) |
 | crt-static | Windows | push と PR ごと | 実行ファイルの依存 DLL を調べ、VCRUNTIME に依存していたら失敗にする (06 §7) |
 | deny | Linux | push と PR ごと | cargo-deny (07 §3.2)。cargo-about で THIRD-PARTY-NOTICES が作れること。BSL-1.0 を許可リストに入れておく (07 §3.4) |
-| build-paths | Windows、Linux、macOS | push と PR ごと (v0.6.30 から) | package-windows、package-linux、package-macos と、release の3つのジョブの中で動かす。リリースの実行ファイルに、組み立てた所のパスが残っていたら失敗にする (06 §7、ADR-0113) |
+| build-paths | Windows、Linux、macOS | push と PR ごと (v0.6.30 から) | package-windows、package-linux、macos と、release の3つのジョブの中で動かす。リリースの実行ファイルに、組み立てた所のパスが残っていたら失敗にする (06 §7、ADR-0113) |
 | i18n-keys | Linux | push と PR ごと | `locales/ja/*.ftl` と `locales/en/*.ftl` の文言 ID が過不足なくそろっていること (02 §1.2、ADR-0046)。同じ文言の引数が日本語と英語でそろい、コードが引数を渡し忘れていないこと (v0.6.8。ADR-0087) |
 | semver | Linux | PR ごと (v0.1 の公開後から) | cargo-semver-checks。対象は evo-api (ADR-0040)。v0.1 の公開前は無効 |
 | fuzz-short | Linux | PR ごと | §3 の短い fuzz |
@@ -203,8 +203,10 @@
 | bench | Windows | 手動と週に1回 | §5 のベンチマーク。前回との差を記録する |
 | release | Windows | タグ `vX.Y.Z` (ADR-0037) | `+crt-static` のビルド、zip (実行ファイル、空の `evoeditor-config\`、LICENSE-MIT、LICENSE-APACHE、THIRD-PARTY-NOTICES、README)、インストーラー (v0.6.28 から。package-windows と同じ確認をする。06 §9.5)、SHA256SUMS。v0.1 はコード署名をしない (ADR-0051) |
 | release-linux | Linux | タグ `vX.Y.Z` (v0.3 から) | `x86_64-unknown-linux-musl` の静的なビルド、tar.gz (06 §9.1)、deb と rpm (v0.6.12 から。package-linux と同じ確認をする。06 §9.4)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0054) |
-| release-macos | macOS 15 (arm64) | タグ `vX.Y.Z` (v0.6.20 から) | 全試験、`aarch64-apple-darwin` のビルド、tar.gz (package-macos と同じ確認をする。06 §9.3)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0101) |
+| release-macos | macOS 15 (arm64) | タグ `vX.Y.Z` (v0.6.20 から) | 全試験、`aarch64-apple-darwin` のビルド、tar.gz (macos と同じ確認をする。06 §9.3)。SHA256SUMS は release と一緒に1つにまとめる (ADR-0101) |
+| rerun-macos | Linux | ci か release が失敗で終わったとき | 始まらないまま取り消された Mac の項目を再実行する。ほかの失敗があるとき、閉じた PR、古いコミットの実行では何もしない。1回目を含めて8回で打ち切る (ADR-0114) |
 
+- タグを付けてできた下書きを公開する前に、同じコミットの main の CI が通ったことを確かめる。macOS 26 の試験は、main の CI だけで回すため (ADR-0114)。
 - private のリポジトリでは GitHub Actions の無料枠に分数の上限があり、Windows のジョブは Linux の2倍の分数として数える。v0.1 までは test-windows を軽く保ち、重いもの (fuzz-long、bench) は回数を絞る。
 - 有償版のリポジトリでは、公開側の開発ブランチの先端に対する夜間ビルドと、ライセンス境界の検査 (07 §3.2) を足す。
 

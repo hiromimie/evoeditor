@@ -1,0 +1,52 @@
+# GitHub の Mac が割り当てられず、始まらないまま取り消された項目を再実行する (09 §4、ADR-0114)。
+# 試験やビルドが本当に失敗した項目があるときは、何もしない。
+# リポジトリの中身は取り出さず、GitHub の API だけを使う。
+name: rerun-macos
+
+on:
+  workflow_run:
+    workflows: [ci, release]
+    types: [completed]
+
+permissions:
+  actions: write
+  pull-requests: read
+
+jobs:
+  rerun:
+    # 機械が割り当てられなかった実行は failure、人が取り消した実行は cancelled になる。1回目を含めて8回で打ち切る
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      EVENT: ${{ github.event.workflow_run.event }}
+      HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - run: |
+          # 手順が1つも動かずに取り消された Mac の項目と、それ以外の失敗を数える
+          counts=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            def waiting: .conclusion == "cancelled" and (.steps | length) == 0
+              and any(.labels[]; startswith("macos"));
+            [.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not)]
+            | "\(map(select(waiting)) | length) \(map(select(waiting | not)) | length)"')
+          read -r waiting failed <<< "$counts"
+          echo "始まらなかった Mac の項目: $waiting、それ以外の失敗: $failed"
+          if [ "$waiting" -eq 0 ] || [ "$failed" -gt 0 ]; then
+            echo "再実行しない"
+            exit 0
+          fi
+          # 閉じた PR や、新しいコミットが載った PR の古い実行には、Mac を使わない
+          if [ "$EVENT" = pull_request ]; then
+            head=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" --jq '.[0].head.sha // ""')
+            if [ "$head" != "$HEAD_SHA" ]; then
+              echo "この PR の最新の実行ではないので、再実行しない"
+              exit 0
+            fi
+          fi
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "再実行した ($((ATTEMPT + 1))回目)"

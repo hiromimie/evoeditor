@@ -125,6 +125,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
 | [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV was revised by ADR-0113) | 2026-12-31 |
 | [ADR-0113](#adr-0113-update-dependencies-and-use-new-features-of-rust-1101-v0630) | Update dependencies and use new features of Rust 1.101 (v0.6.30) | Confirmed (details are proposed) | 2026-12-31 |
+| [ADR-0114](#adr-0114-use-fewer-macs-in-ci-and-automatically-rerun-jobs-that-never-start) | Use fewer Macs in CI, and automatically rerun jobs that never start | Confirmed (details are proposed) | 2026-12-31 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1618,7 +1619,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (trial version)**: it is released with automated tests only and is labeled a trial version. The README and the release notes say what was checked and what was not. The Windows and Linux versions are handled as before.
 - **Decision (signing)**: no Apple signing or notarization. When it is downloaded with a browser, macOS stops it from starting, so the README explains how to allow it. Downloads are verified in the same way as on other operating systems (`SHA256SUMS` and the minisign signature).
 - **Decision (locations)**: the settings and the per-PC location are the same as on Linux (`~/.config/evoeditor/` and `~/.local/state/evoeditor/`; portable if `evoeditor-config/` is next to the executable). Paths under `~/Library` are hard to type in a terminal and are hidden in Finder. Settings can be shared with Linux as they are.
-- **Decision (supported versions)**: macOS 14 or later. The automated tests run on macOS 15 and 26.
+- **Decision (supported versions)**: macOS 14 or later. The automated tests run on macOS 15 and 26 (after v0.6.30, 26 is not run for PRs. ADR-0114).
 - **Decision (comparing names)**: following the default of the Mac file system, upper and lower case are not distinguished. Names given by Finder and others write "が" as "か" plus a voiced mark, so they are treated as the same as the name written with one character. In search and in filtering by file name, a separated voiced or semi-voiced mark is treated as the same as the single character on every OS.
 - **Decision (saving)**: replacing a file on save keeps its extended attributes (such as Finder tags), ACL and creation time.
 - **Boundary**: the boundary types do not change, and the contract version stays 0.9. The added dependencies are security-framework for the keychain and unicode-normalization for unifying how names are written. Both are used only on a Mac (07 §3.4).
@@ -1805,6 +1806,19 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (code style)**: use the shorter forms added to the standard library (`map_or_default`, `trim_prefix`, `strip_circumfix`, `bool::toggle`, `substr_range` and others). The behavior does not change. `assert!(matches!(…))` in tests becomes `assert_matches!`, which shows the actual value on failure.
 - **Boundary**: the boundary types do not change (the contract stays at 0.9).
 - Alternatives not taken: keeping the MSRV at 1.95 and raising only the dependencies (the two improvements above could not be used). Taking versions right after they are published (risk of picking up a hijacked release).
+
+## ADR-0114 Use fewer Macs in CI, and automatically rerun jobs that never start
+
+**Confirmed** (using one Mac for a PR, running the macOS 26 tests only on main, and rerunning automatically. Decided by the user on 2026-12-31). The conditions and the number of reruns, and the check before publishing, are **proposed**.
+
+- **Why**: GitHub is short of the Apple silicon Macs it provides, and the Mac jobs in CI are often cancelled after about 15 minutes without ever starting. This happened in 27 of the 50 CI runs from v0.6.20 to v0.6.30 (not counting two runs cancelled during development), and they were rerun by hand to get them through. In those 50 runs, no Mac test or build itself failed.
+- **Decision (number of Macs)**: a PR uses one Mac instead of three. The macOS 15 tests and the check of the same tar.gz as the distribution are combined into one job (`macos`).
+- **Decision (macOS 26)**: the macOS 26 tests (`macos-26`) run only on a push to main and on a manual run. A problem that occurs only on macOS 26 is found after the change is in main. For a change that should be checked earlier, run CI manually on its branch.
+- **Decision (rerun)**: Mac jobs that never started are rerun automatically (`rerun-macos`).
+- **Proposal (conditions for a rerun)**: only Mac jobs cancelled before any step ran are counted. If any other job failed, nothing is rerun, because that must be fixed first. Runs cancelled by a person, runs of closed PRs and runs of older commits are not rerun either. It stops after 8 attempts including the first (about 2 hours).
+- **Proposal (before publishing)**: the macOS 26 tests may not have finished when the tag is made, so before publishing the draft, check that CI on main passed for the same commit.
+- **Unchanged**: only Macs with Apple silicon are supported (ADR-0101). The content of release-macos, which runs on a tag.
+- Alternatives not taken: using Intel Macs (they cannot run the distributed executable for Apple silicon). A paid plan (it does not raise the number of Macs that can run at once, and that limit is not being reached now). Connecting our own Mac (in a public repository, code from outside PRs would run on it).
 
 ## Open questions
 

@@ -117,7 +117,7 @@ Check by extracting the distributed tar.gz. Terminals: GNOME Terminal, Konsole, 
 
 Extract the distributed tar.gz and check it. Terminals: Terminal, iTerm2, WezTerm, kitty, Ghostty. **Nothing has been checked on a real Mac yet** (trial version).
 
-- [x] Auto: all tests run on macOS 15 and 26 (CI's test-macos).
+- [x] Auto: all tests run on macOS 15 and 26 (CI's macos, and macos-26 only on main. ADR-0114).
 - [x] Auto: typing Japanese and saving, opening from standard input and operating with keys, and recovering after the terminal is closed or the process is killed (`terminal_unix`).
 - [x] Auto: exchanging data with the OS clipboard, trash and keychain (the `mac` tests of evo-platform).
 - [x] Auto: saving keeps the extended attributes and the creation time (`replace_keeps_attributes_and_the_created_time`).

@@ -115,7 +115,7 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 
 配布の tar.gz を展開して確かめる。端末はターミナル、iTerm2、WezTerm、kitty、Ghostty。**本物の Mac での確認は、まだ1つもしていない** (試験版)。
 
-- [x] 自動: 全試験を macOS 15 と 26 で回す (CI の test-macos)。
+- [x] 自動: 全試験を macOS 15 と 26 で回す (CI の macos と、main だけの macos-26。ADR-0114)。
 - [x] 自動: 日本語を打って保存する、標準入力から開いてキーで操作する、端末を閉じるか強制終了した後に復元できる (`terminal_unix`)。
 - [x] 自動: OS のクリップボード、ごみ箱、キーチェーンとやり取りできる (evo-platform の `mac` の試験)。
 - [x] 自動: 保存しても拡張属性と作った日時が残る (`replace_keeps_attributes_and_the_created_time`)。
