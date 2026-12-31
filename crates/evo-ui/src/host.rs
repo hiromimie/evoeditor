@@ -1,5 +1,7 @@
 //! 窓口の trait、フロントエンド向けの効果、能力 (05 §2.1、§6.1、§8)。
 
+use std::ops::Range;
+
 use crate::event::Event;
 use crate::message::Notice;
 use crate::shell::ShellModel;
@@ -15,6 +17,29 @@ pub trait Host {
     fn view(&mut self, request: &ViewRequest) -> ViewModel;
     /// 画面全体の構成。
     fn shell(&mut self) -> ShellModel;
+    /// ビューの本文の一部 (0.10)。読み上げのソフトや再変換に使う。1回に [`TEXT_LIMIT`] まで。
+    /// 範囲は文字の境目へ広げずに縮めてそろえ、実際に返した範囲も返す。ビューがなければ `None`。
+    fn text(&self, view: ViewId, range: Range<usize>) -> Option<TextSlice> {
+        let _ = (view, range);
+        None
+    }
+}
+
+/// [`Host::text`] で1回に受け取れる大きさ (バイト)。
+pub const TEXT_LIMIT: usize = 1024 * 1024;
+
+/// 本文の一部 (0.10)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TextSlice {
+    /// 文書の版番号 (`ViewModel::version` と同じ)
+    pub version: u64,
+    /// 文書全体の長さ (バイト)
+    pub len: usize,
+    /// 返した範囲 (バイト)
+    pub range: Range<usize>,
+    /// 本文そのまま (制御文字も入る。画面には `ViewModel` を描く)
+    pub text: String,
 }
 
 /// evo-app のスレッドからフロントエンドのループを起こす。

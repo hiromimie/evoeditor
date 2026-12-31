@@ -788,6 +788,14 @@ impl Host for App {
     fn shell(&mut self) -> ShellModel {
         self.core.shell()
     }
+
+    fn text(
+        &self,
+        view: evo_ui::ViewId,
+        range: std::ops::Range<usize>,
+    ) -> Option<evo_ui::TextSlice> {
+        self.core.text(view, range)
+    }
 }
 
 /// 再描画の効果を1つにまとめる。

@@ -116,7 +116,7 @@ impl Core {
             || view.id != self.active_view()
             || view.selection.ranges().len() > 1
             || !r.is_empty()
-            || view.preedit.is_some()
+            || self.view_preedit(view.id).is_some()
             || view.search_highlight && doc.matches.as_ref().is_some_and(|m| !m.1.ranges.is_empty())
             || doc.is_list()
             || doc.is_diff()

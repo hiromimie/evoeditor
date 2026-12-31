@@ -174,7 +174,17 @@ mod tests {
     fn normalize() {
         assert_eq!(Eol::CrLf.normalize("a\nb\r\nc\rd"), "a\r\nb\r\nc\r\nd");
         assert_eq!(Eol::Lf.normalize("a\r\n\r\n"), "a\n\n");
-        for s in ["", "a\nb", "a\r\nb\r\n", "\n", "\r", "\r\r\n", "\n\r", "a\r\nb\n", "a\rb"] {
+        for s in [
+            "",
+            "a\nb",
+            "a\r\nb\r\n",
+            "\n",
+            "\r",
+            "\r\r\n",
+            "\n\r",
+            "a\r\nb\n",
+            "a\rb",
+        ] {
             for eol in [Eol::Lf, Eol::CrLf, Eol::Cr] {
                 let want = s
                     .replace("\r\n", "\n")

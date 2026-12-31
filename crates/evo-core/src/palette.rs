@@ -249,6 +249,7 @@ impl Core {
             query: p.query.text.clone(),
             cursor: p.query.cursor,
             selection: p.query.selection(),
+            preedit: self.palette_preedit().cloned(),
             selected: p.selected.min(items.len().saturating_sub(1)),
             items,
         })

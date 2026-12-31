@@ -135,6 +135,26 @@ impl Core {
         self.redraw = true;
     }
 
+    /// `Event::Select`: ビューの選択を決める (05 §2.19)。確認やメニューを出している間は受けない。
+    pub(crate) fn select_in(&mut self, view: ViewId, anchor: usize, head: usize, env: &Env<'_>) {
+        self.tree_unfocus();
+        if self.context() != Context::Editor
+            || (view != self.active_view() && !self.focus_view(view))
+        {
+            return;
+        }
+        let text = &self.cur_doc().text;
+        let at = |p| crate::core::snap(text, p);
+        let sel = Selection::single(Range::new(at(anchor), at(head)));
+        let v = self.cur_view_mut();
+        v.selection = sel;
+        v.sticky_col = None;
+        v.dragging = false;
+        self.main_mut().history.seal();
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
     /// ポインタの角。本文の右の外でも、桁はポインタのある所にする。
     fn pointer_corner(&self, text: &Text, pos: usize, col: Option<u32>, env: &Env<'_>) -> Corner {
         let at = self.corner_at(pos, env);

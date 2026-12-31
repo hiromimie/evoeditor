@@ -29,6 +29,16 @@ pub enum Event {
         /// 量
         amount: ScrollAmount,
     },
+    /// ビューの選択を、始まりとカーソルの位置で決める (0.10。読み上げのソフトや再変換から)。
+    /// 同じ位置なら選択なし。位置は書記素の境界に寄せる
+    Select {
+        /// 対象のビュー
+        view: ViewId,
+        /// 選択の始まり (バイト)
+        anchor: usize,
+        /// カーソル (バイト)
+        head: usize,
+    },
     /// 表示できる大きさ (行数と、計測の単位の幅)
     Resize {
         /// 区画 (05 §2.5.2)。`None` なら前に出ている区画
@@ -186,6 +196,8 @@ pub enum ImeEvent {
         text: String,
         /// 未確定の文字列の中のカーソル (バイト)
         cursor: Option<usize>,
+        /// 変換している文節の範囲 (バイト。分からなければ `None`。0.10)
+        target: Option<std::ops::Range<usize>>,
     },
     /// 確定
     Commit {

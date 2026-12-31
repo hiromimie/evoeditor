@@ -248,6 +248,8 @@ pub struct Core {
     pub(crate) keymap: Keymap,
     /// 押した前置きのキー (Ctrl+K など。続けて押すキーを待っている。ADR-0078)
     pub(crate) key_prefix: Option<KeyChord>,
+    /// 日本語入力の未確定の文字列と、受けた場所 (05 §2.19)
+    pub(crate) preedit: Option<(crate::ime::PreeditPlace, evo_ui::Preedit)>,
     pub(crate) docs: BTreeMap<DocId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
     /// 区画 (05 §2.5)
@@ -362,6 +364,7 @@ impl Core {
             registry: Registry::new(),
             keymap,
             key_prefix: None,
+            preedit: None,
             docs: BTreeMap::new(),
             views: BTreeMap::new(),
             panes: BTreeMap::new(),
@@ -666,6 +669,7 @@ impl Core {
             | Event::Ime(_)
             | Event::Paste { .. }
             | Event::Pointer(_)
+            | Event::Select { .. }
             | Event::TreePointer { .. },
         ) = &event
         {
@@ -691,6 +695,32 @@ impl Core {
     /// 画面全体の構成。
     pub fn shell(&self) -> evo_ui::ShellModel {
         crate::render::shell_model(self)
+    }
+
+    /// ビューの本文の一部 (05 §2.19)。
+    pub fn text(&self, view: ViewId, range: std::ops::Range<usize>) -> Option<evo_ui::TextSlice> {
+        let doc = self.docs.get(&self.views.get(&view)?.doc)?;
+        let t = &doc.text;
+        let len = t.len_bytes();
+        // 文字の途中なら、範囲を縮める
+        let mut start = range.start.min(len);
+        while !t.is_char_boundary(start) {
+            start += 1;
+        }
+        let mut end = range
+            .end
+            .min(len)
+            .min(start + evo_ui::TEXT_LIMIT)
+            .max(start);
+        while !t.is_char_boundary(end) {
+            end -= 1;
+        }
+        Some(evo_ui::TextSlice {
+            version: doc.version,
+            len,
+            range: start..end,
+            text: t.slice_to_string(start..end),
+        })
     }
 
     pub(crate) fn emit_ui(&mut self, e: Effect) {
@@ -1037,7 +1067,9 @@ impl Core {
                 self.redraw = true;
                 self.info("notice-key-prefix-ime");
             }
-            Event::Pointer(_) | Event::Paste { .. } if self.key_prefix.is_some() => {
+            Event::Pointer(_) | Event::Select { .. } | Event::Paste { .. }
+                if self.key_prefix.is_some() =>
+            {
                 self.key_prefix = None;
                 self.redraw = true;
             }
@@ -1056,6 +1088,7 @@ impl Core {
                 self.macro_pointer(p.kind);
                 self.pointer(p, env);
             }
+            Event::Select { view, anchor, head } => self.select_in(view, anchor, head, env),
             Event::TreeResize { rows } => self.tree_resize(rows),
             Event::TreePointer {
                 kind,
@@ -1194,21 +1227,13 @@ impl Core {
             self.macro_committed(text);
         }
         match ime {
-            ImeEvent::Preedit { text, cursor } => {
-                if self.context() == Context::Editor
-                    && (self.cur_doc().is_editable() || self.cur_view().source.is_some())
-                {
-                    self.cur_view_mut().preedit = if text.is_empty() {
-                        None
-                    } else {
-                        let c = cursor.unwrap_or(text.len()).min(text.len());
-                        Some((text, c))
-                    };
-                    self.redraw = true;
-                }
-            }
+            ImeEvent::Preedit {
+                text,
+                cursor,
+                target,
+            } => self.set_preedit(&text, cursor, target),
             ImeEvent::Commit { text } => {
-                self.cur_view_mut().preedit = None;
+                self.preedit = None;
                 if matches!(text.as_str(), " " | "\u{3000}")
                     && self.context() == Context::Editor
                     && self.space_list()
@@ -1255,7 +1280,7 @@ impl Core {
                 self.redraw = true;
             }
             ImeEvent::Cancel => {
-                self.cur_view_mut().preedit = None;
+                self.preedit = None;
                 self.redraw = true;
             }
             _ => {}

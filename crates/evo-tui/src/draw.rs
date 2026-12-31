@@ -300,6 +300,7 @@ pub(crate) fn scroll_line_at(rows: u16, total: u64, top: u16) -> Option<u64> {
         &ScrollInfo {
             total_lines: total,
             first_line: 0,
+            ..ScrollInfo::default()
         },
     );
     let room = rows64 - u64::from(len);
@@ -423,6 +424,7 @@ fn style_name(d: &Decoration) -> Option<(&'static str, &str)> {
         Decoration::SearchMatch => ("", "search.match"),
         Decoration::SearchCurrent => ("", "search.current"),
         Decoration::Preedit => ("", "preedit"),
+        Decoration::PreeditTarget => ("", "preedit.target"),
         Decoration::Whitespace(_) => ("", "whitespace"),
         Decoration::ControlChar(ControlCharKind::Bidi) => ("", "control.bidi"),
         Decoration::ControlChar(_) => ("", "control"),
@@ -474,7 +476,7 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
                 s.fg = Color::Black;
                 s.bold = true;
             }
-            Decoration::Preedit => s.underline = true,
+            Decoration::Preedit | Decoration::PreeditTarget => s.underline = true,
             Decoration::DiffInline(k) => {
                 s.bold = true;
                 s.fg = Color::Black;
@@ -2207,6 +2209,7 @@ mod tests {
         let si = |total, first| ScrollInfo {
             total_lines: total,
             first_line: first,
+            ..ScrollInfo::default()
         };
         // 画面に入るなら全体
         assert_eq!(scroll_thumb(10, &si(5, 0)), (0, 10));
@@ -2228,6 +2231,7 @@ mod tests {
                 &ScrollInfo {
                     total_lines: total,
                     first_line: 0,
+                    ..ScrollInfo::default()
                 },
             );
             for top in 0..=(10 - len) {
@@ -2236,6 +2240,7 @@ mod tests {
                 let s = ScrollInfo {
                     total_lines: total,
                     first_line: first,
+                    ..ScrollInfo::default()
                 };
                 // 短い文書では、つまみの刻みより行が少ない
                 let got = scroll_thumb(10, &s).0;

@@ -156,6 +156,8 @@ struct LineCtx<'a> {
     /// 折りたたみで隠れている行 (v0.6.14)
     hidden: std::sync::Arc<crate::folding::Hidden>,
     core: &'a Core,
+    /// 主カーソルの位置に出す、未確定の文字列 (05 §2.19)
+    preedit: Option<&'a evo_ui::Preedit>,
     /// 折りたたみの印を出す、カーソルのある行
     fold_line: Option<usize>,
 }
@@ -220,16 +222,22 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let head_here = primary.head >= start && (primary.head < end || r.last || start == end);
     let mut preedit_done = false;
     let emit_preedit = |b: &mut LineBuilder, at: usize| {
-        if let Some((p, _)) = &view.preedit
-            && at == primary.head
-            && head_here
-        {
-            let s = sanitize(p);
-            let w = m.width(&s);
-            b.push_virtual(s, w, vec![Decoration::Preedit], None);
-            return true;
+        let Some(p) = c.preedit.filter(|_| at == primary.head && head_here) else {
+            return false;
+        };
+        // 変換している文節と、その前後に分ける
+        let t = p.target.clone().unwrap_or(0..0);
+        for (r, deco) in [
+            (0..t.start, Decoration::Preedit),
+            (t.clone(), Decoration::PreeditTarget),
+            (t.end..p.text.len(), Decoration::Preedit),
+        ] {
+            let s = &p.text[r];
+            if !s.is_empty() {
+                b.push_virtual(s.to_string(), m.width(s), vec![deco], None);
+            }
         }
-        false
+        true
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     c.opts_h.hash(&mut hasher);
@@ -579,6 +587,9 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     }
     // 行の版は、描いた範囲の本文と始まりの桁から作る (長い行でも行全体をなぞらない)
     (from, r.from_col, left, end - start, r.first, r.last).hash(&mut hasher);
+    if let Some(p) = c.preedit.filter(|_| head_here) {
+        (&p.text, &p.target, primary.head - start).hash(&mut hasher);
+    }
     for ch in text.chunks(from..seen_end.max(from)) {
         ch.hash(&mut hasher);
     }
@@ -685,12 +696,15 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             "list.current.inactive"
         },
         core,
+        preedit: core.view_preedit(view.id),
         fold_line: (view.id == core.active_view())
             .then(|| text.line_of(sel.primary().head.min(text.len_bytes()))),
         hidden,
     };
 
     let mut lines = Vec::new();
+    // 折り返しているときの、上と下の端にいるか (表示行で決まる)
+    let mut wrap_ends: Option<(bool, bool)> = None;
     let mut columns: Vec<Vec<DisplayLine>> = Vec::new();
     let mut total_rows = total;
     if let Some(extra) = doc.diff().map(|d| &d.extra).filter(|_| !view.diff_inline) {
@@ -742,6 +756,10 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         let anchor = core.anchor_row(view, env);
         let mut line = anchor.line;
         let mut from = anchor.start;
+        wrap_ends = Some((
+            line == 0 && from == 0,
+            anchor.last && ctx.hidden.next(line) >= total,
+        ));
         while lines.len() < rows && line < total {
             let line_start = text.line_start(line);
             evo_text::wrap::rows_from(text, line, from, &opts, m, &wo, |row| {
@@ -813,6 +831,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         .enumerate()
         .map(|(i, r)| ViewCursor {
             pos: r.head,
+            anchor: r.anchor,
             primary: i == sel.primary_index(),
         })
         .collect();
@@ -840,12 +859,24 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
                 total_rows as u64
             },
             first_line: ctx.hidden.index_of(first) as u64,
+            at_start: wrap_ends.map_or(first == 0, |e| e.0),
+            at_end: wrap_ends.map_or_else(
+                || {
+                    if columns.is_empty() {
+                        ctx.hidden.next(first) >= total
+                    } else {
+                        first + 1 >= total_rows
+                    }
+                },
+                |e| e.1,
+            ),
         },
         // 言語サーバーが付いていれば、行番号の左に診断の印の1桁を取る
         gutter_digits: digits(total) + u32::from(doc.lsp.is_some()) + blame_width,
         columns,
         diag_column: doc.lsp.is_some(),
         blame_width,
+        preedit: ctx.preedit.cloned(),
     }
 }
 
@@ -981,7 +1012,8 @@ fn input_model(core: &Core) -> Option<InputModel> {
     let fields = i
         .fields
         .iter()
-        .map(|f| {
+        .enumerate()
+        .map(|(n, f)| {
             let (text, cursor) = sanitize_with_cursor(&f.text, f.cursor);
             let selection = f.selection().map(|r| {
                 let at = |i| sanitize_with_cursor(&f.text, i).1;
@@ -992,6 +1024,7 @@ fn input_model(core: &Core) -> Option<InputModel> {
                 text,
                 cursor,
                 selection,
+                preedit: core.input_preedit(i.kind, n).cloned(),
             }
         })
         .collect();
@@ -1333,6 +1366,9 @@ pub(crate) fn shell_model(core: &Core) -> ShellModel {
         tree: core.tree_model(),
         popup: core.lsp_popup(),
         signature: core.signature_model(),
+        key_target: core.key_target(),
+        text_input: core.text_input(),
+        key_prefix: core.key_prefix.map(|k| k.to_string()),
     }
 }
 

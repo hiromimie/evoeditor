@@ -240,6 +240,10 @@ fn step(h: &mut H, r: &mut Rng, ids: &[String], log: &mut Vec<String>) {
             let e = if r.below(2) == 0 {
                 ImeEvent::Preedit {
                     cursor: (r.below(2) == 0).then(|| r.below(t.len() + 2)),
+                    target: (r.below(2) == 0).then(|| {
+                        let a = r.below(t.len() + 2);
+                        a..a + r.below(4)
+                    }),
                     text: t,
                 }
             } else {
