@@ -104,7 +104,7 @@ fn decode(bytes: &[u8], hint: TextEncoding) -> (Text, (TextEncoding, bool)) {
 
 /// 読んだ本文だけが要るとき。内容がなければ空。
 fn decoded(bytes: Option<Vec<u8>>, hint: TextEncoding) -> Text {
-    bytes.map(|b| decode(&b, hint).0).unwrap_or_default()
+    bytes.map_or_default(|b| decode(&b, hint).0)
 }
 
 /// git の出力の文を読む。古いコミットのメッセージやフックの出力は、UTF-8 とは限らない。

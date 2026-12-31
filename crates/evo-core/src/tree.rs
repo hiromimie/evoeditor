@@ -339,8 +339,7 @@ impl Core {
                     .and_then(|p| p.parent())
                     .map(Path::to_path_buf)
             })
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|p| p.to_string_lossy().into_owned());
         self.open_input(InputState::new(
             InputKind::FolderPath,
             InputPurpose::OpenFolder,
@@ -626,7 +625,7 @@ impl Core {
                 self.tree_git(t, crate::gitops::TreeGitOp::Discard);
             }
             "tree.toggle_ignored" => {
-                self.settings.tree_show_ignored = !self.settings.tree_show_ignored;
+                self.settings.tree_show_ignored.toggle();
                 let on = self.settings.tree_show_ignored;
                 self.tree_reload_all();
                 self.info(if on {
@@ -636,7 +635,7 @@ impl Core {
                 });
             }
             "tree.toggle_hidden" => {
-                self.settings.tree_show_hidden = !self.settings.tree_show_hidden;
+                self.settings.tree_show_hidden.toggle();
                 let on = self.settings.tree_show_hidden;
                 self.tree_reload_all();
                 self.info(if on {
@@ -867,8 +866,7 @@ impl Core {
         };
         let name = p
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         // フォルダの名前の `.` は拡張子ではないので、全体を選ぶ
         let field = if self.tree_selected().is_some_and(|(_, folder)| folder) {
             Field::new("input-name", name)
@@ -1192,8 +1190,7 @@ impl Core {
         let targets = self.tree_targets();
         let start = self
             .tree_target_dir()
-            .map(|d| d.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|d| d.to_string_lossy().into_owned());
         self.open_input(InputState::new(
             InputKind::FolderPath,
             InputPurpose::TreeMoveMany(targets),
@@ -1420,8 +1417,7 @@ impl Core {
         };
         let names: Vec<PathBuf> = t
             .listing(&dir)
-            .map(|l| l.entries.iter().map(|e| dir.join(&e.name)).collect())
-            .unwrap_or_default();
+            .map_or_default(|l| l.entries.iter().map(|e| dir.join(&e.name)).collect());
         t.marks.extend(names);
     }
 
@@ -1996,8 +1992,7 @@ impl TakenNames {
             core.tree
                 .as_ref()
                 .and_then(|t| t.listing(dir))
-                .map(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
-                .unwrap_or_default()
+                .map_or_default(|l| l.entries.iter().map(|e| e.name.to_lowercase()).collect())
         })
     }
 

@@ -205,7 +205,7 @@ fn hover_lines(s: &str) -> Vec<PopupLine> {
     let mut code = false;
     for l in s.lines() {
         if l.trim_start().starts_with("```") {
-            code = !code;
+            code.toggle();
             continue;
         }
         out.push(PopupLine {
@@ -740,7 +740,7 @@ impl Core {
         if head != Some(p.pos) || cur != Some(p.version) || self.active_view() != p.view {
             return;
         }
-        let lines = text.as_deref().map(hover_lines).unwrap_or_default();
+        let lines = text.as_deref().map_or_default(hover_lines);
         if lines.is_empty() {
             self.info("notice-lsp-no-hover");
             return;
@@ -980,7 +980,7 @@ impl Core {
         for f in &mut files {
             f.hits.sort_by_key(|h| (h.line, h.column));
         }
-        let root = self.tree_root().map(PathBuf::from).unwrap_or_default();
+        let root = self.tree_root().map_or_default(PathBuf::from);
         let title = Message::new(title)
             .arg("count", count as u64)
             .arg("files", files.len() as u64);
@@ -1053,7 +1053,7 @@ impl Core {
             self.info("notice-lsp-rename-nothing");
             return;
         }
-        let root = self.tree_root().map(PathBuf::from).unwrap_or_default();
+        let root = self.tree_root().map_or_default(PathBuf::from);
         let title = Message::new(title)
             .arg("name", sanitize(name))
             .arg("count", count as u64)

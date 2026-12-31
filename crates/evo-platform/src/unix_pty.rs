@@ -146,11 +146,7 @@ impl Pty {
 
     /// 受け取った出力のうち、`from` バイト目からの写し。
     pub fn output_from(&self, from: usize) -> Vec<u8> {
-        self.out()
-            .bytes
-            .get(from..)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default()
+        self.out().bytes.get(from..).map_or_default(<[u8]>::to_vec)
     }
 
     /// 受け取った出力の長さ。

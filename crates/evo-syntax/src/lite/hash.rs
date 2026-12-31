@@ -377,7 +377,7 @@ fn yaml_scalar(v: &str) -> Option<Style> {
             Some(Style::ConstantBuiltin)
         }
         _ => {
-            let t = v.strip_prefix(['-', '+']).unwrap_or(v);
+            let t = v.trim_prefix(['-', '+']);
             let num = !t.is_empty()
                 && (t.starts_with(|c: char| c.is_ascii_digit()) || t.starts_with('.'))
                 && t.chars()

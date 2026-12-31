@@ -67,7 +67,7 @@ fn paste(h: &mut H, s: &str) {
 }
 
 fn notice(h: &H) -> String {
-    h.notice().map(|m| m.id).unwrap_or_default()
+    h.notice().map_or_default(|m| m.id)
 }
 
 use KeyCode::{Down, End, Esc, Home, Left, PageDown, Right, Up};

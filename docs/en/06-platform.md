@@ -166,7 +166,7 @@ On Windows, the portable version (zip) and, from v0.6.28, the installed version 
 
 - External executables (LSP servers, git, and so on) are resolved to absolute paths before starting, so that an executable of the same name in the working folder is not picked up (NFR-307, ADR-0040).
 - LSP servers and the like are started with `CreateProcessW` without showing a console window.
-- Child processes are put in a job object so that they do not remain if the editor crashes.
+- Child processes are put in a job object so that they do not remain if the editor crashes. A child is started suspended and is resumed after it is in the job object (v0.6.30. ADR-0113). If it ran first, a grandchild born before that would stay outside.
 - They are not started in untrusted workspaces (NFR-302). In untrusted repositories, Git configuration (hooks, fsmonitor, and so on) is not run (ADR-0040).
 
 **Shape of the entry point** (**Proposed**. v0.4.1, ADR-0057). In v0.4.1 only tests use it, and the editor does not start child processes.

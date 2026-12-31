@@ -246,8 +246,7 @@ impl Core {
         let name = d
             .path
             .as_ref()
-            .map(|p| sanitize(&p.to_string_lossy()))
-            .unwrap_or_default();
+            .map_or_default(|p| sanitize(&p.to_string_lossy()));
         match step {
             FollowStep::Nothing => {}
             FollowStep::Missing => {

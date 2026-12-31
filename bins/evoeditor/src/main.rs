@@ -109,8 +109,7 @@ fn main() -> ExitCode {
     let dirs = Dirs::detect(PRODUCT.name);
     let config_shown = dirs
         .as_ref()
-        .map(|d| d.config.display().to_string())
-        .unwrap_or_default();
+        .map_or_default(|d| d.config.display().to_string());
 
     // 1. 引数
     let args = match parse_args(std::env::args_os().skip(1)) {

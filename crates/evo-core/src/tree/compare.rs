@@ -343,7 +343,7 @@ impl Core {
         if let Some(d) = self.docs.get_mut(&doc)
             && let DocRole::FolderCompare(l) = &mut d.role
         {
-            l.show_same = !l.show_same;
+            l.show_same.toggle();
         } else {
             return;
         }

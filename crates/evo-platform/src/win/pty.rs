@@ -258,7 +258,7 @@ impl Pty {
     pub fn output_from(&self, from: usize) -> Vec<u8> {
         let (m, _) = &*self.output;
         let g = m.lock().unwrap_or_else(|e| e.into_inner());
-        g.bytes.get(from..).map(<[u8]>::to_vec).unwrap_or_default()
+        g.bytes.get(from..).map_or_default(<[u8]>::to_vec)
     }
 
     /// 受け取った出力の長さ。

@@ -147,12 +147,7 @@ impl Core {
         fields: &[String],
         env: &Env<'_>,
     ) {
-        let field = |i: usize| {
-            fields
-                .get(i)
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default()
-        };
+        let field = |i: usize| fields.get(i).map_or_default(|s| s.trim().to_string());
         match purpose {
             InputPurpose::GitLogFilter => {
                 self.input = None;
@@ -253,12 +248,7 @@ impl Core {
         limit: usize,
         lines: Vec<GitLogLine>,
     ) {
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let count = lines.iter().filter(|l| l.commit.is_some()).count();
         let mut out = format!("{}\n", self.git_list_hint(Context::Log));
         let mut rows = vec![None];
@@ -497,12 +487,7 @@ impl Core {
         let dots = if three_dot { "..." } else { ".." };
         // ファイルを開くときの左の版 (分かれた所からなら、分かれた所のコミット)
         let from = base.unwrap_or_else(|| left.clone());
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let mut out = format!(
             "{} {}{dots}{}\n\n{} ({})\n",
             self.label_or("git-compare-heading", "Compare"),

@@ -161,7 +161,7 @@ impl Core {
     /// `view.toggle_whitespace`: 前に出ているビューの空白の可視化を切り替える。
     pub(crate) fn toggle_whitespace(&mut self) {
         let v = self.cur_view_mut();
-        v.show_whitespace = !v.show_whitespace;
+        v.show_whitespace.toggle();
         self.redraw = true;
     }
 
@@ -172,7 +172,7 @@ impl Core {
             return;
         }
         let v = self.cur_view_mut();
-        v.wrap = !v.wrap;
+        v.wrap.toggle();
         v.scroll_off = 0;
         v.scroll_col = 0;
         self.ensure_visible(env);

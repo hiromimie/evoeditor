@@ -136,7 +136,7 @@ pub fn in_cone(rel: &str, chosen: &[String]) -> bool {
 
 /// git が `"..."` で囲んだパスを戻す (`core.quotePath=false` で出したもの)。
 fn unquote(s: &str) -> String {
-    let Some(inner) = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+    let Some(inner) = s.strip_circumfix('"', '"') else {
         return s.to_string();
     };
     let mut out = Vec::new();
@@ -164,7 +164,7 @@ fn unquote(s: &str) -> String {
             None => {}
         }
     }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy_owned(out)
 }
 
 /// パッチの形を調べる。返すのは、メールの形か、コミットの数、改行の CR を残すか。
@@ -180,7 +180,7 @@ fn patch_shape(data: &[u8]) -> (bool, usize, bool) {
     let (mut from, mut subject, mut in_head) = (false, false, true);
     let mut keep_cr = true;
     for (i, l) in data.split(|b| *b == b'\n').enumerate() {
-        let bare = l.strip_suffix(b"\r").unwrap_or(l);
+        let bare = l.trim_suffix(b"\r");
         if from_line(l) {
             commits += 1;
         }
@@ -386,7 +386,7 @@ impl Git {
             let Some((name, hash)) = l.split_once(' ') else {
                 continue;
             };
-            let name = name.strip_prefix("refs/bisect/").unwrap_or(name);
+            let name = name.trim_prefix("refs/bisect/");
             if name == bad_term {
                 bad = Some(hash.to_string());
             } else if name.starts_with(&format!("{good_term}-")) {
@@ -789,7 +789,7 @@ impl Git {
             .split(|b| *b == 0)
             .filter(|r| !r.is_empty())
             .filter(|r| !in_cone(&String::from_utf8_lossy(r), chosen))
-            .map(|r| join(workdir, r.strip_suffix(b"/").unwrap_or(r)))
+            .map(|r| join(workdir, r.trim_suffix(b"/")))
             .collect())
     }
 
@@ -858,7 +858,7 @@ fn parse_worktrees(s: &str) -> Vec<Worktree> {
         if let Some(h) = l.strip_prefix("HEAD ") {
             w.hash = h.chars().take(7).collect();
         } else if let Some(b) = l.strip_prefix("branch ") {
-            w.branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_string());
+            w.branch = Some(b.trim_prefix("refs/heads/").to_string());
         } else if l == "locked" || l.starts_with("locked ") {
             w.locked = true;
         }

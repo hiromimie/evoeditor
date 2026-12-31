@@ -678,9 +678,9 @@ fn content_modified_is_asked_again() {
         });
         answer(&r.rx, id)
     };
-    assert!(matches!(ask(1, 0), LspAnswer::Hover(Some(t)) if t.contains("ok")));
+    std::assert_matches!(ask(1, 0), LspAnswer::Hover(Some(t)) if t.contains("ok"));
     // 断られ続けたら、知らせる
-    assert!(matches!(ask(2, 4), LspAnswer::Failed(_)));
+    std::assert_matches!(ask(2, 4), LspAnswer::Failed(_));
 }
 
 /// 本物の rust-analyzer (09 §4、04 §11.4)。入っていなければ飛ばす。

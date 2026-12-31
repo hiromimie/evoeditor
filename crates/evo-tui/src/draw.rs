@@ -1187,7 +1187,7 @@ fn draw_tree(
                 }
             }
             st.bold = true;
-            format!("*{}", text.strip_prefix(' ').unwrap_or(&text))
+            format!("*{}", text.trim_prefix(' '))
         } else {
             text
         };

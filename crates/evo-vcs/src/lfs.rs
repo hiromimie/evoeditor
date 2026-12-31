@@ -74,7 +74,7 @@ fn locks_of(workdir: &Path, v: Vec<LockJson>, ours: bool) -> Vec<LfsLock> {
     v.into_iter()
         .map(|l| LfsLock {
             path: join(workdir, l.path.as_bytes()),
-            owner: l.owner.map(|o| o.name).unwrap_or_default(),
+            owner: l.owner.map_or_default(|o| o.name),
             ours,
         })
         .collect()
@@ -171,8 +171,7 @@ impl Git {
             .ok()
             .and_then(|o| serde_json::from_slice::<Option<Vec<LockJson>>>(&o.stdout).ok())
             .flatten()
-            .map(|v| locks_of(workdir, v, true))
-            .unwrap_or_default();
+            .map_or_default(|v| locks_of(workdir, v, true));
         Ok(Lfs {
             patterns,
             files,

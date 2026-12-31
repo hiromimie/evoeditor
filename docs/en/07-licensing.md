@@ -85,7 +85,7 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | Win32 API | windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | Arguments | lexopt | 0.3.2 | MIT |
 | Settings | toml | 1.2.3 | MIT OR Apache-2.0 |
-| Settings (keeping comments during migration) | toml_edit | 0.25.21 | MIT OR Apache-2.0 |
+| Settings (keeping comments during migration) | toml_edit | 0.25.22 | MIT OR Apache-2.0 |
 | Settings types | serde | 1.0.230 | MIT OR Apache-2.0 |
 | Character boundaries | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | Character width | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
@@ -96,16 +96,16 @@ Bundled material other than crates, such as tree-sitter grammars, highlight quer
 | OS language | sys-locale | 0.3.2 | Apache-2.0 OR MIT |
 | Hashing | xxhash-rust | 0.8.21 | BSL-1.0 |
 | diff | imara-diff | 0.2.0 | Apache-2.0 |
-| File watching (v0.2. Only inside evo-platform) | notify | 9.0.0 | CC0-1.0. On macOS, the `macos_fsevent` feature is used, which pulls in objc2-core-services (Zlib OR Apache-2.0 OR MIT). Its dependency inotify is ISC, walkdir is Unlicense/MIT. v0.2 used 8.2.2 because the MSRV was 1.88; v0.3 raised the MSRV to 1.91 and moved to 9.0 (ADR-0054). Pulls in windows-sys 0.61 separately (cargo-deny only warns) |
+| File watching (v0.2. Only inside evo-platform) | notify | 9.0.1 | CC0-1.0. On macOS, the `macos_fsevent` feature is used, which pulls in objc2-core-services (Zlib OR Apache-2.0 OR MIT). Its dependency inotify is ISC, walkdir is Unlicense/MIT. v0.2 used 8.2.2 because the MSRV was 1.88; v0.3 raised the MSRV to 1.91 and moved to 9.0 (ADR-0054). Pulls in windows-sys 0.61 separately (cargo-deny only warns) |
 | Logging | log | 0.4.35 | MIT OR Apache-2.0 |
 | Parsing (v0.3. Only inside evo-syntax) | tree-sitter | 0.27.3 | MIT. Rust 1.90 or later (checked on crates.io on 2026-12-18) |
 | Grammars (v0.3) | tree-sitter-rust 0.24.2, -c 0.24.2, -cpp 0.23.4, -c-sharp 0.25.0, -python 0.25.0, -javascript 0.25.0, -typescript 0.23.2, -json 0.24.8, -toml-ng 0.7.0, -yaml 0.7.2, -md 0.5.4, -html 0.23.2, -css 0.25.0, -xml 0.7.0, -bash 0.25.1, -powershell 0.26.6 | As listed | All MIT (checked on crates.io on 2026-12-18). The highlighting rules (highlights.scm) included in the crates are used as they are, so they appear in the cargo-about list under the crate's license. No files were copied from outside the crates, so nothing needs to be added to the inventory (§3.3) |
-| Grammars (v0.6.13, ADR-0093) | tree-sitter-go 0.25.0, -java 0.23.5, -php 0.25.2 | As listed | All MIT (checked on crates.io on 2026-12-23). The highlighting rules are handled as above |
+| Grammars (v0.6.13, ADR-0093) | tree-sitter-go 0.25.0, -java 0.23.5, -php 0.26.0 | As listed | All MIT (checked on crates.io on 2026-12-23). The highlighting rules are handled as above |
 | Parsing helper (v0.3. Only inside evo-syntax) | streaming-iterator | 0.1.9 | MIT OR Apache-2.0. Used to iterate over tree-sitter query results |
 | Lexer for simple highlighting (v0.4.2. Only inside evo-syntax) | logos | 0.16.2 | MIT OR Apache-2.0. Rust 1.80 or later. Generates lexer code with a macro (at build time only, it uses regex-syntax, regex-automata, syn and others, all MIT OR Apache-2.0; aho-corasick and memchr are Unlicense OR MIT). Checked on crates.io on 2026-12-18 (ADR-0058) |
 | Clipboard (v0.3, Linux. Only inside evo-platform) | arboard | 3.7.0 | MIT OR Apache-2.0. The image feature is turned off and Wayland's data-control is enabled. X11 and Wayland communication uses pure-Rust dependencies (x11rb, wayland-client), so a static musl build needs no C libraries |
 | Signals (v0.3, non-Windows. Only inside evo-platform) | signal-hook | 0.3.18 | MIT OR Apache-2.0. The same version crossterm uses |
-| OS calls (v0.3, non-Windows. Only inside evo-platform) | libc | 0.2.191 | MIT OR Apache-2.0. Used for `statfs`. The same version crossterm and signal-hook use |
+| OS calls (v0.3, non-Windows. Only inside evo-platform) | libc | 0.2.192 | MIT OR Apache-2.0. Used for `statfs`. The same version crossterm and signal-hook use |
 | .gitignore matching and file listing (v0.4. Only inside evo-workspace) | ignore | 0.4.35 | Unlicense OR MIT. glob filtering is also done with ignore's overrides (its dependency globset has the same license) |
 | Recycle bin (v0.4, Linux. Only inside evo-platform) | trash | 5.4.2 | MIT. Only the FreeDesktop method is used (`default-features = false`, `features = ["freedesktop"]`). On Windows, windows-sys's `SHFileOperationW` is called directly (06 §6.7). On macOS (v0.6.20), the `NSFileManager` method is used |
 | Git (v0.4. Only inside evo-vcs) | gix | 0.91.0 | MIT OR Apache-2.0. Rust 1.95 or later. Only the `sha1`, `status` and `index` features (no networking or external process features; does not pull in curl or OpenSSL). Checked on crates.io on 2026-12-18 |
@@ -130,13 +130,14 @@ Dependencies added and removed in v0.5 (**Confirmed**. ADR-0068 to ADR-0071. Ver
 | LSP types (only inside evo-lsp) | lsp-types | MIT | |
 | JSON (evo-lsp, evo-app, evo-vcs) | serde_json 1.0.157 | MIT OR Apache-2.0 | |
 | Update verification (only inside evo-app) | sha2 0.11.3, minisign-verify 0.3.2 | MIT OR Apache-2.0, MIT | |
-| Update extraction (only inside evo-app) | zip 9.10.0 (`deflate-flate2` only), flate2 1.1.11, tar 0.4.47 (no default features) | MIT, MIT OR Apache-2.0, MIT OR Apache-2.0 | Only extraction is used. zip and tar are included on both OSes (so tests can create both) |
+| Update extraction (only inside evo-app) | zip 9.10.1 (`deflate-flate2` only), flate2 1.1.11, tar 0.4.47 (no default features) | MIT, MIT OR Apache-2.0, MIT OR Apache-2.0 | Only extraction is used. zip and tar are included on both OSes (so tests can create both) |
 | Tests (development, evo-app) | minisign 0.11.0 | MIT | Signs fake releases. Not included in the product |
 | Removed | gix, gix-fs | — | Git now uses the PC's git (ADR-0069) |
 
 - Add BSL-1.0 (xxhash-rust) to the allow list in `deny.toml`. Without it, cargo-deny fails.
-- Rust is pinned to 1.101 with `rust-toolchain.toml` (from v0.6.29. ADR-0112. 1.97 before that). The MSRV is 1.91 or later (from v0.3; tree-sitter 0.27 needs 1.90 and notify 9 needs 1.91. ADR-0054. 1.88 up to v0.2). From v0.4, 1.95 or later (gix 0.91 needs 1.95. ADR-0056).
+- Rust is pinned to 1.101 with `rust-toolchain.toml` (from v0.6.29. ADR-0112. 1.97 before that). The MSRV is 1.91 or later (from v0.3; tree-sitter 0.27 needs 1.90 and notify 9 needs 1.91. ADR-0054. 1.88 up to v0.2). From v0.4, 1.95 or later (gix 0.91 needs 1.95. ADR-0056). From v0.6.30, 1.101 or later (newer features of the standard library and Cargo are used. ADR-0113).
 - Versions were pinned in `Cargo.lock` at M0, and cargo-deny and cargo-about are run on every update.
+- When raising dependencies, choose only versions published at least 7 days ago (ADR-0113). This lowers the risk of picking up a hijacked release. Run `cargo update` with Cargo's `CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE="7 days"`. Fixes for vulnerabilities do not wait 7 days. With this setting, a version already in use that is less than 7 days old can go back to an older one, so check the diff of `Cargo.lock` after the update and restore anything that went down with `cargo update --precise`.
 
 ## 4. Code from other projects
 

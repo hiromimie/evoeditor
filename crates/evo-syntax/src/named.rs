@@ -31,7 +31,7 @@ pub(crate) fn definitions(language: &str, text: &Text, list: &[Symbol], name: &s
                 return None;
             }
             // 空白をまとめた名前では位置がずれることがあるので、本文と合うときだけ進める
-            let at = s.pos + (part.as_ptr() as usize - s.name.as_ptr() as usize);
+            let at = s.pos + s.name.substr_range(part).map_or(0, |r| r.start);
             let fits = at + part.len() <= text.len_bytes()
                 && text.is_char_boundary(at)
                 && text.is_char_boundary(at + part.len())

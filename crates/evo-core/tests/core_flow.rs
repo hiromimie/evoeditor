@@ -713,7 +713,7 @@ fn diff_view_is_read_only_and_closes() {
         })),
     );
     let shell = h.core.shell();
-    assert!(matches!(shell.status[0], StatusItem::DiffTitle(_)));
+    std::assert_matches!(shell.status[0], StatusItem::DiffTitle(_));
     h.typ("y");
     assert_eq!(h.text(), "xa\nb\n");
     h.key(KeyCode::Esc, Modifiers::NONE);
@@ -990,10 +990,7 @@ fn diff_side_by_side_hunks_and_revert() {
     assert_eq!(jobs.len(), before + 1, "比べ直すジョブ");
     let source = h.core.document(jobs.last().unwrap().doc).unwrap();
     assert_eq!(source.text.to_string_lossless(), "one\n2two\nthree\nfour\n");
-    assert!(matches!(
-        jobs.last().unwrap().kind,
-        JobKind::DiffTexts { .. }
-    ));
+    std::assert_matches!(jobs.last().unwrap().kind, JobKind::DiffTexts { .. });
 }
 
 /// 試験の OS に合うパス。
@@ -1080,7 +1077,7 @@ fn watch_debounces_and_auto_reloads() {
     assert!(H::jobs(&out).is_empty());
     let out = h.send(CoreEvent::Service(ServiceEvent::Timer(timers(&o2)[0])));
     let check = H::jobs(&out).pop().unwrap();
-    assert!(matches!(check.kind, JobKind::CheckExternal { .. }));
+    std::assert_matches!(check.kind, JobKind::CheckExternal { .. });
     // ほかのファイルの通知では何もしない
     let other = h.send(CoreEvent::Service(ServiceEvent::FileChanged {
         path: Some(PathBuf::from(wpath("z.txt"))),
@@ -2147,10 +2144,7 @@ fn language_server_gets_documents_and_shows_diagnostics() {
         Modifiers::NONE,
     )));
     let reqs = lsp_reqs(&out);
-    assert!(
-        matches!(&reqs[..], [LspRequest::Change { doc: d, .. }, LspRequest::Query { .. }] if *d == doc),
-        "{reqs:?}"
-    );
+    std::assert_matches!(&reqs[..], [LspRequest::Change { doc: d, .. }, LspRequest::Query { .. }] if *d == doc, "{reqs:?}");
     let version = h.core.document(doc).unwrap().version;
     h.send(CoreEvent::Service(ServiceEvent::Lsp(
         LspEvent::Diagnostics {
@@ -3215,10 +3209,7 @@ fn tree_filer_marks_and_undo() {
     h.key(KeyCode::Home, Modifiers::NONE);
     let out = h.key(KeyCode::Char('v'), Modifiers::CTRL);
     let (moves, ops) = file_ops(&out).expect("動かす");
-    assert!(matches!(
-        &ops[..],
-        [FileOp::Move { .. }, FileOp::Move { .. }]
-    ));
+    std::assert_matches!(&ops[..], [FileOp::Move { .. }, FileOp::Move { .. }]);
     // 印は切り取りで消えている
     assert!(h.core.shell().tree.unwrap().rows.iter().all(|r| !r.marked));
     // 移動が終わったら、1回で全部戻せる。1つだけ失敗したら、終わった分だけ
@@ -3271,7 +3262,7 @@ fn tree_filer_marks_and_undo() {
     assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-exists"));
     let out = h.choose(1);
     let (_, ops) = file_ops(&out).expect("上書き");
-    assert!(matches!(&ops[..], [FileOp::Overwrite(_)]), "{ops:?}");
+    std::assert_matches!(&ops[..], [FileOp::Overwrite(_)], "{ops:?}");
     // マウス: 右クリックで文脈メニュー
     h.ui(Event::TreePointer {
         kind: evo_ui::PointerKind::Press,
@@ -3600,10 +3591,7 @@ fn tree_filer_compare_files_and_folders() {
     let JobKind::Diff { other, .. } = &diff.kind else {
         unreachable!()
     };
-    assert!(
-        matches!(other, DiffSource::File(p) if *p == root.join("d1").join("x.txt")),
-        "{other:?}"
-    );
+    std::assert_matches!(other, DiffSource::File(p) if *p == root.join("d1").join("x.txt"), "{other:?}");
     // ファイル2つ: 印を付け直して比べる
     h.cmd("tree.toggle");
     h.cmd("tree.unmark_all");
@@ -3705,7 +3693,7 @@ fn tree_ops_run_one_at_a_time_and_stop() {
     // ごみ箱へ送れなかったものは、最後にまとめて尋ねる
     assert_eq!(h.confirm_message().as_deref(), Some("confirm-tree-remove"));
     let (copy, ops) = file_ops(&out).expect("次の操作");
-    assert!(matches!(&ops[..], [FileOp::Copy { .. }]));
+    std::assert_matches!(&ops[..], [FileOp::Copy { .. }]);
     h.choose(0);
     // Ctrl+K Q: 今の操作を止め、後ろに並んだもの (完全に消す) を捨てる
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
@@ -3874,7 +3862,7 @@ fn rename_many_in_an_editor_tab() {
     // 1回で戻る
     let out = h.key(KeyCode::Char('z'), Modifiers::CTRL);
     let (j, ops) = file_ops(&out).expect("戻す");
-    assert!(matches!(&ops[..], [FileOp::RenameMany(l)] if l.len() == 2));
+    std::assert_matches!(&ops[..], [FileOp::RenameMany(l)] if l.len() == 2);
     h.done(&j, JobOutcome::FileOpsDone(vec![Ok(())]));
     assert_eq!(h.core.document(doc).unwrap().path.as_ref(), Some(&pa));
 }
@@ -4126,11 +4114,8 @@ fn renaming_in_the_tree_moves_what_follows_the_path() {
     let to = h.core.document(doc).unwrap().path.clone().unwrap();
     assert!(to.ends_with("b.py"), "{to:?}");
     let reqs = lsp_reqs(&out);
-    assert!(matches!(&reqs[0], LspRequest::Close(d) if *d == doc));
-    assert!(
-        matches!(&reqs[1], LspRequest::Open(o) if o.path == to && o.language == "python"),
-        "{reqs:?}"
-    );
+    std::assert_matches!(&reqs[0], LspRequest::Close(d) if *d == doc);
+    std::assert_matches!(&reqs[1], LspRequest::Open(o) if o.path == to && o.language == "python", "{reqs:?}");
     assert!(out.iter().any(|e| matches!(
         e,
         CoreEffect::Service(ServiceEffect::DocMoved { doc: d, path }) if *d == doc && *path == to

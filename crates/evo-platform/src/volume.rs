@@ -230,7 +230,7 @@ mod unix {
                 i += 1;
             }
         }
-        String::from_utf8_lossy(&out).into_owned()
+        String::from_utf8_lossy_owned(out)
     }
 
     #[cfg(target_os = "macos")]

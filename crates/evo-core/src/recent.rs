@@ -141,7 +141,7 @@ impl Core {
             .into_iter()
             .map(|(p, matched)| {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
-                let folder = p.parent().map(|d| d.to_string_lossy()).unwrap_or_default();
+                let folder = p.parent().map_or_default(|d| d.to_string_lossy());
                 let sep = if folder.is_empty() || folder.ends_with(MAIN_SEPARATOR) {
                     String::new()
                 } else {

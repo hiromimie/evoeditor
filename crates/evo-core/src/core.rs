@@ -862,8 +862,7 @@ impl Core {
         self.views
             .values()
             .find(|v| v.doc == main)
-            .map(|v| v.selection.clone())
-            .unwrap_or_default()
+            .map_or_default(|v| v.selection.clone())
     }
 
     /// 前に出ているビューが処理の対象の文書を表示しているか。
@@ -1604,7 +1603,7 @@ impl Core {
         }
         if n > 1 {
             let eol = self.main().eol.as_str();
-            let body = text.strip_suffix(eol).unwrap_or(text);
+            let body = text.trim_suffix(eol);
             let lines: Vec<&str> = body.split(eol).collect();
             if lines.len() == n {
                 self.replace_each(&lines, GroupKind::Other, Origin::User, env);

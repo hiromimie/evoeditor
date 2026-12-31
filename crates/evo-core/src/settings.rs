@@ -444,7 +444,7 @@ pub fn parse_size(s: &str) -> Option<u64> {
 /// `tree.sort` の値として正しいか (v0.6.5)。
 pub fn valid_tree_sort(v: &str) -> bool {
     matches!(
-        v.strip_suffix("-desc").unwrap_or(v),
+        v.trim_suffix("-desc"),
         "name" | "kind" | "modified" | "size"
     )
 }

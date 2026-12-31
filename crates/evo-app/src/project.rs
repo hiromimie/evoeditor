@@ -331,7 +331,7 @@ fn may_be_family(path: &Path, language: &str) -> bool {
 
 /// 今の文書、同じフォルダ、パスの共通する部分が長いファイル、の順に並べる。
 fn sort_by_nearness(files: &mut [FileHits], current: &Path) {
-    let dir = |p: &Path| p.parent().map(key).unwrap_or_default();
+    let dir = |p: &Path| p.parent().map_or_default(key);
     let (here, home) = (key(current), dir(current));
     let common = |d: &Path| {
         d.components()
@@ -932,10 +932,10 @@ mod tests {
             (p.language, p.name) = (language, name.into());
             assert_eq!(names(&env, &p).0, [want]);
         }
-        assert!(matches!(
+        std::assert_matches!(
             find_name(&env, &p, &AtomicBool::new(true)),
             JobOutcome::Cancelled
-        ));
+        );
     }
 
     #[test]
@@ -950,7 +950,7 @@ mod tests {
         // 1本が落ちても固まらず、失敗を返す
         fs.before(Op::OpenRead, "f5.txt", |_| panic!("試験"));
         let r = crate::jobs::run_guarded(&env, &req, &AtomicBool::new(false));
-        assert!(matches!(r, JobOutcome::ProjectDone(s) if s.error.is_some()));
+        std::assert_matches!(r, JobOutcome::ProjectDone(s) if s.error.is_some());
         drop(rx);
     }
 

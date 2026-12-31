@@ -176,10 +176,10 @@ fn check_finds_only_newer_versions() {
     assert_eq!(check(&http, &PRODUCT, "0.5.1"), Ok(None));
     assert_eq!(check(&http, &PRODUCT, "0.6.0"), Ok(None)); // 古い版へは戻さない
     http.put(PRODUCT.latest_url, 500, "x");
-    assert!(matches!(
+    std::assert_matches!(
         check(&http, &PRODUCT, "0.5.0"),
         Err(UpdateError::BadResponse(_))
-    ));
+    );
 }
 
 #[test]
@@ -302,10 +302,7 @@ fn not_writable_folder_is_refused_before_download() {
     let exe = dir.join(exe_name(PRODUCT.name));
     std::fs::write(&exe, b"old").unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    assert!(matches!(
-        check_writable(&exe),
-        Err(UpdateError::NotWritable(_))
-    ));
+    std::assert_matches!(check_writable(&exe), Err(UpdateError::NotWritable(_)));
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -489,11 +486,11 @@ fn setup_is_verified_and_run() {
     let (r, now) = run(b"new-version", None, false);
     assert_eq!((r, now), (Err(UpdateError::NotSigned), b"old".to_vec()));
     let (r, now) = run(b"fail", None, true);
-    assert!(matches!(r, Err(UpdateError::Replace(s)) if s.contains('7')));
+    std::assert_matches!(r, Err(UpdateError::Replace(s)) if s.contains('7'));
     assert_eq!(now, b"old");
     // 別の場所が更新されたとき (フォルダを写して使っている) は、成功と言わない
     let (r, _) = run(b"other", None, true);
-    assert!(matches!(r, Err(UpdateError::Replace(_))));
+    std::assert_matches!(r, Err(UpdateError::Replace(_)));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -629,6 +626,6 @@ fn another_product_uses_its_own_names() {
     } else {
         unpack_tar_gz(&data, &exe_name(other.name))
     };
-    assert!(matches!(r, Err(UpdateError::BadArchive(_))));
+    std::assert_matches!(r, Err(UpdateError::BadArchive(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }

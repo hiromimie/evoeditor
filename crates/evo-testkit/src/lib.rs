@@ -180,7 +180,7 @@ impl FakeFs {
         let mut s = self.lock();
         let mut cur = Some(p.as_ref());
         while let Some(c) = cur {
-            if !c.as_os_str().is_empty() {
+            if !c.is_empty() {
                 s.dirs.insert(key(c));
             }
             cur = c.parent();
@@ -244,8 +244,7 @@ impl FakeFs {
             .map(|(k, _)| {
                 Path::new(k.as_str())
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+                    .map_or_default(|n| n.to_string_lossy().into_owned())
             })
             .collect()
     }
@@ -367,7 +366,7 @@ impl FakeFs {
 
     fn parent_exists(s: &State, p: &Path) -> bool {
         match p.parent() {
-            Some(d) if !d.as_os_str().is_empty() => s.dirs.contains(&key(d)),
+            Some(d) if !d.is_empty() => s.dirs.contains(&key(d)),
             _ => true,
         }
     }
@@ -589,7 +588,7 @@ impl FileSystem for FakeFs {
                 let rest = Path::new(k)
                     .strip_prefix(Path::new(&f))
                     .unwrap_or(Path::new(""));
-                if rest.as_os_str().is_empty() {
+                if rest.is_empty() {
                     key(to)
                 } else {
                     key(&to.join(rest))
@@ -603,11 +602,7 @@ impl FileSystem for FakeFs {
             let files: Vec<String> = s.files.keys().filter(|k| under(k)).cloned().collect();
             for k in files {
                 if let Some(mut n) = s.files.remove(&k) {
-                    let rest = n
-                        .name
-                        .strip_prefix(from)
-                        .map(Path::to_path_buf)
-                        .unwrap_or_default();
+                    let rest = n.name.strip_prefix(from).map_or_default(Path::to_path_buf);
                     n.name = to.join(rest);
                     s.files.insert(moved(&k), n);
                 }
@@ -681,8 +676,7 @@ impl FileSystem for FakeFs {
         let parent_is = |k: &str| Path::new(k).parent().map(key).as_deref() == Some(d.as_str());
         let name_of = |p: &Path| {
             p.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
+                .map_or_default(|n| n.to_string_lossy().into_owned())
         };
         let mut out: Vec<evo_platform::DirEntry> = s
             .dirs
@@ -878,8 +872,7 @@ impl FakeSpawner {
         self.state()
             .inputs
             .get(i)
-            .map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).clone())
-            .unwrap_or_default()
+            .map_or_default(|b| b.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 }
 

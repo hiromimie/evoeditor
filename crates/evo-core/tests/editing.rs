@@ -65,8 +65,7 @@ impl Editing for H {
             .path
             .as_ref()
             .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
+            .map_or_default(|n| n.to_string_lossy().into_owned())
     }
 
     /// 選択の頭のある行 (1から) と、選んだ文字列。
@@ -151,7 +150,7 @@ fn tab_follows_the_file_then_editorconfig() {
     let two = "a:\n  b:\n    c\n";
     let mut h = H::sized(Settings::default());
     let j = h.open("a.yaml", two).expect("パスが決まれば読む");
-    assert!(matches!(&j.kind, JobKind::EditorConfig(p) if *p == path("a.yaml")));
+    std::assert_matches!(&j.kind, JobKind::EditorConfig(p) if *p == path("a.yaml"));
     h.key(TAB.0, TAB.1);
     assert_eq!(h.text(), format!("  {two}"));
     h.cmd("edit.outdent");

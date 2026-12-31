@@ -173,8 +173,7 @@ impl Engine {
                 let spans = self
                     .lites
                     .get_mut(&doc)
-                    .map(|d| d.highlight(range.clone()))
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.highlight(range.clone()));
                 let len = self.lites.get(&doc).map_or(0, |d| d.text.len_bytes());
                 Some(SyntaxResult {
                     doc,

@@ -76,8 +76,7 @@ pub fn side_stem(name: &str) -> String {
 pub fn side_file(target: &Path, ext: &str) -> PathBuf {
     let name = target
         .file_name()
-        .map(|n| side_stem(&n.to_string_lossy()))
-        .unwrap_or_default();
+        .map_or_default(|n| side_stem(&n.to_string_lossy()));
     let dir = target.parent().unwrap_or(Path::new("."));
     dir.join(format!(".{name}.evoeditor-{}.{ext}", random_hex()))
 }

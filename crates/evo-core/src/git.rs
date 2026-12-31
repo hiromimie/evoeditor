@@ -502,7 +502,7 @@ impl Core {
                 };
                 match r {
                     Ok(base) => {
-                        let marks = d.git.take().map(|g| g.marks).unwrap_or_default();
+                        let marks = d.git.take().map_or_default(|g| g.marks);
                         d.git = Some(Box::new(DocGit { base, marks }));
                         self.git_marks_job(doc);
                     }
@@ -694,8 +694,7 @@ impl Core {
                 .repo
                 .as_ref()
                 .and_then(|r| crate::gitrepo::submodule_name(&r.workdir, &r.git_dir))
-                .map(|n| format!("{}:", sanitize(&n)))
-                .unwrap_or_default();
+                .map_or_default(|n| format!("{}:", sanitize(&n)));
             v.push(StatusItem::Branch(format!("{sub}{}{op}", sanitize(&b))));
             if let Some((a, b)) = self.git.info.as_ref().and_then(|i| i.ahead_behind)
                 && (a > 0 || b > 0)
@@ -957,12 +956,7 @@ impl Core {
             self.git.changes_doc = None;
             return;
         }
-        let root = self
-            .git
-            .repo
-            .as_ref()
-            .map(|r| r.workdir.clone())
-            .unwrap_or_default();
+        let root = self.git.repo.as_ref().map_or_default(|r| r.workdir.clone());
         let label = |c: &Core, id: &str, fallback: &str| {
             c.labels
                 .get(id)
@@ -1017,10 +1011,8 @@ impl Core {
                 rows.push(None);
             }
         }
-        let title = Message::new("git-changes-title").arg(
-            "branch",
-            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
-        );
+        let title = Message::new("git-changes-title")
+            .arg("branch", self.git_branch().map_or_default(|b| sanitize(&b)));
         let old_lines = self.list_lines(doc);
         if let Some(d) = self.docs.get_mut(&doc) {
             d.set_text(evo_text::Text::from_str(&out));
@@ -1400,10 +1392,8 @@ impl Core {
         } else {
             "git-commit-title"
         };
-        let title = Message::new(title_id).arg(
-            "branch",
-            self.git_branch().map(|b| sanitize(&b)).unwrap_or_default(),
-        );
+        let title = Message::new(title_id)
+            .arg("branch", self.git_branch().map_or_default(|b| sanitize(&b)));
         // 先頭の案内 (`#` で始まる行はコミットに入れない)
         let guide = self
             .labels
@@ -1415,7 +1405,7 @@ impl Core {
             d.title = Some(title);
             d.eol = evo_text::Eol::Lf;
             if fresh {
-                let body = text.as_deref().map(str::trim_end).unwrap_or_default();
+                let body = text.as_deref().map_or_default(str::trim_end);
                 let sep = if body.is_empty() { "" } else { "\n" };
                 d.set_text(evo_text::Text::from_str(&format!(
                     "{body}\n{sep}# {guide}\n"

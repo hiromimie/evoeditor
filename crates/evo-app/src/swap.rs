@@ -103,8 +103,7 @@ pub fn write_swap(
         meta.encoding.codes_text(),
         u8::from(meta.bom),
         meta.original_hash
-            .map(|h| format!("{h:016x}"))
-            .unwrap_or_default(),
+            .map_or_default(|h| format!("{h:016x}")),
     )
     .into_bytes();
     for c in text.chunks(0..text.len_bytes()) {

@@ -393,8 +393,7 @@ impl Core {
                     key: None,
                     matched: rank(query, std::iter::once(s.name.as_str()))
                         .pop()
-                        .map(|(_, m)| m)
-                        .unwrap_or_default(),
+                        .map_or_default(|(_, m)| m),
                     enabled: true,
                 }
             })

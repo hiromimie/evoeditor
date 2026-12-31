@@ -3391,8 +3391,7 @@ impl Harness {
             .unwrap()
             .path
             .as_ref()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .unwrap_or_default()
+            .map_or_default(|p| p.file_name().unwrap().to_string_lossy().into_owned())
     }
 
     /// 画面で `s` が始まる桁と行。

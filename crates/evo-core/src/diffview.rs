@@ -30,7 +30,7 @@ impl Core {
                 .and_then(|p| p.get().0.or(p.get().1))
                 .unwrap_or(0);
         }
-        v.diff_inline = !v.diff_inline;
+        v.diff_inline.toggle();
         self.ensure_visible(env);
         self.redraw = true;
     }

@@ -234,11 +234,7 @@ impl InputState {
                     .cloned()
                     .collect()
             }
-            _ => self
-                .completion
-                .as_ref()
-                .map(|c| c.list.clone())
-                .unwrap_or_default(),
+            _ => self.completion.as_ref().map_or_default(|c| c.list.clone()),
         }
     }
 
@@ -629,13 +625,7 @@ impl Core {
                 self.git_more_input_accept(&input.purpose, &fields);
             }
             InputPurpose::ConvertFolder(folder) => {
-                let field = |i: usize| {
-                    input
-                        .fields
-                        .get(i)
-                        .map(|f| f.text.clone())
-                        .unwrap_or_default()
-                };
+                let field = |i: usize| input.fields.get(i).map_or_default(|f| f.text.clone());
                 self.convert_folder_accept(folder, &field(0), &field(1), field(2));
             }
             InputPurpose::ProjectFind => {
@@ -643,13 +633,11 @@ impl Core {
                     .input
                     .as_ref()
                     .and_then(|i| i.fields.get(1))
-                    .map(|f| f.text.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|f| f.text.clone());
                 let pattern = self
                     .input
                     .as_ref()
-                    .map(|i| i.fields[0].text.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|i| i.fields[0].text.clone());
                 self.project_accept(pattern, files);
             }
             InputPurpose::Reopen | InputPurpose::SaveEncoding => {

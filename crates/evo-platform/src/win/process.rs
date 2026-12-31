@@ -1,5 +1,9 @@
 //! プロセスの識別と、終了の通知 (06 §6.2、04 §6)。
 
+use std::io;
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::ChildExt;
+use std::process::Child;
 use std::sync::OnceLock;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -11,7 +15,7 @@ use windows_sys::Win32::System::Console::{
 use windows_sys::Win32::System::SystemInformation::{OSVERSIONINFOEXW, OSVERSIONINFOW};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread,
 };
 use windows_sys::core::BOOL;
 
@@ -25,6 +29,15 @@ fn creation_time(h: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
         return None;
     }
     Some((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
+}
+
+/// 止めたまま起こした子 (`CREATE_SUSPENDED`) を動かす。
+pub(crate) fn resume(child: &Child) -> io::Result<()> {
+    // SAFETY: 主スレッドのハンドルは child が持ち、呼び出しの間は閉じない。
+    if unsafe { ResumeThread(child.main_thread_handle().as_raw_handle()) } == u32::MAX {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub(crate) fn current() -> (u32, u64) {

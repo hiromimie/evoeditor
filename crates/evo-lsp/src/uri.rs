@@ -84,7 +84,7 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
             )));
         }
         // /C:/x や /c%3A/x
-        let p = path.strip_prefix('/').unwrap_or(&path);
+        let p = path.trim_prefix('/');
         Some(PathBuf::from(p.replace('/', "\\")))
     } else {
         if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
