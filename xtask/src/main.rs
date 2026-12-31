@@ -4,6 +4,7 @@
 //! - `platform-only`: windows-sys と crossterm を evo-platform の外で使っていないか (ADR-0035)
 //! - `i18n-keys`: 日本語と英語の文言 ID が過不足なくそろっているか (ADR-0046)
 //! - `crt-static <exe>`: 実行ファイルが VCRUNTIME などの C ランタイムの DLL に依存していないか (06 §7)
+//! - `build-paths <exe>`: 実行ファイルに、組み立てた所のパスが残っていないか (06 §7、ADR-0113)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,6 +22,10 @@ fn main() -> ExitCode {
             Some(path) => crt_static(Path::new(path)),
             None => Err(vec!["使い方: xtask crt-static <実行ファイル>".to_owned()]),
         },
+        Some("build-paths") => match args.get(1) {
+            Some(path) => build_paths(&root, Path::new(path)),
+            None => Err(vec!["使い方: xtask build-paths <実行ファイル>".to_owned()]),
+        },
         Some("all") => {
             let mut errors = Vec::new();
             for check in [layers, platform_only, i18n_keys] {
@@ -35,7 +40,7 @@ fn main() -> ExitCode {
             }
         }
         _ => Err(vec![
-            "使い方: xtask <layers | platform-only | i18n-keys | crt-static <exe> | all>"
+            "使い方: xtask <layers | platform-only | i18n-keys | crt-static <exe> | build-paths <exe> | all>"
                 .to_owned(),
         ]),
     };
@@ -557,6 +562,64 @@ fn ftl_ids(dir: &Path) -> Result<BTreeSet<String>, String> {
     Ok(ids)
 }
 
+/// 組み立てた所のフォルダ (利用者のフォルダ、Cargo のフォルダ、リポジトリ) のパスが
+/// 実行ファイルに残っていれば失敗にする。組み立てたのと同じ所で動かす。
+fn build_paths(root: &Path, exe: &Path) -> Result<(), Vec<String>> {
+    let bytes = fs::read(exe).map_err(|e| vec![format!("{} を読めない: {e}", exe.display())])?;
+    let mut dirs = BTreeSet::from([root.to_string_lossy().into_owned()]);
+    for name in ["HOME", "USERPROFILE", "CARGO_HOME", "RUSTUP_HOME"] {
+        dirs.extend(std::env::var(name));
+    }
+    // `/` や `C:\` は、どの実行ファイルにもありうるので調べない。
+    dirs.retain(|d| d.trim_end_matches(['/', '\\']).len() > 3);
+    let list: Vec<&str> = dirs.iter().map(String::as_str).collect();
+    println!("{} で探すパス: {}", exe.display(), list.join(", "));
+    let errors: Vec<String> = dirs
+        .iter()
+        .flat_map(|dir| find_path(&bytes, dir))
+        .map(|found| format!("組み立てた所のパスが残っている (06 §7): {found}"))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// `dir` で始まる文字列を UTF-8 と UTF-16LE で探す。大文字と小文字、`/` と `\` は区別しない
+/// (Windows の C のコンパイラは、`assert` の場所を UTF-16 で残す)。
+fn find_path(bytes: &[u8], dir: &str) -> Vec<String> {
+    let fold = |b: u8| match b {
+        b'\\' => b'/',
+        b => b.to_ascii_lowercase(),
+    };
+    let dir = dir.trim_end_matches(['/', '\\']);
+    // `assert` の式の中に入ったパスは、区切りが2つ重なる (`C:\\Users`)。
+    let doubled = dir.replace('/', "//").replace('\\', "\\\\");
+    let utf8 = |s: &str| s.as_bytes().to_vec();
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let needles: [(Vec<u8>, usize); 4] = [
+        (utf8(dir), 1),
+        (utf8(&doubled), 1),
+        (utf16(dir), 2),
+        (utf16(&doubled), 2),
+    ];
+    let mut out = Vec::new();
+    for (mut needle, step) in needles {
+        needle.iter_mut().for_each(|b| *b = fold(*b));
+        for (at, window) in bytes.windows(needle.len()).enumerate() {
+            if fold(window[0]) == needle[0]
+                && window.iter().zip(&needle).all(|(&a, &b)| fold(a) == b)
+            {
+                let text = bytes[at..].iter().step_by(step).take(200);
+                let text = text.take_while(|b| (0x20..0x7f).contains(*b));
+                out.push(text.map(|&b| char::from(b)).collect());
+            }
+        }
+    }
+    out
+}
+
 /// PE の取り込み表 (通常と遅延) を読み、C ランタイムの DLL があれば失敗にする。
 fn crt_static(path: &Path) -> Result<(), Vec<String>> {
     let bytes = fs::read(path).map_err(|e| vec![format!("{} を読めない: {e}", path.display())])?;
@@ -669,6 +732,23 @@ fn pe_imports(b: &[u8]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_paths_are_found_in_both_encodings() {
+        let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let mut bytes = b"\0c:/users/me/a.rs\0".to_vec();
+        bytes.extend(utf16("C:\\Users\\me\\b.c\0src\\c.c\0"));
+        bytes.extend(utf16("L\"C:\\\\Users\\\\me\\\\d.c\0"));
+        assert_eq!(
+            find_path(&bytes, "C:\\Users\\me\\"),
+            [
+                "c:/users/me/a.rs",
+                "C:\\Users\\me\\b.c",
+                "C:\\\\Users\\\\me\\\\d.c"
+            ]
+        );
+        assert!(find_path(&bytes, "C:\\Users\\you").is_empty());
+    }
 
     #[test]
     fn finds_missing_message_args() {
