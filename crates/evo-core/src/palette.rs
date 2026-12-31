@@ -155,13 +155,14 @@ impl Core {
         // (選ぶとわけを知らせる。ADR-0077)
         let git_dim =
             self.git.repo.is_some() || matches!(self.git.avail, crate::git::GitAvail::Restricted);
+        let conditions = self.conditions();
         let mut found: Vec<(bool, u32, usize, usize, PaletteItem)> = Vec::new();
         for (index, s) in self.registry.all().iter().enumerate() {
             let ns = s.id.split_once('.').map_or("", |(n, _)| n);
             if !s.listed || HIDDEN.contains(&ns) {
                 continue;
             }
-            let enabled = self.command_enabled(&s.id);
+            let enabled = conditions.contains(s.when);
             if !enabled && !(ns == "git" && git_dim) {
                 continue;
             }
@@ -248,6 +249,7 @@ impl Core {
             query: p.query.text.clone(),
             cursor: p.query.cursor,
             selection: p.query.selection(),
+            preedit: self.palette_preedit().cloned(),
             selected: p.selected.min(items.len().saturating_sub(1)),
             items,
         })

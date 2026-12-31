@@ -100,6 +100,9 @@ pub struct Grid {
     literal: Vec<usize>,
     /// 区切りの線の幅
     sep: u32,
+    /// 空白と、囲みの `"` の幅
+    space: u32,
+    quote: u32,
 }
 
 impl PartialEq for Grid {
@@ -187,7 +190,7 @@ impl Grid {
         match self.cont.binary_search_by_key(&line_start, |(p, _)| *p) {
             Ok(i) => {
                 let stop = self.stops.get(self.cont[i].1).or(self.stops.last());
-                stop.map_or(0, |s| s + 1)
+                stop.map_or(0, |s| s + self.quote)
             }
             Err(_) => 0,
         }
@@ -231,7 +234,9 @@ impl Grid {
         let start = line.start;
         let mut w = Walker::RECORD;
         let mut best = (start, 0);
-        let (mut from, mut from_col, mut odd) = (line.start, 0u32, false);
+        // 1バイトが1桁を超えない計測でなければ、いつも測る
+        let exact = self.space != 1;
+        let (mut from, mut from_col, mut odd) = (line.start, 0u32, exact);
         let mut at = line.start;
         for chunk in text.chunks(line) {
             for b in chunk.bytes() {
@@ -248,10 +253,10 @@ impl Grid {
                         Some(x) if !odd && from_col.saturating_add(bytes) <= x => x,
                         _ => {
                             let end = from_col + measure(&text.slice_to_string(from..at), opts, m);
-                            line_at.map_or(end + 1, |x| x.max(end))
+                            line_at.map_or(end + self.space, |x| x.max(end))
                         }
                     } + self.sep;
-                    (from, odd) = (at + 1, false);
+                    (from, odd) = (at + 1, exact);
                     if from_col > col {
                         return Some(best);
                     }
@@ -295,7 +300,7 @@ impl Grid {
             // 次の列の始まりの手前に線を引く。はみ出したセルは、すぐ後ろに引く
             let pad = match self.stops.get(cell + 1) {
                 Some(stop) => (stop - self.sep).saturating_sub(col),
-                None => 1,
+                None => self.space,
             };
             return Some((Glyph::Separator, pad + self.sep));
         }
@@ -432,7 +437,10 @@ pub fn build(
     } else {
         len
     };
-    let cap = t.max_width.max(1);
+    let (space, quote) = (m.space(), m.width("\"").max(1));
+    // 1バイトが1桁を超えない計測でなければ、いつも測る
+    let exact = space != 1;
+    let cap = t.max_width.max(1).saturating_mul(space);
     let mut widths: Vec<u32> = Vec::new();
     let mut cont: Vec<(usize, usize)> = Vec::new();
     let mut literal: Vec<usize> = Vec::new();
@@ -444,7 +452,7 @@ pub fn build(
     // 囲みの中の、前の行までの幅の最大
     let mut above = 0;
     // 幅が、バイト数を超えることがある文字を含むか
-    let mut odd = false;
+    let mut odd = exact;
     let mut opened = 0;
     let mut opened_cont = 0;
     let mut record_start = 0;
@@ -488,7 +496,7 @@ pub fn build(
                     if known < cap && (odd || lead as usize + at - from > known as usize) {
                         above = above.max(lead + width(from, at));
                     }
-                    (from, lead, odd) = (at + 1, 1, false);
+                    (from, lead, odd) = (at + 1, quote, exact);
                     if b == b'\n' || text.byte(at + 1) != b'\n' {
                         cont.push((at + 1, w.cell));
                     }
@@ -506,7 +514,7 @@ pub fn build(
                     });
                     grow(&mut widths, before.cell, 0, above > 0, cap, || above);
                 }
-                (from, lead, above, odd) = (at + 1, 0, 0, false);
+                (from, lead, above, odd) = (at + 1, 0, 0, exact);
                 if eol {
                     if !blank {
                         records += 1;
@@ -559,7 +567,7 @@ pub fn build(
     let mut at = 0u32;
     stops.push(0);
     for w in widths {
-        at = at.saturating_add(w + 1 + sep);
+        at = at.saturating_add(w + space + sep);
         stops.push(at);
     }
     Some(Table {
@@ -570,6 +578,8 @@ pub fn build(
             cont,
             literal,
             sep,
+            space,
+            quote,
         }),
         columns,
         records,
@@ -708,7 +718,7 @@ pub fn encode_cell(value: &str, delim: u8, quote: bool) -> String {
 mod tests {
     use super::*;
     use crate::layout::{CellMeasure, layout_range};
-    use crate::{Edit, Origin};
+    use crate::{Edit, Origin, Reader};
     use proptest::prelude::*;
 
     const M: CellMeasure = CellMeasure {
@@ -988,10 +998,10 @@ mod tests {
                 for pos in [start, end] {
                     let col = crate::layout::column_of(&text, pos, &opts, &M);
                     prop_assert!(col >= indent);
-                    prop_assert_eq!(cache.column_at(&text, pos, &opts, &M).col, col);
+                    prop_assert_eq!(cache.column_at(&Reader::new(&text), pos, &opts, &M).col, col);
                 }
                 for col in 0..indent {
-                    prop_assert_eq!(cache.pos_at_column(&text, l, col, &opts, &M), start);
+                    prop_assert_eq!(cache.pos_at_column(&Reader::new(&text), l, col, &opts, &M), start);
                 }
             }
         }

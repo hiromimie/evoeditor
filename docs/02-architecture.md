@@ -30,6 +30,7 @@ hiromimie/evoeditor (公開予定、MIT OR Apache-2.0)
     evo-encoding   文字コードの判定と変換 (I/O なし)
     evo-i18n       Fluent による文言の解決。文言のファイルもここに置く (v0.6.27。ADR-0109)
     evo-theme      テーマの組み立て、組み込みのテーマ、色の型 (v0.6.27。ADR-0109)
+    evo-front      どのフロントエンドでも同じ画面の決まり (v0.6.31。ADR-0114)
     evo-workspace  プロジェクト、ファイルツリー
     evo-syntax     tree-sitter
     evo-lsp        LSP クライアント
@@ -55,8 +56,9 @@ hiromimie/evoeditor-pro (非公開)
 |---|---|---|
 | evo-ui | 境界型と `Host` trait (`handle`、`view`、`shell`)。フロントエンド向けの効果 (再描画、クリップボード、Notice、終了) もここ。コマンドの引数のための、JSON に似た値の型もここに置く (serde_json に依存しない)。外部のクレートに依存しない | ADR-0035、05 §2、§6 |
 | evo-core | Core はワークスペース全体を1つ持つ。`Document` (本文、undo、保存の状態、版番号) と `View` (選択、スクロールの基準、sticky column) を分けて ID で持ち、入力のフォーカスも持つ。`Env` と `LayoutQuery` の trait (計測の型は evo-layout) と、サービス向けの効果 (ジョブとその結果) を定める。I/O とスレッドは持たない | ADR-0006、ADR-0028、ADR-0035 |
-| evo-app | `Host` を実装する。Core を持ち、`Env` を組み立てて Core を呼ぶ。サービス向けの効果をスレッドで実行し、結果とシェルの通知を Core に戻す。evo-app の拡張点 (trait の一覧) を持ち、拡張が登録したコマンド ID の実行を引き受ける (登録簿は Core に一つ。§5)。ループは持たない。起動の手順のうち、画面の作りによらない部分も持つ (v0.6.27。04 §8.2) | ADR-0035、ADR-0040、ADR-0109 |
+| evo-app | `Host` を実装する。Core を持ち、`Env` を組み立てて Core を呼ぶ。サービス向けの効果をスレッドで実行し、結果とシェルの通知を Core に戻す。evo-app の拡張点 (trait の一覧) を持ち、拡張が登録したコマンド ID の実行を引き受ける (登録簿は Core に一つ。§5)。ループは持たない。起動の手順のうち、画面の作りによらない部分も持つ (v0.6.27。04 §8.2)。表示の言語、テーマ、文字の幅の決め方と、設定を読み直したときの当て直しも持つ (v0.6.31) | ADR-0035、ADR-0040、ADR-0109、ADR-0114 |
 | evo-i18n、evo-theme | 文言とテーマ。どのフロントエンドからも使う。描き方 (端末の色の番号への置き換えの書き出し、フォント) は持たない (v0.6.27) | ADR-0012、ADR-0109 |
+| evo-front | 端末にも GUI にも要る画面の決まり: 1回のループの効果の処理、分割した区画の置き方と大きさの知らせ、スクロールバーのつまみの計算、行の途中のスクロールの端数、画面の位置と本文の位置の変換、状態表示とタブの名前の文。描かず、端末にもフォントにも触れない。長さは計測の単位で受け取るので、桁でも画素でも使える (v0.6.31) | ADR-0114 |
 | evo-tui、evo-gui | ループを持ち、入力を集めて `Host` に渡し、表示モデルを描く。evo-core と evo-app を知らない | ADR-0035 |
 | evo-platform | OS に依存する処理の trait とその実装 (06 §2)。外部からの接続を待ち受ける trait (名前付きパイプ、stdio) もここに置く | ADR-0009、ADR-0019、ADR-0045 |
 | evo-api (仮名) | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口。これらのクレートは evo-api だけに依存する。cargo-semver-checks は evo-api を対象にする | ADR-0045、ADR-0040 |
@@ -192,13 +194,14 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 1 | evo-encoding | evo-text | encoding_rs、chardetng | evo-core、I/O |
 | 1 | evo-i18n | evo-ui | fluent-bundle、unic-langid | evo-core、OS のクレート (言語の既定値は evo-platform の `Locale` から受け取る) |
 | 1 | evo-theme | evo-ui | なし | evo-core、OS と画面のクレート |
+| 2 | evo-front | evo-ui、evo-i18n | unicode-segmentation | evo-core、evo-platform、evo-app、画面のクレート |
 | 2 | evo-core | evo-text、evo-ui、evo-layout、evo-diff、evo-encoding | regex、regex-cursor | evo-platform、層3以上、OS と画面のクレート |
 | 3 | evo-workspace、evo-syntax、evo-lsp、evo-vcs | 層0〜2 (evo-platform は trait だけを使う) | tree-sitter、lsp-types、gix、ureq、rustls | evo-app、フロントエンド |
 | 4 | evo-app | 層0〜3 のすべて | serde、toml、toml_edit (設定の読み書き。toml_edit は移行でコメントを残すときだけ)、log | evo-tui、evo-gui、画面のフレームワーク |
-| 5 | evo-api (仮名) | evo-app (拡張点)、および再公開する evo-ui、evo-text、evo-diff、evo-vcs、evo-platform、evo-layout、evo-i18n、evo-theme。再公開だけで、実装は持たない | — | evo-core の内部、evo-tui、evo-gui |
+| 5 | evo-api (仮名) | evo-app (拡張点)、および再公開する evo-ui、evo-text、evo-diff、evo-vcs、evo-platform、evo-layout、evo-i18n、evo-theme、evo-front。再公開だけで、実装は持たない | — | evo-core の内部、evo-tui、evo-gui |
 | 6 | evo-ai、evo-automation (候補) | evo-api だけ | — | evo-api 以外のすべての evo-*、画面と OS のクレート |
-| 7 | evo-tui | evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme | なし (crossterm と windows-sys は evo-platform 経由だけ) | evo-core、evo-app、層3 |
-| 7 | evo-gui (有償版) | evo-api が再公開するフロントエンド用のクレート (evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme) だけ。evo-app の拡張点は使わない | gpui | evo-core、evo-app、層3 |
+| 7 | evo-tui | evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme、evo-front | なし (crossterm と windows-sys は evo-platform 経由だけ) | evo-core、evo-app、層3 |
+| 7 | evo-gui (有償版) | evo-api が再公開するフロントエンド用のクレート (evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme、evo-front) だけ。evo-app の拡張点は使わない | gpui | evo-core、evo-app、層3 |
 | 7 | evo-pro-* (有償版) | evo-api だけ (§5) | — | evo-tui、evo-gui、evo-core の内部 |
 | 8 | bins/evoeditor | evo-app、evo-tui、evo-platform | lexopt (引数)、log | evo-gui |
 | 8 | bins/evoeditor-pro | evo-app、evo-gui、evo-pro-*、evo-ai、evo-automation、evo-platform | — | evo-tui |
@@ -206,7 +209,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 
 ### 4.2 要点
 
-- evo-tui と evo-gui は `Host` (evo-ui) と evo-layout、evo-i18n、evo-theme、evo-platform だけを使い、evo-core と evo-app に依存しない。evo-app は evo-tui に依存しない。両者は bins でだけ出会う (ADR-0035)。
+- evo-tui と evo-gui は `Host` (evo-ui) と evo-layout、evo-i18n、evo-theme、evo-front、evo-platform だけを使い、evo-core と evo-app に依存しない。evo-app は evo-tui に依存しない。両者は bins でだけ出会う (ADR-0035)。
 - evo-platform は evo-core に依存しない。evo-tui が evo-platform に依存するので、ここに依存があると evo-tui が間接に evo-core に依存してしまう。
 - evo-core は evo-platform に依存しない。時刻と計測は `Env` で受け取り (ADR-0028)、I/O はサービス向けの効果として evo-app に頼む。
 - evo-i18n をフロントエンドの依存に入れているのは、翻訳をフロントエンドが行うため (ADR-0012、05 §6)。evo-i18n は evo-core に依存しないので、ADR-0035 の「evo-core と evo-app に依存しない」は守られる。
@@ -222,7 +225,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 項目 | 内容 | 状態 |
 |---|---|---|
 | 依存の形 | evoeditor-pro は公開側のクレートを git のタグ (`vX.Y.Z`) で版を固定して使う。公開側のクレートの版は一括でそろえる (ADR-0002、ADR-0037) | 確定 |
-| 使ってよい公開 API | 窓口のクレート evo-api (仮名) から再公開したものに限る。中身は evo-ui の境界型、evo-app の拡張点、evo-text の変更セット、evo-diff、evo-vcs、evo-platform の trait、evo-layout、evo-i18n、evo-theme など。有償版、evo-ai、evo-automation は evo-api だけに依存する。有償版の GUI (evo-gui) は、そのうちフロントエンド用のもの (evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme) だけを使う。それ以外の公開の項目は使わない (ADR-0040、ADR-0045) | 確定 |
+| 使ってよい公開 API | 窓口のクレート evo-api (仮名) から再公開したものに限る。中身は evo-ui の境界型、evo-app の拡張点、evo-text の変更セット、evo-diff、evo-vcs、evo-platform の trait、evo-layout、evo-i18n、evo-theme、evo-front など。有償版、evo-ai、evo-automation は evo-api だけに依存する。有償版の GUI (evo-gui) は、そのうちフロントエンド用のもの (evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme、evo-front) だけを使う。それ以外の公開の項目は使わない (ADR-0040、ADR-0045) | 確定 |
 | 拡張点 | 有償版の機能は evo-app の拡張点 (コマンド、ビュー、ジョブ、シェルの区画、外部からの入力の元、装飾の提供者の trait) に、bins/evoeditor-pro で登録する。外部からの入力の元は、入力 (コマンド) を Core に渡し、結果 (コマンドの結果、問い合わせの結果) を受け取り、`Waker` の notify で Core を起こす。装飾の提供者は、名前つきの装飾、仮想の文字、行の間のブロックを渡す。拡張は、意味の問い合わせ (05 §3.2.1) を呼べる (ADR-0040、ADR-0045) | 確定 |
 | コマンドの登録簿 | 登録簿は Core に一つだけ置く。拡張は、登録簿に名前と引数のスキーマを登録するだけにし、拡張が登録した ID の実行は evo-app に任せる。コマンドは出どころと呼び出し元 (キー、パレット、外部、拡張) を持ち、外部から変更セットを適用する `edit.apply` の ID と型は v0.1 で予約する (ADR-0045、05 §3.1) | 確定 |
 | 画面の表し方 | 有償版の画面は、公開側の汎用の要素 (名前つきの装飾、パネル、浮かぶ要素、行の間のブロック) だけで表す。有償版の概念 (マージ、PR など) を公開側の型に入れない (ADR-0040、05 §5、§7) | 確定 |

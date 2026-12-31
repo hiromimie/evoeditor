@@ -10,7 +10,8 @@
 use unicode_width::UnicodeWidthChar;
 
 use crate::grapheme::{is_grapheme_boundary, next_grapheme_boundary};
-use crate::layout::{DisplayOptions, Glyph, Measure, layout_range};
+use crate::layout::{DisplayOptions, Glyph, Measure, layout_range, layout_with};
+use crate::reader::{LineSpan, Reader};
 use crate::text::Text;
 
 /// 折り返しの目印の間隔 (バイト)。これより短い行は区切らない。
@@ -154,8 +155,8 @@ struct Item {
     word: bool,
 }
 
-fn item(text: &Text, start: usize, glyph: &Glyph) -> Item {
-    let first = text.char_at(start).unwrap_or(' ');
+fn item(g: &str, start: usize, glyph: &Glyph) -> Item {
+    let first = g.chars().next().unwrap_or(' ');
     let space = matches!(glyph, Glyph::Tab) || first == ' ' || first == '\u{3000}';
     let word = matches!(glyph, Glyph::Text)
         && !space
@@ -204,9 +205,8 @@ fn continued_indent(
     while !text.is_char_boundary(end) {
         end += 1;
     }
-    layout_range(text, line_start..end, 0, opts, m, |g| {
-        let space = matches!(g.glyph, Glyph::Tab)
-            || matches!(text.char_at(g.start), Some(' ' | '\u{3000}'));
+    layout_with(&Reader::new(text), line_start..end, 0, opts, m, |g, s| {
+        let space = matches!(g.glyph, Glyph::Tab) || s.starts_with([' ', '\u{3000}']);
         if !space {
             found = Some(col);
             return false;
@@ -226,7 +226,7 @@ fn is_blank(text: &Text, range: std::ops::Range<usize>) -> bool {
 /// `floor` までの所では、語の途中になっても折らない。
 #[expect(clippy::too_many_arguments, reason = "折り返しの中だけで使う")]
 fn row_end(
-    text: &Text,
+    r: &Reader<'_>,
     start: usize,
     floor: usize,
     indent: u32,
@@ -234,32 +234,31 @@ fn row_end(
     opts: &DisplayOptions,
     m: &dyn Measure,
     wo: &WrapOptions,
+    items: &mut Vec<Item>,
 ) -> usize {
     let width = wo.width.max(1);
-    let mut items: Vec<Item> = Vec::new();
+    items.clear();
     let mut overflow: Option<usize> = None;
     // 1つの表示行に入る本文は幅の数倍のバイトまでなので、その先は並べない
     let mut scan_end = (start + (width as usize + 1) * 16).min(limit);
-    while scan_end < limit && !text.is_char_boundary(scan_end) {
+    while scan_end < limit && !r.is_char_boundary(scan_end) {
         scan_end += 1;
     }
-    if scan_end < limit && !is_grapheme_boundary(text, scan_end) {
-        scan_end = next_grapheme_boundary(text, scan_end).min(limit);
+    if scan_end < limit && !is_grapheme_boundary(r.text(), scan_end) {
+        scan_end = next_grapheme_boundary(r.text(), scan_end).min(limit);
     }
-    layout_range(text, start..scan_end, indent, opts, m, |g| {
-        if g.col + g.width > width && g.col > indent && !items.is_empty() {
+    // 並べた最後の書記素の終わり
+    let mut end = start;
+    layout_with(r, start..scan_end, indent, opts, m, |g, s| {
+        let over = g.col + g.width > width && g.col > indent && !items.is_empty();
+        items.push(item(s, g.start, &g.glyph));
+        end = g.start + g.len;
+        if over {
             // 空白は幅を超えても前の行に残す (次の行の頭に空白を出さない)
-            if matches!(g.glyph, Glyph::Tab) || text.char_at(g.start) == Some(' ') {
-                items.push(item(text, g.start, &g.glyph));
-                overflow = Some(items.len());
-                return false;
-            }
-            items.push(item(text, g.start, &g.glyph));
-            overflow = Some(items.len() - 1);
-            return false;
+            let stay = matches!(g.glyph, Glyph::Tab) || s.starts_with(' ');
+            overflow = Some(items.len() - usize::from(!stay));
         }
-        items.push(item(text, g.start, &g.glyph));
-        true
+        !over
     });
     let Some(over) = overflow else {
         // 幅のない文字ばかりが続いたときは、並べた所で区切る
@@ -267,24 +266,24 @@ fn row_end(
     };
     if over >= items.len() {
         // 幅を超えた空白の後ろで折る
-        return crate::grapheme::next_grapheme_boundary(text, items[over - 1].start).min(limit);
+        return end.min(limit);
     }
     // 幅に収まる最後の位置から前へ、折れる場所を探す
     let fits = over;
     let pick =
         |ok: &dyn Fn(usize) -> bool| (1..=fits).rev().find(|&i| items[i].start > floor && ok(i));
     let i = if wo.kinsoku {
-        pick(&|i| can_break_before(&items, i) && kinsoku_ok(&items, i))
+        pick(&|i| can_break_before(items, i) && kinsoku_ok(items, i))
             // 1語が幅を超える: 途中で折る。禁則に当たれば少しだけ前へ追い出す
             .or_else(|| {
                 (fits.saturating_sub(4).max(1)..=fits)
                     .rev()
-                    .find(|&i| kinsoku_ok(&items, i))
+                    .find(|&i| kinsoku_ok(items, i))
             })
-            .or_else(|| pick(&|i| can_break_before(&items, i)))
+            .or_else(|| pick(&|i| can_break_before(items, i)))
             .unwrap_or(fits)
     } else {
-        pick(&|i| can_break_before(&items, i)).unwrap_or(fits)
+        pick(&|i| can_break_before(items, i)).unwrap_or(fits)
     };
     items[i.max(1)].start
 }
@@ -299,8 +298,12 @@ pub fn rows_from(
     wo: &WrapOptions,
     mut f: impl FnMut(Row) -> bool,
 ) {
-    let line_start = text.line_start(line);
-    let line_end = text.line_end(line);
+    let reader = Reader::new(text);
+    let LineSpan {
+        start: line_start,
+        end: line_end,
+        ..
+    } = reader.line(line);
     let mut s = from.clamp(line_start, line_end);
     if line_start == line_end {
         f(Row {
@@ -313,8 +316,13 @@ pub fn rows_from(
         return;
     }
     let mut continued = None;
+    let mut items = Vec::new();
+    // 区切りの終わり。越えるまで求め直さない
+    let mut chunk_end = s;
     while s < line_end {
-        let (_, chunk_end) = chunk_of(text, line_start, line_end, s);
+        if s >= chunk_end {
+            (_, chunk_end) = chunk_of(text, line_start, line_end, s);
+        }
         let limit = chunk_end.max(s + 1).min(line_end);
         let indent = if s == line_start {
             0
@@ -322,7 +330,8 @@ pub fn rows_from(
             *continued
                 .get_or_insert_with(|| continued_indent(text, line_start, line_end, opts, m, wo))
         };
-        let end_after = |floor| row_end(text, s, floor, indent, limit, opts, m, wo);
+        let mut end_after =
+            |floor| row_end(&reader, s, floor, indent, limit, opts, m, wo, &mut items);
         let mut e = end_after(s).clamp(s + 1, limit);
         if wo.indent && s == line_start && e < limit && is_blank(text, s..e) {
             // 続きの行も同じだけ下がるので、字下げのすぐ後ろで折っても語は入らない
@@ -331,7 +340,7 @@ pub fn rows_from(
                 e = end_after(e).clamp(s + 1, limit);
             }
         }
-        let e = if text.is_char_boundary(e) { e } else { limit };
+        let e = if reader.is_char_boundary(e) { e } else { limit };
         let last = e >= line_end;
         if !f(Row {
             line,

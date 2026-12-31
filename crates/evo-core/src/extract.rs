@@ -2,11 +2,12 @@
 //!
 //! どちらも「行」か、表の表示の間は「レコード」(囲みの中の改行を含む1件) を単位にする。
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 
 use evo_text::table::Grid;
-use evo_text::{Edit, Origin, Selection, Text};
+use evo_text::{Edit, Origin, Reader, Selection, Text};
 use evo_ui::{InputKind, Message};
 
 use crate::core::{Core, Env, JobPurpose};
@@ -18,6 +19,7 @@ use crate::ui::{Field, InputPurpose, InputState};
 /// 本文を分ける単位。
 pub(crate) struct Units<'a> {
     text: &'a Text,
+    reader: Reader<'a>,
     /// 表なら、そのセルの分け方
     grid: Option<&'a Grid>,
 }
@@ -34,7 +36,11 @@ pub(crate) struct Unit {
 
 impl<'a> Units<'a> {
     pub(crate) fn new(text: &'a Text, grid: Option<&'a Grid>) -> Self {
-        Self { text, grid }
+        Self {
+            text,
+            reader: Reader::new(text),
+            grid,
+        }
     }
 
     /// 位置を含む単位。
@@ -47,11 +53,11 @@ impl<'a> Units<'a> {
                 next: r.next,
             };
         }
-        let line = self.text.line_of(pos);
+        let l = self.reader.line(self.reader.line_of(pos));
         Unit {
-            start: self.text.line_start(line),
-            end: self.text.line_end(line),
-            next: self.text.line_end_with_eol(line),
+            start: l.start,
+            end: l.end,
+            next: l.next,
         }
     }
 
@@ -146,7 +152,7 @@ pub fn extract_lines(
                         return None;
                     }
                     let u = units.at(at);
-                    out.push_str(&text.slice_to_string(u.start..u.next));
+                    out.push_str(&units.reader.slice(u.start..u.next));
                     count += 1;
                     at = u.next;
                 }
@@ -154,7 +160,7 @@ pub fn extract_lines(
             }
         } else {
             for u in &found {
-                out.push_str(&text.slice_to_string(u.start..u.next));
+                out.push_str(&units.reader.slice(u.start..u.next));
             }
             count += found.len();
         }
@@ -204,14 +210,14 @@ pub(crate) fn duplicate_edits(units: &Units<'_>, ranges: &[Range<usize>]) -> (Ve
     let mut cuts: Vec<Range<usize>> = Vec::new();
     let mut count = 0;
     for r in ranges {
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<Cow<'_, str>> = HashSet::new();
         let mut at = r.start;
         // 前の、残した単位の終わり (改行の前)
         let mut kept = r.start;
         while at < r.end {
             let u = units.at(at);
             at = u.next;
-            if u.start == u.end || seen.insert(text.slice_to_string(u.start..u.end)) {
+            if u.start == u.end || seen.insert(units.reader.slice(u.start..u.end)) {
                 kept = u.end;
                 continue;
             }

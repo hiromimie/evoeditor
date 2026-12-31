@@ -308,6 +308,33 @@ pub fn memory_usage() -> Option<(u64, u64)> {
     }
 }
 
+/// 空いたメモリを、少し後に別のスレッドで OS へ返す (NFR-206、ADR-0114)。大きな文書を閉じた後に呼ぶ。
+///
+/// glibc は、小さな確保の多い本文や構文の木を解放しても、OS へ返さずに持ち続けることがある。
+/// ほかの OS の割り当て器は自分で返すので、何もしない。
+pub fn trim_memory_soon() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        // 続けて閉じたときは、1回にまとめる
+        if WAITING.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let r = std::thread::Builder::new()
+            .name("evo-trim".into())
+            .spawn(|| {
+                // ほかのスレッドが、閉じた文書の写しを手放すのを待つ
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                WAITING.store(false, Ordering::Release);
+                unix_sys::trim_memory();
+            });
+        if r.is_err() {
+            WAITING.store(false, Ordering::Release);
+        }
+    }
+}
+
 /// コンソールを閉じる、ログオフ、シャットダウンの通知を受ける (06 §6.2)。Linux と macOS では SIGHUP と
 /// SIGTERM で、関数が戻ったら端末を戻して終わる (06 §9.2)。
 /// 渡した関数は別のスレッドで呼ばれ、数秒のうちに戻らなければならない。

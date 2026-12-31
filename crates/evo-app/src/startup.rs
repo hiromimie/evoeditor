@@ -1,6 +1,6 @@
 //! 起動の手順のうち、画面の作りによらない部分 (04 §8.2、ADR-0109)。
 //!
-//! 実行ファイルは、[`Startup::load`] で設定を読み、テーマと文字の幅を決め、[`Startup::into_app`] で
+//! 実行ファイルは、[`Startup::load`] で設定を読み、[`Startup::look`] で見た目を決め、[`Startup::into_app`] で
 //! [`App`] を作り、画面の用意ができたら [`App::start`] で復旧からファイルを開くまでを行う。
 
 use std::path::{Path, PathBuf};
@@ -56,13 +56,13 @@ fn file_arg(arg: &Path, exists: &dyn Fn(&Path) -> bool) -> FileArg {
 
 /// 設定を読み終えて、[`App`] を作る前のもの。
 pub struct Startup {
-    /// 設定。`ui_language` は、実行ファイルが OS の言語も見て決め直す (コアが自分で作る文言のため)
+    /// 設定。`ui_language` は、[`Startup::look`] で OS の言語も見て決め直す
     pub settings: Settings,
     /// 起動の後に知らせる警告
     pub warnings: Vec<Message>,
     product: Product,
-    fs: Arc<dyn FileSystem>,
-    dirs: Dirs,
+    pub(crate) fs: Arc<dyn FileSystem>,
+    pub(crate) dirs: Dirs,
     binds: Vec<UserBinding>,
     files: Vec<FileArg>,
     args: OpenArgs,
@@ -135,6 +135,7 @@ impl Startup {
             warnings: self.warnings,
             capabilities,
             clock,
+            layout: None,
         });
         (app, first)
     }

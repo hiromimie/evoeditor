@@ -66,12 +66,135 @@ fn newline_uses_document_eol_and_paste_normalizes() {
     assert_eq!(h.text(), "a\r\n");
 }
 
+/// 未確定の文字列を入れる。
+fn compose(h: &mut H, text: &str) {
+    h.ui(Event::Ime(ImeEvent::Preedit {
+        text: text.into(),
+        cursor: None,
+        target: None,
+    }));
+}
+
+/// 未確定の文字列は、受けた欄にだけ出て、欄や画面が変わったら消える (05 §2.19)。
+#[test]
+fn preedit_belongs_to_the_place_that_received_it() {
+    let mut h = H::new();
+    let shown = |h: &H| {
+        let s = h.core.shell();
+        (
+            s.input.and_then(|i| i.fields[0].preedit.clone()).is_some(),
+            s.palette.and_then(|p| p.preedit).is_some(),
+        )
+    };
+    h.cmd("search.find");
+    compose(&mut h, "けん");
+    assert_eq!(shown(&h), (true, false));
+    assert_eq!(h.core.shell().input.unwrap().fields[0].text, "");
+    h.cmd("palette.open");
+    assert_eq!(shown(&h), (false, false));
+    compose(&mut h, "ほ");
+    assert!(shown(&h).1);
+    h.ui(Event::Ime(ImeEvent::Commit { text: "保".into() }));
+    let p = h.core.shell().palette.unwrap();
+    assert_eq!((p.query.as_str(), p.preedit), ("保", None));
+    // 確認やメニューの間は受けない
+    h.cmd("menu.open");
+    compose(&mut h, "x");
+    let s = h.core.shell();
+    assert!(!s.text_input);
+    assert_eq!(s.key_target, evo_ui::KeyTarget::Menu);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert_eq!(h.core.shell().key_target, evo_ui::KeyTarget::Palette);
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    h.cmd("search.find");
+    assert_eq!(h.core.shell().key_target, evo_ui::KeyTarget::Input);
+}
+
+/// キーの届く所、前置きのキー、外からの選択と本文の読み取り (05 §2.19)。
+#[test]
+fn select_text_and_key_prefix_for_a_gui() {
+    let mut h = H::new();
+    h.ui(Event::Paste {
+        text: "日本語\r\nabc".into(),
+        source: PasteSource::Bracketed,
+    });
+    let view = h.core.active_view();
+    let len = h.text().len();
+    // 文字の途中は、書記素の始まりに寄せる
+    h.ui(Event::Select {
+        view,
+        anchor: 99,
+        head: 4,
+    });
+    let env = Env {
+        layout: &h.layout,
+        now: h.now,
+    };
+    let vm = h.core.view(&ViewRequest { view, rows: 5 }, &env);
+    assert_eq!((vm.cursors[0].anchor, vm.cursors[0].pos), (len, 3));
+    assert!(vm.scroll.at_start && !vm.scroll.at_end);
+    // 読む範囲は、文字の境目へ縮める
+    let t = h.core.text(view, 1..7).unwrap();
+    assert_eq!((t.range, t.text.as_str(), t.len), (3..6, "本", len));
+    assert_eq!(h.core.text(view, 20..30).unwrap().range, len..len);
+    assert!(h.core.text(evo_ui::ViewId(999), 0..1).is_none());
+    // 前置きのキーの間は、文字の入力を受けない
+    assert!(h.core.shell().text_input);
+    h.key(KeyCode::Char('k'), Modifiers::CTRL);
+    let s = h.core.shell();
+    assert_eq!(
+        (s.key_prefix.as_deref(), s.text_input),
+        (Some("Ctrl+K"), false)
+    );
+    h.key(KeyCode::Esc, Modifiers::NONE);
+    assert!(h.core.shell().key_prefix.is_none());
+}
+
+/// 送れる端は、折り返していても分かる (05 §2.19)。
+#[test]
+fn scroll_ends_are_reported() {
+    let mut h = H::new();
+    h.ui(Event::Paste {
+        text: format!("{}\r\nb", "a".repeat(200)),
+        source: PasteSource::Bracketed,
+    });
+    let view = h.core.active_view();
+    for wrap in [false, true] {
+        if wrap {
+            h.cmd("view.toggle_wrap");
+        }
+        let ends = |h: &H| {
+            let env = Env {
+                layout: &h.layout,
+                now: h.now,
+            };
+            let s = h.core.view(&ViewRequest { view, rows: 5 }, &env).scroll;
+            (s.at_start, s.at_end)
+        };
+        let to = |h: &mut H, n| {
+            h.ui(Event::Scroll {
+                view,
+                amount: evo_ui::ScrollAmount::Lines(n),
+            });
+        };
+        to(&mut h, -100);
+        assert_eq!(ends(&h), (true, false), "{wrap}");
+        if wrap {
+            to(&mut h, 1);
+            assert_eq!(ends(&h), (false, false));
+        }
+        to(&mut h, 100);
+        assert_eq!(ends(&h), (false, true), "{wrap}");
+    }
+}
+
 #[test]
 fn ime_commit_is_one_edit_and_preedit_is_virtual() {
     let mut h = H::new();
     h.ui(Event::Ime(ImeEvent::Preedit {
         text: "にほん".into(),
         cursor: Some(3),
+        target: Some(3..6),
     }));
     assert_eq!(h.text(), "");
     let env = Env {
@@ -85,10 +208,25 @@ fn ime_commit_is_one_edit_and_preedit_is_virtual() {
         },
         &env,
     );
-    let seg = &vm.lines[0].segments[0];
-    assert!(seg.is_virtual);
-    assert_eq!(seg.text, "にほん");
-    assert!(seg.decorations.contains(&Decoration::Preedit));
+    // 変換している文節で、区間が分かれる
+    let segs: Vec<_> = vm.lines[0]
+        .segments
+        .iter()
+        .map(|s| (s.text.as_str(), s.is_virtual, s.decorations[0].clone()))
+        .collect();
+    assert_eq!(
+        segs,
+        [
+            ("に", true, Decoration::Preedit),
+            ("ほ", true, Decoration::PreeditTarget),
+            ("ん", true, Decoration::Preedit),
+        ]
+    );
+    let p = vm.preedit.unwrap();
+    assert_eq!(
+        (p.text.as_str(), p.cursor, p.target),
+        ("にほん", 3, Some(3..6))
+    );
     h.ui(Event::Ime(ImeEvent::Commit {
         text: "日本".into(),
     }));
@@ -2362,7 +2500,7 @@ fn decorations_follow_ranges_across_rows() {
             .flat_map(|s| {
                 let sel = s.decorations.contains(&Decoration::Selection);
                 let diag = s.decorations.iter().find_map(|d| match d {
-                    Decoration::Diagnostic(n) => Some(n.clone()),
+                    Decoration::Diagnostic(n) => Some(n.to_string()),
                     _ => None,
                 });
                 s.text

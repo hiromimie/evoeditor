@@ -5,7 +5,8 @@
 //! 一番近い目印から数える。編集で変わった位置より後ろの目印だけを捨てる。
 
 use crate::change::{ChangeSet, Op};
-use crate::layout::{DisplayOptions, Measure, layout_range};
+use crate::layout::{DisplayOptions, Measure, layout_range, layout_with};
+use crate::reader::{LineSpan, Reader};
 use crate::text::Text;
 
 /// これより短い行は目印を持たず、行の始まりから数える。
@@ -54,7 +55,7 @@ impl PrebuiltMarks {
     ) -> Option<Self> {
         let mut marks = vec![Mark::zero(start)];
         let mut stop = false;
-        extend(&mut marks, text, end, opts, m, |_, _| {
+        extend(&mut marks, &Reader::new(text), end, opts, m, |_, _| {
             stop = stop || cancelled();
             stop
         });
@@ -133,15 +134,13 @@ impl ColumnCache {
     /// `pos` の表示桁と書記素の数。
     pub fn column_at(
         &mut self,
-        text: &Text,
+        text: &Reader<'_>,
         pos: usize,
         opts: &DisplayOptions,
         m: &dyn Measure,
     ) -> ColumnInfo {
-        let pos = pos.min(text.len_bytes());
-        let line = text.line_of(pos);
-        let start = text.line_start(line);
-        let end = text.line_end(line);
+        let pos = pos.min(text.text().len_bytes());
+        let LineSpan { start, end, .. } = text.line(text.line_of(pos));
         if end - start < MIN_LINE_BYTES {
             return scan(text, Mark::zero(start), pos, opts, m);
         }
@@ -231,7 +230,7 @@ impl ColumnCache {
     /// 描画を行の途中から始めるのに使う。短い行は行の始まりを返す。
     pub fn seek(
         &mut self,
-        text: &Text,
+        text: &Reader<'_>,
         line: usize,
         col: u32,
         opts: &DisplayOptions,
@@ -250,7 +249,7 @@ impl ColumnCache {
                 .as_ref()
                 .filter(|_| end - start >= TABLE_SEEK_BYTES);
             return grid
-                .and_then(|g| g.seek(text, start..end, col, opts, m))
+                .and_then(|g| g.seek(text.text(), start..end, col, opts, m))
                 .unwrap_or((start, indent));
         }
         let e = self.entry(start);
@@ -266,7 +265,7 @@ impl ColumnCache {
     /// 行 `line` の中で、表示桁 `col` に当たる書記素の境界 (上下移動に使う)。
     pub fn pos_at_column(
         &mut self,
-        text: &Text,
+        text: &Reader<'_>,
         line: usize,
         col: u32,
         opts: &DisplayOptions,
@@ -275,7 +274,7 @@ impl ColumnCache {
         let end = text.line_end(line);
         let (from, from_col) = self.seek(text, line, col, opts, m);
         let mut result = end;
-        layout_range(text, from..end, from_col, opts, m, |g| {
+        layout_with(text, from..end, from_col, opts, m, |g, _| {
             if g.col + g.width > col {
                 result = g.start;
                 return false;
@@ -346,7 +345,7 @@ impl Mark {
 /// 最後の目印から先へ、`stop` が真になるか行の終わりまで目印を延ばす。
 fn extend(
     marks: &mut Vec<Mark>,
-    text: &Text,
+    text: &Reader<'_>,
     end: usize,
     opts: &DisplayOptions,
     m: &dyn Measure,
@@ -358,7 +357,7 @@ fn extend(
     }
     let mut gr = last.graphemes;
     let mut next = last.byte + STEP;
-    layout_range(text, last.byte..end, last.col, opts, m, |g| {
+    layout_with(text, last.byte..end, last.col, opts, m, |g, _| {
         if stop(g.start, g.col) {
             return false;
         }
@@ -376,11 +375,17 @@ fn extend(
 }
 
 /// `from` から `pos` まで数える。
-fn scan(text: &Text, from: Mark, pos: usize, opts: &DisplayOptions, m: &dyn Measure) -> ColumnInfo {
+fn scan(
+    text: &Reader<'_>,
+    from: Mark,
+    pos: usize,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+) -> ColumnInfo {
     let mut col = from.col.max(opts.line_indent(from.byte));
     let mut graphemes = from.graphemes;
     if pos > from.byte {
-        layout_range(text, from.byte..pos, from.col, opts, m, |g| {
+        layout_with(text, from.byte..pos, from.col, opts, m, |g, _| {
             col = g.col + g.width;
             graphemes += 1;
             true
@@ -409,8 +414,8 @@ mod tests {
         for pos in [end / 3, end / 2, end - 3, end] {
             let pos = (pos..=end).find(|&b| t.is_char_boundary(b)).unwrap();
             assert_eq!(
-                pre.column_at(&t, pos, &o, &m),
-                plain.column_at(&t, pos, &o, &m)
+                pre.column_at(&Reader::new(&t), pos, &o, &m),
+                plain.column_at(&Reader::new(&t), pos, &o, &m)
             );
             assert_eq!(pre.graphemes_at(&t, pos), plain.graphemes_mut(&t, pos));
         }
@@ -440,11 +445,14 @@ mod tests {
         let mut c = ColumnCache::new();
         for pos in [0, 5, 9_000, 40_000, 55_000, t.line_end(0)] {
             let pos = crate::grapheme::prev_grapheme_boundary(&t, pos.min(t.len_bytes()));
-            assert_eq!(c.column_at(&t, pos, &o, &m).col, column_of(&t, pos, &o, &m));
+            assert_eq!(
+                c.column_at(&Reader::new(&t), pos, &o, &m).col,
+                column_of(&t, pos, &o, &m)
+            );
         }
         for col in [0u32, 100, 30_000, 50_000] {
             assert_eq!(
-                c.pos_at_column(&t, 0, col, &o, &m),
+                c.pos_at_column(&Reader::new(&t), 0, col, &o, &m),
                 pos_at_column(&t, 0, col, &o, &m)
             );
         }
@@ -459,7 +467,10 @@ mod tests {
         c.apply(&cs);
         for pos in [10, 29_000, at, at + 4, 50_000] {
             let pos = crate::grapheme::prev_grapheme_boundary(&t, pos);
-            assert_eq!(c.column_at(&t, pos, &o, &m).col, column_of(&t, pos, &o, &m));
+            assert_eq!(
+                c.column_at(&Reader::new(&t), pos, &o, &m).col,
+                column_of(&t, pos, &o, &m)
+            );
         }
         let p = crate::grapheme::prev_grapheme_boundary(&t, 50_000);
         let plain = {
@@ -479,8 +490,8 @@ mod tests {
             c.graphemes_at(&t, p - 3_000)
         );
         assert_eq!(fresh.graphemes_mut(&t, p), plain);
-        assert_eq!(c.column_at(&t, p, &o, &m).graphemes, plain);
-        let (b0, c0) = c.seek(&t, 0, 45_000, &o, &m);
+        assert_eq!(c.column_at(&Reader::new(&t), p, &o, &m).graphemes, plain);
+        let (b0, c0) = c.seek(&Reader::new(&t), 0, 45_000, &o, &m);
         assert_eq!(c0, column_of(&t, b0, &o, &m));
     }
 }

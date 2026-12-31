@@ -139,6 +139,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
         "evo-encoding",
         "evo-i18n",
         "evo-theme",
+        "evo-front",
         "evo-core",
         "evo-workspace",
         "evo-syntax",
@@ -154,6 +155,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("evo-encoding", &["evo-text"][..]),
         ("evo-i18n", &["evo-ui"][..]),
         ("evo-theme", &["evo-ui"][..]),
+        ("evo-front", &["evo-ui", "evo-i18n"][..]),
         (
             "evo-core",
             &[
@@ -211,6 +213,7 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "evo-platform",
                 "evo-i18n",
                 "evo-theme",
+                "evo-front",
                 "evo-text",
             ][..],
         ),

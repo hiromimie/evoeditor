@@ -698,7 +698,7 @@ pub struct SyntaxSpan {
     /// 本文のバイト範囲
     pub range: std::ops::Range<usize>,
     /// スタイルの名前から `syntax.` を除いたもの (`keyword`、`string.special` など)
-    pub name: std::sync::Arc<str>,
+    pub name: &'static str,
 }
 
 /// 構文の色付けの結果。

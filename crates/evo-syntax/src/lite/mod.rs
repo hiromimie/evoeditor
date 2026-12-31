@@ -20,12 +20,10 @@ mod php;
 mod script;
 
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use evo_core::jobs::SyntaxSpan;
 use evo_text::{ChangeSet, Text};
-
-use crate::grammar::STYLE_NAMES;
 
 /// 目印を置く間隔 (行)。
 pub(crate) const CHECKPOINT_LINES: usize = 1000;
@@ -80,17 +78,6 @@ impl Style {
             Self::TypeBuiltin => "type.builtin",
             Self::Parameter => "variable.parameter",
         }
-    }
-
-    /// 名前の共有の文字列 (毎回作らない)。
-    fn arc(self) -> Arc<str> {
-        static ARCS: OnceLock<Vec<Arc<str>>> = OnceLock::new();
-        let arcs = ARCS.get_or_init(|| STYLE_NAMES.iter().map(|s| Arc::from(*s)).collect());
-        let i = STYLE_NAMES
-            .iter()
-            .position(|s| *s == self.name())
-            .expect("STYLE_NAMES にある");
-        Arc::clone(&arcs[i])
     }
 }
 
@@ -416,7 +403,7 @@ impl LiteDoc {
                     if s < e {
                         spans.push(SyntaxSpan {
                             range: s..e,
-                            name: st.arc(),
+                            name: st.name(),
                         });
                     }
                 }

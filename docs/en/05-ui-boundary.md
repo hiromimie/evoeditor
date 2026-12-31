@@ -98,6 +98,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Cache | Wrap results may be cached. The key is the document, logical line, line version number (§4.2), width and display settings (tab width, ambiguous width). It is invalidated when the line version number changes | ADR-0040 |
 | Limit | The cache holds up to a few screens, and the limit can be changed in the settings. For very long lines, wrap markers (ADR-0033) are used and only the visible range is computed | ADR-0039, ADR-0033 |
 | Agreement | The frontend also splits into display lines with the same evo-layout and measurement, so the core's queries and the drawing agree (B5) | ADR-0006 |
+| How the measurement is passed (v0.6.31. **Proposed**) | A function that makes a `LayoutQuery` from the settings (`LayoutFactory`) is passed in `layout` of `AppOptions`. If it is not passed, terminal cell widths are used. When the settings are reloaded, evo-app makes it again. When the font size or the screen scale changes, the side that runs the frontend calls `App::reset_layout`. Making it again also discards remembered widths (the column for moving up and down, the widths of table columns) | ADR-0114 |
 
 ### 2.5 Multiple documents, tabs, splits (v0.2)
 
@@ -518,6 +519,44 @@ Selecting and copying work as in other read-only documents.
 
 - The boundary types do not change (contract 0.9).
 
+### 2.19 Boundary added for the GUI (v0.6.31)
+
+**Proposed** (ADR-0114). Contract 0.10. The look and operation of the terminal screen do not change.
+
+| Added | Content | Used for |
+|---|---|---|
+| `ImeEvent::Preedit::target` | The range (in bytes) of the clause being converted within the uncommitted text | Drawing a thick underline under the clause |
+| `Decoration::PreeditTarget` | The clause being converted, among the segments of uncommitted text. The rest is `Preedit` as before | Same as above |
+| `ViewModel::preedit`, `InputField::preedit`, `PaletteModel::preedit` | The uncommitted text (`Preedit { text, cursor, target }`). It is shown at the main cursor in the text, and at the cursor of the field in a field | The cursor within uncommitted text, the position of the candidate window, Japanese input in the search field |
+| `ViewCursor::anchor` | The start of the selection. The same as `pos` if there is no selection | The direction of the selection, screen readers |
+| `ScrollInfo::at_start`, `at_end` | Whether it cannot scroll further up or down | The ends when scrolling within a line |
+| `ShellModel::key_target` | Where keys go (`KeyTarget`: confirmation, help, menu, palette, input field, tree, text) | The look of focus, screen readers |
+| `ShellModel::text_input` | Whether typed text is accepted. False during a confirmation or a menu, after a prefix key (Ctrl+K), and in a read-only document. True in the tree, because typed characters search for a name | Turning off Japanese input |
+| `ShellModel::key_prefix` | After a prefix key, how that key is shown | Showing guidance apart from the status bar |
+| `Event::Select` | Sets the selection of a view by its start and cursor positions | Selection from screen readers and reconversion |
+| `Host::text` | Part of the text of a view (`TextSlice`: version number, length of the document, the range returned, the text). Up to 1MB at a time. If a range cuts a character, it is shrunk to fit | Screen readers, reconversion |
+
+- The content of `Decoration::Syntax`, `Diagnostic` and `Named` changes from `String` to `Cow<'static, str>` (breaks compatibility).
+- Uncommitted text is also accepted in input fields and the palette. It goes away when committed or canceled, and also when the field or the screen changes.
+- Choosing by number is done with the arguments of existing commands: `index` of `menu.open`, `menu.accept`, `palette.accept` and `confirm.accept`. There is no need to send keys many times.
+- The unit of width is decided by the measurement the frontend passes. It can be columns in the terminal and pixels in the GUI. The space of tabs and indentation is a number of spaces in the text string, and is expressed in the unit of measurement as a width. When drawing, follow the `width` of the segment.
+
+### 2.20 Parts shared by frontends (evo-front, v0.6.31)
+
+**Proposed** (ADR-0114). It does not draw, and touches neither the terminal nor fonts. Lengths are received in the unit of measurement (columns in the terminal, pixels in the GUI). evo-tui uses it too.
+
+| Part | What it does |
+|---|---|
+| `pump` | Passes input to `Host::handle` and handles the effects that come back. The result of reading the clipboard is passed on to the host. Returns whether a redraw is needed and whether to quit |
+| `Fit::frame` | Receives the shell model, decides how panes are placed, tells the host if sizes changed, and gets the display models of the visible views. Returns what to draw as a `Frame` |
+| `split`, `Rect`, `Gaps`, `Boundary` | Turn the split tree into a list of rectangles. Turn the position of a dragged boundary into a ratio |
+| `Track`, `Thumb` | The place and size of the scroll bar thumb, the line at the place pressed, and where a drag goes |
+| `SmoothScroll` | Scrolling within a line. Holds the fraction and sends only whole lines to the host. Discards the fraction at the ends (§4.3) |
+| `column_of`, `caret_column`, `pos_at` | Convert between a text position and a horizontal position within a display line. The width of a segment's string is measured with a function the frontend passes |
+| `status_text`, `tab_title`, `tab_window` | The text of the status bar, tab names, and the range of tabs that fits in the width |
+
+- Using it is optional. Everything can still be drawn with the boundary (§2.1) alone.
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -525,7 +564,7 @@ Selecting and copying work as in other read-only documents.
 | Kind | Content | Notes |
 |---|---|---|
 | `Key` | Key, modifiers, typed character (if any) | The core resolves the keymap. The frontend does not interpret it |
-| `Ime` | `Preedit { text, cursor }`, `Commit { text }`, `Cancel` | Uncommitted text is not put into the text; it is inserted as virtual characters in the display model and shown with the `Preedit` decoration (§4.2, FR-304). Committing makes one edit |
+| `Ime` | `Preedit { text, cursor, target }` (`target` from v0.6.31. §2.19), `Commit { text }`, `Cancel` | Uncommitted text is not put into the text; it is inserted as virtual characters in the display model and shown with the `Preedit` decoration (§4.2, FR-304). Committing makes one edit |
 | `Paste` | String, source (bracketed paste, clipboard) | The source is distinguished so that a terminal paste is not mistaken for keystrokes one by one (ADR-0034). Line breaks follow the document's line breaks (ADR-0036) |
 | `Pointer` | Press, release, move, button, modifiers, **hit logical position** | The frontend converts screen coordinates to logical positions using evo-layout. The core does not receive coordinates |
 | `Scroll` | Amount (lines or pixels), direction | Pixels only in the GUI. The core keeps the scroll anchor as a logical position (§4.3) |
@@ -1093,6 +1132,7 @@ The frontend asks for the display model of the visible range with `ViewRequest {
 - Even for a file with a single 100MB line, display can start from a position in the middle of the line. evo-layout starts computation from wrap markers (pairs of display line number and byte position at fixed byte intervals) (ADR-0033).
 - The v0.1 implementation holds the top logical line and horizontal scroll (in measurement units). At the start of v0.2, the view anchor is changed to "logical line + byte position within the line" (ADR-0052). Horizontal scroll is used only in views that do not wrap. Diff views hold aligned line numbers (§2.6).
 - v0.2 implementation: wrapping views hold "logical line + byte position within the line" and, before use, adjust it to the start of the display line containing that position (so it stays near the place being viewed even if the width or text changes). Non-wrapping views keep the top logical line and horizontal scroll.
+- The calculation that turns fractions into a number of lines uses `SmoothScroll` of evo-front (v0.6.31. ADR-0114). `ScrollInfo` tells whether an end was reached. The GUI asks for one more line than is visible, and draws the cut lines at the top and bottom.
 
 ### 4.4 Display column rules
 
@@ -1217,7 +1257,7 @@ inherits = "default"
 "syntax.comment" = { fg = "bright_black", italic = true }
 ```
 
-- Decoration style names: `selection`, `search.match`, `search.current`, `preedit`, `whitespace`, `control`, `control.bidi`, `diff.added`, `diff.removed`, `diff.changed`, `diff.inline.added` and so on, `diagnostic.<severity>`, `diagnostic.unencodable` (characters that cannot be represented in the save encoding. v0.4.7. Red underline in terminal colors), `suggestion`, `syntax.<name>`, and `Named` names. The built-in `terminal` has only `syntax.*`; the others keep the look of §5.1. `default` also has the names of §5.4. If the theme has a name, only that item is overridden. Items with a background (`bg`) are drawn in that color instead of reverse video (ADR-0059). Selections and search matches are layered over syntax colors.
+- Decoration style names: `selection`, `search.match`, `search.current`, `preedit`, `preedit.target` (the clause being converted. v0.6.31), `whitespace`, `control`, `control.bidi`, `diff.added`, `diff.removed`, `diff.changed`, `diff.inline.added` and so on, `diagnostic.<severity>`, `diagnostic.unencodable` (characters that cannot be represented in the save encoding. v0.4.7. Red underline in terminal colors), `suggestion`, `syntax.<name>`, and `Named` names. The built-in `terminal` has only `syntax.*`; the others keep the look of §5.1. `default` also has the names of §5.4. If the theme has a name, only that item is overridden. Items with a background (`bg`) are drawn in that color instead of reverse video (ADR-0059). Selections and search matches are layered over syntax colors.
 - The theme color rules (NFR-403, §5.4.2) are checked on all built-in themes except `terminal`. User themes are not checked.
 - Themes are read at startup. From v0.6.9, they are also read when the settings are reread (06 §6.5. Confirmed).
 

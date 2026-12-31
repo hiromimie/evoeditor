@@ -1182,6 +1182,7 @@ impl Core {
                 self.with_doc(id, |c| c.confirm_external(stamp));
             }
         }
+        self.preedit_tidy();
         self.auto_close_tidy();
         self.fold_tidy();
         self.column_tidy();

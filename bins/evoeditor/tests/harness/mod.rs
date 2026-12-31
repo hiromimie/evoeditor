@@ -97,6 +97,7 @@ fn new_app() -> App {
         warnings: Vec::new(),
         capabilities: Capabilities::default(),
         clock: Box::new(Instant::now),
+        layout: None,
     });
     app.disable_job_threads();
     app

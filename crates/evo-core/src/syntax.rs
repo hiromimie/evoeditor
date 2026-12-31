@@ -342,12 +342,11 @@ impl Core {
 mod tests {
     use super::*;
     use evo_text::{Edit, Origin, Text};
-    use std::sync::Arc;
 
     fn sp(r: Range<usize>) -> SyntaxSpan {
         SyntaxSpan {
             range: r,
-            name: Arc::from("keyword"),
+            name: "keyword",
         }
     }
 

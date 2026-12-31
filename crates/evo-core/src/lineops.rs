@@ -1,6 +1,9 @@
 //! 行番号で移動と行の操作 (04 §2.1。ADR-0062)。
 
-use evo_text::{ChangeSet, Edit, Origin, Range, Selection, Text};
+use std::borrow::Cow;
+
+use evo_text::layout::Measure as _;
+use evo_text::{ChangeSet, Edit, LineSpan, Origin, Range, Reader, Selection, Text};
 use evo_ui::{InputKind, Message, Value};
 
 use crate::core::{Core, Env};
@@ -50,7 +53,7 @@ pub(crate) fn parse_line_column(s: &str) -> Option<(usize, Option<usize>)> {
 }
 
 /// 行の字下げの終わり (バイト)。
-fn indent_end(text: &Text, line: usize) -> usize {
+fn indent_end(text: &Reader<'_>, line: usize) -> usize {
     let (start, end) = (text.line_start(line), text.line_end(line));
     let mut i = start;
     while i < end && matches!(text.byte(i), b' ' | b'\t') {
@@ -60,7 +63,7 @@ fn indent_end(text: &Text, line: usize) -> usize {
 }
 
 /// 行の中身の終わり (後ろの空白を除く)。
-fn content_end(text: &Text, line: usize) -> usize {
+fn content_end(text: &Reader<'_>, line: usize) -> usize {
     let (start, end) = (text.line_start(line), text.line_end(line));
     let mut i = end;
     while i > start && matches!(text.byte(i - 1), b' ' | b'\t') {
@@ -86,6 +89,7 @@ pub(crate) fn toggle_comment_lines(
     lines: impl IntoIterator<Item = usize>,
     c: Comment,
 ) -> Option<Vec<Edit>> {
+    let text = &Reader::new(text);
     let lines: Vec<usize> = lines
         .into_iter()
         .filter(|&l| indent_end(text, l) < text.line_end(l))
@@ -97,7 +101,7 @@ pub(crate) fn toggle_comment_lines(
         Comment::Line(o) => (o, None),
         Comment::Block(o, e) => (o, Some(e)),
     };
-    let body = |l: usize| text.slice_to_string(indent_end(text, l)..content_end(text, l));
+    let body = |l: usize| text.slice(indent_end(text, l)..content_end(text, l));
     // `REM` は大文字と小文字を区別せず、語として読む (`REMOVE` はコメントでない)
     let word = open.ends_with(|c: char| c.is_ascii_alphabetic());
     let opened = |b: &str| {
@@ -175,7 +179,7 @@ fn char_column(text: &Text, pos: usize) -> usize {
 
 /// 行をつなぐ編集 (04 §2.1.1)。`wide` は全角の文字か。つなぐ次の行がなければ `None`。
 fn join_edits(
-    text: &Text,
+    text: &Reader<'_>,
     first: usize,
     last: usize,
     wide: &dyn Fn(char) -> bool,
@@ -185,8 +189,8 @@ fn join_edits(
     if first == last {
         last += 1;
         // 文書の末尾の空の行とはつながない (最後の改行を消すことになる)
-        let end = text.len_lines();
-        if last >= end || (last + 1 == end && text.line_start(last) == text.len_bytes()) {
+        let end = text.text().len_lines();
+        if last >= end || (last + 1 == end && text.line_start(last) == text.line_end(last)) {
             return None;
         }
     }
@@ -215,19 +219,21 @@ fn join_edits(
 
 /// 行を並べ替えた中身 (04 §2.1.1)。改行は行の場所の側に残す。
 fn sorted_block(text: &Text, first: usize, last: usize, descending: bool) -> String {
-    let mut lines: Vec<String> = (first..=last)
-        .map(|l| text.slice_to_string(text.line_start(l)..text.line_end(l)))
-        .collect();
+    let r = Reader::new(text);
+    let spans: Vec<LineSpan> = (first..=last).map(|l| r.line(l)).collect();
+    // 本文の塊に収まる行は、写さずに並べる
+    let mut lines: Vec<Cow<'_, str>> = spans.iter().map(|l| r.slice(l.start..l.end)).collect();
     // UTF-8 のバイト順は、コードポイントの順と同じ
     if descending {
         lines.sort_by(|a, b| b.cmp(a));
     } else {
         lines.sort();
     }
-    let mut out = String::new();
-    for (l, s) in (first..=last).zip(lines) {
+    let size = spans.last().map_or(0, |l| l.next) - spans.first().map_or(0, |l| l.start);
+    let mut out = String::with_capacity(size);
+    for (l, s) in spans.iter().zip(lines) {
         out.push_str(&s);
-        out.push_str(&text.slice_to_string(text.line_end(l)..text.line_end_with_eol(l)));
+        text.push_to(l.end..l.next, &mut out);
     }
     out
 }
@@ -335,6 +341,10 @@ impl Core {
         let mut cursors: Vec<(usize, usize)> = Vec::new();
         let mut primary = 0;
         let mut removed = 0;
+        let main = sel.primary();
+        let len = text.len_bytes();
+        // まとまりも選択も前から並ぶので、選択は1回だけなぞる
+        let mut rest = sel.ranges();
         for (first, last) in line_blocks(&text, &sel) {
             let mut start = text.line_start(first);
             let end = text.line_end_with_eol(last);
@@ -343,15 +353,15 @@ impl Core {
                 start = text.line_end(first - 1);
             }
             let inside = |r: &Range| (first..=last).contains(&text.line_of(r.head.min(end)));
-            let main = sel.primary();
+            let (block, after) =
+                rest.split_at(rest.partition_point(|r| r.start() < end || end == len));
+            rest = after;
             let head = if inside(&main) {
                 primary = cursors.len();
                 main.head
             } else {
-                sel.ranges()
-                    .iter()
-                    .find(|r| inside(r))
-                    .map_or(start, |r| r.head)
+                let first = block.iter().find(|r| inside(r));
+                first.map_or(start, |r| r.head)
             };
             cursors.push((first - removed, char_column(&text, head)));
             removed += last - first + 1;
@@ -383,11 +393,12 @@ impl Core {
         }
         let text = self.main().text.clone();
         let sel = self.cur_view().selection.clone();
-        let measure = env.layout.measure();
+        let measure = env.cell_measure(&self.settings);
         let wide = |c: char| measure.width(c.encode_utf8(&mut [0; 4])) == 2;
+        let reader = Reader::new(&text);
         let edits: Vec<Edit> = line_blocks(&text, &sel)
             .into_iter()
-            .filter_map(|(first, last)| join_edits(&text, first, last, &wide))
+            .filter_map(|(first, last)| join_edits(&reader, first, last, &wide))
             .flatten()
             .collect();
         if edits.is_empty() {
@@ -417,7 +428,7 @@ impl Core {
         for (first, last) in blocks {
             let range = text.line_start(first)..text.line_end_with_eol(last);
             let new = sorted_block(&text, first, last, descending);
-            if new != text.slice_to_string(range.clone()) {
+            if !text.slice_eq(range.clone(), &new) {
                 edits.push(Edit::new(range.clone(), new));
             }
             if range.start <= sel.primary().start() {
@@ -462,20 +473,26 @@ impl Core {
         if inserts.is_empty() {
             return;
         }
-        let edits: Vec<Edit> = inserts
+        // (まとまりの範囲、それより前の写しの長さの合計、写しの長さ)
+        let mut total = 0;
+        let blocks: Vec<(usize, usize, usize, usize)> = inserts
             .iter()
-            .map(|(_, end, s)| Edit::new(*end..*end, s.clone()))
+            .map(|(start, end, s)| {
+                total += s.len();
+                (*start, *end, total - s.len(), s.len())
+            })
             .collect();
+        let edits = inserts
+            .into_iter()
+            .map(|(_, end, s)| Edit::new(end..end, s));
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
         // 選択は、下へ写すなら写しの側へ、上へなら元の位置 (前のまとまりの写しの分だけずれる)
         let shift_of = |x: usize| -> usize {
-            let mut add = 0;
-            for (start, end, s) in &inserts {
-                if *end < x || (!up && *start <= x && x <= *end) {
-                    add += s.len();
-                }
+            match blocks.get(blocks.partition_point(|b| b.1 < x)) {
+                Some(&(start, _, before, len)) if !up && start <= x => x + before + len,
+                Some(&(_, _, before, _)) => x + before,
+                None => x + total,
             }
-            x + add
         };
         let after = Selection::new(
             sel.ranges()
@@ -503,16 +520,13 @@ impl Core {
             };
             moves.push(m);
         }
-        let edits: Vec<Edit> = moves
-            .iter()
-            .map(|(region, new, _, _)| Edit::new(region.clone(), new.clone()))
-            .collect();
+        let edits = moves
+            .iter_mut()
+            .map(|(region, new, _, _)| Edit::new(region.clone(), std::mem::take(new)));
         let cs = ChangeSet::from_edits(&text, Origin::User, edits);
         let mv = |x: usize| -> usize {
-            let d = moves
-                .iter()
-                .find(|(_, _, block, _)| block.start <= x && x <= block.end)
-                .map_or(0, |m| m.3);
+            let i = moves.partition_point(|m| m.2.end < x);
+            let d = moves.get(i).filter(|m| m.2.start <= x).map_or(0, |m| m.3);
             (x as isize + d).max(0) as usize
         };
         let after = Selection::new(

@@ -154,11 +154,28 @@ impl Run {
             warnings: Vec::new(),
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
+            layout: None,
         });
         let (tx, rx) = mpsc::channel();
         app.set_waker(Arc::new(ChanWaker(Mutex::new(tx))));
         let fe = Frontend::new(Lang::Ja, CellMeasure::default(), 120, 40);
         Self { app, fe, rx }
+    }
+
+    /// 大きな画面 (240桁×90行) で、ファイルを開いて裏の仕事が終わるまで待つ (v0.6.31)。
+    fn big_screen(settings: Settings, path: &Path) -> Self {
+        let mut r = Self::with(settings);
+        r.fe = Frontend::new(Lang::Ja, CellMeasure::default(), 240, 90);
+        let _ = r.app.handle(vec![open(path)]);
+        r.until_loaded();
+        r.until_idle();
+        r.frame();
+        r
+    }
+
+    /// 引数のないコマンドを1つ。
+    fn run(&mut self, id: &str) {
+        let _ = self.app.handle(vec![command(id, evo_app::ui::Value::Null)]);
     }
 
     fn frame(&mut self) -> usize {
@@ -330,6 +347,18 @@ fn frame_and_typing(r: &mut Run, n: u32) -> (Duration, Duration) {
         r.frame();
     }
     (idle, t.elapsed() / n)
+}
+
+/// 1行ずつのスクロールから画面までの平均。
+fn scrolling(r: &mut Run, n: u32) -> Duration {
+    let view = r.shell().editor;
+    let t = Instant::now();
+    for _ in 0..n {
+        let amount = evo_app::ui::ScrollAmount::Lines(1);
+        let _ = r.app.handle(vec![Event::Scroll { view, amount }]);
+        r.frame();
+    }
+    t.elapsed() / n
 }
 
 /// 試験用の偽の言語サーバーが診断を 1,000 件出す文書の終わりで、入力から画面まで (v0.5.1)。
@@ -1056,6 +1085,152 @@ fn scenario(name: &str) {
                 mem()
             );
         }
+        // 大きな画面と大きな選択 (v0.6.31、ADR-0114)
+        "big-screen" | "big-screen-wrap" => {
+            let wrap = name.ends_with("-wrap");
+            let p = dir.join(if wrap { "wrap-1mb.txt" } else { "big-1mb.rs" });
+            if wrap {
+                // 1行が 3,000 文字ほど
+                let line = "日本語のテキストと ASCII text が混ざった行です。0123456789 ".repeat(60);
+                let text = format!("{line}\n").repeat(MB / line.len());
+                std::fs::write(&p, text).expect("書ける");
+            } else {
+                generate_code(&p, MB, false);
+            }
+            let settings = Settings {
+                wrap,
+                ..Settings::default()
+            };
+            let mut r = Run::big_screen(settings, &p);
+            let (idle, typing) = frame_and_typing(&mut r, 50);
+            let scroll = scrolling(&mut r, 50);
+            println!(
+                "| 240桁×90行の画面 ({}) | 変化のない1画面 {} / 1行のスクロールから画面まで {} / 1文字から画面まで {} | {} |",
+                if wrap {
+                    "長い行の折り返し"
+                } else {
+                    "1MB の Rust"
+                },
+                ms(idle),
+                ms(scroll),
+                ms(typing),
+                mem()
+            );
+        }
+        "big-screen-menus" => {
+            let p = dir.join("big-1mb.rs");
+            generate_code(&p, MB, false);
+            let mut r = Run::big_screen(Settings::default(), &p);
+            let mut times = Vec::new();
+            for (id, close) in [
+                ("menu.open", "menu.close"),
+                ("palette.open", "palette.cancel"),
+                ("help.show", "help.close"),
+            ] {
+                r.run(id);
+                r.frame();
+                let t = Instant::now();
+                for _ in 0..20 {
+                    r.frame();
+                }
+                times.push(ms(t.elapsed() / 20));
+                r.run(close);
+            }
+            println!(
+                "| 240桁×90行の画面で開いたまま | メニュー {} / パレット {} / ヘルプ {} | {} |",
+                times[0],
+                times[1],
+                times[2],
+                mem()
+            );
+        }
+        "lines-8mb" => {
+            let p = dir.join("lines-8mb.txt");
+            generate(&p, 8 * MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            let times: Vec<String> = [
+                "edit.indent",
+                "edit.outdent",
+                "edit.sort_lines_ascending",
+                "edit.to_uppercase",
+                "edit.remove_duplicate_lines",
+            ]
+            .iter()
+            .map(|id| {
+                r.run("edit.select_all");
+                let t = Instant::now();
+                r.run(id);
+                let took = t.elapsed();
+                r.until_idle();
+                ms(took)
+            })
+            .collect();
+            println!(
+                "| 8MB を全選択して行の操作 | 字下げ {} / 字下げを戻す {} / 並べ替え {} / 大文字に {} / 重複行の削除 {} | {} |",
+                times[0],
+                times[1],
+                times[2],
+                times[3],
+                times[4],
+                mem()
+            );
+        }
+        "paste-50mb" => {
+            let p = dir.join("50mb.txt");
+            generate(&p, 50 * MB, true);
+            let text = std::fs::read_to_string(&p).expect("読める");
+            let mut r = Run::new();
+            let _ = r.view();
+            let before = mem();
+            let t = Instant::now();
+            let _ = r.app.handle(vec![Event::Paste {
+                text,
+                source: evo_app::ui::PasteSource::Clipboard,
+            }]);
+            r.frame();
+            println!(
+                "| 50MB の貼り付け | 画面まで {} | 貼る前 {before} / 後 {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "copy-100mb" => {
+            let p = dir.join("100mb.txt");
+            generate(&p, 100 * MB, true);
+            let mut r = Run::new();
+            let _ = r.app.handle(vec![open(&p)]);
+            r.until_loaded();
+            r.until_idle();
+            r.run("edit.select_all");
+            let before = mem();
+            let t = Instant::now();
+            r.run("edit.copy");
+            println!(
+                "| 100MB の全選択のコピー | 終わるまで {} | 前 {before} / 後 {} |",
+                ms(t.elapsed()),
+                mem()
+            );
+        }
+        "close-2mb" => {
+            // 色付けの木 (04 §9.4) を作らせてから閉じる
+            let p = dir.join("close-2mb.rs");
+            generate_code(&p, 1900 * 1024, false);
+            let mut r = Run::big_screen(Settings::default(), &p);
+            std::thread::sleep(Duration::from_millis(1500));
+            r.until_idle();
+            r.frame();
+            let before = mem();
+            r.run("tab.close");
+            r.until_idle();
+            std::thread::sleep(Duration::from_millis(500));
+            println!(
+                "| 1.9MB の Rust を開いて閉じる | - | 閉じる前 {before} / 後 {} |",
+                mem()
+            );
+        }
         other => panic!("知らない場面: {other}"),
     }
 }
@@ -1092,6 +1267,13 @@ fn main() {
         "lite-10mb-rs",
         "lite-10mb-rs-off",
         "lite-10mb-json",
+        "big-screen",
+        "big-screen-wrap",
+        "big-screen-menus",
+        "lines-8mb",
+        "paste-50mb",
+        "copy-100mb",
+        "close-2mb",
     ];
     if args.iter().any(|a| a == "--1gb") {
         list.push("1gb");

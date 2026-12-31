@@ -38,6 +38,7 @@ mod finder;
 pub mod fold;
 mod folding;
 pub mod follow;
+mod ime;
 mod indent;
 pub use finder::split_goto;
 pub mod git;

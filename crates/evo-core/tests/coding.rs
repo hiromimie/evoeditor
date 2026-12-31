@@ -739,7 +739,7 @@ fn the_same_name_is_marked() {
                 now: h.now,
             },
         );
-        let named = evo_ui::Decoration::Named("word.match".to_owned());
+        let named = evo_ui::Decoration::Named("word.match".into());
         let mut out = Vec::new();
         for l in &view.lines {
             for s in l.segments.iter().filter(|s| s.decorations.contains(&named)) {

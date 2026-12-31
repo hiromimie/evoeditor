@@ -3,7 +3,7 @@
 //! 選択はもともと範囲の列と主選択で持っている。ここでは利用者が範囲を足す操作と、
 //! 行の操作で使う「選択がかかる行のまとまり」を置く。
 
-use evo_text::{Range, Selection, Text, WordClass, word_class};
+use evo_text::{Range, Reader, Selection, Text, WordClass, word_class};
 use evo_ui::{Message, Notice};
 
 use crate::core::{Core, Env, snap};
@@ -17,6 +17,7 @@ const CACHE_BYTES: usize = 1 << 20;
 
 /// 選択がかかる行のまとまり (最初の行、最後の行)。重なるか隣り合うものはまとめる。
 pub(crate) fn line_blocks(text: &Text, sel: &Selection) -> Vec<(usize, usize)> {
+    let text = Reader::new(text);
     let mut blocks: Vec<(usize, usize)> = sel
         .ranges()
         .iter()
@@ -214,8 +215,9 @@ impl Core {
         let pos = {
             let doc = self.cur_doc();
             let mut cols = doc.cols(&opts);
-            let col = cols.column_at(&text, head, &opts, m).col;
-            cols.pos_at_column(&text, target, col, &opts, m)
+            let reader = Reader::new(&text);
+            let col = cols.column_at(&reader, head, &opts, m).col;
+            cols.pos_at_column(&reader, target, col, &opts, m)
         };
         let pos = snap(&text, pos);
         let mut ranges = sel.ranges().to_vec();

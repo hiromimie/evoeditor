@@ -208,7 +208,7 @@ fn names_per_language() {
         }
         // 名前は装飾の名前のどれか (05 §5.3)
         for sp in &spans {
-            assert!(STYLE_NAMES.contains(&&*sp.name), "{lang}: {}", sp.name);
+            assert!(STYLE_NAMES.contains(&sp.name), "{lang}: {}", sp.name);
         }
         // 重ならず、前から順
         for w in spans.windows(2) {

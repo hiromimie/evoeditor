@@ -11,6 +11,7 @@ pub mod history;
 pub mod jobs;
 pub mod load;
 pub mod logger;
+pub mod look;
 pub mod lsp;
 mod product;
 pub mod project;
@@ -38,7 +39,7 @@ use std::time::{Duration, Instant};
 
 use evo_core::commands::{Keymap, Registry, UserBinding};
 use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, SyntaxRequest, TimerId};
-use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env};
+use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
 use evo_platform::{Dirs, FileSystem, ProcessIdentity};
 use evo_ui::{
     Capabilities, CommandRequest, Effect, Event, Host, Invoker, Message, Notice, ShellModel, Value,
@@ -77,6 +78,16 @@ pub struct AppOptions {
     pub capabilities: Capabilities,
     /// 時計
     pub clock: Clock,
+    /// 文字の幅の測り方を設定から作る関数。`None` なら端末のセルの幅 (05 §2.2、ADR-0114)
+    pub layout: Option<LayoutFactory>,
+}
+
+/// 文字の幅の測り方を、設定から作る関数。起動のときと、設定を読み直したときと、
+/// [`App::reset_layout`] で呼ぶ。
+pub type LayoutFactory = Box<dyn FnMut(&Settings) -> Box<dyn LayoutQuery + Send> + Send>;
+
+fn cell_layout(settings: &Settings) -> Box<dyn LayoutQuery + Send> {
+    Box::new(CellLayout(settings.cell_measure()))
 }
 
 impl std::fmt::Debug for AppOptions {
@@ -110,7 +121,8 @@ pub type ThemeHook = Box<dyn FnMut(&str) -> Vec<Message> + Send>;
 pub struct App {
     product: Product,
     core: Core,
-    layout: CellLayout,
+    layout: Box<dyn LayoutQuery + Send>,
+    layout_factory: Option<LayoutFactory>,
     fs: Arc<dyn FileSystem>,
     dirs: Dirs,
     me: ProcessIdentity,
@@ -169,9 +181,11 @@ impl App {
         for w in keymap.apply_user(&registry, &opts.binds) {
             warnings.push(Message::new("config-bad-binding").arg("what", w));
         }
-        let layout = CellLayout(evo_text::layout::CellMeasure {
-            ambiguous_wide: opts.settings.ambiguous_width == AmbiguousWidth::Wide,
-        });
+        let mut layout_factory = opts.layout;
+        let layout = match layout_factory.as_mut() {
+            Some(f) => f(&opts.settings),
+            None => cell_layout(&opts.settings),
+        };
         let git = Arc::new(jobs::GitSlot::new(
             opts.settings.git_path.clone(),
             Arc::new(evo_platform::OsProcessSpawner::new()),
@@ -225,6 +239,7 @@ impl App {
             product: opts.product,
             core,
             layout,
+            layout_factory,
             fs: opts.fs,
             marks: Arc::new(swap::OpenMarks::new(opts.dirs.swap(), me)),
             dirs: opts.dirs,
@@ -264,6 +279,25 @@ impl App {
     /// テーマを選んだときに呼ぶ関数を渡す (v0.6.10。05 §5.6)。
     pub fn set_theme_hook(&mut self, hook: ThemeHook) {
         self.on_theme = Some(hook);
+    }
+
+    /// 文字の幅の測り方を作り直す。フォントや拡大率を変えたときに呼ぶ。
+    pub fn reset_layout(&mut self) {
+        let settings = self.core.settings().clone();
+        self.make_layout(&settings);
+    }
+
+    fn make_layout(&mut self, settings: &Settings) {
+        let Some(f) = self.layout_factory.as_mut() else {
+            // 曖昧幅の設定は表示の設定にも入っているので、覚えた幅は Core が捨てる
+            self.layout = cell_layout(settings);
+            return;
+        };
+        self.layout = f(settings);
+        self.core.layout_changed(&Env {
+            layout: self.layout.as_ref(),
+            now: (self.clock)(),
+        });
     }
 
     /// 選んだテーマを `config.toml` に書く。書けなくても、この起動の間は選んだテーマで動く。
@@ -312,9 +346,7 @@ impl App {
         for w in keymap.apply_user(self.core.registry(), &binds) {
             warnings.push(Message::new("config-bad-binding").arg("what", w));
         }
-        self.layout = CellLayout(evo_text::layout::CellMeasure {
-            ambiguous_wide: settings.ambiguous_width == AmbiguousWidth::Wide,
-        });
+        self.make_layout(&settings);
         let _ = self
             .tx
             .send(ServiceEvent::Settings(Box::new(evo_core::Reloaded {
@@ -364,11 +396,6 @@ impl App {
     /// 訳してほしい文言 ID (パレットで絞り込むコマンドと分類の名前)。
     pub fn label_ids(&self) -> Vec<String> {
         self.core.label_ids()
-    }
-
-    /// 訳した名前を渡す (文言 ID、訳)。パレットの絞り込みに使う (05 §3.2.2)。
-    pub fn set_labels(&mut self, labels: Vec<(String, String)>) {
-        self.core.set_labels(labels);
     }
 
     /// 起動したときのカレントディレクトリを渡す (05 §2.7)。
@@ -548,7 +575,7 @@ impl App {
         let now = (self.clock)();
         let effects = {
             let env = Env {
-                layout: &self.layout,
+                layout: self.layout.as_ref(),
                 now,
             };
             self.core.handle(ev, &env)
@@ -644,7 +671,12 @@ impl App {
             }
             ServiceEffect::Timer { id, at } => self.timers.push(Reverse((at, id))),
             ServiceEffect::Swap(req) => self.swap.send(req),
-            ServiceEffect::DocClosed(doc) => self.marks.release(self.fs.as_ref(), doc),
+            ServiceEffect::DocClosed(doc) => {
+                self.marks.release(self.fs.as_ref(), doc);
+                if self.jobs_enabled {
+                    evo_platform::trim_memory_soon();
+                }
+            }
             ServiceEffect::DocMoved { doc, path } => {
                 self.marks.moved(self.fs.as_ref(), doc, &path);
             }
@@ -774,7 +806,7 @@ impl Host for App {
 
     fn view(&mut self, request: &ViewRequest) -> ViewModel {
         let env = Env {
-            layout: &self.layout,
+            layout: self.layout.as_ref(),
             now: (self.clock)(),
         };
         self.core.view(request, &env)
@@ -782,6 +814,14 @@ impl Host for App {
 
     fn shell(&mut self) -> ShellModel {
         self.core.shell()
+    }
+
+    fn text(
+        &self,
+        view: evo_ui::ViewId,
+        range: std::ops::Range<usize>,
+    ) -> Option<evo_ui::TextSlice> {
+        self.core.text(view, range)
     }
 }
 

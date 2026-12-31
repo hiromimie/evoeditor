@@ -67,6 +67,25 @@ pub fn prev_grapheme_boundary(text: &Text, at: usize) -> usize {
     }
 }
 
+/// 文字列の最初の書記素。空なら空。続く文字も ASCII なら、切れ目の表を引かない。
+pub fn first_grapheme(s: &str) -> &str {
+    use unicode_segmentation::UnicodeSegmentation;
+    match s.as_bytes() {
+        [0x20..=0x7e] | [0x20..=0x7e, 0..=0x7f, ..] => &s[..1],
+        _ => s.graphemes(true).next().unwrap_or(s),
+    }
+}
+
+/// 文字列を書記素に分ける。
+pub fn graphemes(s: &str) -> impl Iterator<Item = &str> {
+    let mut rest = s;
+    std::iter::from_fn(move || {
+        let g = first_grapheme(rest);
+        rest = &rest[g.len()..];
+        (!g.is_empty()).then_some(g)
+    })
+}
+
 /// 文字列の書記素と、その始まりのバイト位置。
 pub fn grapheme_indices(s: &str) -> Vec<(usize, &str)> {
     use unicode_segmentation::UnicodeSegmentation;

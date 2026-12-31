@@ -387,6 +387,13 @@ impl Settings {
         }
     }
 
+    /// 設定に合わせた、端末のセルの幅で数える計測。
+    pub fn cell_measure(&self) -> evo_text::layout::CellMeasure {
+        evo_text::layout::CellMeasure {
+            ambiguous_wide: self.ambiguous_width == AmbiguousWidth::Wide,
+        }
+    }
+
     /// ファイル名がスワップを書かないパターンに当たるか (ADR-0030)。
     pub fn is_swap_excluded(&self, file_name: &str) -> bool {
         let name = file_name.to_ascii_lowercase();

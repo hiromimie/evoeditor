@@ -1,7 +1,7 @@
 //! シェルのモデル: 画面全体の構成 (05 §7)。
 
 use crate::message::{Message, Notice};
-use crate::view::{DiagSeverity, ViewId};
+use crate::view::{DiagSeverity, Preedit, ViewId};
 
 /// 区画の ID (05 §2.5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -90,6 +90,8 @@ pub struct PaletteModel {
     pub cursor: usize,
     /// 選んでいる範囲 (バイト。選んでいなければ `None`。0.8)
     pub selection: Option<std::ops::Range<usize>>,
+    /// カーソルの位置に出す未確定の文字列 (0.10)
+    pub preedit: Option<Preedit>,
     /// 候補 (よい順)
     pub items: Vec<PaletteItem>,
     /// 選んでいる候補
@@ -148,6 +150,34 @@ pub struct ShellModel {
     pub popup: Option<PopupModel>,
     /// 引数の案内 (0.9。v0.6.14。05 §2.14)
     pub signature: Option<SignatureModel>,
+    /// キーが届く所 (0.10)
+    pub key_target: KeyTarget,
+    /// 文字の入力を受けるか (0.10)。偽の間は、日本語入力を切ってよい
+    pub text_input: bool,
+    /// 前置きのキー (Ctrl+K など) の後なら、そのキーの表示 (0.10)
+    pub key_prefix: Option<String>,
+}
+
+/// キーが届く所 (0.10)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum KeyTarget {
+    /// 本文 (前に出ているビュー)
+    #[default]
+    Editor,
+    /// ファイルツリー
+    Tree,
+    /// 入力欄
+    Input,
+    /// コマンドパレット
+    Palette,
+    /// メニュー
+    Menu,
+    /// ヘルプ
+    Help,
+    /// 確認
+    Confirm,
 }
 
 /// 引数の案内 (0.9)。ビューの主カーソルの行の上 (入らなければ下) に、1行で出す。
@@ -507,6 +537,8 @@ pub struct InputField {
     pub cursor: usize,
     /// 選んでいる範囲 (バイト。選んでいなければ `None`。0.7)
     pub selection: Option<std::ops::Range<usize>>,
+    /// カーソルの位置に出す未確定の文字列 (0.10)
+    pub preedit: Option<Preedit>,
 }
 
 /// 入力欄の切り替え。

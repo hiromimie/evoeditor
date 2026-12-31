@@ -510,6 +510,11 @@ impl Document {
         }
     }
 
+    /// 計測が変わった: 覚えている表示桁を捨てる。
+    pub(crate) fn forget_cols(&self) {
+        *self.cols.borrow_mut() = ColState::default();
+    }
+
     /// 長い行の表示桁の目印。本文と表示の設定に合わせてから返す。
     pub(crate) fn cols(
         &self,
@@ -578,8 +583,6 @@ pub struct View {
     pub diff_inline: bool,
     /// 上下移動で保つ列 (計測の単位)
     pub sticky_col: Option<u32>,
-    /// IME の未確定文字列と、その中のカーソル (バイト)
-    pub preedit: Option<(String, usize)>,
     /// マウスで選択中か
     pub dragging: bool,
     /// 自動で入れた閉じる括弧と引用符の位置 (v0.6.14。04 §2.1.3)
@@ -610,7 +613,6 @@ impl View {
             show_whitespace: false,
             diff_inline: false,
             sticky_col: None,
-            preedit: None,
             dragging: false,
             closers: Vec::new(),
             folds: Default::default(),

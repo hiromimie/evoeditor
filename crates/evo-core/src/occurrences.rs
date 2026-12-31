@@ -116,7 +116,7 @@ impl Core {
             || view.id != self.active_view()
             || view.selection.ranges().len() > 1
             || !r.is_empty()
-            || view.preedit.is_some()
+            || self.view_preedit(view.id).is_some()
             || view.search_highlight && doc.matches.as_ref().is_some_and(|m| !m.1.ranges.is_empty())
             || doc.is_list()
             || doc.is_diff()
@@ -181,10 +181,7 @@ mod tests {
     #[test]
     fn keywords_strings_and_comments_are_left_out() {
         let t = Text::from_str("a \"a\" a // a");
-        let span = |range: Range<usize>, name: &str| SyntaxSpan {
-            range,
-            name: name.into(),
-        };
+        let span = |range: Range<usize>, name: &'static str| SyntaxSpan { range, name };
         let spans = [span(2..5, "string"), span(8..12, "comment.doc")];
         assert_eq!(in_row(&t, &spans, "a", 0..12), [0..1, 6..7]);
         assert_eq!(name_at(&t, &spans, 11), None);

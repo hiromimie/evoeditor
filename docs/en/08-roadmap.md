@@ -49,6 +49,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.28 | Installed version for Windows (ADR-0110) | §6.10.24 | Confirmed |
 | v0.6.29 | Raise the Rust used for building to 1.101. Appearance and behavior do not change (ADR-0112) | §6.10.25 | Confirmed |
 | v0.6.30 | Update dependencies and use new features of Rust 1.101. Leave no build paths in the executable. Prevent leftover child processes on Windows (ADR-0113) | §6.10.26 | Confirmed |
+| v0.6.31 | Fixes with the paid version in view. Speed of drawing, wrapping, menus, and many lines and cursors. Memory of large paste and copy. The boundary the GUI lacks, and a shared crate for screen rules (ADR-0114) | §6.10.27 | Confirmed |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
 
 ## 2. M0 Preparation
@@ -599,6 +600,18 @@ Batch conversion of encoding and line endings per folder is deferred until after
 - Use the new forms of the standard library. Appearance and behavior do not change.
 
 **Exit criteria**: the existing tests pass with their expected values unchanged. The release executable has no paths of the build location. On Windows, a grandchild left by a child that ends right away is also stopped (test). CI passes on Windows, Linux and macOS.
+
+### 6.10.27 Contents of v0.6.31 (fixes with the paid version in view)
+
+**Confirmed** (the scope and the version. Decided by the user on 2026-12-31. ADR-0114). What to fix and how is proposed.
+
+- Do not look up the text tree again in drawing and wrapping. A table that looks up keys from commands, terminal cells with fewer allocations, and line operations that go from front to back only once.
+- Reduce the copies made on the way in large paste and copy. Return the memory of closed documents to the OS (glibc).
+- Move the screen rules into evo-front, which evo-tui uses (05 §2.20). Move how the display language and theme are decided into evo-app.
+- Add what the GUI lacks to the boundary (05 §2.19). Let the way of measuring character widths be passed from outside.
+- The look and operation do not change.
+
+**Exit criteria**: the existing tests pass with their expected values unchanged. The terminal screen is the same as in the previous version. The "large screen" scenes of 09 §5 are faster than in the previous version. With a measurement that counts widths ten times larger, cursors and wrapping are at the same positions as with column measurement (test).
 
 ### 6.11 Assignment after v0.6
 

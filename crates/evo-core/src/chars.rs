@@ -1,5 +1,6 @@
 //! 文字を調べる、変える、保存できない文字を示す (ADR-0064。v0.4.7)。
 
+use evo_text::layout::Measure as _;
 use evo_text::{ChangeSet, Edit, Origin, Range, Selection, Text};
 use evo_ui::Message;
 
@@ -195,7 +196,7 @@ impl Core {
         };
         let codes: Vec<String> = g.chars().map(|c| format!("U+{:04X}", c as u32)).collect();
         let enc = self.main().encoding;
-        let width = env.layout.measure().width(g) as u64;
+        let width = env.cell_measure(&self.settings).width(g) as u64;
         let shown = crate::sanitize::sanitize(g);
         let mut bytes = Vec::new();
         let m = if StreamEncoder::new(enc).encode(g, true, &mut bytes).is_ok() {

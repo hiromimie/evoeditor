@@ -4,7 +4,7 @@ members = ["crates/*", "bins/*", "xtask"]
 default-members = ["crates/*", "bins/*"]
 
 [workspace.package]
-version = "0.6.30"
+version = "0.6.31"
 edition = "2024"
 rust-version = "1.101"
 license = "MIT OR Apache-2.0"
@@ -18,6 +18,7 @@ evo-ui = { path = "crates/evo-ui" }
 evo-core = { path = "crates/evo-core" }
 evo-app = { path = "crates/evo-app" }
 evo-i18n = { path = "crates/evo-i18n" }
+evo-front = { path = "crates/evo-front" }
 evo-theme = { path = "crates/evo-theme" }
 evo-tui = { path = "crates/evo-tui" }
 evo-platform = { path = "crates/evo-platform" }

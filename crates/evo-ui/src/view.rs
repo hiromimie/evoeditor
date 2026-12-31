@@ -1,5 +1,6 @@
 //! 表示モデル (05 §4、§5)。
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// ビューの ID。
@@ -45,6 +46,21 @@ pub struct ViewModel {
     /// 行番号の左に取る blame の欄の桁数 (区切りの1桁を含む。0 は出さない。v0.6.1)。
     /// `gutter_digits` はこの桁を含み、欄は行番号の欄の一番左に描く
     pub blame_width: u32,
+    /// 主カーソルの位置に出す、日本語入力の未確定の文字列 (0.10)。行の区間にも、
+    /// 仮想の文字として入っている
+    pub preedit: Option<Preedit>,
+}
+
+/// 日本語入力の未確定の文字列 (0.10。制御文字を除いた後のもの)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Preedit {
+    /// 文字列
+    pub text: String,
+    /// 文字列の中のカーソル (バイト)
+    pub cursor: usize,
+    /// 変換している文節の範囲 (バイト)
+    pub target: Option<Range<usize>>,
 }
 
 /// 表示行。
@@ -138,6 +154,8 @@ impl DiagSeverity {
 pub struct ViewCursor {
     /// 文書のバイト位置
     pub pos: usize,
+    /// 選択の始まり (0.10)。選択がなければ `pos` と同じ
+    pub anchor: usize,
     /// 主カーソルか
     pub primary: bool,
 }
@@ -164,6 +182,10 @@ pub struct ScrollInfo {
     pub total_lines: u64,
     /// 先頭に見えている論理行
     pub first_line: u64,
+    /// 一番上にいて、これより上へ送れない (0.10。折り返しでは表示行で数える)
+    pub at_start: bool,
+    /// 最後の行が一番上に来ていて、これより下へ送れない (0.10)
+    pub at_end: bool,
 }
 
 /// 装飾 (05 §5)。色はフロントエンドが決める。
@@ -179,14 +201,16 @@ pub enum Decoration {
     SearchCurrent,
     /// IME の未確定文字列
     Preedit,
+    /// 未確定文字列のうち、変換している文節 (0.10)
+    PreeditTarget,
     /// 空白の可視化
     Whitespace(WhitespaceKind),
     /// 制御文字の表記
     ControlChar(ControlCharKind),
     /// 構文の色付け (意味の名前)
-    Syntax(String),
+    Syntax(Cow<'static, str>),
     /// 診断 (重要度の名前)
-    Diagnostic(String),
+    Diagnostic(Cow<'static, str>),
     /// diff の行
     DiffLine(DiffKind),
     /// diff の行内の差分
@@ -194,7 +218,7 @@ pub enum Decoration {
     /// 補完の候補 (ADR-0043)
     Suggestion,
     /// 名前つきの汎用の装飾 (ADR-0040)
-    Named(String),
+    Named(Cow<'static, str>),
 }
 
 /// 空白の種類。

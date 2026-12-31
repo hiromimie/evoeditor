@@ -618,6 +618,10 @@ impl Core {
                 self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
                 false
             }
+            Event::Select { .. } => {
+                self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
+                false
+            }
             Event::Pointer(p) if p.kind == PointerKind::Press => {
                 self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
                 false

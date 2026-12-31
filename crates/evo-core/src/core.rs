@@ -31,6 +31,18 @@ pub trait LayoutQuery {
     }
 }
 
+impl Env<'_> {
+    /// 半角と全角の区別 (桁) で数える計測。描くときの計測と関係なく、文字の種類を決めるのに使う。
+    pub(crate) fn cell_measure(
+        &self,
+        settings: &crate::settings::Settings,
+    ) -> evo_text::layout::CellMeasure {
+        self.layout
+            .cells()
+            .unwrap_or_else(|| settings.cell_measure())
+    }
+}
+
 /// 固定幅 (端末のセル幅) の問い合わせ。試験と TUI で使う。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CellLayout(pub evo_text::layout::CellMeasure);
@@ -248,6 +260,8 @@ pub struct Core {
     pub(crate) keymap: Keymap,
     /// 押した前置きのキー (Ctrl+K など。続けて押すキーを待っている。ADR-0078)
     pub(crate) key_prefix: Option<KeyChord>,
+    /// 日本語入力の未確定の文字列と、受けた場所 (05 §2.19)
+    pub(crate) preedit: Option<(crate::ime::PreeditPlace, evo_ui::Preedit)>,
     pub(crate) docs: BTreeMap<DocId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
     /// 区画 (05 §2.5)
@@ -362,6 +376,7 @@ impl Core {
             registry: Registry::new(),
             keymap,
             key_prefix: None,
+            preedit: None,
             docs: BTreeMap::new(),
             views: BTreeMap::new(),
             panes: BTreeMap::new(),
@@ -666,6 +681,7 @@ impl Core {
             | Event::Ime(_)
             | Event::Paste { .. }
             | Event::Pointer(_)
+            | Event::Select { .. }
             | Event::TreePointer { .. },
         ) = &event
         {
@@ -691,6 +707,53 @@ impl Core {
     /// 画面全体の構成。
     pub fn shell(&self) -> evo_ui::ShellModel {
         crate::render::shell_model(self)
+    }
+
+    /// 計測 ([`LayoutQuery`]) を取り替えた後に呼ぶ (05 §2.2)。前の幅で覚えたものを捨てる。
+    pub fn layout_changed(&mut self, env: &Env<'_>) {
+        for d in self.docs.values() {
+            d.forget_cols();
+        }
+        for v in self.views.values_mut() {
+            v.sticky_col = None;
+            v.scroll_col = 0;
+        }
+        let tables: Vec<_> = self
+            .docs
+            .iter()
+            .filter_map(|(id, d)| Some((*id, d.table.as_ref()?.delimiter())))
+            .collect();
+        for (id, delimiter) in tables {
+            self.table_start(id, delimiter, env);
+        }
+        self.ensure_visible(env);
+        self.redraw = true;
+    }
+
+    /// ビューの本文の一部 (05 §2.19)。
+    pub fn text(&self, view: ViewId, range: std::ops::Range<usize>) -> Option<evo_ui::TextSlice> {
+        let doc = self.docs.get(&self.views.get(&view)?.doc)?;
+        let t = &doc.text;
+        let len = t.len_bytes();
+        // 文字の途中なら、範囲を縮める
+        let mut start = range.start.min(len);
+        while !t.is_char_boundary(start) {
+            start += 1;
+        }
+        let mut end = range
+            .end
+            .min(len)
+            .min(start + evo_ui::TEXT_LIMIT)
+            .max(start);
+        while !t.is_char_boundary(end) {
+            end -= 1;
+        }
+        Some(evo_ui::TextSlice {
+            version: doc.version,
+            len,
+            range: start..end,
+            text: t.slice_to_string(start..end),
+        })
     }
 
     pub(crate) fn emit_ui(&mut self, e: Effect) {
@@ -1037,7 +1100,9 @@ impl Core {
                 self.redraw = true;
                 self.info("notice-key-prefix-ime");
             }
-            Event::Pointer(_) | Event::Paste { .. } if self.key_prefix.is_some() => {
+            Event::Pointer(_) | Event::Select { .. } | Event::Paste { .. }
+                if self.key_prefix.is_some() =>
+            {
                 self.key_prefix = None;
                 self.redraw = true;
             }
@@ -1056,6 +1121,7 @@ impl Core {
                 self.macro_pointer(p.kind);
                 self.pointer(p, env);
             }
+            Event::Select { view, anchor, head } => self.select_in(view, anchor, head, env),
             Event::TreeResize { rows } => self.tree_resize(rows),
             Event::TreePointer {
                 kind,
@@ -1194,21 +1260,13 @@ impl Core {
             self.macro_committed(text);
         }
         match ime {
-            ImeEvent::Preedit { text, cursor } => {
-                if self.context() == Context::Editor
-                    && (self.cur_doc().is_editable() || self.cur_view().source.is_some())
-                {
-                    self.cur_view_mut().preedit = if text.is_empty() {
-                        None
-                    } else {
-                        let c = cursor.unwrap_or(text.len()).min(text.len());
-                        Some((text, c))
-                    };
-                    self.redraw = true;
-                }
-            }
+            ImeEvent::Preedit {
+                text,
+                cursor,
+                target,
+            } => self.set_preedit(&text, cursor, target),
             ImeEvent::Commit { text } => {
-                self.cur_view_mut().preedit = None;
+                self.preedit = None;
                 if matches!(text.as_str(), " " | "\u{3000}")
                     && self.context() == Context::Editor
                     && self.space_list()
@@ -1255,7 +1313,7 @@ impl Core {
                 self.redraw = true;
             }
             ImeEvent::Cancel => {
-                self.cur_view_mut().preedit = None;
+                self.preedit = None;
                 self.redraw = true;
             }
             _ => {}
@@ -1281,8 +1339,8 @@ impl Core {
                     return;
                 }
                 // 改行は文書の改行に合わせる (ADR-0022 の補足)。貼り付けは1回分
-                let text = self.main().eol.normalize(&text);
-                self.paste_text(&text, env);
+                let text = self.main().eol.normalize_owned(text);
+                self.paste_text(text, env);
             }
             Context::Input => {
                 let one_line = self.input.as_ref().is_some_and(|i| !i.allows_newline());
@@ -1548,6 +1606,7 @@ impl Core {
             return;
         }
         if !self.table_replace(texts, kind, origin, env) {
+            let texts = texts.iter().map(|s| (*s).to_owned()).collect();
             self.replace_raw(texts, kind, origin, env);
         }
     }
@@ -1567,37 +1626,38 @@ impl Core {
     }
 
     /// 選択をそのまま置き換える (表の間でも、セルの値として扱わない)。
-    fn replace_raw(&mut self, texts: &[&str], kind: GroupKind, origin: Origin, env: &Env<'_>) {
+    fn replace_raw(&mut self, texts: Vec<String>, kind: GroupKind, origin: Origin, env: &Env<'_>) {
         let sel = self.cur_view().selection.clone();
         let text = &self.main().text;
-        let edits: Vec<Edit> = sel
-            .ranges()
-            .iter()
-            .zip(texts)
-            .map(|(r, s)| Edit::new(r.start()..r.end(), *s))
-            .collect();
-        let cs = ChangeSet::from_edits(text, origin, edits);
         let mut delta: isize = 0;
         let mut ranges = Vec::new();
-        for (r, s) in sel.ranges().iter().zip(texts) {
+        for (r, s) in sel.ranges().iter().zip(&texts) {
             let start = (r.start() as isize + delta) as usize;
             ranges.push(Range::point(start + s.len()));
             delta += s.len() as isize - (r.end() - r.start()) as isize;
         }
+        let edits = sel.ranges().iter().zip(texts);
+        let edits = edits.map(|(r, s)| Edit::new(r.start()..r.end(), s));
+        let cs = ChangeSet::from_edits(text, origin, edits);
         let after = Selection::new(ranges, sel.primary_index());
         self.apply_change(cs, after, kind, env);
     }
 
     /// 貼り付け。行の数とカーソルの数が同じなら1行ずつ配る (04 §2.2)。
-    pub(crate) fn paste_text(&mut self, text: &str, env: &Env<'_>) {
-        if self.column_paste(text, env) {
+    pub(crate) fn paste_text(&mut self, text: String, env: &Env<'_>) {
+        if self.column_paste(&text, env) {
             return;
         }
         let n = self.cur_view().selection.ranges().len();
-        if self.table_pastes_rows(text) {
-            let texts = vec![text; n];
-            if !self.refuse_huge(&texts) {
-                self.replace_raw(&texts, GroupKind::Other, Origin::User, env);
+        let rows = self.table_pastes_rows(&text);
+        if n == 1 && (rows || !self.in_table()) {
+            // 大きな貼り付けの写しを増やさないよう、そのまま変更へ渡す (ADR-0114)
+            self.replace_raw(vec![text], GroupKind::Other, Origin::User, env);
+            return;
+        }
+        if rows {
+            if !self.refuse_huge(&vec![&*text; n]) {
+                self.replace_raw(vec![text; n], GroupKind::Other, Origin::User, env);
             }
             return;
         }
@@ -1610,7 +1670,7 @@ impl Core {
                 return;
             }
         }
-        self.replace_selection(text, GroupKind::Other, Origin::User, env);
+        self.replace_selection(&text, GroupKind::Other, Origin::User, env);
     }
 
     pub(crate) fn insert_typed(&mut self, s: &str, env: &Env<'_>) {
@@ -1642,7 +1702,8 @@ impl Core {
         let side_by_side = self.side_by_side();
         let width = if side_by_side {
             // 左右並びは、区画の幅を2つの列で分ける
-            (width / 2).saturating_sub(1).max(1)
+            let space = env.layout.measure().space();
+            (width / space / 2).saturating_sub(1).max(1) * space
         } else {
             width
         };
@@ -1658,7 +1719,12 @@ impl Core {
         let col = self
             .cur_doc()
             .cols(&opts)
-            .column_at(&text, head, &opts, env.layout.measure())
+            .column_at(
+                &evo_text::Reader::new(&text),
+                head,
+                &opts,
+                env.layout.measure(),
+            )
             .col;
         if side_by_side {
             self.ensure_visible_rows(rows.max(1));
@@ -1680,11 +1746,12 @@ impl Core {
                 top
             };
         }
-        let margin = (width / 8).min(8);
+        let space = env.layout.measure().space();
+        let margin = (width / space / 8).min(8) * space;
         if col < v.scroll_col {
             v.scroll_col = col.saturating_sub(margin);
-        } else if col >= v.scroll_col + width {
-            v.scroll_col = col + 1 + margin - width.min(col + 1 + margin);
+        } else if col + space > v.scroll_col + width {
+            v.scroll_col = (col + space + margin).saturating_sub(width);
         }
     }
 

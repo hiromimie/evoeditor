@@ -7,13 +7,7 @@ fn colors(lang: &'static str, src: &str) -> Vec<(String, &'static str)> {
     let mut d = LiteDoc::new(lang, Text::from_str(src)).expect("言語がある");
     d.highlight(0..src.len())
         .into_iter()
-        .map(|s| {
-            let name: &'static str = STYLE_NAMES
-                .iter()
-                .find(|n| **n == &*s.name)
-                .expect("名前がある");
-            (src[s.range].to_string(), name)
-        })
+        .map(|s| (src[s.range].to_string(), s.name))
         .collect()
 }
 
@@ -24,12 +18,7 @@ fn name_at(lang: &'static str, src: &str, needle: &str) -> Option<&'static str> 
     d.highlight(0..src.len())
         .into_iter()
         .find(|s| s.range.start <= at && at < s.range.end)
-        .map(|s| {
-            *STYLE_NAMES
-                .iter()
-                .find(|n| **n == &*s.name)
-                .expect("名前がある")
-        })
+        .map(|s| s.name)
 }
 
 /// 言語ごとの見本 (試験で使う)。
@@ -605,11 +594,11 @@ fn state_crosses_checkpoints() {
     let mut d = LiteDoc::new("rust", Text::from_str(&src)).expect("言語");
     let at = src.find("fn after").expect("ある");
     let spans = d.highlight(at..src.len());
-    assert_eq!(&*spans[0].name, "keyword");
+    assert_eq!(spans[0].name, "keyword");
     // 間の行は注釈
     let mid = src.find("let x").expect("ある") + 11 * 1200;
     let spans = d.highlight(mid..mid + 3);
-    assert_eq!(&*spans[0].name, "comment");
+    assert_eq!(spans[0].name, "comment");
     // 目印は 1000 行ごと
     let lines: Vec<usize> = d.marks().iter().map(|(l, _)| *l).collect();
     assert_eq!(lines, vec![0, 1000, 2000]);
