@@ -7,6 +7,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use crate::reader::Reader;
 use crate::text::Text;
 
 /// 表示の設定 (06 §6.4)。
@@ -326,6 +327,18 @@ pub fn layout_range(
     m: &dyn Measure,
     mut f: impl FnMut(PlacedGlyph) -> bool,
 ) {
+    layout_with(&Reader::new(text), range, start_col, opts, m, |g, _| f(g));
+}
+
+/// [`layout_range`] と同じ。`f` に書記素の文字列も渡すので、本文を引き直さずに済む (ADR-0114)。
+pub fn layout_with(
+    r: &Reader<'_>,
+    range: std::ops::Range<usize>,
+    start_col: u32,
+    opts: &DisplayOptions,
+    m: &dyn Measure,
+    mut f: impl FnMut(PlacedGlyph, &str) -> bool,
+) {
     const BLOCK: usize = 64 * 1024;
     let mut col = start_col.max(opts.line_indent(range.start));
     let mut pos = range.start;
@@ -333,7 +346,7 @@ pub fn layout_range(
     // 最後の書記素は次の区切りで数え直す (ロープを書記素ごとにたどるより速い)
     let mut buf = String::new();
     let grid = opts.table.as_deref();
-    let mut walker = grid.map(|t| t.walker_at(text, range.start));
+    let mut walker = grid.map(|t| t.walker_at(r.text(), range.start));
     let mut place = |g: &str, start: usize, col: u32| {
         if let (Some(t), Some(w)) = (grid, walker.as_mut())
             && let Some(p) = t.place(w, g, start, col, opts, m)
@@ -346,18 +359,23 @@ pub fn layout_range(
     };
     while pos < range.end {
         let mut bend = (pos + BLOCK).min(range.end);
-        while bend < range.end && !text.is_char_boundary(bend) {
+        while bend < range.end && !r.is_char_boundary(bend) {
             bend += 1;
         }
         let last_block = bend == range.end;
-        buf.clear();
-        for chunk in text.chunks(pos..bend) {
-            buf.push_str(chunk);
-        }
+        // 1つの塊に入っていれば、写しを作らない (ふつうの行はほとんどこれで済む)
+        let buf: &str = match r.part(pos..bend) {
+            Some(s) => s,
+            None => {
+                buf.clear();
+                r.text().push_to(pos..bend, &mut buf);
+                &buf
+            }
+        };
         let mut consumed = 0;
         while consumed < buf.len() {
             let i = consumed;
-            let g = match plain_char(&buf, i) {
+            let g = match plain_char(buf, i) {
                 Some(n) => &buf[i..i + n],
                 None => buf[i..].graphemes(true).next().unwrap_or(&buf[i..]),
             };
@@ -373,18 +391,18 @@ pub fn layout_range(
                 width,
             };
             col += width;
-            if !f(placed) {
+            if !f(placed, g) {
                 return;
             }
             consumed = i + g.len();
         }
         if consumed == 0 {
             // 区切りより長い書記素: 1つだけ境界を求めて進む
-            let next = crate::grapheme::next_grapheme_boundary(text, pos).min(range.end);
+            let next = crate::grapheme::next_grapheme_boundary(r.text(), pos).min(range.end);
             if next <= pos {
                 break;
             }
-            let g = text.slice_to_string(pos..next);
+            let g = r.slice(pos..next);
             let (glyph, width) = place(&g, pos, col);
             let placed = PlacedGlyph {
                 start: pos,
@@ -394,7 +412,7 @@ pub fn layout_range(
                 width,
             };
             col += width;
-            if !f(placed) {
+            if !f(placed, &g) {
                 return;
             }
             consumed = next - pos;

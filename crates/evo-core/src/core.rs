@@ -1658,7 +1658,12 @@ impl Core {
         let col = self
             .cur_doc()
             .cols(&opts)
-            .column_at(&text, head, &opts, env.layout.measure())
+            .column_at(
+                &evo_text::Reader::new(&text),
+                head,
+                &opts,
+                env.layout.measure(),
+            )
             .col;
         if side_by_side {
             self.ensure_visible_rows(rows.max(1));

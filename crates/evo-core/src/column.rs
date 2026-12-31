@@ -4,7 +4,7 @@
 //! 複数カーソルなので、編集はそのまま使える。
 
 use evo_text::layout::layout_range;
-use evo_text::{ChangeSet, Edit, Origin, Range, Selection, Text};
+use evo_text::{ChangeSet, Edit, Origin, Range, Reader, Selection, Text};
 use evo_ui::{Message, Notice};
 
 use crate::commands::Context;
@@ -55,7 +55,7 @@ impl Core {
         let opts = self.display_options();
         let col = doc
             .cols(&opts)
-            .column_at(&doc.text, pos, &opts, env.layout.measure())
+            .column_at(&Reader::new(&doc.text), pos, &opts, env.layout.measure())
             .col;
         (doc.text.line_of(pos.min(doc.text.len_bytes())), col)
     }
@@ -101,17 +101,18 @@ impl Core {
             head.0 = hidden.step(anchor.0, n, last + 1).0;
         }
         let (left, right) = (anchor.1.min(head.1), anchor.1.max(head.1));
+        let reader = &Reader::new(text);
         let mut cols = doc.cols(&opts);
         let mut ranges = Vec::new();
         let mut primary = 0;
         let end = anchor.0.max(head.0);
         let mut line = anchor.0.min(head.0);
         while line <= end {
-            let eol = text.line_end(line);
+            let eol = reader.line_end(line);
             // 左の境目に届かない行は飛ばす。境目が文字の途中なら、その文字の頭に寄せる
-            if cols.column_at(text, eol, &opts, m).col >= left {
-                let a = cols.pos_at_column(text, line, left, &opts, m);
-                let b = cols.pos_at_column(text, line, right, &opts, m);
+            if cols.column_at(reader, eol, &opts, m).col >= left {
+                let a = cols.pos_at_column(reader, line, left, &opts, m);
+                let b = cols.pos_at_column(reader, line, right, &opts, m);
                 if line <= head.0 {
                     primary = ranges.len();
                 }
@@ -160,9 +161,12 @@ impl Core {
         let doc = self.cur_doc();
         let text = &doc.text;
         let total = text.len_lines();
+        let reader = &Reader::new(text);
         let mut cols = doc.cols(&opts);
-        let width = cols.column_at(text, text.line_end(head.0), &opts, m).col;
-        let at = cols.pos_at_column(text, head.0, head.1, &opts, m);
+        let width = cols
+            .column_at(reader, reader.line_end(head.0), &opts, m)
+            .col;
+        let at = cols.pos_at_column(reader, head.0, head.1, &opts, m);
         // 間の行で一番長い行の幅。右はここまで
         let mut widest = |a: usize, b: usize| {
             let mut max = 0;
@@ -171,7 +175,7 @@ impl Core {
                 if line > a.max(b) {
                     break;
                 }
-                max = max.max(cols.column_at(text, text.line_end(line), &opts, m).col);
+                max = max.max(cols.column_at(reader, reader.line_end(line), &opts, m).col);
                 line = hidden.next(line);
             }
             max
@@ -199,7 +203,7 @@ impl Core {
                     "word_left" => evo_text::prev_word_boundary(text, at),
                     _ => evo_text::next_word_boundary(text, at),
                 };
-                head.1 = cols.column_at(text, to.clamp(start, end), &opts, m).col;
+                head.1 = cols.column_at(reader, to.clamp(start, end), &opts, m).col;
             }
             _ => return false,
         }
@@ -276,6 +280,7 @@ impl Core {
         let total = text.len_lines();
         let mut edits: Vec<Edit> = Vec::new();
         let mut below = String::new();
+        let reader = &Reader::new(text);
         let mut cols = doc.cols(&opts);
         let mut after = p.start();
         let mut delta = 0isize;
@@ -300,11 +305,11 @@ impl Core {
                 continue;
             }
             let end = text.line_end(at);
-            let reach = cols.column_at(text, end, &opts, m).col;
+            let reach = cols.column_at(reader, end, &opts, m).col;
             let (range, tail) = if i == 0 {
                 (p.start()..p.end(), p.end() < end)
             } else {
-                let pos = cols.pos_at_column(text, at, col, &opts, m);
+                let pos = cols.pos_at_column(reader, at, col, &opts, m);
                 (pos..pos, pos < end)
             };
             let mut s = String::new();

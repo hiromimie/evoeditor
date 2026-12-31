@@ -708,7 +708,7 @@ pub fn encode_cell(value: &str, delim: u8, quote: bool) -> String {
 mod tests {
     use super::*;
     use crate::layout::{CellMeasure, layout_range};
-    use crate::{Edit, Origin};
+    use crate::{Edit, Origin, Reader};
     use proptest::prelude::*;
 
     const M: CellMeasure = CellMeasure {
@@ -988,10 +988,10 @@ mod tests {
                 for pos in [start, end] {
                     let col = crate::layout::column_of(&text, pos, &opts, &M);
                     prop_assert!(col >= indent);
-                    prop_assert_eq!(cache.column_at(&text, pos, &opts, &M).col, col);
+                    prop_assert_eq!(cache.column_at(&Reader::new(&text), pos, &opts, &M).col, col);
                 }
                 for col in 0..indent {
-                    prop_assert_eq!(cache.pos_at_column(&text, l, col, &opts, &M), start);
+                    prop_assert_eq!(cache.pos_at_column(&Reader::new(&text), l, col, &opts, &M), start);
                 }
             }
         }

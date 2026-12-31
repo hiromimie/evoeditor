@@ -6,6 +6,7 @@
 use std::ops::Range as StdRange;
 use std::sync::Arc;
 
+use crate::reader::Reader;
 use crate::text::Text;
 
 /// 変更の出どころ (ADR-0043)。v0.1 で使うのは利用者と外部でのファイル変更だけ。
@@ -106,17 +107,18 @@ impl ChangeSet {
         let mut edits: Vec<Edit> = edits.into_iter().collect();
         edits.sort_by_key(|e| (e.range.start, e.range.end));
         let mut b = ChangeSetBuilder::new(origin);
+        let r = Reader::new(text);
         let mut pos = 0;
         for e in edits {
             assert!(e.range.start >= pos, "置き換えが重なっている");
             assert!(e.range.end <= text.len_bytes(), "置き換えが本文の外にある");
             assert!(
-                text.is_char_boundary(e.range.start) && text.is_char_boundary(e.range.end),
+                r.is_char_boundary(e.range.start) && r.is_char_boundary(e.range.end),
                 "置き換えが文字の境界にない"
             );
             b.retain(e.range.start - pos);
             if !e.range.is_empty() {
-                b.delete(text.slice_to_string(e.range.clone()));
+                b.delete(r.slice(e.range.clone()).into_owned());
             }
             b.insert(e.text);
             pos = e.range.end;

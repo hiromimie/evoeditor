@@ -361,7 +361,7 @@ impl Core {
             if out.len() > start {
                 spans.push(SyntaxSpan {
                     range: start..out.len(),
-                    name: std::sync::Arc::from(name),
+                    name,
                 });
             }
         };

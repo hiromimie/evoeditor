@@ -2362,7 +2362,7 @@ fn decorations_follow_ranges_across_rows() {
             .flat_map(|s| {
                 let sel = s.decorations.contains(&Decoration::Selection);
                 let diag = s.decorations.iter().find_map(|d| match d {
-                    Decoration::Diagnostic(n) => Some(n.clone()),
+                    Decoration::Diagnostic(n) => Some(n.to_string()),
                     _ => None,
                 });
                 s.text

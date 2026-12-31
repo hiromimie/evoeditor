@@ -14,7 +14,6 @@ mod symbols;
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -469,7 +468,7 @@ fn highlight(
         if n != u16::MAX {
             out.push(SyntaxSpan {
                 range: base + i..base + j,
-                name: Arc::clone(&cfg.styles[n as usize]),
+                name: cfg.styles[n as usize],
             });
         }
         i = j;

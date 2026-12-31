@@ -63,8 +63,19 @@ impl Text {
     /// 行の終わり (改行を除く) のバイト位置。
     pub fn line_end(&self, line: usize) -> usize {
         let start = self.line_start(line);
-        let full_end = self.line_start(line + 1);
-        start + content_len(self.rope.byte_slice(start..full_end))
+        let next = self.line_start(line + 1);
+        if next == start {
+            return next;
+        }
+        // 最後のバイトのある塊だけを見る (CRLF が塊の境目で分かれることはない)
+        let (s, from, _, _) = self.rope.chunk_at_byte(next - 1);
+        let s = &s.as_bytes()[..next - from];
+        let eol = match s {
+            [.., b'\r', b'\n'] => 2,
+            [.., b'\r' | b'\n'] => 1,
+            _ => 0,
+        };
+        next - eol
     }
 
     /// 行の改行を含めた終わりのバイト位置。
@@ -118,6 +129,16 @@ impl Text {
         self.rope.byte_slice(range).to_string()
     }
 
+    /// 範囲の文字列を `out` の後ろに足す。
+    pub fn push_to(&self, range: StdRange<usize>, out: &mut String) {
+        out.extend(self.chunks(range));
+    }
+
+    /// 範囲の文字列が `s` と同じか (写しを作らない)。
+    pub fn slice_eq(&self, range: StdRange<usize>, s: &str) -> bool {
+        self.rope.byte_slice(self.clamp(range)) == s
+    }
+
     /// 全体を文字列にする (試験と小さな文書のため)。
     pub fn to_string_lossless(&self) -> String {
         self.rope.to_string()
@@ -136,8 +157,12 @@ impl Text {
         if at >= self.len_bytes() {
             return None;
         }
-        let idx = self.rope.byte_to_char(at);
-        Some(self.rope.char(idx))
+        let (s, from, _, _) = self.rope.chunk_at_byte(at);
+        match s.get(at - from..) {
+            Some(s) => s.chars().next(),
+            // 文字の途中なら、その文字
+            None => Some(self.rope.char(self.rope.byte_to_char(at))),
+        }
     }
 
     /// 位置の直前の文字。先頭なら `None`。
@@ -145,11 +170,11 @@ impl Text {
         if at == 0 || at > self.len_bytes() {
             return None;
         }
-        let idx = self.rope.byte_to_char(at);
-        if idx == 0 {
-            return None;
+        let (s, from, _, _) = self.rope.chunk_at_byte(at - 1);
+        match s.get(..at - from) {
+            Some(s) => s.chars().next_back(),
+            None => self.char_before(self.rope.char_to_byte(self.rope.byte_to_char(at))),
         }
-        Some(self.rope.char(idx - 1))
     }
 
     /// 文字の位置 (文字の数) からバイト位置へ。

@@ -1,6 +1,6 @@
 //! 編集とカーソルのコマンド (05 §3.3)。
 
-use evo_text::{ChangeSet, Edit, Origin, Range, Selection};
+use evo_text::{ChangeSet, Edit, LineSpan, Origin, Range, Reader, Selection};
 use evo_ui::{ClipboardRequest, CommandRequest, Effect, Message, Notice, Value};
 
 use crate::core::{Core, Env, edit_origin, snap};
@@ -232,11 +232,12 @@ impl Core {
                 let opts = self.display_options();
                 let doc = self.main();
                 let mut cols = doc.cols(&opts);
+                let reader = Reader::new(&text);
                 sel.ranges()
                     .iter()
                     .map(|r| {
                         let col = cols
-                            .column_at(&text, r.start(), &opts, env.layout.measure())
+                            .column_at(&reader, r.start(), &opts, env.layout.measure())
                             .col as usize;
                         " ".repeat(tab - col % tab)
                     })
@@ -251,14 +252,14 @@ impl Core {
         }
         // 選択がかかる行の頭に入れる、または頭から1段消す
         let mut edits = Vec::new();
+        let reader = Reader::new(&text);
         for (first, last) in crate::multicursor::line_blocks(&text, &sel) {
             for line in first..=last {
-                let start = text.line_start(line);
-                let end = text.line_end(line);
+                let LineSpan { start, end, .. } = reader.line(line);
                 if outdent {
                     let mut i = start;
                     while i < end && i - start < tab {
-                        match text.byte(i) {
+                        match reader.byte(i) {
                             b'\t' => {
                                 i += 1;
                                 break;
@@ -358,6 +359,9 @@ impl Core {
         let doc = self.cur_doc();
         let mut cols = doc.cols(&opts);
         let len = text.len_bytes();
+        // カーソルは前から並ぶので、続けて読む窓口を使う (ADR-0114)
+        let reader = Reader::new(&text);
+        let lines = text.len_lines();
         let ranges: Vec<Range> = sel
             .ranges()
             .iter()
@@ -386,14 +390,15 @@ impl Core {
                             *new_sticky = Some(col);
                             return pos;
                         }
-                        let line = text.line_of(h);
-                        let col = sticky.unwrap_or_else(|| cols.column_at(&text, h, &opts, m).col);
+                        let line = reader.line_of(h);
+                        let col =
+                            sticky.unwrap_or_else(|| cols.column_at(&reader, h, &opts, m).col);
                         *new_sticky = Some(col);
-                        let (target, moved) = hidden.step(line, delta, text.len_lines());
+                        let (target, moved) = hidden.step(line, delta, lines);
                         if moved < delta.unsigned_abs() {
                             return if delta < 0 { 0 } else { hidden.end(&text) };
                         }
-                        cols.pos_at_column(&text, target, col, &opts, m)
+                        cols.pos_at_column(&reader, target, col, &opts, m)
                     };
                 let head = match what {
                     "left" => evo_text::prev_grapheme_boundary(&text, h),
@@ -404,8 +409,7 @@ impl Core {
                     "page_down" => vertical(rows as isize, sticky, &mut new_sticky),
                     "line_start" => {
                         // 行頭の空白の後ろと、行の先頭を行き来する
-                        let line = text.line_of(h);
-                        let start = text.line_start(line);
+                        let LineSpan { start, end, .. } = reader.line(reader.line_of(h));
                         // 折り返した続きの表示行では、先に表示行の頭へ (04 §2.1.2)
                         if let Some(wo) = &wrap {
                             let row = evo_text::wrap::row_of(&text, h, &opts, m, wo).start;
@@ -413,9 +417,8 @@ impl Core {
                                 return moved(row);
                             }
                         }
-                        let end = text.line_end(line);
                         let mut first = start;
-                        while first < end && matches!(text.byte(first), b' ' | b'\t') {
+                        while first < end && matches!(reader.byte(first), b' ' | b'\t') {
                             first += 1;
                         }
                         if h == first { start } else { first }
@@ -430,7 +433,7 @@ impl Core {
                                 return moved(last);
                             }
                         }
-                        text.line_end(text.line_of(h))
+                        reader.line_end(reader.line_of(h))
                     }
                     "word_left" => evo_text::prev_word_boundary(&text, h),
                     "word_right" => evo_text::next_word_boundary(&text, h),

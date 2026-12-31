@@ -4,7 +4,6 @@
 //! 過去の版と比べる、範囲の比較。git を動かすのは evo-app のジョブ (`JobKind::GitRun`)。
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use evo_ui::{InputKind, Message};
 
@@ -278,7 +277,7 @@ impl Core {
             if out.len() > start {
                 spans.push(SyntaxSpan {
                     range: start..out.len(),
-                    name: Arc::from(name),
+                    name,
                 });
             }
         };

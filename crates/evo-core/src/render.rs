@@ -2,8 +2,8 @@
 
 use std::hash::{Hash, Hasher};
 
-use evo_text::Text;
-use evo_text::layout::{ControlKind, Glyph, layout_range};
+use evo_text::layout::{ControlKind, Glyph, layout_with};
+use evo_text::{LineSpan, Reader, Text};
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiffKind, DisplayLine, Gutter,
     HelpModel, HelpRow, InputField, InputKind, InputModel, InputToggle, MenuGroup, MenuItem,
@@ -127,6 +127,8 @@ impl LineBuilder {
 /// 表示行を作るときに共通のもの。
 struct LineCtx<'a> {
     text: &'a Text,
+    /// 前の行から順に作るので、続けて読む窓口を通す (ADR-0114)
+    reader: Reader<'a>,
     doc: &'a Document,
     view: &'a crate::document::View,
     opts: evo_text::layout::DisplayOptions,
@@ -233,7 +235,11 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     c.opts_h.hash(&mut hasher);
     let from = r.from;
     // 行内の差分 (FR-503)。行の始まりからのバイト範囲
-    let line_start = text.line_start(r.line);
+    let LineSpan {
+        start: line_start,
+        end: line_end,
+        ..
+    } = c.reader.line(r.line);
     let inline: &[std::ops::Range<usize>] = c
         .doc
         .diff()
@@ -297,7 +303,6 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     let mut extra: Vec<Decoration> = Vec::new();
     let mut span_i = 0;
     let mut seen_end = from;
-    let mut buf = String::new();
     // 表の囲みの続きの行は、セルの位置から描く (04 §2.5)。字下げをそろえた折り返しの続きの行も同じ。
     // 横へ動かした長い行の `from_col` は、`left` より前なので空けない
     let indent = opts.line_indent(from).max(r.from_col).min(right);
@@ -305,7 +310,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         let w = indent - left;
         b.push_virtual(" ".repeat(w as usize), w, Vec::new(), None);
     }
-    layout_range(text, from..end, r.from_col, opts, m, |g| {
+    layout_with(&c.reader, from..end, r.from_col, opts, m, |g, s| {
         if g.col >= right {
             return false;
         }
@@ -358,22 +363,22 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         if base_key != Some(key) {
             base.clear();
             if key.scope {
-                base.push(Decoration::Named("search.scope".to_owned()));
+                base.push(Decoration::Named("search.scope".into()));
             }
             if key.same_name {
-                base.push(Decoration::Named("word.match".to_owned()));
+                base.push(Decoration::Named("word.match".into()));
             }
             if let Some(i) = key.span {
-                base.push(Decoration::Syntax(spans[i].name.to_string()));
+                base.push(Decoration::Syntax(spans[i].name.into()));
             }
             if let Some(sev) = key.diag {
-                base.push(Decoration::Diagnostic(sev.name().to_owned()));
+                base.push(Decoration::Diagnostic(sev.name().into()));
             }
             if key.stop {
-                base.push(Decoration::Named("snippet.stop".to_owned()));
+                base.push(Decoration::Named("snippet.stop".into()));
             }
             if key.bracket {
-                base.push(Decoration::Named("bracket.match".to_owned()));
+                base.push(Decoration::Named("bracket.match".into()));
             }
             if key.selected {
                 base.push(Decoration::Selection);
@@ -402,15 +407,11 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         }
         match &g.glyph {
             Glyph::Text => {
-                buf.clear();
-                for ch in text.chunks(range.clone()) {
-                    buf.push_str(ch);
-                }
                 let bad = c
                     .unencodable
-                    .is_some_and(|enc| crate::chars::is_unencodable(enc, &buf));
+                    .is_some_and(|enc| crate::chars::is_unencodable(enc, s));
                 let ws = if view.show_whitespace {
-                    match buf.as_str() {
+                    match s {
                         " " => Some(WhitespaceKind::Space),
                         "\u{3000}" => Some(WhitespaceKind::Ideographic),
                         _ => None,
@@ -421,15 +422,15 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 if bad || ws.is_some() {
                     let mut more = Vec::new();
                     if bad {
-                        more.push(Decoration::Diagnostic("unencodable".to_owned()));
+                        more.push(Decoration::Diagnostic("unencodable".into()));
                     }
                     if let Some(k) = ws {
                         more.push(Decoration::Whitespace(k));
                     }
                     with(&mut extra, &more);
-                    b.push(&buf, range, g.width, &extra, false);
+                    b.push(s, range, g.width, &extra, false);
                 } else {
-                    b.push(&buf, range, g.width, &base, false);
+                    b.push(s, range, g.width, &base, false);
                 }
             }
             Glyph::Tab => {
@@ -444,7 +445,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 // 区切りの文字を、次の列までの空きと縦の線で描く (04 §2.5)
                 let sep = opts.table.as_ref().map_or(1, |t| t.separator_width());
                 let pad = " ".repeat(g.width.saturating_sub(sep) as usize);
-                let named = Decoration::Named("table.separator".to_owned());
+                let named = Decoration::Named("table.separator".into());
                 with(&mut extra, &[named]);
                 let line = evo_text::table::SEPARATOR;
                 b.push(&format!("{pad}{line}"), range, g.width, &extra, false);
@@ -489,7 +490,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
         b.push_virtual(
             s,
             w,
-            vec![Decoration::Named("fold.summary".to_owned())],
+            vec![Decoration::Named("fold.summary".into())],
             Some(hidden),
         );
     }
@@ -526,22 +527,20 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
                 .conflicts
                 .as_deref()
                 .and_then(|bs| crate::conflict::role_at(bs, line))
-                .map_or_default(|role| vec![Decoration::Named(role.style().to_owned())]),
+                .map_or_default(|role| vec![Decoration::Named(role.style().into())]),
             Gutter {
                 number: Some(line as u64 + 1),
                 // Git の変更行 (04 §10.2)
-                diff: c.doc.git.as_deref().and_then(|g| {
-                    crate::git::mark_at(g, c.doc.text.line_start(line), c.doc.text.line_end(line))
-                }),
+                diff: c
+                    .doc
+                    .git
+                    .as_deref()
+                    .and_then(|g| crate::git::mark_at(g, line_start, line_end)),
                 // 診断の印 (05 §2.9)
-                diag: crate::lsp::line_severity(
-                    c.doc,
-                    c.doc.text.line_start(line),
-                    c.doc.text.line_end(line),
-                ),
+                diag: crate::lsp::line_severity(c.doc, line_start, line_end),
                 // blame の欄 (v0.6.1)
                 blame: c.blame.map(|(core, b)| {
-                    let start = c.doc.text.line_start(line);
+                    let start = line_start;
                     if line > 0 && start == c.doc.text.len_bytes() {
                         // 最後の改行の後ろの空の行 (git は行として数えない)
                         return String::new();
@@ -567,7 +566,7 @@ fn build_line(c: &LineCtx<'_>, r: &RowSpec) -> DisplayLine {
     }
     if c.current_line == Some(line) {
         // 差分や競合の色を上に重ねるので、先頭に置く
-        line_decorations.insert(0, Decoration::Named(c.current_name.to_owned()));
+        line_decorations.insert(0, Decoration::Named(c.current_name.into()));
     }
     line_decorations.hash(&mut hasher);
     gutter.fold.map(|f| f as u8).hash(&mut hasher);
@@ -652,6 +651,7 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
     let is_list = doc.is_list();
     let ctx = LineCtx {
         text,
+        reader: Reader::new(text),
         doc,
         view,
         opts: opts.clone(),
@@ -706,13 +706,13 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
             for (side, l) in [(0u8, a), (1u8, b)] {
                 let dl = match l {
                     Some(line) => {
-                        let (from, from_col) = cols.seek(text, line, left, &opts, m);
+                        let (from, from_col) = cols.seek(&ctx.reader, line, left, &opts, m);
                         build_line(
                             &ctx,
                             &RowSpec {
                                 line,
-                                start: text.line_start(line),
-                                end: text.line_end(line),
+                                start: ctx.reader.line_start(line),
+                                end: ctx.reader.line_end(line),
                                 from,
                                 from_col,
                                 left,
@@ -775,10 +775,9 @@ pub(crate) fn view_model(core: &Core, req: &ViewRequest, env: &Env<'_>) -> ViewM
         let pinned = core.table_pinned(view);
         let mut line = if pinned { 0 } else { first };
         while line < total && lines.len() < rows {
-            let start = text.line_start(line);
-            let end = text.line_end(line);
+            let LineSpan { start, end, .. } = ctx.reader.line(line);
             // 長い行は、見えている桁の近くの目印から並べる (NFR-205)
-            let (from, from_col) = cols.seek(text, line, left, &opts, m);
+            let (from, from_col) = cols.seek(&ctx.reader, line, left, &opts, m);
             lines.push(build_line(
                 &ctx,
                 &RowSpec {

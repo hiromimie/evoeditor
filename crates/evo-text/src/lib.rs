@@ -11,6 +11,7 @@ pub mod colcache;
 mod eol;
 mod grapheme;
 pub mod layout;
+mod reader;
 mod selection;
 pub mod table;
 mod text;
@@ -19,8 +20,10 @@ pub mod wrap;
 pub use change::{Assoc, ChangeSet, ChangeSetBuilder, Edit, Op, Origin, PosMapper};
 pub use eol::{Eol, EolCounts};
 pub use grapheme::{
-    WordClass, grapheme_indices, is_grapheme_boundary, next_grapheme_boundary, next_word_boundary,
-    prev_grapheme_boundary, prev_word_boundary, word_class,
+    WordClass, first_grapheme, grapheme_indices, graphemes, is_grapheme_boundary,
+    next_grapheme_boundary, next_word_boundary, prev_grapheme_boundary, prev_word_boundary,
+    word_class,
 };
+pub use reader::{LineSpan, Reader};
 pub use selection::{Range, Selection};
 pub use text::{Chunks, LineToken, Text, TextBuilder};

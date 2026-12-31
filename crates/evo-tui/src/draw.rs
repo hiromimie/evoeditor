@@ -411,28 +411,27 @@ fn split_rects(
     }
 }
 
-/// 装飾のスタイルの名前 (05 §5、§5.3)。テーマはこの名前で色を変える。
-fn style_name(d: &Decoration) -> Option<std::borrow::Cow<'_, str>> {
-    use std::borrow::Cow::{Borrowed, Owned};
+/// 装飾のスタイルの名前 (05 §5、§5.3) を、前の部分と残りに分けたもの。テーマはこの名前で色を変える。
+fn style_name(d: &Decoration) -> Option<(&'static str, &str)> {
     let diff = |k: &DiffKind| match k {
         DiffKind::Added => "added",
         DiffKind::Removed => "removed",
         _ => "changed",
     };
     Some(match d {
-        Decoration::Selection => Borrowed("selection"),
-        Decoration::SearchMatch => Borrowed("search.match"),
-        Decoration::SearchCurrent => Borrowed("search.current"),
-        Decoration::Preedit => Borrowed("preedit"),
-        Decoration::Whitespace(_) => Borrowed("whitespace"),
-        Decoration::ControlChar(ControlCharKind::Bidi) => Borrowed("control.bidi"),
-        Decoration::ControlChar(_) => Borrowed("control"),
-        Decoration::Syntax(n) => Owned(format!("syntax.{n}")),
-        Decoration::Diagnostic(n) => Owned(format!("diagnostic.{n}")),
-        Decoration::DiffLine(k) => Owned(format!("diff.{}", diff(k))),
-        Decoration::DiffInline(k) => Owned(format!("diff.inline.{}", diff(k))),
-        Decoration::Suggestion => Borrowed("suggestion"),
-        Decoration::Named(n) => Borrowed(n.as_str()),
+        Decoration::Selection => ("", "selection"),
+        Decoration::SearchMatch => ("", "search.match"),
+        Decoration::SearchCurrent => ("", "search.current"),
+        Decoration::Preedit => ("", "preedit"),
+        Decoration::Whitespace(_) => ("", "whitespace"),
+        Decoration::ControlChar(ControlCharKind::Bidi) => ("", "control.bidi"),
+        Decoration::ControlChar(_) => ("", "control"),
+        Decoration::Syntax(n) => ("syntax.", n),
+        Decoration::Diagnostic(n) => ("diagnostic.", n),
+        Decoration::DiffLine(k) => ("diff.", diff(k)),
+        Decoration::DiffInline(k) => ("diff.inline.", diff(k)),
+        Decoration::Suggestion => ("", "suggestion"),
+        Decoration::Named(n) => ("", n),
         _ => return None,
     })
 }
@@ -500,7 +499,7 @@ fn deco_style(theme: &Theme, decos: &[Decoration], line: &[Decoration]) -> Style
             // 言語サーバーの診断 (05 §2.9)。下線を描けない端末では色で分かる
             Decoration::Diagnostic(n) => {
                 s.underline = true;
-                s.fg = match n.as_str() {
+                s.fg = match n.as_ref() {
                     "error" => Color::Red,
                     "warning" => Color::Yellow,
                     _ => s.fg,
@@ -575,8 +574,8 @@ fn fg(c: Color) -> Style {
 
 /// テーマに名前があれば重ねる。
 fn themed(theme: &Theme, d: &Decoration, s: &mut Style) {
-    if let Some(st) = style_name(d).and_then(|n| theme.lookup(&n).copied()) {
-        s.overlay(&st);
+    if let Some(st) = style_name(d).and_then(|(group, n)| theme.lookup_in(group, n)) {
+        s.overlay(st);
     }
 }
 
@@ -671,10 +670,7 @@ fn draw_line(scr: &mut Screen, y: u16, lay: &PaneRect, line: &DisplayLine, vm: &
             bold: true,
             ..Style::default()
         };
-        if let Some(t) = scr
-            .theme()
-            .lookup(&format!("diagnostic.gutter.{}", sev.name()))
-        {
+        if let Some(t) = scr.theme().lookup_in("diagnostic.gutter.", sev.name()) {
             st.overlay(t);
         }
         scr.put_str(dx, y, m, st, gend);

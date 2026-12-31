@@ -211,6 +211,19 @@ impl Theme {
         }
     }
 
+    /// `group` と `name` をつないだ名前 (`syntax.` と `string` など) のスタイル。
+    /// 描くたびに何度も呼ぶので、短い名前では文字列を確保しない。
+    pub fn lookup_in(&self, group: &str, name: &str) -> Option<&ThemeStyle> {
+        let mut buf = [0; 64];
+        let n = group.len() + name.len();
+        let Some(to) = buf.get_mut(..n) else {
+            return self.lookup(&[group, name].concat());
+        };
+        to[..group.len()].copy_from_slice(group.as_bytes());
+        to[group.len()..].copy_from_slice(name.as_bytes());
+        self.lookup(std::str::from_utf8(to).ok()?)
+    }
+
     /// テーマのファイルの中身を、元にするものから順に重ねて作る。`base` は一番下に置く
     /// 組み込みのテーマの名前 (知らない名前なら `default`)。`chain` は (名前, 中身) の列で、
     /// 最初が一番の元。誤りは警告にして、読めた分だけを使う。

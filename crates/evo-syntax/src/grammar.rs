@@ -3,7 +3,7 @@
 //! 規則は文法のクレートに入っているものを使う。TypeScript と TSX と C++ は、
 //! 元にした言語の規則を後ろにつなぐ (前の規則が優先)。
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use tree_sitter::{Language, Query};
 
@@ -14,7 +14,7 @@ pub(crate) struct Config {
     /// 捕まえた名前の番号から、スタイルの名前の番号へ (`None` は色を付けない)
     pub names: Vec<Option<u16>>,
     /// 装飾の名前 ([`STYLE_NAMES`] のどれか)
-    pub styles: Vec<Arc<str>>,
+    pub styles: Vec<&'static str>,
 }
 
 /// 構文の木で色を付ける言語の名前。[`LITE_LANGUAGES`] と合わせると evo-core の `language` の表と同じ。
@@ -249,16 +249,16 @@ pub(crate) fn build(id: &str) -> Option<Result<Config, String>> {
         Ok(q) => q,
         Err(e) => return Some(Err(format!("{id}: {e}"))),
     };
-    let mut styles: Vec<Arc<str>> = Vec::new();
+    let mut styles: Vec<&'static str> = Vec::new();
     let names = query
         .capture_names()
         .iter()
         .map(|n| {
             let n = canonical(n)?;
-            let i = match styles.iter().position(|s| &**s == n) {
+            let i = match styles.iter().position(|s| *s == n) {
                 Some(i) => i,
                 None => {
-                    styles.push(Arc::from(n));
+                    styles.push(n);
                     styles.len() - 1
                 }
             };

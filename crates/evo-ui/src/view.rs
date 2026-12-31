@@ -1,5 +1,6 @@
 //! 表示モデル (05 §4、§5)。
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// ビューの ID。
@@ -184,9 +185,9 @@ pub enum Decoration {
     /// 制御文字の表記
     ControlChar(ControlCharKind),
     /// 構文の色付け (意味の名前)
-    Syntax(String),
+    Syntax(Cow<'static, str>),
     /// 診断 (重要度の名前)
-    Diagnostic(String),
+    Diagnostic(Cow<'static, str>),
     /// diff の行
     DiffLine(DiffKind),
     /// diff の行内の差分
@@ -194,7 +195,7 @@ pub enum Decoration {
     /// 補完の候補 (ADR-0043)
     Suggestion,
     /// 名前つきの汎用の装飾 (ADR-0040)
-    Named(String),
+    Named(Cow<'static, str>),
 }
 
 /// 空白の種類。

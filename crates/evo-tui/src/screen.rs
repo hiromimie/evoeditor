@@ -2,13 +2,13 @@
 
 use std::fmt::Write as _;
 
+use evo_text::graphemes;
 use evo_text::layout::CellMeasure;
 use std::sync::Arc;
 
 use evo_ui::ColorDepth;
 
 use evo_theme::{Theme, ThemeStyle, nearest16, nearest256};
-use unicode_segmentation::UnicodeSegmentation;
 
 pub use evo_theme::Color;
 
@@ -99,11 +99,75 @@ impl Style {
     }
 }
 
+/// セルの書記素。ほとんどは短いので、確保せずに中に持つ (ADR-0114)。
+#[derive(Clone, PartialEq, Eq)]
+pub struct CellText(Repr);
+
+/// 中に持てる長さ。`CellText` を16バイトに収める。
+const INLINE: usize = 14;
+
+#[derive(Clone, PartialEq, Eq)]
+enum Repr {
+    /// 長さと中身 (残りは 0)
+    Inline(u8, [u8; INLINE]),
+    /// 長い書記素 (家族の絵文字など)
+    Long(Arc<String>),
+}
+
+impl CellText {
+    /// 空白。
+    const SPACE: Self = {
+        let mut b = [0; INLINE];
+        b[0] = b' ';
+        Self(Repr::Inline(1, b))
+    };
+    /// 幅の広い文字の右半分。
+    const EMPTY: Self = Self(Repr::Inline(0, [0; INLINE]));
+
+    /// 中身が空か。
+    pub fn is_empty(&self) -> bool {
+        matches!(self.0, Repr::Inline(0, _))
+    }
+
+    /// 文字列として。
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            Repr::Inline(n, b) => std::str::from_utf8(&b[..usize::from(*n)]).unwrap_or(" "),
+            Repr::Long(s) => s,
+        }
+    }
+}
+
+impl From<&str> for CellText {
+    fn from(s: &str) -> Self {
+        let mut b = [0; INLINE];
+        match b.get_mut(..s.len()) {
+            Some(to) => {
+                to.copy_from_slice(s.as_bytes());
+                Self(Repr::Inline(s.len() as u8, b))
+            }
+            None => Self(Repr::Long(Arc::new(s.to_owned()))),
+        }
+    }
+}
+
+impl std::fmt::Debug for CellText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
+impl PartialEq<&str> for CellText {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// 1つのセル。幅の広い文字の右半分は `text` が空。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cell {
     /// 書記素
-    pub text: String,
+    pub text: CellText,
     /// 見た目
     pub style: Style,
 }
@@ -111,7 +175,7 @@ pub struct Cell {
 impl Default for Cell {
     fn default() -> Self {
         Self {
-            text: " ".to_owned(),
+            text: CellText::SPACE,
             style: Style::default(),
         }
     }
@@ -235,7 +299,7 @@ impl Screen {
         let mut s = String::new();
         for x in 0..self.width {
             if let Some(c) = self.cell(x, y) {
-                s.push_str(&c.text);
+                s.push_str(c.text.as_str());
             }
         }
         s.trim_end().to_owned()
@@ -269,61 +333,65 @@ impl Screen {
 
     /// 文字列の幅。
     pub fn text_width(&self, s: &str) -> u16 {
-        s.graphemes(true).map(|g| self.grapheme_width(g)).sum()
+        graphemes(s).map(|g| self.grapheme_width(g)).sum()
     }
 
     /// 行を見た目で埋める。
     pub fn fill(&mut self, y: u16, x0: u16, x1: u16, style: Style) {
         for x in x0..x1.min(self.width) {
-            self.put_cell(x, y, " ", style);
+            self.put_cell(x, y, CellText::SPACE, style);
         }
     }
 
-    fn put_cell(&mut self, x: u16, y: u16, text: &str, style: Style) {
+    fn put_cell(&mut self, x: u16, y: u16, text: CellText, style: Style) {
         if x >= self.width || y >= self.height {
             return;
         }
         let i = y as usize * self.width as usize + x as usize;
         // 幅の広い文字の片方を上書きしたら、もう片方を空白にする
         if self.cells[i].text.is_empty() && x > 0 {
-            self.cells[i - 1].text = " ".to_owned();
+            self.cells[i - 1].text = CellText::SPACE;
         }
         if x + 1 < self.width && self.cells[i + 1].text.is_empty() {
-            self.cells[i + 1].text = " ".to_owned();
+            self.cells[i + 1].text = CellText::SPACE;
         }
-        self.cells[i] = Cell {
-            text: text.to_owned(),
-            style,
-        };
+        self.cells[i] = Cell { text, style };
     }
 
     /// 文字列を書く。`max_x` を越える分は切る。書き終えた位置を返す。
     pub fn put_str(&mut self, x: u16, y: u16, s: &str, style: Style, max_x: u16) -> u16 {
         let max_x = max_x.min(self.width);
         let mut x = x;
-        for g in s.graphemes(true) {
-            let g: String = g.chars().map(safe_char).collect();
-            let w = self.grapheme_width(&g);
+        let mut safe = String::new();
+        for g in graphemes(s) {
+            let g = if g.chars().all(|c| safe_char(c) == c) {
+                g
+            } else {
+                safe.clear();
+                safe.extend(g.chars().map(safe_char));
+                &safe
+            };
+            let w = self.grapheme_width(g);
             if w == 0 {
                 continue;
             }
             if x + w > max_x {
                 // 入りきらない幅の広い文字は空白で埋める
                 while x < max_x {
-                    self.put_cell(x, y, " ", style);
+                    self.put_cell(x, y, CellText::SPACE, style);
                     x += 1;
                 }
                 break;
             }
-            self.put_cell(x, y, &g, style);
+            self.put_cell(x, y, g.into(), style);
             if w == 2 {
                 let i = y as usize * self.width as usize + x as usize + 1;
                 if y < self.height && x + 1 < self.width {
                     if x + 2 < self.width && self.cells[i + 1].text.is_empty() {
-                        self.cells[i + 1].text = " ".to_owned();
+                        self.cells[i + 1].text = CellText::SPACE;
                     }
                     self.cells[i] = Cell {
-                        text: String::new(),
+                        text: CellText::EMPTY,
                         style,
                     };
                 }
@@ -388,19 +456,19 @@ impl Screen {
                     sgr(&mut out, self.resolve(c.style), self.depth);
                     cur_style = Some(c.style);
                 }
-                let w = self.grapheme_width(&c.text).max(1);
+                let text = c.text.as_str();
+                let w = self.grapheme_width(text).max(1);
                 // 端末の数える幅が違うかもしれない文字は、先に2桁とも空白にしてから描き、
                 // 次の文字の位置を指定し直す。残像と重なりが出ない (06 §4.5)
-                let uncertain = self.measure.is_uncertain(&c.text);
+                let uncertain = self.measure.is_uncertain(text);
                 if uncertain {
                     for _ in 0..w {
                         out.push(' ');
                     }
                     let _ = write!(out, "\u{1b}[{};{}H", y + 1, x + 1);
                 }
-                for ch in c.text.chars() {
-                    out.push(safe_char(ch));
-                }
+                // 書くときに `safe_char` を通してある
+                out.push_str(text);
                 cur_pos = (!uncertain).then_some((x + w, y));
             }
         }

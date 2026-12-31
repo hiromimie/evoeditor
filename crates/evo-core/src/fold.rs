@@ -134,12 +134,26 @@ pub enum Convert {
     FromUnicodeEscape,
 }
 
+/// 大文字か小文字にする。
+fn change_case(s: &str, kind: Convert) -> String {
+    let upper = kind == Convert::Uppercase;
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match (c.is_ascii(), upper) {
+            (true, true) => out.push(c.to_ascii_uppercase()),
+            (true, false) => out.push(c.to_ascii_lowercase()),
+            (false, true) => out.extend(c.to_uppercase()),
+            (false, false) => out.extend(c.to_lowercase()),
+        }
+    }
+    out
+}
+
 /// 文字列を変換する。変わらない文字はそのまま残す。
 pub fn convert(s: &str, kind: Convert) -> String {
     // 大文字と小文字は、文字ごとの Unicode の対応で変える (長さが変わることがある)
     match kind {
-        Convert::Uppercase => return s.chars().flat_map(char::to_uppercase).collect(),
-        Convert::Lowercase => return s.chars().flat_map(char::to_lowercase).collect(),
+        Convert::Uppercase | Convert::Lowercase => return change_case(s, kind),
         Convert::ToUnicodeEscape => return to_unicode_escape(s),
         Convert::FromUnicodeEscape => return from_unicode_escape(s),
         _ => {}
