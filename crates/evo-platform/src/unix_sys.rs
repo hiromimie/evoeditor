@@ -34,6 +34,15 @@ pub(crate) fn is_alive(pid: u32, created: u64) -> bool {
     start_time(pid) == Some(created)
 }
 
+/// 空いたメモリを OS へ返す。
+#[cfg(target_env = "gnu")]
+pub(crate) fn trim_memory() {
+    // SAFETY: 引数は残す量だけで、使っている領域には触れない。どのスレッドから呼んでもよい。
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// (常駐の最大値 VmHWM、匿名の常駐 RssAnon) をバイトで返す。Windows のワーキングセットの最大値と
 /// コミットの大きさに当たる値。
 pub(crate) fn memory() -> Option<(u64, u64)> {

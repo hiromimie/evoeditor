@@ -43,6 +43,9 @@ impl Eol {
 
     /// 文字列の中の改行 (CR、LF、CRLF) をこの改行にそろえる。
     pub fn normalize(self, s: &str) -> String {
+        if self.is_unified(s) {
+            return s.to_owned();
+        }
         let mut out = String::with_capacity(s.len());
         let mut chars = s.chars().peekable();
         while let Some(c) = chars.next() {
@@ -58,6 +61,29 @@ impl Eol {
             }
         }
         out
+    }
+
+    /// [`normalize`](Self::normalize) と同じ。もうそろっていれば、写しを作らずに返す。
+    pub fn normalize_owned(self, s: String) -> String {
+        if self.is_unified(&s) {
+            s
+        } else {
+            self.normalize(&s)
+        }
+    }
+
+    /// 改行がすべてこの種類か。
+    fn is_unified(self, s: &str) -> bool {
+        let b = s.as_bytes();
+        match self {
+            Self::Lf => !b.contains(&b'\r'),
+            Self::Cr => !b.contains(&b'\n'),
+            Self::CrLf => b.iter().enumerate().all(|(i, c)| match c {
+                b'\r' => b.get(i + 1) == Some(&b'\n'),
+                b'\n' => i > 0 && b[i - 1] == b'\r',
+                _ => true,
+            }),
+        }
     }
 }
 
@@ -148,6 +174,16 @@ mod tests {
     fn normalize() {
         assert_eq!(Eol::CrLf.normalize("a\nb\r\nc\rd"), "a\r\nb\r\nc\r\nd");
         assert_eq!(Eol::Lf.normalize("a\r\n\r\n"), "a\n\n");
+        for s in ["", "a\nb", "a\r\nb\r\n", "\n", "\r", "\r\r\n", "\n\r", "a\r\nb\n", "a\rb"] {
+            for eol in [Eol::Lf, Eol::CrLf, Eol::Cr] {
+                let want = s
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .replace('\n', eol.as_str());
+                assert_eq!(eol.normalize(s), want, "{s:?}");
+                assert_eq!(eol.normalize_owned(s.to_owned()), want, "{s:?}");
+            }
+        }
     }
 
     #[test]

@@ -7,6 +7,9 @@ use ropey::{Rope, RopeBuilder, RopeSlice};
 
 use crate::eol::{Eol, EolCounts};
 
+/// これより長い文字列は、別の木にしてからつなぐ (バイト)。
+const WHOLE_INSERT: usize = 64 * 1024;
+
 /// 本文。ropey のロープを包む。`clone` は O(1) で木を共有する (04 §1.4)。
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Text {
@@ -126,7 +129,10 @@ impl Text {
     /// 範囲の文字列を作る (写しを作る。大きな範囲には使わない)。
     pub fn slice_to_string(&self, range: StdRange<usize>) -> String {
         let range = self.clamp(range);
-        self.rope.byte_slice(range).to_string()
+        // 先に長さの分を取る (大きなコピーで、伸ばすたびの写しと余りを作らない)
+        let mut out = String::with_capacity(range.len());
+        self.push_to(range, &mut out);
+        out
     }
 
     /// 範囲の文字列を `out` の後ろに足す。
@@ -204,7 +210,14 @@ impl Text {
     /// 文字列を挿入する。
     pub fn insert(&mut self, at: usize, s: &str) {
         let c = self.rope.byte_to_char(at);
-        self.rope.insert(c, s);
+        if s.len() < WHOLE_INSERT {
+            self.rope.insert(c, s);
+            return;
+        }
+        // 大きな文字列は、小分けに挿し込むより、詰めた木を作ってつなぐほうが速く、余りも少ない
+        let right = self.rope.split_off(c);
+        self.rope.append(Rope::from_str(s));
+        self.rope.append(right);
     }
 
     /// 範囲を消す。
@@ -501,6 +514,27 @@ impl TextBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 大きな文字列を挿し込んでも、CRLF をまたぐ所を含めて、行の数え方は変わらない。
+    #[test]
+    fn whole_insert_matches_plain_strings() {
+        let big = "あいう\r\nabc\n".repeat(WHOLE_INSERT / 8);
+        for (base, at) in [("", 0), ("a\r\nb\r", 2), ("a\r\nb\r", 5), ("漢字\r\n", 3)] {
+            for ins in [big.clone(), format!("\n{big}\r")] {
+                let mut t = Text::from_str(base);
+                t.insert(at, &ins);
+                let mut want = base.to_owned();
+                want.insert_str(at, &ins);
+                let want = Text::from_str(&want);
+                assert!(t == want);
+                assert_eq!(t.len_lines(), want.len_lines());
+                for l in [0, 1, 2, want.len_lines() - 2, want.len_lines() - 1] {
+                    assert_eq!(t.line_start(l), want.line_start(l), "{base:?} {at} {l}");
+                    assert_eq!(t.line_end(l), want.line_end(l), "{base:?} {at} {l}");
+                }
+            }
+        }
+    }
 
     /// 渡された区切りも含めて覚えるハッシャー。
     #[derive(Default)]

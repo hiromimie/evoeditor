@@ -1281,8 +1281,8 @@ impl Core {
                     return;
                 }
                 // 改行は文書の改行に合わせる (ADR-0022 の補足)。貼り付けは1回分
-                let text = self.main().eol.normalize(&text);
-                self.paste_text(&text, env);
+                let text = self.main().eol.normalize_owned(text);
+                self.paste_text(text, env);
             }
             Context::Input => {
                 let one_line = self.input.as_ref().is_some_and(|i| !i.allows_newline());
@@ -1548,6 +1548,7 @@ impl Core {
             return;
         }
         if !self.table_replace(texts, kind, origin, env) {
+            let texts = texts.iter().map(|s| (*s).to_owned()).collect();
             self.replace_raw(texts, kind, origin, env);
         }
     }
@@ -1567,37 +1568,38 @@ impl Core {
     }
 
     /// 選択をそのまま置き換える (表の間でも、セルの値として扱わない)。
-    fn replace_raw(&mut self, texts: &[&str], kind: GroupKind, origin: Origin, env: &Env<'_>) {
+    fn replace_raw(&mut self, texts: Vec<String>, kind: GroupKind, origin: Origin, env: &Env<'_>) {
         let sel = self.cur_view().selection.clone();
         let text = &self.main().text;
-        let edits: Vec<Edit> = sel
-            .ranges()
-            .iter()
-            .zip(texts)
-            .map(|(r, s)| Edit::new(r.start()..r.end(), *s))
-            .collect();
-        let cs = ChangeSet::from_edits(text, origin, edits);
         let mut delta: isize = 0;
         let mut ranges = Vec::new();
-        for (r, s) in sel.ranges().iter().zip(texts) {
+        for (r, s) in sel.ranges().iter().zip(&texts) {
             let start = (r.start() as isize + delta) as usize;
             ranges.push(Range::point(start + s.len()));
             delta += s.len() as isize - (r.end() - r.start()) as isize;
         }
+        let edits = sel.ranges().iter().zip(texts);
+        let edits = edits.map(|(r, s)| Edit::new(r.start()..r.end(), s));
+        let cs = ChangeSet::from_edits(text, origin, edits);
         let after = Selection::new(ranges, sel.primary_index());
         self.apply_change(cs, after, kind, env);
     }
 
     /// 貼り付け。行の数とカーソルの数が同じなら1行ずつ配る (04 §2.2)。
-    pub(crate) fn paste_text(&mut self, text: &str, env: &Env<'_>) {
-        if self.column_paste(text, env) {
+    pub(crate) fn paste_text(&mut self, text: String, env: &Env<'_>) {
+        if self.column_paste(&text, env) {
             return;
         }
         let n = self.cur_view().selection.ranges().len();
-        if self.table_pastes_rows(text) {
-            let texts = vec![text; n];
-            if !self.refuse_huge(&texts) {
-                self.replace_raw(&texts, GroupKind::Other, Origin::User, env);
+        let rows = self.table_pastes_rows(&text);
+        if n == 1 && (rows || !self.in_table()) {
+            // 大きな貼り付けの写しを増やさないよう、そのまま変更へ渡す (ADR-0114)
+            self.replace_raw(vec![text], GroupKind::Other, Origin::User, env);
+            return;
+        }
+        if rows {
+            if !self.refuse_huge(&vec![&*text; n]) {
+                self.replace_raw(vec![text; n], GroupKind::Other, Origin::User, env);
             }
             return;
         }
@@ -1610,7 +1612,7 @@ impl Core {
                 return;
             }
         }
-        self.replace_selection(text, GroupKind::Other, Origin::User, env);
+        self.replace_selection(&text, GroupKind::Other, Origin::User, env);
     }
 
     pub(crate) fn insert_typed(&mut self, s: &str, env: &Env<'_>) {

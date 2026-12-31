@@ -73,7 +73,7 @@ impl Core {
         } else {
             let sel = self.cur_view().selection.clone();
             let text = &self.cur_doc().text;
-            let parts: Vec<String> = sel
+            let mut parts: Vec<String> = sel
                 .ranges()
                 .iter()
                 .filter(|r| !r.is_empty())
@@ -83,7 +83,11 @@ impl Core {
                 })
                 .collect();
             self.column_clip = None;
-            (!parts.is_empty()).then(|| parts.join(self.main().eol.as_str()))
+            match parts.len() {
+                0 => None,
+                1 => parts.pop(),
+                _ => Some(parts.join(self.main().eol.as_str())),
+            }
         };
         let Some(copied) = copied else {
             // 選択がないときは何もしない (05 §3.3)

@@ -644,7 +644,12 @@ impl App {
             }
             ServiceEffect::Timer { id, at } => self.timers.push(Reverse((at, id))),
             ServiceEffect::Swap(req) => self.swap.send(req),
-            ServiceEffect::DocClosed(doc) => self.marks.release(self.fs.as_ref(), doc),
+            ServiceEffect::DocClosed(doc) => {
+                self.marks.release(self.fs.as_ref(), doc);
+                if self.jobs_enabled {
+                    evo_platform::trim_memory_soon();
+                }
+            }
             ServiceEffect::DocMoved { doc, path } => {
                 self.marks.moved(self.fs.as_ref(), doc, &path);
             }
