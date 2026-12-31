@@ -125,6 +125,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0111](#adr-0111-stop-a-language-server-that-cannot-start-and-report-why-v0628) | Stop a language server that cannot start, and report why (v0.6.28) | Confirmed | 2026-12-30 |
 | [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV was revised by ADR-0113) | 2026-12-31 |
 | [ADR-0113](#adr-0113-update-dependencies-and-use-new-features-of-rust-1101-v0630) | Update dependencies and use new features of Rust 1.101 (v0.6.30) | Confirmed (details are proposed) | 2026-12-31 |
+| [ADR-0114](#adr-0114-improve-speed-and-shared-parts-with-the-paid-version-in-view-v0631) | Improve speed and shared parts with the paid version in view (v0.6.31) | Confirmed (details are proposed) | 2026-12-31 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1805,6 +1806,29 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (code style)**: use the shorter forms added to the standard library (`map_or_default`, `trim_prefix`, `strip_circumfix`, `bool::toggle`, `substr_range` and others). The behavior does not change. `assert!(matches!(…))` in tests becomes `assert_matches!`, which shows the actual value on failure.
 - **Boundary**: the boundary types do not change (the contract stays at 0.9).
 - Alternatives not taken: keeping the MSRV at 1.95 and raising only the dependencies (the two improvements above could not be used). Taking versions right after they are published (risk of picking up a hijacked release).
+
+## ADR-0114 Improve speed and shared parts with the paid version in view (v0.6.31)
+
+**Confirmed** (doing the refactoring, memory and speed, algorithms, reusability, and preparing what the GUI lacks in v0.6.31, before moving on to the paid version. Decided by the user on 2026-12-31). The "Decision" and "Detail" items below, which choose what to fix and how, are **proposed**.
+
+- **Why**: building a trial GUI showed places that cannot be drawn with the boundary types (05) alone, and places that had to be rewritten because they existed only in the terminal screen crate. On a larger screen, looking up the text tree from the root for every grapheme also starts to matter.
+- **How they were chosen**: looked at from five sides: speed, memory, reuse, ease of use from a GUI, and safety (not changing the current behavior). Only places that measurement showed to be slow, or that actually caused trouble in the trial, are fixed.
+- **Decision (drawing and wrapping)**: the function that lists graphemes also passes the string of each grapheme. Drawing and wrapping do not look up the text tree again. The section between wrap markers is worked out once per section, not again for each display line.
+- **Decision (key table)**: build and keep one table that looks up keys from commands. Menus, the palette and help no longer go through all key bindings once per command each time they are drawn.
+- **Decision (terminal screen)**: short strings in a cell are kept inside the cell without allocating. The storage for the cells of the screen is made for each frame (reusing it increased the memory that is kept).
+- **Decision (many lines and cursors)**: moving up and down and line operations go through the text only once, from front to back.
+- **Decision (reading many lines in a row)**: evo-text has `Reader`, which reads from front to back. It reads the next line from the current chunk, not from the root of the tree.
+- **Decision (large paste and copy)**: reduce the copies made on the way, and lower the peak memory.
+- **Decision (memory of closed documents)**: after a document is closed, return free memory to the OS. This applies only when built with glibc. Measurement confirmed that in the distributed Linux version (musl) the allocator returns it by itself. Windows and macOS also leave it to their allocators.
+- **Decision (shared crate)**: move the screen rules needed by both the terminal and the GUI out of evo-tui into a new crate, evo-front. Its content is in 02 §1.1.
+- **Decision (boundary)**: add what the GUI lacks (05 §2.19). Change the names in decorations to a form that needs no allocation. The contract becomes 0.10 (while it is 0.x, changes that break compatibility also raise the minor number. ADR-0048).
+- **Decision (character widths)**: how character widths are measured can be passed from the executable to evo-app. If it is not passed, terminal cell widths are used as before. It can be made again when the settings or the font size change (05 §2.4).
+- **Decision (display language and theme)**: move the steps that decide the display language, the theme and the character widths from the settings out of bins into evo-app, so that they are the same for every frontend.
+- **Detail (scrolling within a line)**: keep the rule that the frontend holds the fraction (ADR-0033). The calculation that turns fractions into a number of lines is in evo-front, and the display model tells whether it can scroll further.
+- **Detail (names in decorations)**: names in `Decoration` are `Cow<'static, str>`. Fixed names are not allocated, and names of syntax colors, which are of limited kinds, are reused once made.
+- **Postponed**: evo-api (the public entry point), extension points, the compatibility check, general-purpose panels and blocks between lines are made after the base of the GUI (OQ-05) is decided, because their shape depends on that base and on the first features. A cache of wrap results is not made, because the fixes above are enough to meet the targets.
+- **Behavior**: the look and operation of the terminal screen do not change.
+- Alternatives not taken: holding the fraction of the position in the core (the terminal does not use it, and it goes against ADR-0033). Putting the shared parts in evo-ui (processing would be mixed into a crate that holds only boundary types). Leaving the shared parts in evo-tui and using evo-tui from the GUI (terminal input and output would come with it).
 
 ## Open questions
 

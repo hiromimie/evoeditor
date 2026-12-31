@@ -3,7 +3,7 @@
 //! 登録簿は Core に一つだけ置く。各コマンドは ID、名前の文言 ID、メニューの置き場所、
 //! 引数のスキーマ (JSON Schema) を持つ。メニューと F1 のヘルプは、ここと今のキー割り当てから作る。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use evo_ui::Value;
 
@@ -1823,8 +1823,8 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
 #[derive(Debug, Clone)]
 pub struct Registry {
     specs: Vec<CommandSpec>,
-    /// ID から `specs` の番号へ
-    index: HashMap<String, usize>,
+    /// `specs` の番号を ID の順に並べたもの (二分探索で引く。ADR-0114)
+    order: Vec<usize>,
 }
 
 impl Default for Registry {
@@ -1847,25 +1847,31 @@ impl Registry {
                 when: builtin_when(id),
             })
             .collect();
-        let index = specs.iter().enumerate();
-        let index = index.map(|(i, s)| (s.id.clone(), i)).collect();
-        Self { specs, index }
+        let mut order: Vec<usize> = (0..specs.len()).collect();
+        order.sort_by(|&a, &b| specs[a].id.cmp(&specs[b].id));
+        Self { specs, order }
     }
 
     /// 拡張がコマンドを登録する。同じ ID があれば断る。
     pub fn register(&mut self, mut spec: CommandSpec) -> Result<(), String> {
-        if self.get(&spec.id).is_some() {
+        let Err(at) = self.find(&spec.id) else {
             return Err(spec.id);
-        }
+        };
         spec.extension = true;
-        self.index.insert(spec.id.clone(), self.specs.len());
+        self.order.insert(at, self.specs.len());
         self.specs.push(spec);
         Ok(())
     }
 
     /// ID で探す。
     pub fn get(&self, id: &str) -> Option<&CommandSpec> {
-        self.index.get(id).map(|&i| &self.specs[i])
+        self.find(id).ok().map(|at| &self.specs[self.order[at]])
+    }
+
+    /// `order` の中の場所。なければ入れる場所。
+    fn find(&self, id: &str) -> Result<usize, usize> {
+        self.order
+            .binary_search_by(|&i| self.specs[i].id.as_str().cmp(id))
     }
 
     /// すべて (登録順)。
@@ -1913,8 +1919,9 @@ pub fn current_os() -> &'static str {
 #[derive(Debug, Clone, Default)]
 pub struct Keymap {
     map: BTreeMap<(Context, KeySeq), Binding>,
-    /// コマンドからキーへ (引数つきの割り当ては除く)。`keys_for` の順に並べておく (ADR-0114)
-    by_command: HashMap<String, Vec<(Context, KeySeq)>>,
+    /// コマンドの順に並べたキー (引数つきの割り当ては除く)。同じコマンドの中は
+    /// `keys_for` の順 (ADR-0114)
+    by_command: Vec<(Box<str>, Context, KeySeq)>,
 }
 
 impl Keymap {
@@ -1933,7 +1940,7 @@ impl Keymap {
         }
         let mut out = Self {
             map,
-            by_command: HashMap::new(),
+            by_command: Vec::new(),
         };
         out.index();
         out
@@ -1941,14 +1948,14 @@ impl Keymap {
 
     /// `map` から `by_command` を作り直す。`map` を変えたら呼ぶ。
     fn index(&mut self) {
-        self.by_command.clear();
-        for ((c, k), b) in self.map.iter().filter(|(_, b)| b.args.is_null()) {
-            let keys = self.by_command.entry(b.command.clone()).or_default();
-            keys.push((*c, *k));
-        }
-        for keys in self.by_command.values_mut() {
-            keys.sort_by_key(|(_, k)| (!k.portable(), k.second.is_some()));
-        }
+        let plain = self.map.iter().filter(|(_, b)| b.args.is_null());
+        self.by_command = plain
+            .map(|((c, k), b)| (b.command.as_str().into(), *c, *k))
+            .collect();
+        self.by_command.sort_by(|(a, _, x), (b, _, y)| {
+            let rank = |k: &KeySeq| (!k.portable(), k.second.is_some());
+            a.cmp(b).then_with(|| rank(x).cmp(&rank(y)))
+        });
     }
 
     /// 利用者の割り当てを重ねる。読めないものは警告の文言として返す (05 §3.5)。
@@ -2035,8 +2042,13 @@ impl Keymap {
     /// コマンドに割り当てたキー (表示用)。引数つきの割り当ては含めない。
     /// どの OS と端末でも届くキーを先に、短いものを先に並べる (ADR-0078)。
     pub fn keys_for(&self, ctx: Context, command: &str) -> Vec<KeySeq> {
-        let keys = self.by_command.get(command).into_iter().flatten();
-        keys.filter(|(c, _)| *c == ctx).map(|(_, k)| *k).collect()
+        let from = self.by_command.partition_point(|(c, ..)| &**c < command);
+        self.by_command[from..]
+            .iter()
+            .take_while(|(c, ..)| &**c == command)
+            .filter(|(_, c, _)| *c == ctx)
+            .map(|(_, _, k)| *k)
+            .collect()
     }
 
     /// すべての割り当て (文脈、キー、割り当て)。
