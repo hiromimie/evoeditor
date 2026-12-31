@@ -35,6 +35,7 @@ jobs:
           test "$tag" = "$ver" || { echo "タグ $tag とクレートの版 $ver が違う"; exit 1; }
       - run: cargo test --workspace --locked
       - run: cargo build --release -p evoeditor --locked --target x86_64-unknown-linux-musl
+      - run: cargo run -p xtask --locked -- build-paths target/x86_64-unknown-linux-musl/release/evoeditor
       - name: 静的にリンクされているかを確かめる
         run: |
           file target/x86_64-unknown-linux-musl/release/evoeditor | tee /dev/stderr | grep -q "static"
@@ -82,6 +83,7 @@ jobs:
         env:
           EVO_DESKTOP_TESTS: "1"
       - run: cargo build --release -p evoeditor --locked
+      - run: cargo run -p xtask --locked -- build-paths target/release/evoeditor
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
@@ -109,8 +111,12 @@ jobs:
             Where-Object { $_.name -eq "evoeditor" } | Select-Object -ExpandProperty version
           if ($tag -ne $ver) { throw "タグ $tag とクレートの版 $ver が違う" }
       - run: cargo test --workspace --locked
+      # cc は、MSVC の C コンパイラに trim-paths を伝えない。assert に残るパスをここで削る (ADR-0113)
+      - shell: pwsh
+        run: '"CFLAGS_x86_64_pc_windows_msvc=/d1trimfile:$env:USERPROFILE\" >> $env:GITHUB_ENV'
       - run: cargo build --release -p evoeditor --locked --target x86_64-pc-windows-msvc
       - run: cargo run -p xtask --locked --target x86_64-pc-windows-msvc -- crt-static target/x86_64-pc-windows-msvc/release/evoeditor.exe
+      - run: cargo run -p xtask --locked --target x86_64-pc-windows-msvc -- build-paths target/x86_64-pc-windows-msvc/release/evoeditor.exe
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about

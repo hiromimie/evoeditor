@@ -1798,6 +1798,9 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Decision (dependencies)**: raise them to versions published at least 7 days ago (the procedure is in 07 §3.4). The PHP grammar for syntax highlighting goes to 0.26.
   - The YAML grammar 0.8 and zbus 6 (zbus-secret-service-keyring-store 2) have only just come out, so they are considered for a later version. signal-hook 0.4 is not used, because crossterm 0.29 uses 0.3.
 - **Decision (leave no paths)**: release builds use `trim-paths = "object"`. The paths of the place where it was built (which can include a user name) no longer remain in the executable.
+  - This setting does not reach the C compiler on Windows, so paths of the syntax highlighting parts (written in C) remain. When building the distributed files, `/d1trimfile` is passed to the compiler through an environment variable to remove them.
+  - Both CI and the release build check that none remain (`build-paths` in xtask. 06 §7, 09 §4), and fail if any is found.
+  - A Windows executable built locally still has the paths of the C parts. The flag cannot be passed automatically, because no Cargo configuration file is kept in the repository (ADR-0042).
 - **Decision (child processes)**: on Windows, a child is started suspended and is resumed after it is in the job object (06 §6.3). Until now, a grandchild born before that could remain after the editor ended.
 - **Decision (code style)**: use the shorter forms added to the standard library (`map_or_default`, `trim_prefix`, `strip_circumfix`, `bool::toggle`, `substr_range` and others). The behavior does not change. `assert!(matches!(…))` in tests becomes `assert_matches!`, which shows the actual value on failure.
 - **Boundary**: the boundary types do not change (the contract stays at 0.9).

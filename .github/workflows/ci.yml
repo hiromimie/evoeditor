@@ -74,6 +74,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p evoeditor --locked
+      - run: cargo run -p xtask --locked -- build-paths target/release/evoeditor
       - run: |
           ver=$(cargo metadata --no-deps --format-version 1 |
             jq -r '.packages[] | select(.name == "evoeditor") | .version')
@@ -100,6 +101,7 @@ jobs:
           tool: cargo-about
       - run: cargo about generate --locked -c .github/about/about.toml -o THIRD-PARTY-NOTICES .github/about/about.hbs
       - run: cargo build --release -p evoeditor --locked --target x86_64-unknown-linux-musl
+      - run: cargo run -p xtask --locked -- build-paths target/x86_64-unknown-linux-musl/release/evoeditor
       - run: |
           ver=$(cargo metadata --no-deps --format-version 1 |
             jq -r '.packages[] | select(.name == "evoeditor") | .version')
@@ -114,8 +116,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      # cc は、MSVC の C コンパイラに trim-paths を伝えない。assert に残るパスをここで削る (ADR-0113)
+      - shell: pwsh
+        run: '"CFLAGS_x86_64_pc_windows_msvc=/d1trimfile:$env:USERPROFILE\" >> $env:GITHUB_ENV'
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p evoeditor --locked --target x86_64-pc-windows-msvc
+      - run: cargo run -p xtask --locked --target x86_64-pc-windows-msvc -- build-paths target/x86_64-pc-windows-msvc/release/evoeditor.exe
       - shell: pwsh
         run: |
           $ver = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |

@@ -421,6 +421,7 @@ On Windows, the portable version (zip) and, from v0.6.28, the installed version 
 | Portable version | zip. The executable, an empty `evoeditor-config\`, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES, README |
 | Installed version | From v0.6.28. A per-user install that does not require administrator rights, keeping settings on upgrade and uninstall (§9.5, ADR-0110) |
 | C runtime | Linked statically with `+crt-static`. CI inspects the executable's DLL dependencies, and fails if VCRUNTIME is included (09 §4) |
+| Build paths | Not left in the executable (from v0.6.30. ADR-0113). CI and the release build search for the paths of the user folder, the Cargo folder and the repository in UTF-8 and UTF-16, and fail if any is found (09 §4) |
 | Icon | Embedded in the executable (v0.6.25. Confirmed, ADR-0107). The source is `bins/evoeditor/evoeditor.ico` |
 | Verification | SHA256SUMS and its signature are attached to the distribution (NFR-305) |
 | Code signing | Without an Authenticode signature, SmartScreen warns about the executable. Neither the executable nor the installer is signed (ADR-0051, ADR-0110). The warning and how to get past it are written in the README and on the download page |
