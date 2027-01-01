@@ -111,7 +111,7 @@ fn the_look_follows_the_settings() {
     };
     let got = Arc::new(Mutex::new(Vec::new()));
     let got2 = got.clone();
-    app.follow_look(&look, move |l| got2.lock().unwrap().push(l));
+    app.follow_look(&look, move |l, _| got2.lock().unwrap().push(l));
     fs.put(
         dir("config").join("config.toml"),
         b"[ui]\nlanguage = \"en\"\n[display]\ntheme = \"light\"\nambiguous_width = \"wide\"\n",
@@ -122,4 +122,37 @@ fn the_look_follows_the_settings() {
     assert!(l.measure.ambiguous_wide);
     assert_eq!(l.lang, evo_i18n::Lang::En);
     assert_ne!(l.theme.base(), look.theme.base());
+}
+
+/// 読み直した設定も届く。テーマを選んだだけなら、見た目だけ (ADR-0116)。
+#[test]
+fn the_settings_come_with_the_look_when_they_are_read_again() {
+    let fs = FakeFs::new();
+    let mut app = App::new(options(&fs));
+    let look = evo_app::look::Look {
+        lang: evo_i18n::Lang::Ja,
+        theme: Arc::new(evo_theme::Theme::terminal()),
+        colors: ColorDepth::TrueColor,
+        measure: CellMeasure::default(),
+    };
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let got2 = got.clone();
+    app.follow_look(&look, move |l, s| {
+        let size = s.map(|s| s.pro.len());
+        got2.lock().unwrap().push((l.theme.base(), size));
+    });
+    fs.put(
+        dir("config").join("config.toml"),
+        b"[display]\ntheme = \"light\"\n[pro.gui]\nsize = 12\n",
+    );
+    run(&mut app, "settings.reload");
+    let _ = app.handle(vec![Event::Command(
+        CommandRequest::user("view.set_theme", Invoker::External).with_args(
+            evo_app::ui::Value::object([("theme", evo_app::ui::Value::from("default"))]),
+        ),
+    )]);
+    let got = got.lock().unwrap();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!((got[0].1, got[1].1), (Some(1), None));
+    assert_ne!(got[0].0, got[1].0, "選んだテーマになる");
 }

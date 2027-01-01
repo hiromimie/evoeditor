@@ -39,7 +39,7 @@ We work documentation-first. Before writing code, we decide in these specificati
 | Free version | evoeditor. The TUI version distributed from the repository hiromimie/evoeditor, to be published |
 | Paid version | evoeditor-pro. The GUI version developed in the private repository hiromimie/evoeditor-pro and distributed from a sales site |
 | Host | The trait placed in evo-ui that the frontend sees as its entry point (`handle`, `view`, `shell`). evo-app implements it. evo-tui and evo-gui do not depend on evo-core or evo-app; besides Host, they use only evo-layout, evo-platform and evo-i18n (ADR-0035) |
-| evo-api (tentative name) | The entry-point crate that re-exports the public API that the paid version, evo-ai and evo-automation may use. These depend only on evo-api (ADR-0045) |
+| evo-api | The entry-point crate that re-exports the public API that the paid version, evo-ai and evo-automation may use. These depend only on evo-api (from v0.7.0. ADR-0045, ADR-0116) |
 | Notice / Waker's notify / shell notification | A Notice is a message shown to the user. `Waker`'s notify is the signal that wakes the Core. A shell notification passes an external change that nobody asked for (LSP diagnostics, file watching, and so on) to the Core. 05 §3.2 tentatively calls the type `ShellEvent` (ADR-0045) |
 | Installed version | A form of distribution installed per user with an installer. Settings go in `%APPDATA%\evoeditor\`. From v0.6.28 (ADR-0038, ADR-0110) |
 | Portable version | A form of distribution where you extract a zip anywhere you like. Settings go in `evoeditor-config\` next to the executable, so they travel with it (ADR-0041) |

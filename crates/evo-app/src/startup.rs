@@ -10,7 +10,9 @@ use evo_core::commands::UserBinding;
 use evo_platform::{Dirs, FileSystem};
 use evo_ui::{Capabilities, Host as _, Message};
 
-use crate::{App, AppOptions, Clock, Product, Settings, config, prepare_dirs, split_goto};
+use crate::{
+    App, AppOptions, Clock, LayoutFactory, Product, Settings, config, prepare_dirs, split_goto,
+};
 
 /// 起動のときに開くもの (04 §8.1)。
 #[derive(Debug, Clone, Default)]
@@ -60,6 +62,8 @@ pub struct Startup {
     pub settings: Settings,
     /// 起動の後に知らせる警告
     pub warnings: Vec<Message>,
+    /// 文字の幅の測り方を設定から作る関数。`None` なら端末のセルの幅 (ADR-0114)
+    pub layout: Option<LayoutFactory>,
     product: Product,
     pub(crate) fs: Arc<dyn FileSystem>,
     pub(crate) dirs: Dirs,
@@ -82,7 +86,7 @@ impl Startup {
     pub fn load(product: Product, fs: Arc<dyn FileSystem>, dirs: Dirs, args: OpenArgs) -> Self {
         let writable = prepare_dirs(fs.as_ref(), &dirs);
         let (mut settings, binds, mut warnings) =
-            config::load_from(fs.as_ref(), &dirs.config, writable);
+            config::load_from(fs.as_ref(), &dirs.config, product.name, writable);
         // 今のフォルダからの相対のパスは、絶対のパスにしてから開く (スワップや同じファイルの判定、
         // 残ったファイルの検索が、起動した場所によらないように)
         let files: Vec<FileArg> = args
@@ -107,6 +111,7 @@ impl Startup {
         Self {
             settings,
             warnings,
+            layout: None,
             product,
             fs,
             dirs,
@@ -114,6 +119,19 @@ impl Startup {
             files,
             args,
         }
+    }
+
+    /// PC ごとの場所にログを書き始める (04 §8.2 の手順 5)。書けなければ、起動の後に知らせる。
+    pub fn start_log(&mut self) {
+        let dir = self.dirs.logs();
+        if let Err(e) = crate::logger::init(&dir) {
+            self.warnings.push(
+                Message::new("notice-open-failed")
+                    .arg("path", dir.display().to_string())
+                    .arg("reason", e.to_string()),
+            );
+        }
+        log::info!("{} {} を起動", self.product.name, self.product.version);
     }
 
     /// [`App`] と、[`App::start`] に渡すものを作る。
@@ -135,7 +153,7 @@ impl Startup {
             warnings: self.warnings,
             capabilities,
             clock,
-            layout: None,
+            layout: self.layout,
         });
         (app, first)
     }

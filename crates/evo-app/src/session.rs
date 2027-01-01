@@ -154,7 +154,7 @@ pub fn session_toml(s: &Session) -> String {
         .collect();
     t.insert("panes".into(), Toml::Array(panes));
     let mut out = String::from(
-        "# 前回の終了のときのタブ (evoeditor が書く。04 §8.7)\n# Tabs at the last exit (written by evoeditor)\n",
+        "# 前回の終了のときのタブ (エディタが書く。04 §8.7)\n# Tabs at the last exit (written by the editor)\n",
     );
     out.push_str(&toml::to_string(&t).unwrap_or_default());
     out

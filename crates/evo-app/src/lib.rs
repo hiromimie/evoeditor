@@ -3,6 +3,8 @@
 //! Core は I/O を持たない。ここで Core の出したサービス向けの効果を実行し、結果を
 //! イベントとして Core に返す。フロントエンド (evo-tui) は `Host` だけを見る。
 
+pub mod about;
+pub mod cli;
 pub mod config;
 pub mod convert;
 pub mod git;
@@ -39,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use evo_core::commands::{Keymap, Registry, UserBinding};
 use evo_core::jobs::{FileChange, JobId, ServiceEffect, ServiceEvent, SyntaxRequest, TimerId};
-use evo_core::{CellLayout, Core, CoreEffect, CoreEvent, Env, LayoutQuery};
+use evo_core::{Core, CoreEffect, CoreEvent, Env};
 use evo_platform::{Dirs, FileSystem, ProcessIdentity};
 use evo_ui::{
     Capabilities, CommandRequest, Effect, Event, Host, Invoker, Message, Notice, ShellModel, Value,
@@ -54,6 +56,8 @@ pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 pub use evo_core::split_goto;
 pub use evo_core::themes::BUILTIN_THEMES;
+/// 文字の幅の測り方 ([`LayoutFactory`] が返すもの) と、端末のセルの幅で測るもの。
+pub use evo_core::{CellLayout, LayoutQuery};
 /// 境界の型 (実行ファイルが evo-ui に直接依存しないように)。
 pub use evo_ui as ui;
 
@@ -201,7 +205,7 @@ impl App {
             std::env::current_exe().ok(),
         ));
         let mut core = Core::new(opts.settings, keymap, opts.capabilities);
-        core.set_product_version(opts.product.version);
+        core.set_product(opts.product.name, opts.product.version);
         core.schedule_update_check((opts.clock)());
         core.set_home_dir(
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -303,7 +307,7 @@ impl App {
     /// 選んだテーマを `config.toml` に書く。書けなくても、この起動の間は選んだテーマで動く。
     fn save_theme(&mut self, name: &str) {
         let (fs, dir) = (self.fs.as_ref(), &self.dirs.config);
-        let n = match config::write_theme(fs, dir, name) {
+        let n = match config::write_theme(fs, dir, self.product.name, name) {
             Err(m) => Notice::warning(m),
             // 開いているフォルダの設定が勝つので、次に開いたときは元に戻る
             Ok(())

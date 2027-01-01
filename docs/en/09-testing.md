@@ -165,6 +165,9 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | Icon of the executable (v0.6.25, ADR-0107) | The Windows executable holds the image of every size in the ICO, and the list of them |
 | Product information (v0.6.27, ADR-0109) | The free version's values (name, where to check for updates, public key, names of the credential and the environment variable) are as decided. When another product is passed, updates, sign-in and the name given to language servers all use its values |
 | Startup procedure (v0.6.27, ADR-0109) | Without opening a terminal, the settings, the folder's settings, recovery, the previous tabs and the files in the arguments are applied in the order of 04 §8.2 |
+| Entry-point crate (v0.7.0, ADR-0116) | Using only evo-api, assemble a screen with a measurement that is not a terminal (one column counted in pixels), open a file and receive what to draw, and receive the values of `pro.*` when the settings are reloaded |
+| Startup arguments and the product name (v0.7.0, ADR-0116) | The texts of the free version are the same as in the previous version. When another product is passed, "evoeditor" remains in none of `--help`, `--version`, error texts, version information, settings templates and messages |
+| Right click in the text (v0.7.0, ADR-0116) | Inside and outside the selection, another pane, a row of a list, a read-only document, while an input field is open. The items shown are as in the table of 05 §2.21 |
 | Deciding it is not text | Files with a ratio of NUL in the first 64 KB on either side of the threshold, and files with UTF-16 patterns (judged as text), are split according to the conditions in 04 §4.3 |
 | Invalid bytes in a later chunk | Detected by the round-trip check; the file is opened read-only and the first position is shown |
 | Reopening vs. changing the save encoding | "Reopen with another encoding" rereads from the original bytes and confirms if there are unsaved edits. "Change the save encoding" does not change the text; only the bytes of the next save change (04 §4.5) |
@@ -199,7 +202,7 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | deny | Linux | Every push and PR | cargo-deny (07 §3.2). cargo-about can produce THIRD-PARTY-NOTICES. BSL-1.0 is in the allow list (07 §3.4) |
 | build-paths | Windows, Linux, macOS | Every push and PR (from v0.6.30) | Runs inside package-windows, package-linux and package-macos, and inside the three release jobs. Fails if the release executable still has paths of the build location (06 §7, ADR-0113) |
 | i18n-keys | Linux | Every push and PR | The string IDs in `locales/ja/*.ftl` and `locales/en/*.ftl` match exactly (02 §1.2, ADR-0046). The arguments of each string match between Japanese and English, and the code does not leave any out (v0.6.8. ADR-0087) |
-| semver | Linux | Every PR (from after v0.1 is published) | cargo-semver-checks (ADR-0040). Not running yet. It starts when evo-api is made (v0.7.0 in the proposal), targeting the crates that evo-api re-exports (ADR-0115. Proposed) |
+| semver | Linux | Every PR (from after v0.1 is published) | cargo-semver-checks (ADR-0040). Compares evo-ui, evo-front, evo-theme and evo-i18n, of the crates that evo-api re-exports, with the newest release tag. To break compatibility, raise the minor number of the product (from v0.7.0. ADR-0115, ADR-0116. Proposed) |
 | fuzz-short | Linux | Every PR | The short fuzz in §3 |
 | fuzz-long | Linux | Once a week | The long fuzz in §3 |
 | bench | Windows | Manually and once a week | The benchmarks in §5. Records the difference from the previous run |

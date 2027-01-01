@@ -5,12 +5,12 @@ use crate::core::{Core, Env};
 use crate::document::DocRole;
 use crate::gitops::GitListKind;
 
-/// 編集の区画で出す操作 (並びはこのまま。使えないものは薄く出る)。
+/// 編集の区画で出す操作 (並びはこのまま。使えないものは出さない)。
 const EDITOR_ACTIONS: &[&str] = &[
     "edit.cut",
     "edit.copy",
     "edit.paste",
-    "edit.select_all",
+    "lsp.format_selection",
     "edit.toggle_comment",
     "lsp.goto_definition",
     "lsp.goto_implementation",
@@ -22,6 +22,7 @@ const EDITOR_ACTIONS: &[&str] = &[
     "lsp.hover",
     "search.find",
     "search.replace",
+    "edit.select_all",
     "diff.with_saved",
     "diff.with_file",
     "file.history",
@@ -93,7 +94,8 @@ impl Core {
     }
 
     /// `view.actions` (Shift+F10。一覧では ? も): 今の場所でできる操作を枠に並べる。
-    /// キーを覚えていなくても、ここから選んで動かせる。
+    /// キーを覚えていなくても、ここから選んで動かせる。編集の区画では、今使えるものだけを出す
+    /// (本文の右クリックも同じ。05 §2.21)。
     pub(crate) fn show_actions(&mut self) {
         if self.tree_focused() {
             self.tree_context_menu();
@@ -121,7 +123,22 @@ impl Core {
             }
         }
         if !self.in_list() {
-            ids.extend(EDITOR_ACTIONS);
+            let (name, server) = (self.name_here(), self.lsp_target().is_some());
+            ids.extend(EDITOR_ACTIONS.iter().filter(|id| {
+                self.command_enabled(id)
+                    && match **id {
+                        "lsp.goto_definition" | "lsp.references" => {
+                            name && (server || self.finds_by_name())
+                        }
+                        "lsp.goto_implementation"
+                        | "lsp.goto_type_definition"
+                        | "lsp.rename"
+                        | "lsp.hover" => name && server,
+                        "lsp.code_action" | "lsp.format" | "lsp.format_selection" => server,
+                        "search.replace" => self.cur_doc().is_editable(),
+                        _ => true,
+                    }
+            }));
         }
         self.open_fixed_palette(&ids);
     }

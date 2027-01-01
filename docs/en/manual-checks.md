@@ -19,7 +19,8 @@ The base environment is Windows 11 and Windows Terminal, and the same items are 
 - [x] Auto: characters committed by the IME (a sequence of characters without keys, including emoji surrogate pairs) are entered and saved (`ime_committed_text_and_no_preedit_left`).
 - [ ] Manual: convert and commit with Microsoft IME and Google Japanese Input. The uncommitted text does not remain in the text, and the conversion window appears at the cursor. Reason: the IME's uncommitted display and conversion window are drawn by Windows Terminal, outside the app.
 - [x] Auto: a paste (bracketed paste) arrives as one `Paste` and is undone with one undo. CRLF is aligned to the document's line ending (`bracketed_paste_is_one_undo_and_crlf_aligns`). A 2 MB paste does not freeze and can be saved (`large_paste_does_not_hang`).
-- [ ] Manual: paste with Ctrl+Shift+V and right click. The confirmation window Windows Terminal shows for several MB. Reason: which key pastes and the confirmation window are Windows Terminal's settings and behavior.
+- [ ] Manual: in Windows Terminal, a right click in the text shows the list of operations (v0.7.0). Reason: whether the terminal uses the right button first can only be seen in a real terminal.
+- [ ] Manual: paste with Ctrl+Shift+V and a right click while holding Shift. The confirmation window Windows Terminal shows for several MB. Reason: which key pastes and the confirmation window are Windows Terminal's settings and behavior.
 - [x] Auto: Ctrl+V enters the contents of the OS clipboard, and Ctrl+C and Ctrl+X put text in the OS clipboard with CRLF (`os_clipboard_paste_copy_cut`. Skipped in CI where the clipboard cannot be used).
 - [x] Auto: pressing and releasing the Alt key alone opens the menu, and F10 also opens it. Pressing Alt in combination does not open it (`alt_alone_and_f10_open_menu`).
 - [x] Auto: Ctrl+H and Backspace are distinguished. Ctrl+Shift+S opens "Save as" (`ctrl_h_and_backspace_differ_and_save_as_opens`).

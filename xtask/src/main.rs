@@ -204,6 +204,20 @@ fn allowed_layers() -> BTreeMap<&'static str, &'static [&'static str]> {
         ),
         ("evo-lsp", &["evo-text", "evo-platform"][..]),
         ("evo-app", LAYER0_3),
+        // 再公開だけ。拡張点を作るときに evo-diff と evo-vcs を足す (ADR-0116)。
+        (
+            "evo-api",
+            &[
+                "evo-app",
+                "evo-ui",
+                "evo-text",
+                "evo-platform",
+                "evo-layout",
+                "evo-i18n",
+                "evo-theme",
+                "evo-front",
+            ][..],
+        ),
         // evo-layout を切り出すまでは evo-text の layout モジュールを使う (02 §1.2)。
         (
             "evo-tui",

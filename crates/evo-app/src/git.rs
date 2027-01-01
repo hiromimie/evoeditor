@@ -712,7 +712,7 @@ pub fn run(
             let exe = env
                 .self_exe
                 .clone()
-                .ok_or_else(|| GitError::Other("evoeditor executable not found".into()))?;
+                .ok_or_else(|| GitError::Other("the running executable was not found".into()))?;
             // 直した予定を .git の中に書き、git から evoeditor 自身に写させる (04 §10.7.6)
             let file = git_dir.join("evoeditor-rebase-todo");
             std::fs::write(&file, todo).map_err(|e| GitError::Other(e.to_string()))?;

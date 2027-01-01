@@ -157,6 +157,22 @@ jobs:
       - run: rustup toolchain install
       - run: cargo run -p xtask --locked -- i18n-keys
 
+  # 別の画面から使うクレートの互換を、いちばん新しいリリースのタグと比べる (ADR-0116)
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # タグも要る
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - run: |
+          cargo semver-checks --baseline-rev "$(git describe --tags --abbrev=0 --match 'v*')" \
+            -p evo-ui -p evo-front -p evo-theme -p evo-i18n
+
   crt-static:
     runs-on: windows-latest
     env:

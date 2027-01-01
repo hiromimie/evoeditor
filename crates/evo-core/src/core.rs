@@ -324,6 +324,8 @@ pub struct Core {
     pub(crate) help_footer: Vec<Message>,
     /// バージョン情報の本文 (05 §2.11)
     pub(crate) about: String,
+    /// 製品の名前
+    pub(crate) product_name: String,
     /// 製品の版
     pub(crate) product_version: String,
     /// 復旧の候補の待ち行列
@@ -429,6 +431,7 @@ impl Core {
             quit_requested: false,
             help_footer: Vec::new(),
             about: String::new(),
+            product_name: String::new(),
             product_version: String::new(),
             recovery: VecDeque::new(),
             recovery_active: false,

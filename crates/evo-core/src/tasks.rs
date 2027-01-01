@@ -394,7 +394,7 @@ impl Core {
         let path = root.join(crate::WORKSPACE_DIR).join("tasks.toml");
         self.request_open(path, None, false, env);
         if self.main().is_loading() {
-            self.main_mut().template = Some(TASKS_EXAMPLE);
+            self.main_mut().template = Some(TASKS_EXAMPLE.into());
         }
     }
 

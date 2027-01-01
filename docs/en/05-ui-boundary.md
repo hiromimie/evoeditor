@@ -395,7 +395,7 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 
 ### 2.11 Version information (v0.6.6)
 
-**Confirmed** (ADR-0085). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>". Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
+**Confirmed** (ADR-0085). `help.about` adds a read-only tab "Version Information" to the editing area and shows the following. The first line is "evoeditor <version>" (the name comes from the product information). Lines are wrapped. If it is already open, that tab is brought to the front. Closing it does not ask to save, and it is not included in session restore (04 §8.7).
 
 | Line | Contents |
 |---|---|
@@ -407,6 +407,8 @@ v0.1 uses one document and one view (ADR-0020). They are held by ID so that the 
 | Executable, settings folder, swap and log folder | Paths. They may contain the user's name, so they are put together after a blank line and the heading "Locations on this PC" |
 
 Selecting and copying work as in other read-only documents.
+
+The text is made by `about` of evo-app. The executable passes the build information and the "Terminal" line (v0.7.0. Proposed, ADR-0116).
 
 ### 2.12 Input fields, notices, the mouse, back and forward (v0.6.8)
 
@@ -556,6 +558,29 @@ Selecting and copying work as in other read-only documents.
 | `status_text`, `tab_title`, `tab_window` | The text of the status bar, tab names, and the range of tabs that fits in the width |
 
 - Using it is optional. Everything can still be drawn with the boundary (§2.1) alone.
+
+### 2.21 Right click in the text (v0.7.0)
+
+**Proposed** (ADR-0116). Pressing the right button on the text shows the list of operations for that place (`view.actions`. §3.6). The key is Shift+F10. The boundary types do not change: the frontend sends `Pointer` with the right button, as before.
+
+- **Cursor**: when pressed inside a selected range, the selection is kept as it is. When pressed outside, the selection is cleared and the cursor moves to the place pressed. The same applies with two or more cursors. In list tabs, it moves to the row pressed.
+- **Panes**: when pressed in a pane that is not in front, that pane is brought to the front (the same as the left button). Nothing happens while an input field, a menu or a confirmation is shown.
+- **Items shown** (editing panes): only what can be used now, with the often used ones first. If the place has its own key bindings, such as inside a conflict, they come first.
+
+| Item | Shown when |
+|---|---|
+| Cut, copy | There is a selection (cut only in editable documents) |
+| Paste, toggle comment | The document is editable |
+| Format the selection | There is a selection and a language server is running |
+| Go to definition, references | There is a name at the cursor, and a language server is running or the document can be searched by name (04 §11.3.4) |
+| Go to implementation, go to type definition, rename, show information | There is a name at the cursor and a language server is running |
+| Code actions, format | The document is editable and a language server is running |
+| Find, replace, select all, character information | Always (replace only in editable documents) |
+| Diff with the saved content, diff with another file, local history | The document has a path (diff with another file is always shown) |
+| Git log, blame | The document has a path and is in a repository. Also shown when the repository has not been looked for yet; it is looked for when the item is chosen (04 §10.1) |
+
+- What is shown in lists, diff views and the tree does not change.
+- **Pasting in the terminal**: even in terminals that paste with a right click, the right click reaches evoeditor while it receives the mouse. Before, nothing happened. To paste with the terminal, use what the terminal provides, such as a right click while holding Shift.
 
 ## 3. Input (Event)
 
@@ -902,7 +927,7 @@ Commands and keys added and keys changed in v0.6.10 (**Confirmed**. ADR-0089. Th
 | Operation | Key | Command ID | Notes |
 |---|---|---|---|
 | Choose a color scheme | Ctrl+K Y | `view.set_theme` | §5.6. The argument is `theme` (a name). Without it, a box for choosing is shown |
-| List of operations for this place | Shift+F10. Also ? in lists and the tree. Also Ctrl+K . in lists | `view.actions` | §3.6. In the tree it is `tree.context_menu` |
+| List of operations for this place | Shift+F10. Also ? in lists and the tree. Also Ctrl+K . in lists | `view.actions` | §3.6. In the tree it is `tree.context_menu`. With the mouse, a right click (v0.7.0. §2.21) |
 | Refresh the list | F5 (context `list`) | `list.refresh` | A list that cannot be obtained again reports this |
 | Format, format the selection | Ctrl+K E, Ctrl+K Shift+E | `lsp.format`, `lsp.format_selection` | v0.6.14 (ADR-0094. Confirmed). 04 §11.3.1. The rows below in this table are the same |
 | Suggested fixes | Ctrl+K C | `lsp.code_action` | |
@@ -1098,7 +1123,7 @@ os = ["linux", "macos"]
 - The guide on the first line of a list adds `? Actions` at the start and F5 and Esc at the end. When the width is not enough, the right side is cut off, so `?` is put first.
 - `list.close` (Esc) stops a running search or comparison if there is one. Next, it clears the selection and match highlighting if there is any. If there is neither, it closes the tab. In the plan list (rebase) and the list of folders to check out, their own "Cancel" takes effect first.
 - `list.refresh` (F5) runs search and comparison again with the same conditions, and rereads a Git list. For something that does not change, such as commit contents, it reports that.
-- The `view.actions` box lists the key bindings of the place in the same order as the guide line (the often used ones first), with the keys on the right. Typing characters narrows the list. In editing panes, it lists often used editing operations such as cut, copy, go to definition, and search.
+- The `view.actions` box lists the key bindings of the place in the same order as the guide line (the often used ones first), with the keys on the right. Typing characters narrows the list. In editing panes, it lists the often used editing operations, such as cut, copy, go to definition, and search, that can be used now (from v0.7.0, unusable ones are not shown. §2.21).
 - The keys of lists and the tree also work with the full-width letters, digits and symbols (`？`, `Ｎ`, and so on) typed with Japanese input left on.
 - Every list opened from the tree moves focus to the list. Only search results had been left with focus on the tree, and this was fixed.
 - In the list for renaming together and in the commit message, `view.actions` also shows the actions of that place (v0.6.12. **Confirmed**, ADR-0092).

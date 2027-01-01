@@ -61,7 +61,7 @@ pub fn update_recent(
         ),
     );
     let mut s = String::from(
-        "# 最近のファイル (evoeditor が書く。04 §8.8)\n# Recent files (written by evoeditor)\n",
+        "# 最近のファイル (エディタが書く。04 §8.8)\n# Recent files (written by the editor)\n",
     );
     s.push_str(&toml::to_string(&t).unwrap_or_default());
     write_atomic(fs, &local.join(RECENT_FILE), s.as_bytes(), false, true).map_err(|e| e.message)

@@ -84,7 +84,8 @@ impl MouseState {
 
 impl Core {
     pub(crate) fn pointer(&mut self, p: PointerEvent, env: &Env<'_>) {
-        if p.button != PointerButton::Left || self.context() != Context::Editor {
+        let menu = p.button == PointerButton::Right && p.kind == PointerKind::Press;
+        if !(menu || p.button == PointerButton::Left) || self.context() != Context::Editor {
             return;
         }
         if p.view != self.active_view()
@@ -99,6 +100,10 @@ impl Core {
         } else {
             evo_text::prev_grapheme_boundary(&text, pos)
         };
+        if menu {
+            self.context_menu_at(pos);
+            return;
+        }
         if p.kind == PointerKind::Press && p.mods.alt && !p.mods.shift && !p.mods.ctrl {
             // Alt+クリック: カーソルを足す、外す (04 §2.2)。そのまま引けば矩形選択
             let corner = self.pointer_corner(&text, pos, p.col, env);
@@ -133,6 +138,21 @@ impl Core {
         }
         self.main_mut().history.seal();
         self.redraw = true;
+    }
+
+    /// 本文の右クリック (05 §2.21)。選んだ範囲の中なら選択を残し、外ならカーソルを移してから、
+    /// その場所でできる操作を出す。
+    fn context_menu_at(&mut self, pos: usize) {
+        self.mouse = None;
+        let v = self.cur_view_mut();
+        v.dragging = false;
+        let mut ranges = v.selection.ranges().iter();
+        if !ranges.any(|r| (r.start()..r.end()).contains(&pos)) {
+            v.selection = Selection::point(pos);
+            v.sticky_col = None;
+        }
+        self.main_mut().history.seal();
+        self.show_actions();
     }
 
     /// `Event::Select`: ビューの選択を決める (05 §2.19)。確認やメニューを出している間は受けない。

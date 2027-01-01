@@ -327,7 +327,9 @@ impl Core {
                     .arg("column", column),
             );
         } else if l.other_process {
-            self.warn(Message::new("notice-other-process"));
+            self.warn(
+                Message::new("notice-other-process").arg("product", self.product_name.as_str()),
+            );
         } else if l.low_confidence {
             self.warn(Message::new("notice-low-confidence").arg("encoding", l.encoding.name()));
         }
@@ -358,7 +360,7 @@ impl Core {
                 d.eol = eol;
                 if let Some(t) = d.template.take() {
                     // 書き方の例を入れておく。保存するまで、ファイルは作らない
-                    d.set_text(Text::from_str(&eol.normalize(t)));
+                    d.set_text(Text::from_str(&eol.normalize(&t)));
                     d.saved_state = None;
                 }
                 self.notice_info(Message::new("notice-new-file").arg("path", name));
