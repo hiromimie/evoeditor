@@ -150,10 +150,10 @@ Dependencies added and removed in v0.5 (**Confirmed**. ADR-0068 to ADR-0071. Ver
 
 We do not apply for a trademark; we only publish usage rules (ADR-0008). Before making the repository public, place TRADEMARKS.md with the following content.
 
-1. The names "evoeditor", "evoeditor-pro" and "evoeditor Pro", and the logo, are not licensed for use by the code licenses (MIT, Apache-2.0). The permitted uses are as follows.
+1. The names "evoeditor", "evoeditor-pro" and "evoeditor pro", and the logo, are not licensed for use by the code licenses (MIT, Apache-2.0). The permitted uses are as follows.
 2. When redistributing an unmodified evoeditor, you may use the name as is.
 3. When distributing a modified version or a fork, use a different name. Descriptions that indicate the origin, such as "based on evoeditor", are welcome.
-4. "evoeditor Pro" and "evoeditor-pro" are used only by the author.
+4. "evoeditor pro" and "evoeditor-pro" are used only by the author.
 
 The icon of the executable (`bins/evoeditor/evoeditor.ico`) and the icon in the README (`.github/icon.svg`) also count as this logo (ADR-0107, ADR-0108).
 

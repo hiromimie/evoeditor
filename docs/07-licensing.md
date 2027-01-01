@@ -148,10 +148,10 @@ v0.5 で足す依存と外す依存 (**確定**。ADR-0068〜ADR-0071。版は�
 
 商標出願はせず、使用規則だけを公開する (ADR-0008)。public にする前に、次の内容で TRADEMARKS.md を置く。
 
-1. 「evoeditor」「evoeditor-pro」「evoeditor Pro」の名前と、ロゴは、コードのライセンス (MIT、Apache-2.0) では使用を許諾しません。使ってよい範囲は以下のとおりです。
+1. 「evoeditor」「evoeditor-pro」「evoeditor pro」の名前と、ロゴは、コードのライセンス (MIT、Apache-2.0) では使用を許諾しません。使ってよい範囲は以下のとおりです。
 2. 改変していない evoeditor を再配布するときは、名前をそのまま使ってかまいません。
 3. 改変した版や fork を配布するときは、別の名前を使ってください。「based on evoeditor」のように元を示す説明は歓迎します。
-4. 「evoeditor Pro」「evoeditor-pro」は作者だけが使います。
+4. 「evoeditor pro」「evoeditor-pro」は作者だけが使います。
 
 実行ファイルのアイコン (`bins/evoeditor/evoeditor.ico`) と、README のアイコン (`.github/icon.svg`) も、このロゴに当たる (ADR-0107、ADR-0108)。
 
