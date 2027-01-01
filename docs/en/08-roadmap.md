@@ -50,6 +50,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.29 | Raise the Rust used for building to 1.101. Appearance and behavior do not change (ADR-0112) | §6.10.25 | Confirmed |
 | v0.6.30 | Update dependencies and use new features of Rust 1.101. Leave no build paths in the executable. Prevent leftover child processes on Windows (ADR-0113) | §6.10.26 | Confirmed |
 | v0.6.31 | Fixes with the paid version in view. Speed of drawing, wrapping, menus, and many lines and cursors. Memory of large paste and copy. The boundary the GUI lacks, and a shared crate for screen rules (ADR-0114) | §6.10.27 | Confirmed |
+| v0.7.0 | The six fixes left before the paid version. The entry-point crate evo-api, news of reloaded settings, right click in the text, shared startup arguments, the product name in messages, and the compatibility check (ADR-0116) | §6.10.28 | Confirmed (how to fix is proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Confirmed |
 
 ## 2. M0 Preparation
@@ -139,7 +140,7 @@ Deferred (ADR-0052):
 |---|---|---|
 | Layering of settings | Layer in the order default, user, workspace, per language. Separate the workspace settings keys that need trust (NFR-302) | Before v0.3 (together with the file tree). Confirmed in ADR-0054 (06 §6.5) |
 | Extension points | The list of evo-app extension-point traits (commands, views, jobs, shell regions, external input sources, decoration providers). The generic public elements for expressing paid screens (named decorations, panels, floating elements, blocks between lines) | Before starting the paid version (§7) |
-| Public API | What the paid version may use. Re-exported from the entry-point crate evo-api (tentative name) and checked by cargo-semver-checks (ADR-0045). `#[non_exhaustive]` and CI | Before starting the paid version (§7) |
+| Public API | What the paid version may use. Re-exported from the entry-point crate evo-api, with compatibility checked by cargo-semver-checks (ADR-0045. Made in v0.7.0. ADR-0116). `#[non_exhaustive]` and CI | Before starting the paid version (§7) |
 | Remaining shell notifications | LSP diagnostics, changes in Git status, job progress | Changes in Git status and job progress before v0.4 (04 §10), LSP diagnostics before v0.5 (ADR-0056) |
 
 ### 6.2 Content and order of v0.2
@@ -613,6 +614,19 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria**: the existing tests pass with their expected values unchanged. The terminal screen is the same as in the previous version. The "large screen" scenes of 09 §5 are faster than in the previous version. With a measurement that counts widths ten times larger, cursors and wrapping are at the same positions as with column measurement (test).
 
+### 6.10.28 Contents of v0.7.0 (fixes left before the paid version)
+
+**Confirmed** (making the six fixes of ADR-0115. Decided by the user on 2027-01-01). How to fix is proposed (ADR-0116).
+
+1. Make the entry-point crate evo-api (02 §1.1).
+2. Pass the reloaded settings to the caller together with the appearance (06 §6.4).
+3. Show the list of operations for that place with a right click in the text (05 §2.21).
+4. Move the startup arguments and the calls that show no screen into evo-app (04 §8.1).
+5. Fill in the product name in messages and templates from the product information.
+6. Add the compatibility check to CI (09 §4).
+
+**Exit criteria**: the existing tests pass with their expected values unchanged. A test that assembles a screen other than a terminal from evo-api alone passes. Texts of the free version such as `--help` are the same as in the previous version. The compatibility check finds a change that breaks compatibility on purpose.
+
 ### 6.11 Assignment after v0.6
 
 | Version | Contents | Requirements | To decide first |
@@ -625,7 +639,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 ## 7. First paid version
 
 - The GUI prototype moved from M1 (step 3 of §3, OQ-05) was finished on 2026-12-31, and GPUI was chosen (**confirmed**, ADR-0115).
-- Next, release the fixes left on the public side in v0.7.0 (the order is **confirmed**, the content of the fixes is **proposed**. ADR-0115). The boundary types become 1.0 after the first version can draw all screens (**proposed**).
+- Next, release the fixes left on the public side in v0.7.0 (the order is **confirmed**, how to fix is **proposed**. ADR-0115, ADR-0116, §6.10.28). The boundary types become 1.0 after the first version can draw all screens (**proposed**).
 - Build evo-gui in evoeditor-pro on top of the boundary types decided in M1 (ADR-0010).
 - Start after the free version has released v0.1 and the boundary types are stable. Until then, keep only the results of the M1 prototype.
 - Scope of the first version: the GUI, with the same editing features as the free version (**confirmed**, 2027-01-01. 01 §4). Paid-only features (FR-902, including AI integration) are added from the next version.

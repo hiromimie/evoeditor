@@ -16,9 +16,9 @@ use crate::snippet::{Expansion, Hole, Place, Snippet, expand};
 /// 重ねて使えるスニペットの数。超えたら、外側のものから忘れる。
 const MAX_RUNS: usize = 8;
 
-/// `snippets.toml` がないときに出す例。
-const SNIPPETS_EXAMPLE: &str = r#"# 定型文 (evoeditor の中で保存すると、すぐ使える)。
-# Snippets for evoeditor (applied when saved in evoeditor).
+/// `snippets.toml` がないときに出す例。`{product}` には製品の名前を入れる。
+const SNIPPETS_EXAMPLE: &str = r#"# 定型文 ({product} の中で保存すると、すぐ使える)。
+# Snippets for {product} (applied when saved in {product}).
 #
 # prefix を打つと補完の一覧に出る。Ctrl+K Shift+S では一覧から選べる。
 # $1、$2 は Tab で順に移る所、${1:既定} は既定の文字、$0 は終わりの場所。
@@ -488,7 +488,8 @@ impl Core {
         };
         self.request_open(dir.join(crate::SNIPPETS_FILE), None, false, env);
         if self.main().is_loading() {
-            self.main_mut().template = Some(SNIPPETS_EXAMPLE);
+            let example = SNIPPETS_EXAMPLE.replace("{product}", &self.product_name);
+            self.main_mut().template = Some(example.into());
         }
     }
 }

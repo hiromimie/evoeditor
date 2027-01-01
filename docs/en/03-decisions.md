@@ -126,7 +126,8 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV was revised by ADR-0113) | 2026-12-31 |
 | [ADR-0113](#adr-0113-update-dependencies-and-use-new-features-of-rust-1101-v0630) | Update dependencies and use new features of Rust 1.101 (v0.6.30) | Confirmed (details are proposed) | 2026-12-31 |
 | [ADR-0114](#adr-0114-improve-speed-and-shared-parts-with-the-paid-version-in-view-v0631) | Improve speed and shared parts with the paid version in view (v0.6.31) | Confirmed (details are proposed) | 2026-12-31 |
-| [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (the fixes are proposed) | 2027-01-01 |
+| [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (for the fixes, see ADR-0116) | 2027-01-01 |
+| [ADR-0116](#adr-0116-make-the-six-fixes-left-before-the-paid-version-v070) | Make the six fixes left before the paid version (v0.7.0) | Confirmed (details of how to fix are proposed) | 2027-01-01 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1856,6 +1857,29 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Detail (when the contract becomes 1.0)**: ADR-0048 made it 1.0 after the GUI prototype. The prototype only ran on the boundary of v0.6.28, and the boundary of v0.6.31 and evo-front have not been used from a GUI yet. It becomes 1.0 after the first paid version can draw all screens. Until then it stays 0.x.
 - **Left for later**: extension points, general-purpose panels and blocks between lines. They are made when the first paid-only feature is added.
 - Options not chosen: also prototype iced and compare (GPUI met the targets, so it is not worth the work). Drop evo-api and use the original crates directly (the range the paid version may use would no longer be visible).
+- **Addendum** (2027-01-01): How to make the six fixes is in ADR-0116. Number 3 in the table was changed to use the existing `view.actions` without adding a new command.
+
+## ADR-0116 Make the six fixes left before the paid version (v0.7.0)
+
+**Confirmed** (making the six fixes in the table of ADR-0115 as v0.7.0. The user decided to start on 2027-01-01). The "Decisions" and "Details" below, which choose how to fix them, are **proposed**.
+
+- **Reason**: as in ADR-0115, some things are still missing for assembling an executable with another screen from the public crates.
+- **Decision (entry-point crate)**: make evo-api (the tentative name in ADR-0045 is kept). It only re-exports and has no logic.
+  - `front`: what the side that builds a screen uses. The boundary types (`ui`), the shared parts (`parts` = evo-front), themes, messages, the OS entry points (`platform`), and how character widths are measured (`layout`).
+  - `app`: what assembling an executable uses. `App`, product information, settings, startup arguments, the startup procedure, how the appearance is decided, and version information.
+  - The extension points, and re-exporting evo-text, evo-diff and evo-vcs for them, are added when the extension points are made ("Left for later" in ADR-0115).
+- **Decision (reloading the settings)**: `App::follow_look` passes the reloaded settings together with the appearance. When only a theme was chosen (the settings are not reloaded), no settings are passed.
+- **Decision (right click in the text)**: a right click shows the list of operations for that place (`view.actions`). No command is added. ADR-0115 planned a new command, but `view.actions`, which shows the same list with Shift+F10, already exists (ADR-0089). It is used so that there are not two ways in. Details are in 05 §2.21.
+- **Decision (startup arguments)**: move reading the arguments, `--help`, `--version`, `--keys`, `--update` and the two calls from git into `cli` of evo-app. The executable calls `cli::launch`, and only when a screen is to be shown does it receive what to open and the locations. The text of the version information moves to `about` of evo-app. The executable passes the build information and the lines about the screen (such as the name of the terminal).
+- **Decision (product name)**: fill in the name in messages, in texts such as `--help`, and in the explanations of the settings templates from the product information. The texts of the free version do not change, except that the two English texts about updating a version installed from a package no longer show the name, like the Japanese ones.
+- **Decision (compatibility check)**: add a `semver` job to CI. It compares evo-ui, evo-front, evo-theme and evo-i18n with the newest release tag. Changes that break compatibility go only into a version that raises the minor number of the product (such as v0.8.0). Breaking it in a patch version makes CI fail.
+- **Detail (items shown by a right click)**: editing panes do not show what cannot be used now. Before, unusable items were also shown, dimmed. Cut and copy are left out without a selection, go to definition without a name at the cursor, and formatting without a running language server. The same applies when shown with Shift+F10.
+- **Detail (where the name is not filled in)**: names used as they are by both versions ("Details" of ADR-0109) do not change. The name is removed from the first lines of the files written automatically in the settings location (the trust list, recent files and so on), which now say "written by the editor". There is no point in changing them for each product.
+- **Detail (character widths)**: the startup procedure (`Startup`) can also receive how character widths are measured. In v0.6.31 this was only in `AppOptions`, and could not be passed when using the startup procedure.
+- **Detail (adding arguments)**: an executable removes its own arguments before passing the rest to `cli::launch`. No mechanism is provided.
+- **Boundary**: the boundary types do not change (still contract 0.10). The kinds and versions of external dependencies do not change either (the use of lexopt moves from bins to evo-app).
+- **Behavior**: on the terminal screen, the only changes are the right click in the text, and that unusable items disappear from the list of operations in editing panes.
+- Options not chosen: add another command for the right click (there would be two ways into the same list, and two key bindings would be needed). Paste with a right click (it works differently in each terminal, and choosing an operation while seeing the selection would not be possible). Include evo-app and evo-platform in the compatibility check (the parts used for assembling an executable still change shape. They are watched by the nightly build of the other version).
 
 ## Open questions
 

@@ -295,7 +295,7 @@ pub struct Document {
     /// 読み終えたら index との差分を開く (変更の一覧から開いた。v0.4)
     pub(crate) pending_git_diff: bool,
     /// 開いたファイルがなかったときに入れておく本文 (v0.6.16)
-    pub(crate) template: Option<&'static str>,
+    pub(crate) template: Option<std::borrow::Cow<'static, str>>,
     /// 読み終えたら、この版と比べる (ファイルの履歴から。v0.6.1)
     pub(crate) pending_revision: Option<String>,
     /// blame の欄 (v0.6.1)

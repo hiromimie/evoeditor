@@ -131,7 +131,11 @@ impl Core {
         if restart.is_empty() {
             self.notice_info(Message::new("notice-settings-applied"));
         } else {
-            self.warn(Message::new("notice-settings-restart").arg("keys", restart.join(", ")));
+            self.warn(
+                Message::new("notice-settings-restart")
+                    .arg("product", self.product_name.as_str())
+                    .arg("keys", restart.join(", ")),
+            );
         }
         self.redraw = true;
     }

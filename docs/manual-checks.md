@@ -17,7 +17,8 @@ v0.1 を出す前に、実機で一通り確かめる一覧 (09 §6)。結果の
 - [x] 自動: IME で確定した文字 (キーを持たない文字の列、絵文字のサロゲートの組を含む) が入り、保存される (`ime_committed_text_and_no_preedit_left`)。
 - [ ] 手: Microsoft IME と Google 日本語入力で変換して確定する。未確定の文字列が本文に残らず、変換の窓がカーソルの位置に出る。理由: IME の未確定の表示と変換の窓は Windows Terminal が描くもので、アプリの外にある。
 - [x] 自動: 貼り付け (bracketed paste) が1回の `Paste` で届き、undo 1回で戻る。CRLF が文書の改行にそろう (`bracketed_paste_is_one_undo_and_crlf_aligns`)。2 MB の貼り付けでも固まらずに保存できる (`large_paste_does_not_hang`)。
-- [ ] 手: Ctrl+Shift+V と右クリックで貼り付ける。数 MB のときに Windows Terminal が出す確認の窓。理由: どのキーで貼り付けるかと確認の窓は Windows Terminal の設定と動き。
+- [ ] 手: Windows Terminal で、本文の右クリックで操作の一覧が出る (v0.7.0)。理由: 右のボタンを端末が先に使うかどうかは、本物の端末でしか分からない。
+- [ ] 手: Ctrl+Shift+V と、Shift を押しながらの右クリックで貼り付ける。数 MB のときに Windows Terminal が出す確認の窓。理由: どのキーで貼り付けるかと確認の窓は Windows Terminal の設定と動き。
 - [x] 自動: Ctrl+V で OS のクリップボードの内容が入り、Ctrl+C、Ctrl+X で OS のクリップボードに CRLF で入る (`os_clipboard_paste_copy_cut`。クリップボードを使えない CI では飛ばす)。
 - [x] 自動: Alt キーだけを押して離すとメニューが開き、F10 でも開く。Alt と組で押したときは開かない (`alt_alone_and_f10_open_menu`)。
 - [x] 自動: Ctrl+H と Backspace が区別される。Ctrl+Shift+S で「名前を付けて保存」が開く (`ctrl_h_and_backspace_differ_and_save_as_opens`)。

@@ -792,8 +792,11 @@ How large documents are compared (v0.6.18. **Confirmed**, ADR-0098):
 | `--help` | Print usage and the settings location, then exit (ADR-0041) |
 | `--log` | Write a log to the per-PC location (ADR-0038). Not written by default. Text, tokens and HTTP headers are not written |
 | `--keys` | Print the key bindings in effect (defaults plus `keymap.toml`) to standard output in a form that can be pasted into `keymap.toml`, then exit. Nothing is written to the settings folder (v0.6.0. ADR-0078) |
+| `--update` | Check for a new version, ask y/N, and update (v0.5. 06 §6.9) |
 
 For unknown arguments, show the reason and a pointer to `--help`, and do not start (proposal).
+
+Reading the arguments, and the calls that end without showing a screen, are collected in `cli` of evo-app. This includes `--git-credential` (06 §6.10) and `--git-sequence-editor` (§10.7.6), which git calls. The name and version of the product in the texts come from the product information (v0.7.0. Proposed, ADR-0116).
 
 ### 8.2 Startup order
 
@@ -808,7 +811,7 @@ For unknown arguments, show the reason and a pointer to `--help`, and do not sta
 7. Open the files from the arguments (§8.3). If a file is the same as a swap recovery candidate, ask first whether to recover. If it cannot be opened, report the reason and start with an empty document. A recovered document goes into the current tab if it is untouched, or into a new tab. It never replaces one recovered earlier (v0.6.23. Confirmed, ADR-0105).
 8. Draw the first screen. Startup time (NFR-201) is measured until this drawing finishes (ADR-0040, 09 §5). Loading continues after the first screen (§4.1).
 
-Reading the settings in step 4, and steps 6 and 7, are the same for the terminal and a GUI, so they are collected in `startup` in evo-app. Parsing the arguments, preparing the terminal or window, and applying the theme stay in the executable (v0.6.27. ADR-0109. The order does not change).
+Reading the settings in step 4, and steps 6 and 7, are the same for the terminal and a GUI, so they are collected in `startup` in evo-app. Preparing the terminal or window and applying the theme stay in the executable (v0.6.27. ADR-0109. The order does not change). Step 1, and the part of step 5 that starts the log, also moved to evo-app in v0.7.0 (`cli` and `startup`. Proposed, ADR-0116).
 
 ### 8.3 Opening
 

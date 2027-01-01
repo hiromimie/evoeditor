@@ -101,27 +101,33 @@ impl App {
 
     /// 設定を読み直したときと、テーマを選んだとき (選んでいる途中の試し見も) に、新しい見た目を
     /// `apply` に渡す。`look` は今の見た目。
-    pub fn follow_look(&mut self, look: &Look, apply: impl Fn(Look) + Send + Sync + 'static) {
+    ///
+    /// 設定を読み直したときは、その設定も渡す (`pro.*` の値は [`Settings::pro`])。テーマを選んだだけなら
+    /// 設定は変わらないので `None`。
+    pub fn follow_look(
+        &mut self,
+        look: &Look,
+        apply: impl Fn(Look, Option<&Settings>) + Send + Sync + 'static,
+    ) {
         let now = Arc::new(Mutex::new(look.clone()));
         let (fs, dir) = (self.fs.clone(), self.dirs.config.clone());
-        // `change` で直した見た目に、名前のテーマを読んで合わせる
-        let renew = Arc::new(move |name: &str, change: &dyn Fn(&mut Look)| {
+        // 読み直した設定があれば合わせ、名前のテーマを読む
+        let renew = Arc::new(move |name: &str, new: Option<&Settings>| {
             let mut now = now.lock().unwrap_or_else(|e| e.into_inner());
-            change(&mut now);
+            if let Some(s) = new {
+                now.lang = ui_lang(&s.ui_language);
+                now.measure = s.cell_measure();
+            }
             let (theme, warnings) = read_theme(fs.as_ref(), &dir, name, now.colors);
             now.theme = Arc::new(theme);
-            apply(now.clone());
+            apply(now.clone(), new);
             warnings
         });
         let on_theme = renew.clone();
-        self.set_theme_hook(Box::new(move |name| on_theme(name, &|_| {})));
+        self.set_theme_hook(Box::new(move |name| on_theme(name, None)));
         self.set_settings_hook(Box::new(move |s| {
-            let lang = settle_lang(s);
-            let measure = s.cell_measure();
-            renew(&s.theme, &|l| {
-                l.lang = lang;
-                l.measure = measure;
-            })
+            settle_lang(s);
+            renew(&s.theme, Some(s))
         }));
     }
 }

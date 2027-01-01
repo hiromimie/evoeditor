@@ -12,7 +12,10 @@ use evo_core::jobs::{
 };
 use evo_core::settings::Settings;
 use evo_core::{CoreEffect, CoreEvent};
-use evo_ui::{Event, KeyCode, Modifiers, PasteSource, SignatureModel};
+use evo_ui::{
+    Event, KeyCode, Modifiers, PasteSource, PointerButton, PointerEvent, PointerKind,
+    SignatureModel,
+};
 
 mod common;
 use common::{H, job_of, path, timer};
@@ -975,4 +978,188 @@ fn wrapped_lines_are_drawn_with_the_indent() {
     let (rows, moved) = shown(false);
     assert!(rows[1].starts_with("word"), "{rows:?}");
     assert_eq!(moved, 9);
+}
+
+// ---- 本文の右クリックと、この場所の操作の一覧 (05 §2.21、ADR-0116) ----
+
+fn pointer(h: &mut H, view: evo_ui::ViewId, kind: PointerKind, button: PointerButton, pos: usize) {
+    h.ui(Event::Pointer(PointerEvent {
+        kind,
+        button,
+        mods: Modifiers::NONE,
+        view,
+        pos,
+        overflow: 0,
+        col: None,
+    }));
+}
+
+fn right_click(h: &mut H, pos: usize) {
+    let view = h.core.active_view();
+    pointer(h, view, PointerKind::Press, PointerButton::Right, pos);
+    pointer(h, view, PointerKind::Release, PointerButton::Right, pos);
+}
+
+/// 出ている操作。どれも使えるものであること。
+fn actions(h: &H) -> Vec<String> {
+    let items = h.core.shell().palette.expect("一覧が出る").items;
+    assert!(items.iter().all(|i| i.enabled), "{items:?}");
+    items.into_iter().map(|i| i.command).collect()
+}
+
+fn has(list: &[String], id: &str) -> bool {
+    list.iter().any(|c| c == id)
+}
+
+#[test]
+fn a_right_click_moves_the_cursor_unless_it_is_in_the_selection() {
+    for (ranges, at, want) in [
+        (&[(1, 1)][..], 4, "abcd|ef\n"),
+        // 選んだ範囲の中なら、そのまま (向きも)
+        (&[(1, 4)][..], 2, "a<bcd>ef\n"),
+        (&[(4, 1)][..], 1, "a<bcd>ef\n"),
+        // 終わりの端は外
+        (&[(1, 4)][..], 4, "abcd|ef\n"),
+        (&[(0, 1), (3, 5)][..], 4, "<a>bc<de>f\n"),
+        (&[(0, 1), (3, 5)][..], 2, "ab|cdef\n"),
+        // 本文の外は、終わりに収める
+        (&[(1, 1)][..], 99, "abcdef\n|"),
+    ] {
+        let mut h = rust("abcdef\n");
+        h.select(ranges);
+        right_click(&mut h, at);
+        assert_eq!(h.marked(), want, "{ranges:?} {at}");
+        assert!(h.core.shell().palette.is_some());
+    }
+}
+
+#[test]
+fn a_right_click_lists_only_what_works_here() {
+    const NAMED: [&str; 2] = ["lsp.goto_definition", "lsp.references"];
+    const SERVED: [&str; 4] = [
+        "lsp.goto_implementation",
+        "lsp.goto_type_definition",
+        "lsp.rename",
+        "lsp.hover",
+    ];
+    let src = "fn go() {}\n\n";
+    // 言語サーバーがない: 名前の上なら、名前で探せる
+    let mut h = rust(src);
+    right_click(&mut h, 4);
+    let got = actions(&h);
+    assert!(NAMED.iter().all(|c| has(&got, c)), "{got:?}");
+    assert!(!SERVED.iter().any(|c| has(&got, c)), "{got:?}");
+    for id in ["edit.cut", "edit.copy", "lsp.format", "lsp.code_action"] {
+        assert!(!has(&got, id), "{id}: {got:?}");
+    }
+    for id in [
+        "edit.paste",
+        "search.find",
+        "search.replace",
+        "edit.select_all",
+    ] {
+        assert!(has(&got, id), "{id}: {got:?}");
+    }
+    assert!(has(&got, "file.history"));
+    // 名前のない所
+    press(&mut h, KeyCode::Esc);
+    right_click(&mut h, 11);
+    assert!(!NAMED.iter().any(|c| has(&actions(&h), c)));
+    // 選んだ範囲の中
+    press(&mut h, KeyCode::Esc);
+    h.select(&[(0, 2)]);
+    right_click(&mut h, 1);
+    let got = actions(&h);
+    assert_eq!(got[..3], ["edit.cut", "edit.copy", "edit.paste"]);
+    assert!(!has(&got, "lsp.format_selection"));
+    // 言語サーバーがある。キーで出したときも同じ
+    let (mut h, _) = served(Settings::default(), "a.rs", src);
+    h.select(&[(5, 3)]);
+    right_click(&mut h, 4);
+    let got = actions(&h);
+    for id in NAMED.iter().chain(&SERVED) {
+        assert!(has(&got, id), "{id}: {got:?}");
+    }
+    for id in ["lsp.format_selection", "lsp.format", "lsp.code_action"] {
+        assert!(has(&got, id), "{id}: {got:?}");
+    }
+    press(&mut h, KeyCode::Esc);
+    h.key(KeyCode::F(10), Modifiers::SHIFT);
+    assert_eq!(actions(&h), got);
+}
+
+#[test]
+fn a_right_click_picks_the_pane_and_leaves_other_buttons_alone() {
+    let mut h = rust("abc\n");
+    let first = h.core.active_view();
+    h.cmd("view.split_right");
+    let second = h.core.active_view();
+    assert_ne!(first, second);
+    pointer(&mut h, first, PointerKind::Press, PointerButton::Right, 2);
+    assert_eq!(h.core.active_view(), first);
+    assert_eq!(h.marked(), "ab|c\n");
+    assert!(h.core.shell().palette.is_some());
+    // 一覧を出している間の右クリックは、本文に届かない
+    pointer(&mut h, second, PointerKind::Press, PointerButton::Right, 0);
+    assert_eq!(h.core.active_view(), first);
+    press(&mut h, KeyCode::Esc);
+    // 中のボタンと、右のボタンを引く動きは何もしない
+    pointer(&mut h, first, PointerKind::Press, PointerButton::Middle, 0);
+    pointer(&mut h, first, PointerKind::Drag, PointerButton::Right, 0);
+    assert!(h.core.shell().palette.is_none());
+    assert_eq!(h.marked(), "ab|c\n");
+}
+
+/// 定型文の例には、渡された製品の名前だけを書く (ADR-0116)。
+#[test]
+fn the_snippet_example_names_the_product() {
+    for name in ["evoeditor", "my-editor"] {
+        let mut h = H::new();
+        h.core.set_product(name, "1.0.0");
+        h.core.set_config_dir(path("conf"));
+        let out = h.cmd("snippet.edit");
+        let load = job_of(&out, |k| matches!(k, JobKind::Load(_))).expect("読み込み");
+        h.done(
+            &load,
+            JobOutcome::LoadFailed(evo_core::jobs::LoadError::NotFound),
+        );
+        let text = h.text();
+        let first = format!("# 定型文 ({name} の中で保存すると、すぐ使える)。\n");
+        assert!(text.starts_with(&first), "{text}");
+        assert!(name == "evoeditor" || !text.contains("evoeditor"), "{text}");
+    }
+}
+
+#[test]
+fn a_right_click_in_lists_read_only_tabs_and_inputs() {
+    let mut h = rust("fn go() {}\nfn b() { go(); }\n");
+    h.select(&[(4, 4)]);
+    let (j, _) = name_job(&h.cmd("lsp.references")).unwrap();
+    h.done(&j, hits(&[("a.rs", 0, 3), ("a.rs", 1, 9), ("b.rs", 2, 0)]));
+    // 一覧では、押した行へ移り、一覧の操作を出す
+    let at = h.text().find("b.rs").expect("b.rs の行");
+    right_click(&mut h, at);
+    assert_eq!(h.sel().primary().head, at);
+    let got = actions(&h);
+    assert!(
+        has(&got, "search.open_result") && !has(&got, "edit.paste"),
+        "{got:?}"
+    );
+    press(&mut h, KeyCode::Esc);
+    // 読み取り専用のタブでは、変える操作を出さない
+    h.core.set_about("evoeditor 1.0.0\nabc".into());
+    h.cmd("help.about");
+    right_click(&mut h, 1);
+    let got = actions(&h);
+    for id in ["edit.cut", "edit.paste", "search.replace", "lsp.rename"] {
+        assert!(!has(&got, id), "{id}: {got:?}");
+    }
+    assert!(has(&got, "search.find") && has(&got, "edit.select_all"));
+    press(&mut h, KeyCode::Esc);
+    // 入力欄を出している間は、本文のカーソルを動かさない
+    h.cmd("search.find");
+    let before = h.sel().primary().head;
+    right_click(&mut h, 8);
+    assert_eq!(h.sel().primary().head, before);
+    assert!(h.core.shell().palette.is_none());
 }

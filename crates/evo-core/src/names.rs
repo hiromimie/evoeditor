@@ -67,7 +67,7 @@ pub(crate) struct NameRun {
 
 impl Core {
     /// 言語サーバーの代わりに、名前で探す文書か。
-    fn finds_by_name(&self) -> bool {
+    pub(crate) fn finds_by_name(&self) -> bool {
         let v = self.cur_view();
         let Some(d) = self.docs.get(&v.doc).filter(|_| v.source.is_none()) else {
             return false;
@@ -83,6 +83,14 @@ impl Core {
             && d.path.is_some()
             && d.language.is_some_and(|l| LANGUAGES.contains(&l.id))
             && d.text.len_bytes() as u64 <= PROJECT_MAX_FILE
+    }
+
+    /// カーソルの所に、定義や使っている所を尋ねられる名前があるか。
+    pub(crate) fn name_here(&self) -> bool {
+        let (v, d) = (self.cur_view(), self.cur_doc());
+        let dashes = d.language.is_some_and(|l| has_dashes(l.id));
+        let pos = v.selection.primary().head.min(d.text.len_bytes());
+        name_range(&d.text, &d.syntax.spans, pos, dashes).is_some()
     }
 
     /// 定義か使っている所を、名前で探し始める。言語サーバーを使う文書なら `false`。

@@ -37,7 +37,7 @@ evoeditor (無償・公開予定) と evoeditor-pro (有償・非公開) の仕�
 | 無償版 | evoeditor。公開予定のリポジトリ hiromimie/evoeditor から配布する TUI 版 |
 | 有償版 | evoeditor-pro。非公開リポジトリ hiromimie/evoeditor-pro で開発し、販売サイトから配布する GUI 版 |
 | Host | evo-ui に置く、フロントエンドから見た窓口の trait (`handle`、`view`、`shell`)。evo-app が実装する。evo-tui と evo-gui は evo-core と evo-app に依存せず、Host のほかは evo-layout、evo-platform、evo-i18n だけを使う (ADR-0035) |
-| evo-api (仮名) | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口のクレート。これらは evo-api だけに依存する (ADR-0045) |
+| evo-api | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口のクレート。これらは evo-api だけに依存する (v0.7.0 から。ADR-0045、ADR-0116) |
 | Notice / Waker の notify / シェルの通知 | Notice は利用者への表示。`Waker` の notify は Core を起こす合図。シェルの通知は、頼んでいない外部の変化 (LSP の診断、ファイルの監視など) を Core に渡すもの。05 §3.2 では型を仮に `ShellEvent` と呼ぶ (ADR-0045) |
 | インストール版 | インストーラーで利用者ごとに入れる配布の形。設定を `%APPDATA%\evoeditor\` に置く。v0.6.28 から (ADR-0038、ADR-0110) |
 | ポータブル版 | zip を好きな場所に展開して使う配布の形。実行ファイルの隣の `evoeditor-config\` に設定を置き、設定ごと持ち運べる (ADR-0041) |

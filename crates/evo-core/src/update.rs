@@ -38,8 +38,9 @@ pub(crate) struct UpdateState {
 }
 
 impl Core {
-    /// 製品の版を渡す (`0.6.27`。更新の案内に「今の版」として出す。ADR-0109)。
-    pub fn set_product_version(&mut self, version: &str) {
+    /// 製品の名前と版 (`0.6.27`) を渡す。文言に出す (ADR-0109、ADR-0116)。
+    pub fn set_product(&mut self, name: &str, version: &str) {
+        self.product_name = name.to_owned();
         self.product_version = version.to_owned();
     }
 

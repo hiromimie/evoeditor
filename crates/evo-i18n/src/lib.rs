@@ -119,4 +119,18 @@ mod tests {
         assert_eq!(Lang::from_tag(Some("en-US")), Lang::En);
         assert_eq!(Lang::from_tag(None), Lang::En);
     }
+
+    /// 製品の名前は、渡されたものだけを出す (ADR-0116)。フォルダの設定の `.evoeditor` は、どの製品も同じ。
+    #[test]
+    fn messages_do_not_name_a_product() {
+        for src in [
+            include_str!("../locales/ja/main.ftl"),
+            include_str!("../locales/en/main.ftl"),
+        ] {
+            for line in src.lines().filter(|l| !l.starts_with('#')) {
+                let rest = line.replace(".evoeditor/", "").to_lowercase();
+                assert!(!rest.contains("evoeditor"), "{line}");
+            }
+        }
+    }
 }

@@ -21,15 +21,15 @@ pub const CONFIG_FILE: &str = "config.toml";
 /// キー割り当てのファイルの名前。
 pub const KEYMAP_FILE: &str = "keymap.toml";
 
-/// 初回に書く雛形。値はすべてコメントにして、既定のままにする。
 /// 最初の起動で書く `keymap.toml` の雛形 (説明だけで、割り当ては書かない。ADR-0078)。
-pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (evoeditor の中で保存すると反映)。既定の割り当てに重ねる。
-# Key bindings for evoeditor (applied when saved in evoeditor). These are layered over the defaults.
+/// `{product}` には製品の名前を入れる ([`keymap_template`])。
+const KEYMAP_TEMPLATE: &str = r#"# {product} のキーの割り当て ({product} の中で保存すると反映)。既定の割り当てに重ねる。
+# Key bindings for {product} (applied when saved in {product}). These are layered over the defaults.
 #
 # 今効いているキーの一覧は、Ctrl+K K (ヘルプの「キーの割り当てを書き出す」) か、
-# 端末から evoeditor --keys で出せる。そこから行を写して直す。
+# 端末から {product} --keys で出せる。そこから行を写して直す。
 # To see the bindings in effect, press Ctrl+K K ("Export Key Bindings" in Help)
-# or run evoeditor --keys, then copy lines from there.
+# or run {product} --keys, then copy lines from there.
 #
 # key     = キー。"ctrl+s"、"alt+shift+f"、"f5" など。2つ続けて押すキーは空白で区切る ("ctrl+k g")
 #           Key. "ctrl+s", "alt+shift+f", "f5". Separate a two-key sequence with a space ("ctrl+k g")
@@ -58,8 +58,10 @@ pub const KEYMAP_TEMPLATE: &str = r#"# evoeditor のキーの割り当て (evoed
 # os = "linux"
 "#;
 
-pub const CONFIG_TEMPLATE: &str = r#"# evoeditor の設定 (evoeditor の中で保存すると反映)。行の先頭の # を外すと有効になる。
-# evoeditor settings (applied when saved in evoeditor). Remove the leading # to enable a line.
+/// 初回に書く `config.toml` の雛形。値はすべてコメントにして、既定のままにする。
+/// `{product}` には製品の名前を入れる ([`config_template`])。
+const CONFIG_TEMPLATE: &str = r#"# {product} の設定 ({product} の中で保存すると反映)。行の先頭の # を外すと有効になる。
+# {product} settings (applied when saved in {product}). Remove the leading # to enable a line.
 version = 1
 
 [editor]
@@ -157,6 +159,16 @@ version = 1
 # [language.markdown]
 # display.wrap = true
 "#;
+
+/// 最初の起動で書く `config.toml`。説明の中の名前は `product`。
+pub fn config_template(product: &str) -> String {
+    CONFIG_TEMPLATE.replace("{product}", product)
+}
+
+/// 最初の起動で書く `keymap.toml`。説明の中の名前は `product`。
+pub fn keymap_template(product: &str) -> String {
+    KEYMAP_TEMPLATE.replace("{product}", product)
+}
 
 fn warn_unknown(key: &str) -> Message {
     Message::new("config-unknown-key").arg("key", key)
@@ -998,7 +1010,13 @@ fn theme_of(t: &Table) -> Option<&str> {
 
 /// `config.toml` の `display.theme` だけを書き換える (05 §5.6)。ほかの行、コメント、改行は変えない。
 /// なければ雛形から作る。書いた結果を読み直して、ほかの設定が変わるなら書かない。
-pub fn write_theme(fs: &dyn FileSystem, dir: &Path, name: &str) -> Result<(), Message> {
+/// `product` は、雛形の説明に書く製品の名前。
+pub fn write_theme(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    product: &str,
+    name: &str,
+) -> Result<(), Message> {
     let path = dir.join(CONFIG_FILE);
     let fail = |reason: String| {
         Message::new("notice-theme-not-saved")
@@ -1012,7 +1030,7 @@ pub fn write_theme(fs: &dyn FileSystem, dir: &Path, name: &str) -> Result<(), Me
             .and_then(|b| String::from_utf8(b).ok())
             .ok_or_else(|| fail("UTF-8".into()))?
     } else {
-        CONFIG_TEMPLATE.to_owned()
+        config_template(product)
     };
     let new = with_theme(&src, name).map_err(fail)?;
     if new == src {
@@ -1286,7 +1304,7 @@ pub fn trust_toml(list: &[std::path::PathBuf]) -> String {
         ),
     );
     let mut s = String::from(
-        "# 信頼しているフォルダ (evoeditor が書く。06 §6.6)\n# Trusted folders (written by evoeditor)\n",
+        "# 信頼しているフォルダ (エディタが書く。06 §6.6)\n# Trusted folders (written by the editor)\n",
     );
     s.push_str(&toml::to_string(&t).unwrap_or_default());
     s
@@ -1411,7 +1429,7 @@ pub fn bookmarks_toml(marks: &[std::path::PathBuf], recent: &[std::path::PathBuf
     t.insert("bookmarks".into(), list(marks));
     t.insert("recent".into(), list(recent));
     let mut s = String::from(
-        "# よく使うフォルダと最近のフォルダ (evoeditor が書く。05 §2.7.1)\n# Bookmarked and recent folders (written by evoeditor)\n",
+        "# よく使うフォルダと最近のフォルダ (エディタが書く。05 §2.7.1)\n# Bookmarked and recent folders (written by the editor)\n",
     );
     s.push_str(&toml::to_string(&t).unwrap_or_default());
     s
@@ -1487,10 +1505,11 @@ pub fn reload(
     Ok((settings, binds, warnings))
 }
 
-/// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。
+/// 設定の場所から読む。なければ雛形を書く (書けなくても続ける)。`product` は、雛形の説明に書く製品の名前。
 pub fn load_from(
     fs: &dyn FileSystem,
     dir: &Path,
+    product: &str,
     writable: bool,
 ) -> (Settings, Vec<UserBinding>, Vec<Message>) {
     let read = |name: &str| read_text(fs, &dir.join(name));
@@ -1510,7 +1529,7 @@ pub fn load_from(
                 let _ = write_atomic(
                     fs,
                     &dir.join(CONFIG_FILE),
-                    CONFIG_TEMPLATE.as_bytes(),
+                    config_template(product).as_bytes(),
                     false,
                     false,
                 );
@@ -1530,7 +1549,7 @@ pub fn load_from(
                 let _ = write_atomic(
                     fs,
                     &dir.join(KEYMAP_FILE),
-                    KEYMAP_TEMPLATE.as_bytes(),
+                    keymap_template(product).as_bytes(),
                     false,
                     false,
                 );
@@ -1971,13 +1990,28 @@ bind = [
         );
     }
 
+    /// 雛形の説明には、渡された製品の名前だけを書く (ADR-0116)。
+    #[test]
+    fn templates_name_the_product() {
+        for make in [config_template, keymap_template] {
+            let text = make("my-editor");
+            assert!(text.contains("# my-editor "), "{text}");
+            assert!(!text.contains("{product}"), "{text}");
+            assert!(
+                !text.replace(".evoeditor", "").contains("evoeditor"),
+                "{text}"
+            );
+            assert_eq!(text.replace("my-editor", "evoeditor"), make("evoeditor"));
+        }
+    }
+
     #[test]
     fn theme_file_is_kept_when_unreadable() {
         let fs = evo_testkit::FakeFs::new();
         let dir = Path::new("C:\\cfg");
         fs.mkdir(dir);
         fs.put(dir.join(CONFIG_FILE), b"# \x83\x65\n[display]\n");
-        let e = write_theme(&fs, dir, "mist").unwrap_err();
+        let e = write_theme(&fs, dir, "evoeditor", "mist").unwrap_err();
         assert_eq!(e.id, "notice-theme-not-saved");
         assert_eq!(
             fs.get(dir.join(CONFIG_FILE)).unwrap(),
@@ -1986,7 +2020,7 @@ bind = [
         // なければ雛形から作る
         let new = Path::new("C:\\new");
         fs.mkdir(new);
-        write_theme(&fs, new, "mist").unwrap();
+        write_theme(&fs, new, "evoeditor", "mist").unwrap();
         let (s, _) = parse_config(&fs.get_string(new.join(CONFIG_FILE)).unwrap());
         assert_eq!(s.theme, "mist");
     }
