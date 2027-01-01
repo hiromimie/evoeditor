@@ -186,6 +186,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 - **Usage rules**: Unmodified redistribution may use the name. Modified versions and forks use a different name. Descriptions such as "based on evoeditor" are allowed. evoeditor Pro and evoeditor-pro are used only by the author. The logo is not covered by the code license.
 - **Note**: Without a registered trademark, the legal means to stop forks that do not follow the rules are limited. An application will be considered if needed.
 - **Domain**: Acquired. evoeditor.com is not used.
+- **Addendum** (2027-01-01, decided by the user): The name of the paid version is written in all lowercase, "evoeditor pro".
 
 ## ADR-0009 Develop from Windows
 
