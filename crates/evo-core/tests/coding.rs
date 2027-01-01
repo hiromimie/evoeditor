@@ -1123,7 +1123,8 @@ fn the_snippet_example_names_the_product() {
             &load,
             JobOutcome::LoadFailed(evo_core::jobs::LoadError::NotFound),
         );
-        let text = h.text();
+        // 新しいファイルの改行は OS ごとに違う (Windows は CRLF)
+        let text = h.text().replace("\r\n", "\n");
         let first = format!("# 定型文 ({name} の中で保存すると、すぐ使える)。\n");
         assert!(text.starts_with(&first), "{text}");
         assert!(name == "evoeditor" || !text.contains("evoeditor"), "{text}");
