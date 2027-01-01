@@ -50,7 +50,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.29 | Raise the Rust used for building to 1.101. Appearance and behavior do not change (ADR-0112) | §6.10.25 | Confirmed |
 | v0.6.30 | Update dependencies and use new features of Rust 1.101. Leave no build paths in the executable. Prevent leftover child processes on Windows (ADR-0113) | §6.10.26 | Confirmed |
 | v0.6.31 | Fixes with the paid version in view. Speed of drawing, wrapping, menus, and many lines and cursors. Memory of large paste and copy. The boundary the GUI lacks, and a shared crate for screen rules (ADR-0114) | §6.10.27 | Confirmed |
-| First paid version | The GUI, with the same editing features as the free version | §7 | Proposed |
+| First paid version | The GUI, with the same editing features as the free version | §7 | Confirmed |
 
 ## 2. M0 Preparation
 
@@ -624,10 +624,11 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ## 7. First paid version
 
-- First, do the GUI prototype moved from M1 (step 3 of §3, OQ-05), and make the boundary types 1.0 (ADR-0048).
+- The GUI prototype moved from M1 (step 3 of §3, OQ-05) was finished on 2026-12-31, and GPUI was chosen (**confirmed**, ADR-0115).
+- Next, release the fixes left on the public side in v0.7.0 (the order is **confirmed**, the content of the fixes is **proposed**. ADR-0115). The boundary types become 1.0 after the first version can draw all screens (**proposed**).
 - Build evo-gui in evoeditor-pro on top of the boundary types decided in M1 (ADR-0010).
 - Start after the free version has released v0.1 and the boundary types are stable. Until then, keep only the results of the M1 prototype.
-- Scope of the first version: the GUI, with the same editing features as the free version (01 §4). Paid-only features (FR-902, including AI integration) are added from the next version.
+- Scope of the first version: the GUI, with the same editing features as the free version (**confirmed**, 2027-01-01. 01 §4). Paid-only features (FR-902, including AI integration) are added from the next version.
 - Preparing for sales: the sales site, the EULA, license key checking (FR-903), and a similar-code check before release (ADR-0015).
 
 ## 8. Open questions

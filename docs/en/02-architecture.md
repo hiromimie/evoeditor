@@ -41,12 +41,12 @@ hiromimie/evoeditor (to be published, MIT OR Apache-2.0)
     evo-api        (tentative name) Entry point for the public API that the paid version, evo-ai and
                    evo-automation may use. Re-exports the boundary types of evo-ui, the extension points
                    of evo-app, the change sets of evo-text, evo-diff, evo-vcs, the traits of evo-platform,
-                   and so on. Checked by cargo-semver-checks (ADR-0045)
+                   and so on (ADR-0045)
   bins/evoeditor   The TUI executable. Assembles the platform, evo-app and evo-tui.
 
 hiromimie/evoeditor-pro (private)
   crates/
-    evo-gui        GUI frontend (GPUI, iced as the alternative). Uses only `Host`
+    evo-gui        GUI frontend (GPUI. ADR-0115). Uses only `Host`
     evo-pro-*      Paid-only features (three-way merge, PR review, issues, and so on). Depend only on evo-api and register with the evo-app extension points
     evo-ai         (candidate) AI connection targets and mediation of completion and generation. Depends only on evo-api (ADR-0102)
     evo-automation (candidate) Entry point, permissions and JSON-RPC for external control. Depends only on evo-api (ADR-0102)
@@ -65,7 +65,7 @@ hiromimie/evoeditor-pro (private)
 | evo-front | Screen rules needed by both the terminal and the GUI: handling effects in one pass of the loop, how split panes are placed and how their sizes are reported, computing the scroll bar thumb, the fraction when scrolling within a line, converting between screen positions and text positions, and the text of the status bar and tab names. It does not draw, and touches neither the terminal nor fonts. Lengths are received in the unit of measurement, so it works with both columns and pixels (v0.6.31) | ADR-0114 |
 | evo-tui, evo-gui | Have the loop, collect input and pass it to `Host`, and draw the view model. They do not know evo-core or evo-app | ADR-0035 |
 | evo-platform | Traits for OS-dependent processing and their implementations (06 §2). The traits for listening for external connections (named pipes, stdio) are here too | ADR-0009, ADR-0019, ADR-0045 |
-| evo-api (tentative name) | The entry point that re-exports the public API that the paid version, evo-ai and evo-automation may use. These crates depend only on evo-api. cargo-semver-checks targets evo-api | ADR-0045, ADR-0040 |
+| evo-api (tentative name) | The entry point that re-exports the public API that the paid version, evo-ai and evo-automation may use. These crates depend only on evo-api. Not made yet. The compatibility check targets the crates it re-exports (§5. Proposed) | ADR-0045, ADR-0040, ADR-0115 |
 | bins | Only assemble: connect the product information (name, version, where to check for updates, and so on. v0.6.27, ADR-0109), the platform implementation, the frontend's measurement and capabilities, evo-app and the registrations to extension points, and start the loop. The loop for `--headless` is in bins/evoeditor-pro (it does not use evo-tui) | ADR-0035, ADR-0045 |
 | evo-testkit | Used only in tests. Headless frontend, fake evo-platform implementation, fixed-width measurement | 09 §2 |
 
@@ -208,7 +208,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | 7 | evo-gui (paid version) | only the frontend crates re-exported by evo-api (evo-ui, evo-layout, evo-platform, evo-i18n, evo-theme, evo-front). Does not use the evo-app extension points | gpui | evo-core, evo-app, layer 3 |
 | 7 | evo-pro-* (paid version) | evo-api only (§5) | — | evo-tui, evo-gui, internals of evo-core |
 | 8 | bins/evoeditor | evo-app, evo-tui, evo-platform | lexopt (arguments), log | evo-gui |
-| 8 | bins/evoeditor-pro | evo-app, evo-gui, evo-pro-*, evo-ai, evo-automation, evo-platform | — | evo-tui |
+| 8 | bins/evoeditor-pro | evo-api (also its part for assembly. ADR-0115. Proposed), evo-gui, evo-pro-*, evo-ai, evo-automation | — | Public crates other than evo-api |
 | Tests | evo-testkit | layers 0–4 | proptest, insta | evo-tui, evo-gui. Not used as a normal dependency (`[dependencies]`); only in `[dev-dependencies]` |
 
 ### 4.2 Key points
@@ -237,7 +237,7 @@ Dependencies point only to lower layers. No dependencies are made between crates
 | Values of `pro.*` settings | evo-app does not interpret them; it passes only the values in the user settings to the caller. The free version does not use them. Values in a folder's settings are not passed (v0.6.27. ADR-0109, 06 §6.4) | Proposed |
 | Product information | The executable passes evo-app the name, the version, where to check for updates and the public key, and the names used for the GitHub sign-in. They are not written in the public crates (v0.6.27. ADR-0109) | Confirmed |
 | Boundary compatibility | The contract version number `CONTRACT_VERSION` is split into major and minor; major is raised for changes that break compatibility, minor for additions (ADR-0037). Only the boundary types for frontends are covered (ADR-0035) | Confirmed |
-| Compatibility checks | Boundary enums carry `#[non_exhaustive]`. The public CI (09 §4; enabled after v0.1 is published) runs cargo-semver-checks on evo-api, and the paid version's nightly build detects breakage (ADR-0040) | Confirmed |
+| Compatibility checks | Boundary enums carry `#[non_exhaustive]`. The public CI (09 §4) runs cargo-semver-checks, and the paid version's nightly build detects breakage (ADR-0040). It targets the crates that evo-api re-exports, not evo-api itself (ADR-0115. Proposed) | Confirmed |
 | AI and external control | The features are separate crates (candidates: evo-ai, evo-automation) built in through the evo-app extension points. They depend only on evo-api (like the paid version). The loop for `--headless` is in bins/evoeditor-pro, the listening traits in evo-platform, and the value type for command arguments in evo-ui (ADR-0045). All of them go only into the paid version and are not built into the free executable (ADR-0102). The crates are placed only in the evoeditor-pro repository | Confirmed |
 | Settings location | The paid version uses `evoeditor-pro-config\` next to the executable. The form of the installed version is decided when the paid version is released, based on that of the free version (ADR-0110) (ADR-0038) | Confirmed |
 | License key | Checked only in the paid executable. In a form that can be verified offline | Proposed |
@@ -278,13 +278,13 @@ All licenses were checked against the crates.io registry (2026-12-13 to 15. The 
 1. Build minimal versions of evo-text, evo-ui and evo-core, and a headless frontend.
 2. Build TUI and GUI prototypes at the same time, and draw the same view model in both through `Host` (the GUI may be thrown away. It is kept outside the public workspace. ADR-0045).
 3. Fix what was missing at the boundary, then stabilize the boundary types.
-4. Check GPUI's stability, Windows IME and accessibility (OQ-05). The GUI in step 2 and step 4 are done after v0.1, before starting the paid version (ADR-0048).
+4. Check GPUI's stability, Windows IME and accessibility (OQ-05). The GUI in step 2 and step 4 are done after v0.1, before starting the paid version (ADR-0048). Finished on 2026-12-31, and GPUI was chosen (ADR-0115).
 5. Measure whether processing queued input together in the loop of §3 stays within NFR-202 (16 ms) (ADR-0026, ADR-0040).
 
 ## 8. Open questions
 
 | Number | Subject |
 |---|---|
-| OQ-05 | Check GPUI's stability, Windows IME and accessibility with prototypes (§7) |
+| ~~OQ-05~~ | Check GPUI's stability, Windows IME and accessibility with prototypes (§7) → GPUI chosen in ADR-0115 |
 | ~~OQ-21~~ | How to split AI integration and external control → confirmed in ADR-0102 (all in the paid version only. §5) |
 | ~~OQ-18~~ | Root certificates for rustls → decided in ADR-0071: the OS certificate store (rustls-platform-verifier) |

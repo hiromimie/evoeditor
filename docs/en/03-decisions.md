@@ -21,7 +21,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0007](#adr-0007-dependencies-limited-to-permissive-licenses) | Dependencies limited to permissive licenses | Confirmed | 2026-12-13 |
 | [ADR-0008](#adr-0008-trademark-and-name-usage-rules) | Trademark and name usage rules | Confirmed | 2026-12-13 |
 | [ADR-0009](#adr-0009-develop-from-windows) | Develop from Windows | Confirmed | 2026-12-14 |
-| [ADR-0010](#adr-0010-gui-framework) | GUI framework | Confirmed | 2026-12-14 |
+| [ADR-0010](#adr-0010-gui-framework) | GUI framework | Confirmed (GPUI chosen in ADR-0115) | 2026-12-14 |
 | [ADR-0011](#adr-0011-diff) | diff | Confirmed | 2026-12-13 |
 | [ADR-0012](#adr-0012-multilingual-menus) | Multilingual menus | Confirmed | 2026-12-14 |
 | [ADR-0013](#adr-0013-regular-expressions) | Regular expressions | Confirmed | 2026-12-14 |
@@ -126,6 +126,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0112](#adr-0112-raise-the-rust-used-for-building-to-1101-v0629) | Raise the Rust used for building to 1.101 (v0.6.29) | Confirmed (the MSRV was revised by ADR-0113) | 2026-12-31 |
 | [ADR-0113](#adr-0113-update-dependencies-and-use-new-features-of-rust-1101-v0630) | Update dependencies and use new features of Rust 1.101 (v0.6.30) | Confirmed (details are proposed) | 2026-12-31 |
 | [ADR-0114](#adr-0114-improve-speed-and-shared-parts-with-the-paid-version-in-view-v0631) | Improve speed and shared parts with the paid version in view (v0.6.31) | Confirmed (details are proposed) | 2026-12-31 |
+| [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (the fixes are proposed) | 2027-01-01 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -195,6 +196,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 - **Decision**: The first candidate is GPUI (crates.io version, Apache-2.0), and the alternative is iced (MIT).
 - **Reason**: GPUI has the best track record in rendering performance and IME for editors. Its young version and frequently changing API, and that its Windows support lags the most, are checked in a prototype.
 - **Candidates not chosen**: egui (redraws every frame, unsuitable for an editor), xilem and Freya (experimental), Slint (license), floem and Makepad (updates stopped), Tauri (heavy, does not fit the native policy).
+- **Addendum** (2027-01-01): After the prototype, GPUI was chosen. iced is not tried (ADR-0115).
 
 ## ADR-0011 diff
 
@@ -1830,6 +1832,31 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Behavior**: the look and operation of the terminal screen do not change.
 - Alternatives not taken: holding the fraction of the position in the core (the terminal does not use it, and it goes against ADR-0033). Putting the shared parts in evo-ui (processing would be mixed into a crate that holds only boundary types). Leaving the shared parts in evo-tui and using evo-tui from the GUI (terminal input and output would come with it).
 
+## ADR-0115 Choose GPUI for the GUI of the paid version, and list the fixes left on the public side
+
+**Confirmed** (building the GUI with GPUI. Decided by the user on 2027-01-01). Closes OQ-05. Making the first paid version "the GUI, with the same editing features as the free version", and releasing the fixes on the public side in v0.7.0 before it, are also **confirmed** (decided by the user on the same day). The content of the fixes is **proposed**.
+
+- **Why**: in the throwaway prototype (ADR-0048), Japanese input, startup time and the speed of screen updates met the targets, and the dependencies for Windows could be used within the allow list (07 §3.1). Opening, editing, saving, searching, menus and the palette worked without changing the public side.
+- **Decision (GUI)**: build it with GPUI (only the crates.io version. ADR-0007). The alternative in ADR-0010 (iced) is not tried. Only evo-gui touches GPUI, and no GPUI types are put in the public boundary (ADR-0006).
+- **Remaining limits**: GPUI is before 1.0, and its API can change when its version is raised. It promises no minimum Rust version and follows the latest stable. When a newer Rust is needed, the public side is raised first (the same order as ADR-0112).
+
+**Fixes left on the public side (v0.7.0. The content is proposed)**. The boundary of ADR-0114 has what is needed to draw the screen and for Japanese input. From reading the code again, these are still missing for assembling a GUI executable.
+
+| # | What to fix | Code now | How to fix |
+|---|---|---|---|
+| 1 | The entry-point crate evo-api (ADR-0045) | Does not exist | Make a crate that only re-exports. Split it into a part for screens (`front`) and a part for assembly (`app`). The assembly part has the startup steps, the product information, how the look is decided, updates, and the implementation of `Host` |
+| 2 | Notice of re-read settings | There is one hook, and re-reading the look (`App::follow_look`) uses it. The caller cannot also receive changes in `pro.*` | Pass the re-read settings together with the look |
+| 3 | Right click on the text | Buttons other than the left are ignored (in the tree, a right click opens a menu) | Add a command for a context menu on the text. In the same form as the tree, it shows the items that fit the selection and the cursor. It can be used in the free version too, and opened with a key |
+| 4 | Startup arguments and calls that show no screen | Reading the arguments, `--update`, the two calls from git, and the version information text are in bins/evoeditor | Move the shared parts to evo-app |
+| 5 | The product name in messages (the "remaining limits" of ADR-0109) | "evoeditor" is written in them | Fill it in from the product information |
+| 6 | Compatibility check | Does not exist | As in "what is checked" below |
+
+- **Detail (what is checked)**: cargo-semver-checks does not check items re-exported from other crates (confirmed in the explanation by the tool's author, 2027-01-01). evo-api only re-exports, so targeting evo-api (ADR-0040, ADR-0045) would find nothing. Of the crates it re-exports, the ones used by frontends (evo-ui, evo-front, evo-theme, evo-i18n) are targeted. evo-app and evo-platform are watched by the nightly build that builds the paid version with the public main.
+- **Detail (bins also use the entry point)**: 02 §4.1 had bins/evoeditor-pro use evo-app directly. This does not match "the paid version depends only on evo-api" in ADR-0045, so bins/evoeditor-pro also goes through evo-api.
+- **Detail (when the contract becomes 1.0)**: ADR-0048 made it 1.0 after the GUI prototype. The prototype only ran on the boundary of v0.6.28, and the boundary of v0.6.31 and evo-front have not been used from a GUI yet. It becomes 1.0 after the first paid version can draw all screens. Until then it stays 0.x.
+- **Left for later**: extension points, general-purpose panels and blocks between lines. They are made when the first paid-only feature is added.
+- Options not chosen: also prototype iced and compare (GPUI met the targets, so it is not worth the work). Drop evo-api and use the original crates directly (the range the paid version may use would no longer be visible).
+
 ## Open questions
 
 | Number | Subject | Related documents |
@@ -1838,7 +1865,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 | ~~OQ-02~~ | Scope of v0.1 → confirmed in ADR-0020 | 01 |
 | ~~OQ-03~~ | Speed targets → confirmed in ADR-0026 (2026-12-17, confirmed without changing values after measurement) | 01 |
 | ~~OQ-04~~ | Line-breaking rules for wrapping → confirmed in ADR-0052 (push out only, no hanging, can be turned off in settings) | 01 |
-| OQ-05 | Check GPUI's stability, Windows IME and accessibility in a prototype (after v0.1, before starting the paid edition. ADR-0048) | 02, 08 |
+| ~~OQ-05~~ | Check GPUI's stability, Windows IME and accessibility in a prototype → GPUI chosen in ADR-0115 | 02, 08 |
 | ~~OQ-06~~ | Copyright holder notation → confirmed in ADR-0021 | — |
 | ~~OQ-07~~ | In which version to support macOS → confirmed in ADR-0101 (trial version for Apple silicon in v0.6.20) | 01 |
 | ~~OQ-08~~ | Undo history → confirmed in ADR-0023 (linear in v0.1) | 04 |

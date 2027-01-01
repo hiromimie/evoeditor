@@ -135,7 +135,7 @@ None of these are built in v0.1. v0.1 only includes the types (ADR-0043). All of
 
 | ID | Requirement | Status |
 |---|---|---|
-| FR-901 | GUI (GPUI; iced as the alternative) (ADR-0010) | Confirmed |
+| FR-901 | GUI (GPUI. ADR-0010, ADR-0115) | Confirmed |
 | FR-902 | FR-504, the advanced diff of FR-505, FR-603, FR-604, FR-701–706 (AI integration and external control. ADR-0102) | Confirmed (the content of FR-701–706 is proposed) |
 | FR-903 | License key check. Must be verifiable offline | Proposed |
 
@@ -188,7 +188,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 | ID | Requirement | Status |
 |---|---|---|
 | NFR-401 | Every operation can be done with the keyboard alone | Proposed |
-| NFR-402 | The GUI supports screen readers (AccessKit). Check GPUI's support with a prototype | Proposed |
+| NFR-402 | The GUI supports screen readers (AccessKit). In the prototype, the text, the cursor's line and the selection could be read through the accessibility interface of the OS. Listening with real screen readers is done when building the paid version | Proposed |
 | NFR-403 | Built-in themes have enough contrast (contrast ratio of 4.5 or more for text and syntax colors, 3 or more between the focus fill and its surroundings, 7 or more for the text of high-contrast themes. ADR-0059, ADR-0089). Meaning is not expressed by color alone; symbols and font styles show it too | Confirmed |
 
 ### 3.5 Settings (NFR-5xx)
@@ -207,7 +207,7 @@ Memory is kept as small as possible while meeting the speed targets (ADR-0039). 
 | v0.1 (first public version) | TUI for Windows. Open, edit, search, save, Japanese. FR-101, 102, 201, 202, 301–304, only the line-level diff of FR-502 (ADR-0046), NFR-1xx, NFR-2xx, NFR-303, NFR-306, NFR-501–504 (ADR-0020, ADR-0036, ADR-0038). Distributed only as the portable version (zip). The installed version is on hold (ADR-0041). UI languages are Japanese and English (ADR-0036). Missing pieces such as menus, key binding settings (`keymap.toml`), the line-level diff, search and replace rules and the startup order were confirmed in ADR-0046 | Confirmed |
 | v0.2 | Layout of the editing screen: tabs and splits, soft wrap, visible whitespace, command palette, the rest of diff (side-by-side display, in-line diff, hunk operations), search ignoring full-width/half-width differences, file watching (ADR-0052). Assignment by requirement is in 08 §6 | Confirmed (ADR-0052) |
 | v0.3 and later | v0.3 is syntax highlighting, the file tree and Linux support (scope confirmed. ADR-0054). v0.4 is features that work locally (workspace settings and trust, .gitignore, delete and move in the tree, drive list, project-wide search, editing inside the diff view, Git changed lines, status, stage and commit). v0.5 is features that connect outside (LSP, sign-in to GitHub, push and fetch) and multiple cursors (confirmed in ADR-0056). The version that supports macOS is undecided (OQ-07) | Proposed (08 §6) |
-| First paid version | The GUI, with the same editing features as the free version | Not started |
+| First paid version | The GUI, with the same editing features as the free version | Confirmed (2027-01-01. ADR-0115) |
 
 ## 5. Open questions
 

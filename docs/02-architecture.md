@@ -37,12 +37,12 @@ hiromimie/evoeditor (公開予定、MIT OR Apache-2.0)
     evo-vcs        Git (v0.5 から PC の git。ADR-0069) と GitHub の通信
     evo-api        (仮名) 有償版、evo-ai、evo-automation が使ってよい公開 API の窓口。evo-ui の境界型、
                    evo-app の拡張点、evo-text の変更セット、evo-diff、evo-vcs、evo-platform の trait などを
-                   再公開する。cargo-semver-checks の対象 (ADR-0045)
+                   再公開する (ADR-0045)
   bins/evoeditor   TUI 版の実行ファイル。プラットフォーム、evo-app、evo-tui を組み立てる。
 
 hiromimie/evoeditor-pro (非公開)
   crates/
-    evo-gui        GUI のフロントエンド (GPUI、代わりは iced)。`Host` だけを使う
+    evo-gui        GUI のフロントエンド (GPUI。ADR-0115)。`Host` だけを使う
     evo-pro-*      有償版だけの機能 (3方向マージ、PR レビュー、Issue など)。evo-api だけに依存し、evo-app の拡張点に登録する
     evo-ai         (候補) AI の接続先と補完・生成の調停。evo-api だけに依存する (ADR-0102)
     evo-automation (候補) 外部からの操作の窓口、権限、JSON-RPC。evo-api だけに依存する (ADR-0102)
@@ -61,7 +61,7 @@ hiromimie/evoeditor-pro (非公開)
 | evo-front | 端末にも GUI にも要る画面の決まり: 1回のループの効果の処理、分割した区画の置き方と大きさの知らせ、スクロールバーのつまみの計算、行の途中のスクロールの端数、画面の位置と本文の位置の変換、状態表示とタブの名前の文。描かず、端末にもフォントにも触れない。長さは計測の単位で受け取るので、桁でも画素でも使える (v0.6.31) | ADR-0114 |
 | evo-tui、evo-gui | ループを持ち、入力を集めて `Host` に渡し、表示モデルを描く。evo-core と evo-app を知らない | ADR-0035 |
 | evo-platform | OS に依存する処理の trait とその実装 (06 §2)。外部からの接続を待ち受ける trait (名前付きパイプ、stdio) もここに置く | ADR-0009、ADR-0019、ADR-0045 |
-| evo-api (仮名) | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口。これらのクレートは evo-api だけに依存する。cargo-semver-checks は evo-api を対象にする | ADR-0045、ADR-0040 |
+| evo-api (仮名) | 有償版、evo-ai、evo-automation が使ってよい公開 API を再公開する窓口。これらのクレートは evo-api だけに依存する。まだ作っていない。互換の検査は、再公開する元のクレートを対象にする (§5。提案) | ADR-0045、ADR-0040、ADR-0115 |
 | bins | 組み立てだけを行う: 製品の情報 (名前、版、更新の確認先など。v0.6.27、ADR-0109)、プラットフォームの実装、フロントエンドの計測と能力、evo-app、拡張点への登録をつないでループを始める。`--headless` のときの繰り返しは bins/evoeditor-pro に置く (evo-tui は使わない) | ADR-0035、ADR-0045 |
 | evo-testkit | 試験だけで使う。ヘッドレスのフロントエンド、偽の evo-platform の実装、固定幅の計測 | 09 §2 |
 
@@ -204,7 +204,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | 7 | evo-gui (有償版) | evo-api が再公開するフロントエンド用のクレート (evo-ui、evo-layout、evo-platform、evo-i18n、evo-theme、evo-front) だけ。evo-app の拡張点は使わない | gpui | evo-core、evo-app、層3 |
 | 7 | evo-pro-* (有償版) | evo-api だけ (§5) | — | evo-tui、evo-gui、evo-core の内部 |
 | 8 | bins/evoeditor | evo-app、evo-tui、evo-platform | lexopt (引数)、log | evo-gui |
-| 8 | bins/evoeditor-pro | evo-app、evo-gui、evo-pro-*、evo-ai、evo-automation、evo-platform | — | evo-tui |
+| 8 | bins/evoeditor-pro | evo-api (組み立て用の部分も使う。ADR-0115。提案)、evo-gui、evo-pro-*、evo-ai、evo-automation | — | evo-api 以外の公開側のクレート |
 | 試験 | evo-testkit | 層0〜4 | proptest、insta | evo-tui、evo-gui。通常の依存 (`[dependencies]`) として使わず、`[dev-dependencies]` だけで使う |
 
 ### 4.2 要点
@@ -233,7 +233,7 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 | `pro.*` の設定の値 | evo-app は中身を解釈せず、ユーザーの設定の値だけを呼び出し側へ渡す。無償版は使わない。フォルダの設定の値は渡さない (v0.6.27。ADR-0109、06 §6.4) | 提案 |
 | 製品の情報 | 名前、版、更新の確認先と公開鍵、GitHub のサインインに使う名前は、実行ファイルが evo-app に渡す。公開側のクレートには書かない (v0.6.27。ADR-0109) | 確定 |
 | 境界の互換 | 契約の版番号 `CONTRACT_VERSION` は major と minor に分け、互換を壊す変更で major、追加で minor を上げる (ADR-0037)。守る対象はフロントエンド向けの境界型だけ (ADR-0035) | 確定 |
-| 互換の検査 | 境界の列挙に `#[non_exhaustive]` を付ける。公開側の CI (09 §4。v0.1 の公開後に有効にする) で evo-api を対象に cargo-semver-checks を回し、有償版の夜間ビルドで破壊を検出する (ADR-0040) | 確定 |
+| 互換の検査 | 境界の列挙に `#[non_exhaustive]` を付ける。公開側の CI (09 §4) で cargo-semver-checks を回し、有償版の夜間ビルドで破壊を検出する (ADR-0040)。対象は、evo-api ではなく再公開する元のクレートにする (ADR-0115。提案) | 確定 |
 | AI と外部からの操作 | 機能は独立したクレート (候補: evo-ai、evo-automation) にし、evo-app の拡張点から組み込む。これらは evo-api だけに依存する (有償版と同じ)。`--headless` のときの繰り返しは bins/evoeditor-pro に置き、待ち受けの trait は evo-platform、コマンドの引数の値の型は evo-ui に置く (ADR-0045)。どれも有償版だけに入れ、無償版の実行ファイルには組み込まない (ADR-0102)。クレートは evoeditor-pro のリポジトリだけに置く | 確定 |
 | 設定の置き場所 | 有償版は実行ファイルの隣の `evoeditor-pro-config\` を使う。インストール版の形は、無償版の形 (ADR-0110) をもとに、有償版を出すときに決める (ADR-0038) | 確定 |
 | ライセンスキー | 有償版の実行ファイルだけで確認する。オフラインで検証できる形 | 提案 |
@@ -274,13 +274,13 @@ LSP の診断、ファイルの監視、Git の状態の変化、ジョブの途
 1. evo-text、evo-ui、evo-core の最小版と、ヘッドレスのフロントエンドを作る。
 2. TUI と GUI の試作を同時に作り、同じ表示モデルを `Host` 越しに両方で描く (GUI は捨てる前提でよい。公開側のワークスペースの外に置く。ADR-0045)。
 3. 境界で足りなかった点を直してから、境界型を安定させる。
-4. GPUI の安定性、Windows の IME、アクセシビリティを確かめる (OQ-05)。2 の GUI と 4 は v0.1 の後、有償版を始める前に行う (ADR-0048)。
+4. GPUI の安定性、Windows の IME、アクセシビリティを確かめる (OQ-05)。2 の GUI と 4 は v0.1 の後、有償版を始める前に行う (ADR-0048)。2026-12-31 に終え、GPUI に決めた (ADR-0115)。
 5. §3 のループで、たまった入力をまとめて処理したときに NFR-202 (16ms) に収まるかを測る (ADR-0026、ADR-0040)。
 
 ## 8. 未決事項
 
 | 番号 | 件名 |
 |---|---|
-| OQ-05 | GPUI の安定性、Windows の IME、アクセシビリティを試作で確かめる (§7) |
+| ~~OQ-05~~ | GPUI の安定性、Windows の IME、アクセシビリティを試作で確かめる (§7) → ADR-0115 で GPUI に確定 |
 | ~~OQ-21~~ | AI 連携と外部からの操作の分け方 → ADR-0102 で確定 (すべて有償版だけ。§5) |
 | ~~OQ-18~~ | rustls のルート証明書 → ADR-0071 で OS の証明書ストア (rustls-platform-verifier) に決めた |
