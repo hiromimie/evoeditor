@@ -199,7 +199,7 @@ Each **row** of the table in 04 §5.3 becomes one test. Each test checks that th
 | deny | Linux | Every push and PR | cargo-deny (07 §3.2). cargo-about can produce THIRD-PARTY-NOTICES. BSL-1.0 is in the allow list (07 §3.4) |
 | build-paths | Windows, Linux, macOS | Every push and PR (from v0.6.30) | Runs inside package-windows, package-linux and package-macos, and inside the three release jobs. Fails if the release executable still has paths of the build location (06 §7, ADR-0113) |
 | i18n-keys | Linux | Every push and PR | The string IDs in `locales/ja/*.ftl` and `locales/en/*.ftl` match exactly (02 §1.2, ADR-0046). The arguments of each string match between Japanese and English, and the code does not leave any out (v0.6.8. ADR-0087) |
-| semver | Linux | Every PR (from after v0.1 is published) | cargo-semver-checks. Targets evo-api (ADR-0040). Disabled before v0.1 is published |
+| semver | Linux | Every PR (from after v0.1 is published) | cargo-semver-checks (ADR-0040). Not running yet. It starts when evo-api is made (v0.7.0 in the proposal), targeting the crates that evo-api re-exports (ADR-0115. Proposed) |
 | fuzz-short | Linux | Every PR | The short fuzz in §3 |
 | fuzz-long | Linux | Once a week | The long fuzz in §3 |
 | bench | Windows | Manually and once a week | The benchmarks in §5. Records the difference from the previous run |

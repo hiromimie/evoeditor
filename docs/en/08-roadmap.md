@@ -624,7 +624,8 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 ## 7. First paid version
 
-- First, do the GUI prototype moved from M1 (step 3 of §3, OQ-05), and make the boundary types 1.0 (ADR-0048).
+- The GUI prototype moved from M1 (step 3 of §3, OQ-05) was finished on 2026-12-31, and GPUI was chosen (**confirmed**, ADR-0115).
+- Next, release the fixes left on the public side in v0.7.0 (**proposed**, ADR-0115). The boundary types become 1.0 after the first version can draw all screens (**proposed**).
 - Build evo-gui in evoeditor-pro on top of the boundary types decided in M1 (ADR-0010).
 - Start after the free version has released v0.1 and the boundary types are stable. Until then, keep only the results of the M1 prototype.
 - Scope of the first version: the GUI, with the same editing features as the free version (01 §4). Paid-only features (FR-902, including AI integration) are added from the next version.
