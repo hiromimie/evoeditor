@@ -1834,13 +1834,13 @@ Until now the keys followed common Windows editors, and other keys were added fo
 
 ## ADR-0115 Choose GPUI for the GUI of the paid version, and list the fixes left on the public side
 
-**Confirmed** (building the GUI with GPUI. Decided by the user on 2027-01-01). Closes OQ-05. The content of the fixes on the public side, and releasing them in v0.7.0, are **proposed**.
+**Confirmed** (building the GUI with GPUI. Decided by the user on 2027-01-01). Closes OQ-05. Making the first paid version "the GUI, with the same editing features as the free version", and releasing the fixes on the public side in v0.7.0 before it, are also **confirmed** (decided by the user on the same day). The content of the fixes is **proposed**.
 
 - **Why**: in the throwaway prototype (ADR-0048), Japanese input, startup time and the speed of screen updates met the targets, and the dependencies for Windows could be used within the allow list (07 §3.1). Opening, editing, saving, searching, menus and the palette worked without changing the public side.
 - **Decision (GUI)**: build it with GPUI (only the crates.io version. ADR-0007). The alternative in ADR-0010 (iced) is not tried. Only evo-gui touches GPUI, and no GPUI types are put in the public boundary (ADR-0006).
 - **Remaining limits**: GPUI is before 1.0, and its API can change when its version is raised. It promises no minimum Rust version and follows the latest stable. When a newer Rust is needed, the public side is raised first (the same order as ADR-0112).
 
-**Fixes left on the public side (proposed, v0.7.0)**. The boundary of ADR-0114 has what is needed to draw the screen and for Japanese input. From reading the code again, these are still missing for assembling a GUI executable.
+**Fixes left on the public side (v0.7.0. The content is proposed)**. The boundary of ADR-0114 has what is needed to draw the screen and for Japanese input. From reading the code again, these are still missing for assembling a GUI executable.
 
 | # | What to fix | Code now | How to fix |
 |---|---|---|---|
