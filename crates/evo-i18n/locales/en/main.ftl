@@ -1793,7 +1793,7 @@ language-auto = Detect automatically
 language-none = No highlighting
 language-current = current
 
-## Submenus, and short names used only inside menus (v0.8.0; 05 §7.1.1)
+## Submenus, and short names used only inside menus (v0.7.1; 05 §7.1.1)
 
 menu-sub-compare = Compare
 menu-sub-encoding = Encoding and Line Endings

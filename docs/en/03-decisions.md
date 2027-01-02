@@ -128,7 +128,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0114](#adr-0114-improve-speed-and-shared-parts-with-the-paid-version-in-view-v0631) | Improve speed and shared parts with the paid version in view (v0.6.31) | Confirmed (details are proposed) | 2026-12-31 |
 | [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (for the fixes, see ADR-0116) | 2027-01-01 |
 | [ADR-0116](#adr-0116-make-the-six-fixes-left-before-the-paid-version-v070) | Make the six fixes left before the paid version (v0.7.0) | Confirmed (details of how to fix are proposed) | 2027-01-01 |
-| [ADR-0117](#adr-0117-group-the-menus-into-submenus-and-add-what-the-boundary-lacks-for-window-frontends-v080) | Group the menus into submenus, and add what the boundary lacks for window frontends (v0.8.0) | Confirmed (details are proposed) | 2027-01-02 |
+| [ADR-0117](#adr-0117-group-the-menus-into-submenus-and-add-what-the-boundary-lacks-for-window-frontends-v071) | Group the menus into submenus, and add what the boundary lacks for window frontends (v0.7.1) | Confirmed (details are proposed) | 2027-01-02 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1883,7 +1883,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Behavior**: on the terminal screen, the only changes are the right click in the text, and that unusable items disappear from the list of operations in editing panes.
 - Options not chosen: add another command for the right click (there would be two ways into the same list, and two key bindings would be needed). Paste with a right click (it works differently in each terminal, and choosing an operation while seeing the selection would not be possible). Include evo-app and evo-platform in the compatibility check (the parts used for assembling an executable still change shape. They are watched by the nightly build of the other version).
 
-## ADR-0117 Group the menus into submenus, and add what the boundary lacks for window frontends (v0.8.0)
+## ADR-0117 Group the menus into submenus, and add what the boundary lacks for window frontends (v0.7.1)
 
 **Confirmed** (how the menus are grouped, and that the terminal screen uses the same grouping. Decided by the user on 2027-01-02). The "details" below are **proposed**.
 
@@ -1905,7 +1905,8 @@ Until now the keys followed common Windows editors, and other keys were added fo
 | Git | 16 | 12 | Branches, stash |
 | Help | 4 | 4 | None |
 
-- **Details (boundary)**: the boundary contract becomes 0.11. What is added is in 05 §2.22. Adding fields to types breaks compatibility, so the product version becomes v0.8.0 (the rule of ADR-0116).
+- **Details (boundary)**: the boundary contract becomes 0.11. What is added is in 05 §2.22. Adding fields to types breaks compatibility.
+- **The version number is v0.7.1** (**confirmed**; the user decided on 2027-01-02). By the rule of ADR-0116 this change raises the minor number, but this version alone is an exception. Only the paid edition uses the boundary, and it pins the public version by tag, so nothing breaks. The `semver` job of CI fails until this version is tagged. The rule and the check do not change.
 - **Details (commands of the frontend)**: whoever makes the screen can register operations that it runs itself (such as the character size). Given a name, default keys and a place in the menu, they are listed in the menu, the palette and the key list, and their keys can be changed in `keymap.toml`. When one is chosen, its ID is returned as an effect, and the frontend runs it.
 - **Details (pressing inside a field)**: in input fields and the palette's field, the place pressed, dragging, and two and three clicks are accepted. The terminal screen does not use this.
 - **Details (replacing only the current match)**: in the replace fields, Enter finds the next match in the upper field and replaces in the lower field. So that a button can replace, the command `search.replace_one` replaces whichever field is active. It has no key.

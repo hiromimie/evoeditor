@@ -582,7 +582,7 @@ The text is made by `about` of evo-app. The executable passes the build informat
 - What is shown in lists, diff views and the tree does not change.
 - **Pasting in the terminal**: even in terminals that paste with a right click, the right click reaches evoeditor while it receives the mouse. Before, nothing happened. To paste with the terminal, use what the terminal provides, such as a right click while holding Shift.
 
-### 2.22 Submenus, and the boundary for window frontends (v0.8.0)
+### 2.22 Submenus, and the boundary for window frontends (v0.7.1)
 
 **Confirmed** (ADR-0117. The details of the added types are **proposed**). Contract 0.11.
 
@@ -608,7 +608,7 @@ Commands for the mouse (the arguments are numbers; they are not shown in the key
 
 **Commands of the frontend**: `commands` of `AppOptions` (`Startup`) lists the ID (`pro.*` and so on), the default keys with their contexts, and the place in the menu (the heading, the submenu, and which item it goes before). The name is looked up with the same `cmd-…` ID as other commands, from the messages added to the translation (`Translator::add`). When a default key is already a default of the public side, the public side's is kept and a message says so. The same list is passed to `cli::launch`, so that `--keys` shows these keys too.
 
-### 2.23 Submenus of the list of operations (v0.8.0)
+### 2.23 Submenus of the list of operations (v0.7.1)
 
 **Confirmed** (ADR-0117). The list shown by a right click or Shift+F10 is grouped as follows. When only one item would be in a submenu, it is placed there directly instead. Typing characters narrows the list, including the items in submenus.
 
@@ -676,7 +676,7 @@ The command registry (ADR-0040) holds each command's description and argument sc
 | Argument schema | A JSON Schema string (same as v0.1). If a required argument is missing, the run function asks for it in an input field |
 | Enable condition | AND of the conditions below. Commands that do not meet it are shown dimmed in the menu and palette; when called from the menu, palette or outside they are not run and this is reported. When called by a key they are run, leaving it to checks inside the command (such as the read-only notice) (changed in the 2026-12-17 implementation, to keep v0.1's key-operation notices) |
 | Shown in palette | Scene-specific commands such as `input.*`, `confirm.*`, `menu.*` are not shown |
-| Run | Built-in commands are functions (taking the core, arguments and `Env`, returning a result). Commands registered by extensions only carry a mark meaning "pass to evo-app" (ADR-0045). Operations registered by the frontend are returned as `Effect::Command` (v0.8.0. §2.22) |
+| Run | Built-in commands are functions (taking the core, arguments and `Env`, returning a result). Commands registered by extensions only carry a mark meaning "pass to evo-app" (ADR-0045). Operations registered by the frontend are returned as `Effect::Command` (v0.7.1. §2.22) |
 | Result | One of three: success, failure (message ID and arguments for the reason), condition not met. This result is returned to external callers (ADR-0043) |
 
 Enable conditions (those used in v0.2; there is no expression language, only combinations of fixed conditions):
@@ -1430,7 +1430,7 @@ Returned by `Host::handle` and executed by the frontend.
 | `Redraw` | The ranges whose display needs updating (per view). evo-app combines them within one `handle`, and the frontend draws only once per frame (ADR-0035) |
 | `Clipboard` | Requests to write and read. The result of a read is returned as `Paste` (source: clipboard) |
 | `Notice` | A display to the user (message ID and arguments. The frontend translates, ADR-0012). Argument strings have the rules of §4.4 applied |
-| `Command` (contract 0.11) | The ID of an operation registered by the frontend. The frontend runs it (v0.8.0. §2.22) |
+| `Command` (contract 0.11) | The ID of an operation registered by the frontend. The frontend runs it (v0.7.1. §2.22) |
 | `Quit` | Quit. If there are unsaved documents, the core first shows a confirmation (Save / Don't save / Cancel), and does not issue `Quit` if saving fails. `Quit` is issued only after the confirmation (ADR-0036) |
 
 ### 6.2 For services (evo-core)
@@ -1488,7 +1488,7 @@ Added in v0.6.21 (ADR-0103. **Confirmed**): "Start/Stop Recording Macro", "Play 
 
 Added in v0.6.22 (ADR-0104. **Confirmed**): "Convert to \uXXXX" and "Convert \uXXXX to Characters" in "Edit".
 
-Changed in v0.8.0 (ADR-0117. **Confirmed**): the contents of each heading are grouped into submenus, and one list holds at most 15 items. The orders written for each version above are replaced by the following tables. `/` is a separator line and ▸ is a submenu.
+Changed in v0.7.1 (ADR-0117. **Confirmed**): the contents of each heading are grouped into submenus, and one list holds at most 15 items. The orders written for each version above are replaced by the following tables. `/` is a separator line and ▸ is a submenu.
 
 | Heading | Order |
 |---|---|

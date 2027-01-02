@@ -1793,7 +1793,7 @@ language-auto = 自動で判定する
 language-none = 色を付けない
 language-current = 今の設定
 
-## 子のメニューと、メニューの中だけの短い名前 (v0.8.0。05 §7.1.1)
+## 子のメニューと、メニューの中だけの短い名前 (v0.7.1。05 §7.1.1)
 
 menu-sub-compare = 比べる
 menu-sub-encoding = 文字コードと改行

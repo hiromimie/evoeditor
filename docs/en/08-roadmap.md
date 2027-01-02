@@ -51,7 +51,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.30 | Update dependencies and use new features of Rust 1.101. Leave no build paths in the executable. Prevent leftover child processes on Windows (ADR-0113) | §6.10.26 | Confirmed |
 | v0.6.31 | Fixes with the paid version in view. Speed of drawing, wrapping, menus, and many lines and cursors. Memory of large paste and copy. The boundary the GUI lacks, and a shared crate for screen rules (ADR-0114) | §6.10.27 | Confirmed |
 | v0.7.0 | The six fixes left before the paid version. The entry-point crate evo-api, news of reloaded settings, right click in the text, shared startup arguments, the product name in messages, and the compatibility check (ADR-0116) | §6.10.28 | Confirmed (how to fix is proposed) |
-| v0.8.0 | Group the menus and the list of operations into submenus. What the boundary lacks for window frontends (ADR-0117) | §6.10.29 | Confirmed (details are proposed) |
+| v0.7.1 | Group the menus and the list of operations into submenus. What the boundary lacks for window frontends (ADR-0117) | §6.10.29 | Confirmed (details are proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Confirmed |
 
 ## 2. M0 Preparation
@@ -628,7 +628,7 @@ Batch conversion of encoding and line endings per folder is deferred until after
 
 **Exit criteria**: the existing tests pass with their expected values unchanged. A test that assembles a screen other than a terminal from evo-api alone passes. Texts of the free version such as `--help` are the same as in the previous version. The compatibility check finds a change that breaks compatibility on purpose.
 
-### 6.10.29 Contents of v0.8.0 (submenus)
+### 6.10.29 Contents of v0.7.1 (submenus)
 
 **Confirmed** (how the menus are grouped. Decided by the user on 2027-01-02). The details are proposed (ADR-0117).
 
