@@ -1,13 +1,16 @@
 //! コマンドパレット (FR-404。05 §3.2.2)。
 
 use evo_ui::{
-    ClipboardRequest, CommandRequest, Effect, Invoker, Message, PaletteItem, PaletteModel, Value,
+    ClipboardRequest, CommandRequest, Effect, Invoker, MenuChild, Message, PaletteItem,
+    PaletteModel, Value,
 };
 
 use crate::commands::command_label_id;
 use crate::core::{Core, Env};
 use crate::field::{Field, FieldEdit};
 use crate::fold::{fold, fuzzy_match};
+use crate::menu::{FrontCommand, Node, item_label_id, rows};
+use crate::ui::index_arg;
 
 /// パレットの状態。
 #[derive(Debug, Clone, Default)]
@@ -21,7 +24,9 @@ pub(crate) struct PaletteState {
     /// ブランチを選ぶ (v0.6) とき、その状態
     pub(crate) git_pick: Option<Box<crate::gitops::GitPick>>,
     /// ツリーの文脈メニューなど、決まったコマンドだけを並べる (v0.6.5。ADR-0084)
-    pub(crate) fixed: Option<Vec<String>>,
+    pub(crate) fixed: Option<Vec<Node>>,
+    /// `fixed` で選んでいる項目の、開いている子 (ADR-0117)
+    pub(crate) child: Option<MenuChild>,
     /// 言語や知らせを選ぶ (v0.6.8) とき、その種類
     pub(crate) pick: Option<crate::picks::Pick>,
 }
@@ -38,6 +43,12 @@ impl Core {
         self.labels = labels.into_iter().collect();
     }
 
+    /// フロントエンドが自分で行う操作を足す (05 §2.22)。同じ ID があれば、後のものは使わない。
+    pub fn add_front_commands(&mut self, mut commands: Vec<FrontCommand>) {
+        commands.retain(|c| self.registry.add_front(c));
+        self.menus = crate::menu::build(&self.registry, &commands);
+    }
+
     /// 訳してほしい文言 ID (コマンドの名前と分類の名前)。
     pub fn label_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
@@ -50,6 +61,7 @@ impl Core {
                 }
             }
         }
+        ids.extend(crate::menu::label_ids());
         // Git の変更の一覧の見出し (05 §2.8)
         ids.push("git-changes-staged".into());
         ids.push("git-changes-unstaged".into());
@@ -141,8 +153,8 @@ impl Core {
         if p.git_pick.is_some() {
             return self.git_pick_items(p);
         }
-        if let Some(ids) = &p.fixed {
-            return self.fixed_items(ids, &p.query.text);
+        if let Some(nodes) = &p.fixed {
+            return self.fixed_items(nodes, &p.query.text);
         }
         if let Some(pick) = p.pick {
             return self.pick_items(pick, &p.query.text);
@@ -198,6 +210,7 @@ impl Core {
                     key: self.display_keys(&s.id).into_iter().next(),
                     matched,
                     enabled,
+                    ..Default::default()
                 },
             ));
         }
@@ -205,30 +218,94 @@ impl Core {
         found.into_iter().map(|(.., item)| item).collect()
     }
 
-    /// 決まったコマンドの候補 (並びはそのまま。入力で絞り込む)。
-    fn fixed_items(&self, ids: &[String], query: &str) -> Vec<PaletteItem> {
+    /// 決まったコマンドの候補 (並びはそのまま)。入力で絞り込むときは、子の中も並べる。
+    fn fixed_items(&self, nodes: &[Node], query: &str) -> Vec<PaletteItem> {
         let q: Vec<char> = fold(query.trim()).chars().filter(|c| *c != ' ').collect();
-        ids.iter()
-            .filter_map(|id| {
-                let label = self.label(&command_label_id(id));
-                let matched = if q.is_empty() {
-                    Vec::new()
-                } else {
-                    fuzzy_match(&q, &label)?.1
-                };
-                let ns = id.split_once('.').map_or("", |(n, _)| n);
-                Some(PaletteItem {
-                    command: id.clone(),
-                    label: Message::new(command_label_id(id)),
+        let mut out = Vec::new();
+        for r in rows(nodes) {
+            let items = self.fixed_items(r.items, query);
+            if !q.is_empty() && !r.items.is_empty() {
+                out.extend(items);
+                continue;
+            }
+            let label = item_label_id(r.id);
+            let matched = if q.is_empty() {
+                Vec::new()
+            } else {
+                match fuzzy_match(&q, &self.label(&label)) {
+                    Some((_, m)) => m,
+                    None => continue,
+                }
+            };
+            let label = Message::new(label);
+            let separator = r.line && q.is_empty();
+            out.push(if items.is_empty() {
+                let ns = r.id.split_once('.').map_or("", |(n, _)| n);
+                PaletteItem {
+                    command: r.id.to_owned(),
+                    label,
                     category: Message::new(format!("category-{ns}")),
                     key: self
-                        .place_key(id)
-                        .or_else(|| self.display_keys(id).into_iter().next()),
+                        .place_key(r.id)
+                        .or_else(|| self.display_keys(r.id).into_iter().next()),
                     matched,
-                    enabled: self.command_enabled(id),
-                })
-            })
-            .collect()
+                    enabled: self.command_enabled(r.id),
+                    separator,
+                    items,
+                }
+            } else {
+                PaletteItem {
+                    label,
+                    enabled: items.iter().any(|i| i.enabled),
+                    separator,
+                    items,
+                    ..Default::default()
+                }
+            });
+        }
+        out
+    }
+
+    /// 操作の一覧の、子の開け閉めと、子の中の移動。引き受けたら真。
+    fn palette_child(&mut self, id: &str, args: &Value) -> bool {
+        let items = match &self.palette {
+            Some(p) if p.fixed.is_some() => self.palette_items(),
+            _ => return false,
+        };
+        let Some(p) = self.palette.as_mut() else {
+            return false;
+        };
+        p.selected = p.selected.min(items.len().saturating_sub(1));
+        let n = items.get(p.selected).map_or(0, |i| i.items.len());
+        let inside = p.child.and_then(|c| c.selected).filter(|_| n > 0);
+        let enter = |i: usize| Some(MenuChild { selected: Some(i) });
+        match (id, inside) {
+            ("palette.select" | "palette.accept", _) if n > 0 => {
+                let to = index_arg(args, "child").map(|i| i.min(n - 1)).or(inside);
+                p.child = Some(MenuChild { selected: to });
+                match (id, to) {
+                    // 子の項目が決まっていれば、そのまま動かす
+                    ("palette.accept", Some(_)) => return false,
+                    ("palette.accept", None) => p.child = enter(0),
+                    _ => {}
+                }
+            }
+            ("palette.cursor_right", None) if n > 0 && p.query.text.is_empty() => {
+                p.child = enter(0)
+            }
+            ("palette.cursor_left" | "palette.back", Some(_)) => p.child = None,
+            ("palette.next", Some(i)) => p.child = enter((i + 1) % n),
+            ("palette.previous", Some(i)) => p.child = enter((i + n - 1) % n),
+            ("palette.page_up", Some(_)) => p.child = enter(0),
+            ("palette.page_down", Some(_)) => p.child = enter(n - 1),
+            _ => {
+                if id != "palette.accept" {
+                    p.child = None;
+                }
+                return false;
+            }
+        }
+        true
     }
 
     /// 候補の数。多くなる一覧では、見せる形にせずに数える。
@@ -252,6 +329,8 @@ impl Core {
             preedit: self.palette_preedit().cloned(),
             selected: p.selected.min(items.len().saturating_sub(1)),
             items,
+            actions: p.fixed.is_some(),
+            child: p.child,
         })
     }
 
@@ -277,15 +356,16 @@ impl Core {
     pub(crate) fn palette_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         self.redraw = true;
         // マウスで押した候補 (05 §2.13)
-        if let (Some(p), Some(i)) = (
-            self.palette.as_mut(),
-            args.get("index").and_then(Value::as_i64),
-        ) {
-            p.selected = i.max(0) as usize;
+        if let (Some(p), Some(i)) = (self.palette.as_mut(), index_arg(args, "index")) {
+            (p.selected, p.child) = (i, None);
+        }
+        if self.palette_child(id, args) {
+            return;
         }
         match id {
+            "palette.select" => {}
             "palette.open" => self.palette_open(),
-            "palette.cancel" => self.close_palette(),
+            "palette.cancel" | "palette.back" => self.close_palette(),
             "palette.next" | "palette.previous" => {
                 let n = self.palette_len();
                 if let Some(p) = self.palette.as_mut()
@@ -334,7 +414,8 @@ impl Core {
                 let Some(item) = items.get(p.selected.min(items.len().saturating_sub(1))) else {
                     return;
                 };
-                let cmd = item.command.clone();
+                let sub = p.child.and_then(|c| item.items.get(c.selected?));
+                let cmd = sub.unwrap_or(item).command.clone();
                 self.palette_recent.retain(|r| r != &cmd);
                 self.palette_recent.insert(0, cmd.clone());
                 self.command(CommandRequest::user(cmd, Invoker::Palette), env);
@@ -344,7 +425,7 @@ impl Core {
                     return;
                 };
                 match id.strip_prefix("palette.").and_then(|op| p.query.edit(op)) {
-                    Some(FieldEdit::Changed) => p.selected = 0,
+                    Some(FieldEdit::Changed) => (p.selected, p.child) = (0, None),
                     Some(_) => {}
                     None => self.no_handler(id),
                 }
@@ -358,6 +439,7 @@ impl Core {
         if let Some(p) = self.palette.as_mut() {
             let cur = p.selected.min(last) as i64;
             p.selected = (cur + i64::from(n)).clamp(0, last as i64) as usize;
+            p.child = None;
             self.redraw = true;
         }
     }
@@ -375,7 +457,7 @@ impl Core {
             return;
         };
         if cut && let Some(p) = self.palette.as_mut() {
-            p.selected = 0;
+            (p.selected, p.child) = (0, None);
         }
         self.emit_ui(Effect::Clipboard(ClipboardRequest::Write(text)));
         self.redraw = true;
@@ -386,7 +468,7 @@ impl Core {
         if let Some(p) = self.palette.as_mut() {
             p.query
                 .replace(&crate::sanitize::sanitize(text).replace(['\r', '\n'], ""));
-            p.selected = 0;
+            (p.selected, p.child) = (0, None);
             self.redraw = true;
         }
     }

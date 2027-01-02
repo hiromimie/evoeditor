@@ -124,6 +124,7 @@ impl Core {
                             key: None,
                             matched,
                             enabled: true,
+                            ..Default::default()
                         }
                     })
                     .collect()
@@ -150,6 +151,7 @@ impl Core {
                     key: None,
                     matched: Vec::new(),
                     enabled: true,
+                    ..Default::default()
                 })
                 .collect(),
         }

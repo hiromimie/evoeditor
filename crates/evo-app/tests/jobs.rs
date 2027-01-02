@@ -31,6 +31,7 @@ fn app(fs: &FakeFs) -> App {
         capabilities: Capabilities::default(),
         clock: Box::new(Instant::now),
         layout: None,
+        commands: Vec::new(),
     })
 }
 
@@ -168,6 +169,7 @@ fn a_running_task_is_stopped() {
         capabilities: Capabilities::default(),
         clock: Box::new(Instant::now),
         layout: None,
+        commands: Vec::new(),
     });
     let send = |a: &mut App, id: &str, key: &str, v: &str| {
         let args = evo_app::ui::Value::object([(key, evo_app::ui::Value::from(v))]);

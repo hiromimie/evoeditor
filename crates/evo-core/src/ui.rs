@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 
 use evo_text::Eol;
-use evo_ui::{ClipboardRequest, Effect, InputKind, Message, Value};
+use evo_ui::{ClipboardRequest, CommandRequest, Effect, InputKind, MenuChild, Message, Value};
 
-use crate::commands::MenuGroupId;
 use crate::core::{AfterSave, Core, Env};
 use crate::encoding::TextEncoding;
 pub(crate) use crate::field::Field;
 use crate::field::FieldEdit;
 use crate::jobs::{FileStamp, LoadRequest, RecoveryAction, RecoveryItem};
+use crate::menu::MenuGroupId;
 
 /// 入力欄の目的。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -355,6 +355,25 @@ impl ConfirmState {
 pub(crate) struct MenuState {
     pub open: usize,
     pub selected: usize,
+    /// 選んでいる項目の、開いている子 (ADR-0117)
+    pub child: Option<MenuChild>,
+}
+
+impl MenuState {
+    pub fn at(open: usize) -> Self {
+        let (selected, child) = (0, None);
+        Self {
+            open,
+            selected,
+            child,
+        }
+    }
+}
+
+/// 引数の番号。
+pub(crate) fn index_arg(args: &Value, name: &str) -> Option<usize> {
+    let i = args.get(name).and_then(Value::as_i64)?;
+    Some(usize::try_from(i).unwrap_or(0))
 }
 
 /// ヘルプの状態。
@@ -452,7 +471,7 @@ impl Core {
         }
     }
 
-    pub(crate) fn input_command(&mut self, id: &str, env: &Env<'_>) {
+    pub(crate) fn input_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         // パスの欄の Tab は補完 (05 §2.13)、検索の欄の ↑↓ は前に使った語 (04 §7)
         let done = match id {
             "input.next_field" => self.complete_path(),
@@ -523,24 +542,34 @@ impl Core {
                     }
                 }
             }
-            "input.accept" => self.input_accept(false, env),
-            "input.accept_previous" => self.input_accept(true, env),
+            "input.accept" => {
+                // 欄の文字を決めてから (OS の画面で選んだとき。05 §2.22)
+                if let Some(Value::Array(texts)) = args.get("texts") {
+                    for (f, t) in input.fields.iter_mut().zip(texts) {
+                        f.set(t.as_str().unwrap_or_default().to_owned());
+                    }
+                    self.input_changed(env);
+                }
+                let replace = args.get("replace").and_then(Value::as_bool) == Some(true);
+                self.input_accept(false, replace, env);
+            }
+            "input.accept_previous" => self.input_accept(true, false, env),
             _ => self.no_handler(id),
         }
         self.redraw = true;
     }
 
-    fn input_accept(&mut self, previous: bool, env: &Env<'_>) {
+    fn input_accept(&mut self, previous: bool, replace: bool, env: &Env<'_>) {
         match self.input.as_ref().and_then(|i| i.doc) {
             Some(d) if self.docs.contains_key(&d) => {
-                self.with_doc(d, |c| c.input_accept_now(previous, env));
+                self.with_doc(d, |c| c.input_accept_now(previous, replace, env));
             }
             Some(_) => self.input = None, // 対象の文書が閉じた
-            None => self.input_accept_now(previous, env),
+            None => self.input_accept_now(previous, replace, env),
         }
     }
 
-    fn input_accept_now(&mut self, previous: bool, env: &Env<'_>) {
+    fn input_accept_now(&mut self, previous: bool, replace: bool, env: &Env<'_>) {
         let Some(input) = self.input.clone() else {
             return;
         };
@@ -570,7 +599,7 @@ impl Core {
                     return;
                 }
                 self.input = None;
-                self.save_to(self.input_path(&text), then, false, env);
+                self.save_to(self.input_path(&text), then, replace, env);
             }
             InputPurpose::DiffFile => {
                 if text.trim().is_empty() {
@@ -818,16 +847,13 @@ impl Core {
             self.close_palette();
             self.menu = match self.menu {
                 Some(m) if m.open == open => None,
-                _ => Some(MenuState { open, selected: 0 }),
+                _ => Some(MenuState::at(open)),
             };
         } else if self.menu.is_some() {
             self.menu = None;
         } else {
             self.help = None;
-            self.menu = Some(MenuState {
-                open: 0,
-                selected: 0,
-            });
+            self.menu = Some(MenuState::at(0));
         }
         self.redraw = true;
     }
@@ -842,23 +868,6 @@ impl Core {
         self.redraw = true;
     }
 
-    /// メニューの見出しごとの項目 (登録簿の並び順)。
-    pub(crate) fn menu_items(&self, group: MenuGroupId) -> Vec<String> {
-        if group == MenuGroupId::Tree {
-            return crate::commands::TREE_MENU
-                .iter()
-                .filter(|id| self.registry.get(id).is_some())
-                .map(|id| (*id).to_owned())
-                .collect();
-        }
-        self.registry
-            .all()
-            .iter()
-            .filter(|s| s.menu == Some(group))
-            .map(|s| s.id.clone())
-            .collect()
-    }
-
     pub(crate) fn menu_command(&mut self, id: &str, args: &Value, env: &Env<'_>) {
         // Alt+文字: その見出しを直接開く (開いていれば、その見出しへ移る。ADR-0077)
         if let Some(name) = id.strip_prefix("menu.open_") {
@@ -870,7 +879,7 @@ impl Core {
             };
             self.help = None;
             self.close_palette();
-            self.menu = Some(MenuState { open, selected: 0 });
+            self.menu = Some(MenuState::at(open));
             self.redraw = true;
             return;
         }
@@ -884,13 +893,13 @@ impl Core {
                 "menu.page_down" => h.scroll += rows,
                 "menu.first" => h.scroll = 0,
                 "menu.last" => h.scroll = last,
-                "menu.close" | "menu.accept" => {
+                "menu.close" | "menu.back" | "menu.accept" => {
                     self.help = None;
                     self.redraw = true;
                     return;
                 }
                 // 見出しの移動は、キーの案内では何もしない
-                "menu.left" | "menu.right" => {}
+                "menu.left" | "menu.right" | "menu.select" => {}
                 _ => {
                     self.no_handler(id);
                     return;
@@ -904,42 +913,72 @@ impl Core {
             return;
         };
         let groups = MenuGroupId::ALL.len();
-        let count = self.menu_items(MenuGroupId::ALL[m.open]).len().max(1);
+        let menus = std::mem::take(&mut self.menus);
+        let top = crate::menu::rows(&menus[m.open]);
+        // 選んでいる項目と、その子の数
+        let subs = |i: usize| top.get(i).map_or(0, |r| crate::menu::rows(r.items).len());
+        let inside = m.child.and_then(|c| c.selected);
+        let (at, count) = match inside {
+            Some(c) => (c, subs(m.selected).max(1)),
+            None => (m.selected, top.len().max(1)),
+        };
+        let mut run = None;
+        let mut close = false;
+        let moved = match id {
+            "menu.up" => Some((at + count - 1) % count),
+            "menu.down" => Some((at + 1) % count),
+            "menu.page_up" | "menu.first" => Some(0),
+            "menu.page_down" | "menu.last" => Some(count - 1),
+            _ => None,
+        };
         match id {
-            "menu.left" => {
-                m.open = (m.open + groups - 1) % groups;
-                m.selected = 0;
+            _ if let Some(to) = moved => match inside {
+                Some(_) => m.child = Some(MenuChild { selected: Some(to) }),
+                None => (m.selected, m.child) = (to, None),
+            },
+            "menu.left" if inside.is_some() => m.child = None,
+            "menu.left" => m = MenuState::at((m.open + groups - 1) % groups),
+            "menu.right" if inside.is_none() && subs(m.selected) > 0 => {
+                m.child = Some(MenuChild { selected: Some(0) });
             }
-            "menu.right" => {
-                m.open = (m.open + 1) % groups;
-                m.selected = 0;
-            }
-            "menu.up" => m.selected = (m.selected + count - 1) % count,
-            "menu.down" => m.selected = (m.selected + 1) % count,
-            "menu.page_up" | "menu.first" => m.selected = 0,
-            "menu.page_down" | "menu.last" => m.selected = count - 1,
-            "menu.close" => {
-                self.menu = None;
-                self.redraw = true;
-                return;
-            }
-            "menu.accept" => {
-                let items = self.menu_items(MenuGroupId::ALL[m.open]);
-                if let Some(i) = args.get("index").and_then(Value::as_i64) {
-                    m.selected = i.max(0) as usize;
+            "menu.right" => m = MenuState::at((m.open + 1) % groups),
+            "menu.back" if inside.is_some() => m.child = None,
+            "menu.close" | "menu.back" => close = true,
+            "menu.select" | "menu.accept" => {
+                if let Some(i) = index_arg(args, "index") {
+                    m.selected = i.min(top.len().saturating_sub(1));
+                    m.child = None;
                 }
-                self.menu = None;
-                if let Some(cmd) = items.get(m.selected) {
-                    let req = evo_ui::CommandRequest::user(cmd.clone(), evo_ui::Invoker::Palette);
-                    self.command(req, env);
+                let n = subs(m.selected);
+                if n > 0 {
+                    let to = index_arg(args, "child").map(|i| i.min(n - 1));
+                    m.child = Some(MenuChild {
+                        selected: to.or(m.child.and_then(|c| c.selected)),
+                    });
                 }
-                self.redraw = true;
-                return;
+                if id == "menu.accept" {
+                    match m.child.as_mut() {
+                        Some(c) if c.selected.is_none() => c.selected = Some(0),
+                        c => {
+                            let sub = top.get(m.selected).map(|r| crate::menu::rows(r.items));
+                            run = match c.and_then(|c| c.selected) {
+                                Some(c) => sub.and_then(|s| s.get(c).map(|r| r.id.to_owned())),
+                                None => top.get(m.selected).map(|r| r.id.to_owned()),
+                            };
+                            close = true;
+                        }
+                    }
+                }
             }
             _ => self.no_handler(id),
         }
-        self.menu = Some(m);
+        drop(top);
+        self.menus = menus;
+        self.menu = (!close).then_some(m);
         self.redraw = true;
+        if let Some(cmd) = run {
+            self.command(CommandRequest::user(cmd, evo_ui::Invoker::Palette), env);
+        }
     }
 
     // ---- Esc ----

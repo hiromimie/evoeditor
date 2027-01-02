@@ -82,7 +82,96 @@ impl MouseState {
     }
 }
 
+/// 入力欄かパレットの欄を押した所 (05 §2.22)。
+#[derive(Debug)]
+pub(crate) struct FieldMouse {
+    field: usize,
+    pos: usize,
+    at: Instant,
+    /// 1回なら文字、2回なら語、3回なら全体 (`Line`)
+    unit: Unit,
+    /// 押したときに選んだ範囲
+    origin: Range,
+}
+
 impl Core {
+    /// `Event::FieldPointer`: 入力欄かパレットの欄の中を押した、引いた。
+    pub(crate) fn field_pointer(
+        &mut self,
+        kind: PointerKind,
+        index: usize,
+        shown: usize,
+        shift: bool,
+        env: &Env<'_>,
+    ) {
+        let press = kind == PointerKind::Press;
+        let field = match self.context() {
+            Context::Input => self.input.as_mut().and_then(|i| {
+                if press && index < i.fields.len() && index != i.active {
+                    (i.active, i.candidate, i.recall) = (index, None, None);
+                }
+                (index == i.active).then(|| i.field())
+            }),
+            Context::Palette => self.palette.as_mut().map(|p| &mut p.query),
+            _ => None,
+        };
+        let Some(f) = field else { return };
+        let text = Text::from_str(&f.text);
+        let pos = crate::sanitize::source_position(&f.text, shown);
+        let pos = if evo_text::is_grapheme_boundary(&text, pos) {
+            pos
+        } else {
+            evo_text::prev_grapheme_boundary(&text, pos)
+        };
+        let around = |unit: Unit| match unit {
+            Unit::Line => Range::new(0, text.len_bytes()),
+            _ => unit_at(&text, pos, unit),
+        };
+        match (kind, &self.field_mouse) {
+            (PointerKind::Press, last) => {
+                let again = last.as_ref().filter(|m| {
+                    !shift
+                        && m.field == index
+                        && m.pos == pos
+                        && env.now.saturating_duration_since(m.at) < MULTI_CLICK
+                });
+                let unit = match again.map(|m| m.unit) {
+                    Some(Unit::Char) => Unit::Word,
+                    Some(Unit::Word) => Unit::Line,
+                    _ => Unit::Char,
+                };
+                let origin = if shift {
+                    Range::new(f.anchor(), pos)
+                } else {
+                    around(unit)
+                };
+                f.select(origin.anchor, origin.head);
+                self.field_mouse = Some(FieldMouse {
+                    field: index,
+                    pos,
+                    at: env.now,
+                    unit,
+                    origin: if shift {
+                        Range::point(origin.anchor)
+                    } else {
+                        origin
+                    },
+                });
+                self.preedit = None;
+            }
+            (PointerKind::Drag, Some(m)) if m.field == index => {
+                let (to, from) = (around(m.unit), m.origin);
+                if to.start() < from.start() {
+                    f.select(from.end(), to.start());
+                } else {
+                    f.select(from.start(), to.end().max(from.end()));
+                }
+            }
+            _ => return,
+        }
+        self.redraw = true;
+    }
+
     pub(crate) fn pointer(&mut self, p: PointerEvent, env: &Env<'_>) {
         let menu = p.button == PointerButton::Right && p.kind == PointerKind::Press;
         if !(menu || p.button == PointerButton::Left) || self.context() != Context::Editor {

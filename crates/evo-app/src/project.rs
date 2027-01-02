@@ -670,6 +670,7 @@ mod tests {
             capabilities: Default::default(),
             clock: Box::new(Instant::now),
             layout: None,
+            commands: Vec::new(),
         });
         let (tx, rx) = mpsc::channel();
         let mut env = app.job_env();

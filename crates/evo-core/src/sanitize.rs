@@ -48,6 +48,18 @@ pub fn sanitize_with_cursor(s: &str, cursor: usize) -> (String, usize) {
     (out, mapped.unwrap_or(len))
 }
 
+/// 表示用の文字列の位置 (バイト) を、元の文字列の文字の始まりに直す ([`sanitize_with_cursor`] の逆)。
+pub fn source_position(s: &str, shown: usize) -> usize {
+    let mut out = String::with_capacity(s.len());
+    for (i, c) in s.char_indices() {
+        push_char(&mut out, c);
+        if out.len() > shown {
+            return i;
+        }
+    }
+    s.len()
+}
+
 /// 文字列に制御文字 (C0、C1、DEL) が入っていないか (試験と確認用)。
 pub fn has_control(s: &str) -> bool {
     s.chars().any(|c| {
@@ -67,5 +79,8 @@ mod tests {
         assert_eq!(sanitize("x\u{85}\r\n"), "x<U+0085>^M^J");
         assert!(!has_control(&sanitize("\u{7f}\u{9b}")));
         assert_eq!(sanitize_with_cursor("a\tb", 2), ("a^Ib".into(), 3));
+        for (shown, at) in [(0, 0), (1, 1), (2, 1), (3, 2), (4, 3), (9, 3)] {
+            assert_eq!(source_position("a\tb", shown), at);
+        }
     }
 }

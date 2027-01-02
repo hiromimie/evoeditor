@@ -1004,7 +1004,10 @@ fn right_click(h: &mut H, pos: usize) {
 fn actions(h: &H) -> Vec<String> {
     let items = h.core.shell().palette.expect("一覧が出る").items;
     assert!(items.iter().all(|i| i.enabled), "{items:?}");
-    items.into_iter().map(|i| i.command).collect()
+    (items.into_iter())
+        .flat_map(|i| if i.items.is_empty() { vec![i] } else { i.items })
+        .map(|i| i.command)
+        .collect()
 }
 
 fn has(list: &[String], id: &str) -> bool {

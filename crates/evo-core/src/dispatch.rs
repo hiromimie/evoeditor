@@ -4,7 +4,7 @@
 //! Core は ID で表を引いて呼ぶだけにし、大きな分岐を持たない。
 
 use evo_text::{Range, Selection};
-use evo_ui::{ClipboardRequest, CommandRequest, Effect, Value};
+use evo_ui::{ClipboardRequest, CommandRequest, Effect, Invoker, Value};
 
 use crate::commands::{Conditions, Context};
 use crate::core::{Core, Env};
@@ -166,7 +166,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("menu.open", |c, r, _| c.open_menu(&r.args)),
     ("search.cancel_project", |c, _, _| c.cancel_project()),
     ("search.extract_lines", |c, _, _| c.cmd_extract_lines()),
-    ("search.find", |c, r, e| c.open_find(false, &r.args, e)),
+    ("search.find", |c, r, e| open_find(c, r, false, e)),
     ("search.in_project", |c, r, _| {
         c.cmd_search_in_project(&r.args)
     }),
@@ -174,7 +174,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("search.next_unencodable", |c, _, _| c.next_unencodable()),
     ("search.open_result", |c, _, e| c.open_result(e)),
     ("search.previous", |c, _, e| c.find_step(false, e)),
-    ("search.replace", |c, r, e| c.open_find(true, &r.args, e)),
+    ("search.replace", |c, r, e| open_find(c, r, true, e)),
     ("search.replace_all", |c, _, _| c.replace_all()),
     ("search.replace_in_project", |c, _, _| {
         c.cmd_replace_in_project()
@@ -286,7 +286,7 @@ const PREFIX_HANDLERS: &[(&str, Handler)] = &[
     ("conflict.", |c, r, e| c.conflict_command(&r.id, e)),
     ("cursor.", |c, r, e| c.cursor_command(&r.id, e)),
     ("git.", |c, r, e| c.git_command(&r.id, e)),
-    ("input.", |c, r, e| c.input_command(&r.id, e)),
+    ("input.", |c, r, e| c.input_command(&r.id, &r.args, e)),
     ("lsp.", |c, r, e| c.lsp_command(&r.id, e)),
     ("menu.", |c, r, e| c.menu_command(&r.id, &r.args, e)),
     ("palette.", |c, r, e| c.palette_command(&r.id, &r.args, e)),
@@ -330,6 +330,13 @@ fn insert_text(c: &mut Core, r: &CommandRequest, env: &Env<'_>) {
         c.replace_selection(&t, GroupKind::Other, origin, env);
     } else {
         c.read_only_notice();
+    }
+}
+
+/// 検索か置換の欄を開く。ほかの入力欄の中のキーでは開かず、打ちかけの文字を残す (05 §2.22)。
+fn open_find(c: &mut Core, r: &CommandRequest, replace: bool, env: &Env<'_>) {
+    if r.invoker != Invoker::Key || c.context() != Context::Input || c.finding() {
+        c.open_find(replace, &r.args, env);
     }
 }
 

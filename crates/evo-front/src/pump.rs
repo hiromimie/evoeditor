@@ -6,13 +6,15 @@ use evo_ui::{ClipboardRequest, Effect, Event, Host, PasteSource};
 const ROUNDS: usize = 8;
 
 /// 処理した結果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[must_use]
 pub struct Pumped {
     /// 終わる
     pub quit: bool,
     /// 描き直しが要る
     pub redraw: bool,
+    /// 選ばれた、画面の側の操作 (ID)。順に行う
+    pub commands: Vec<String>,
 }
 
 /// たまった入力 `pending` を渡し、効果を処理する。読み出したクリップボードの中身は、
@@ -34,6 +36,7 @@ pub fn pump(
                         source: PasteSource::Clipboard,
                     }));
                 }
+                Effect::Command(id) => out.commands.push(id),
                 Effect::Quit => out.quit = true,
                 Effect::Redraw(_) => out.redraw = true,
                 _ => {}

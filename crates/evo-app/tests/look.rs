@@ -29,6 +29,7 @@ fn options(fs: &FakeFs) -> AppOptions {
         capabilities: Capabilities::default(),
         clock: Box::new(Instant::now),
         layout: None,
+        commands: Vec::new(),
     }
 }
 

@@ -128,6 +128,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0114](#adr-0114-improve-speed-and-shared-parts-with-the-paid-version-in-view-v0631) | Improve speed and shared parts with the paid version in view (v0.6.31) | Confirmed (details are proposed) | 2026-12-31 |
 | [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (for the fixes, see ADR-0116) | 2027-01-01 |
 | [ADR-0116](#adr-0116-make-the-six-fixes-left-before-the-paid-version-v070) | Make the six fixes left before the paid version (v0.7.0) | Confirmed (details of how to fix are proposed) | 2027-01-01 |
+| [ADR-0117](#adr-0117-group-the-menus-into-submenus-and-add-what-the-boundary-lacks-for-window-frontends-v071) | Group the menus into submenus, and add what the boundary lacks for window frontends (v0.7.1) | Confirmed (details are proposed) | 2027-01-02 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1881,6 +1882,36 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Boundary**: the boundary types do not change (still contract 0.10). The kinds and versions of external dependencies do not change either (the use of lexopt moves from bins to evo-app).
 - **Behavior**: on the terminal screen, the only changes are the right click in the text, and that unusable items disappear from the list of operations in editing panes.
 - Options not chosen: add another command for the right click (there would be two ways into the same list, and two key bindings would be needed). Paste with a right click (it works differently in each terminal, and choosing an operation while seeing the selection would not be possible). Include evo-app and evo-platform in the compatibility check (the parts used for assembling an executable still change shape. They are watched by the nightly build of the other version).
+
+## ADR-0117 Group the menus into submenus, and add what the boundary lacks for window frontends (v0.7.1)
+
+**Confirmed** (how the menus are grouped, and that the terminal screen uses the same grouping. Decided by the user on 2027-01-02). The "details" below are **proposed**.
+
+- **Reason**: as features were added, one heading of the menu came to have up to 59 items. It does not fit the height of a terminal, and the wanted item is hard to find in a window too. Since the core holds the contents of the headings, every screen has the same problem. At the same time, what was found missing in the boundary when making a screen that is not a terminal is added (the frontend's own commands cannot be added to the menu, the place pressed inside a field cannot be passed, and so on).
+- **Decision (menus)**: group similar operations into submenus. There are still eight headings with the same initials. One list has at most 15 items, and a test checks this. No item that exists now is removed. The order is in 05 §7.1.1.
+- **Decision (moved items)**: going to definitions and references, diagnostics, and back and forward move from "View" and "Edit" to "Search", whose heading becomes "Search and Go". Comparing moves from "View" to "File".
+- **Decision (names)**: inside menus and the list of operations, words that the heading already says, such as "Git: " and "File Tree: ", are left out. The names in the command palette and the key list do not change.
+- **Decision (list of operations)**: the list shown by a right click (Shift+F10) on a row of the tree or in the text also keeps the often used items at the top and groups the rest into submenus. When narrowing by typing, the items in submenus are listed too.
+- **Decision (keys)**: → or Enter opens a submenu, and ← or Esc goes back to the parent. ←→ on an item without a submenu moves to the next heading, as before. F10, Alt, pressing outside, and Esc in the parent close the whole menu.
+
+| Heading | Items before | Items after | Submenus |
+|---|---|---|---|
+| File | 27 | 15 | Compare, encoding and line endings, reload and editing, settings, trust and sign-in |
+| Edit | 44 | 14 | Selection and cursors, lines, convert characters, code, macro |
+| Search and Go | 13 | 14 | Project search results, definitions and references, diagnostics |
+| View | 59 | 12 | Folding, table, diff, characters, tabs, splits and panes |
+| Tree | 36 | 13 | Move and copy, marks, inspect and open outside, root folder, view options |
+| Run | 8 | 8 | None |
+| Git | 16 | 12 | Branches, stash |
+| Help | 4 | 4 | None |
+
+- **Details (boundary)**: the boundary contract becomes 0.11. What is added is in 05 §2.22. Adding fields to types breaks compatibility.
+- **The version number is v0.7.1** (**confirmed**; the user decided on 2027-01-02). By the rule of ADR-0116 this change raises the minor number, but this version alone is an exception. Only the paid edition uses the boundary, and it pins the public version by tag, so nothing breaks. The `semver` job of CI fails until this version is tagged. The rule and the check do not change.
+- **Details (commands of the frontend)**: whoever makes the screen can register operations that it runs itself (such as the character size). Given a name, default keys and a place in the menu, they are listed in the menu, the palette and the key list, and their keys can be changed in `keymap.toml`. When one is chosen, its ID is returned as an effect, and the frontend runs it.
+- **Details (pressing inside a field)**: in input fields and the palette's field, the place pressed, dragging, and two and three clicks are accepted. The terminal screen does not use this.
+- **Details (replacing only the current match)**: in the replace fields, Enter finds the next match in the upper field and replaces in the lower field. So that a button can replace, the command `search.replace_one` replaces whichever field is active. It has no key.
+- **Behavior**: on the terminal screen, only the grouping of the menus and the list of operations changes, and Ctrl+F and Ctrl+H switch between find and replace inside the find field too. Settings, other keys and file formats do not change.
+- Rejected alternatives: adding headings and keeping one level (the row of headings would not fit an 80-column terminal). Taking less used items out of the menu and leaving them only in the palette (fewer places can be reached with the keyboard alone). Keeping the current form only in the terminal (there would be two orders, which would drift apart).
 
 ## Open questions
 

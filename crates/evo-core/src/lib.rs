@@ -62,6 +62,7 @@ pub(crate) mod lsp;
 mod lspcode;
 mod lspquery;
 mod macros;
+pub mod menu;
 mod mouse;
 mod multicursor;
 pub mod names;

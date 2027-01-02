@@ -2,9 +2,9 @@
 
 use evo_ui::{
     ConfirmModel, ControlCharKind, CursorShape, Decoration, DiagSeverity, DiffKind, DisplayLine,
-    DriveKind, FoldMark, GitMark, HelpModel, InputModel, MenuModel, Message, Notice, PaletteModel,
-    PaneId, PaneModel, PopupKind, PopupModel, Segment, Severity, ShellModel, SignatureModel,
-    TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
+    DriveKind, FoldMark, GitMark, HelpModel, InputModel, MenuItem, MenuModel, Message, Notice,
+    PaletteModel, PaneId, PaneModel, PopupKind, PopupModel, Segment, Severity, ShellModel,
+    SignatureModel, TreeModel, TreeRowKind, ViewId, ViewModel, WhitespaceKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1270,8 +1270,6 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
             ..Style::default()
         },
     );
-    let item = ui(scr, "ui.menu", Style::default());
-    let picked = ui(scr, "ui.menu.selected", Style::reversed());
     scr.fill(0, 0, w, bar);
     let mut x = 1;
     let mut open_x = 1;
@@ -1306,76 +1304,119 @@ fn draw_menu(scr: &mut Screen, tr: &Translator, m: &MenuModel, editor_rows: u16)
     let Some(g) = m.groups.get(m.open) else {
         return;
     };
-    let items: Vec<(String, String, bool)> = g
-        .items
-        .iter()
-        .map(|it| {
-            (
-                tr.tr(&it.label),
-                it.key.clone().unwrap_or_default(),
-                it.enabled,
-            )
-        })
-        .collect();
-    let lw = items
-        .iter()
-        .map(|i| scr.text_width(&i.0))
-        .max()
-        .unwrap_or(0);
-    let kw = items
-        .iter()
-        .map(|i| scr.text_width(&i.1))
-        .max()
-        .unwrap_or(0);
-    let box_w = (lw + kw + 5).min(w);
-    let x0 = open_x.min(w.saturating_sub(box_w));
-    let max_rows = editor_rows.saturating_sub(1) as usize;
-    // 表示の行: 区切り線 (None) と項目 (ADR-0077)
-    let mut lines: Vec<Option<usize>> = Vec::new();
-    for (i, it) in g.items.iter().enumerate() {
+    let bottom = editor_rows;
+    let inside = m.child.and_then(|c| c.selected);
+    let at = draw_menu_list(
+        scr,
+        tr,
+        &g.items,
+        Some(m.selected),
+        (open_x, 1, bottom),
+        Hit::MenuItem,
+    );
+    // 子は親の右に出す。入らなければ左、それも入らなければ、親の行を隠さないように下か上に重ねる
+    // (05 §7.1.1)
+    if let (Some(_), Some(sub)) = (m.child, g.items.get(m.selected)) {
+        let (x0, x1, row) = at;
+        let (width, _) = menu_width(scr, tr, &sub.items);
+        let lines = menu_lines(&sub.items).len() as u16;
+        let fit = bottom.saturating_sub(lines).max(1);
+        let (x, y) = if x1 + width <= w {
+            (x1, row.min(fit))
+        } else if x0 >= width {
+            (x0 - width, row.min(fit))
+        } else if row > fit - 1 && row > lines {
+            (w - width, row - lines)
+        } else {
+            (w - width, (row + 1).min(fit))
+        };
+        draw_menu_list(scr, tr, &sub.items, inside, (x, y, bottom), |c| {
+            Hit::MenuChild(m.selected, c)
+        });
+    }
+    scr.cursor = CursorState::Hidden;
+}
+
+/// 一覧の表示の行: 区切り線 (`None`) と項目 (ADR-0077)。
+fn menu_lines(items: &[MenuItem]) -> Vec<Option<usize>> {
+    let mut lines = Vec::new();
+    for (i, it) in items.iter().enumerate() {
         if it.separator && i > 0 {
             lines.push(None);
         }
         lines.push(Some(i));
     }
-    let sel_line = lines
+    lines
+}
+
+/// 項目の右に出すもの: 子のある項目の印か、キー。
+fn menu_mark(item: &MenuItem) -> &str {
+    if item.items.is_empty() {
+        item.key.as_deref().unwrap_or_default()
+    } else {
+        "▸"
+    }
+}
+
+/// 一覧の幅と、その中の右の列の幅。
+fn menu_width(scr: &Screen, tr: &Translator, items: &[MenuItem]) -> (u16, u16) {
+    let max = |f: &dyn Fn(&MenuItem) -> u16| items.iter().map(f).max().unwrap_or(0);
+    let label = max(&|i| scr.text_width(&tr.tr(&i.label)));
+    let mark = max(&|i| scr.text_width(menu_mark(i)));
+    ((label + mark + 5).min(scr.width), mark)
+}
+
+/// メニューの1つの一覧を、`(x, y)` から `bottom` の行の前までに描く。返すのは、左右の端の桁と、
+/// 選んでいる項目の行。
+fn draw_menu_list(
+    scr: &mut Screen,
+    tr: &Translator,
+    items: &[MenuItem],
+    selected: Option<usize>,
+    (x, top, bottom): (u16, u16, u16),
+    hit: impl Fn(usize) -> Hit,
+) -> (u16, u16, u16) {
+    let base = ui(scr, "ui.menu", Style::default());
+    let picked = ui(scr, "ui.menu.selected", Style::reversed());
+    let (box_w, kw) = menu_width(scr, tr, items);
+    let x0 = x.min(scr.width.saturating_sub(box_w));
+    let x1 = x0 + box_w;
+    let max_rows = bottom.saturating_sub(top) as usize;
+    let lines = menu_lines(items);
+    let at = lines
         .iter()
-        .position(|l| *l == Some(m.selected))
+        .position(|l| l.is_some() && *l == selected)
         .unwrap_or(0);
-    let first = sel_line.saturating_sub(max_rows.saturating_sub(1));
+    let first = at.saturating_sub(max_rows.saturating_sub(1));
     for (row, line) in lines.iter().skip(first).take(max_rows).enumerate() {
-        let y = 1 + row as u16;
-        let hit = line.map_or(Hit::Nothing, Hit::MenuItem);
-        scr.add_hit(y, x0, x0 + box_w, hit);
+        let y = top + row as u16;
+        scr.add_hit(y, x0, x1, line.map_or(Hit::Nothing, &hit));
         let Some(i) = *line else {
-            scr.fill(y, x0, x0 + box_w, item);
+            scr.fill(y, x0, x1, base);
             let rule = "─".repeat(box_w.saturating_sub(2) as usize);
-            scr.put_str(x0 + 1, y, &rule, disabled(scr, item), x0 + box_w - 1);
+            scr.put_str(x0 + 1, y, &rule, disabled(scr, base), x1 - 1);
             continue;
         };
-        let (label, key, enabled) = &items[i];
-        let st = match (i == m.selected, enabled) {
+        let item = &items[i];
+        let st = match (Some(i) == selected, item.enabled) {
             (true, _) => picked,
-            (false, true) => item,
-            (false, false) => disabled(scr, item),
+            (false, true) => base,
+            (false, false) => disabled(scr, base),
         };
-        scr.fill(y, x0, x0 + box_w, st);
-        scr.put_str(x0 + 1, y, label, st, x0 + box_w);
-        // とても狭い画面では、キーの案内を省く
-        if let Some(dx) = box_w.checked_sub(kw + 1) {
-            scr.put_str(x0 + dx, y, key, st, x0 + box_w);
+        scr.fill(y, x0, x1, st);
+        let to = scr.put_str(x0 + 1, y, &tr.tr(&item.label), st, x1);
+        // とても狭い画面で、名前に重なるなら、キーの案内を省く
+        let mark = menu_mark(item);
+        if let Some(dx) = box_w.checked_sub(kw + 1)
+            && (to < x0 + dx || !item.items.is_empty())
+        {
+            scr.put_str(x0 + dx, y, mark, st, x1);
         }
     }
     let shown = lines.len().min(max_rows);
-    scroll_marks(
-        scr,
-        (x0 + box_w).saturating_sub(1),
-        first,
-        shown,
-        lines.len(),
-        item,
-    );
-    scr.cursor = CursorState::Hidden;
+    let total = lines.len();
+    scroll_marks(scr, x1.saturating_sub(1), top, first, shown, total, base);
+    (x0, x1, top + (at - first) as u16)
 }
 
 /// コマンドパレットを編集の領域の上に重ねて描く (05 §3.2.2)。
@@ -1401,7 +1442,9 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
     let right = x1.saturating_sub(1);
     let cx = put_field(scr, 0, px, right, (&p.query, p.cursor, &p.selection), field);
     scr.cursor = CursorState::Bar(cx.min(right), 0);
-    let max_rows = editor_rows.saturating_sub(1).clamp(1, 12) as usize;
+    let max_rows = editor_rows
+        .saturating_sub(1)
+        .clamp(1, if p.actions { 24 } else { 12 }) as usize;
     if p.items.is_empty() {
         scr.fill(1, x0, x1, base);
         scr.add_hit(1, x0, x1, Hit::Nothing);
@@ -1424,18 +1467,53 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             ..base
         },
     );
-    let first = p.selected.saturating_sub(max_rows - 1);
-    for (row, (i, item)) in p
-        .items
+    // 操作の一覧では、区切り線と、開いている子 (項目の下に字下げして) も出す (05 §7.1.1)
+    let inside = p.child.and_then(|c| c.selected);
+    // 区切り線は `None`。線の左の字下げも持つ
+    type Row = (usize, Option<usize>);
+    let mut lines: Vec<(Option<Row>, u16)> = Vec::new();
+    for (i, item) in p.items.iter().enumerate() {
+        if item.separator && i > 0 {
+            lines.push((None, 0));
+        }
+        lines.push((Some((i, None)), 0));
+        if i == p.selected && p.child.is_some() {
+            for (c, sub) in item.items.iter().enumerate() {
+                if sub.separator && c > 0 {
+                    lines.push((None, 2));
+                }
+                lines.push((Some((i, Some(c))), 2));
+            }
+        }
+    }
+    let current = Some((p.selected, inside));
+    let at = lines.iter().position(|l| l.0 == current).unwrap_or(0);
+    // 子を開いたら、親の行が隠れない所まで送って、子をなるべく全部見せる
+    let parent = lines.iter().position(|l| l.0 == Some((p.selected, None)));
+    let end = lines
         .iter()
-        .enumerate()
-        .skip(first)
-        .take(max_rows)
-        .enumerate()
-    {
+        .rposition(|l| l.0.is_some_and(|(i, _)| i == p.selected));
+    let first = end
+        .unwrap_or(0)
+        .saturating_sub(max_rows - 1)
+        .min(parent.unwrap_or(0))
+        .max(at.saturating_sub(max_rows - 1));
+    for (row, line) in lines.iter().skip(first).take(max_rows).enumerate() {
         let y = 1 + row as u16;
+        let (Some((i, child)), indent) = *line else {
+            scr.fill(y, x0, x1, base);
+            scr.add_hit(y, x0, x1, Hit::Nothing);
+            let rule = "─".repeat(box_w.saturating_sub(2 + line.1) as usize);
+            scr.put_str(x0 + 1 + line.1, y, &rule, disabled(scr, base), x1 - 1);
+            continue;
+        };
+        let item = match child {
+            Some(c) => &p.items[i].items[c],
+            None => &p.items[i],
+        };
+        let chosen = line.0 == current;
         // 今使えないコマンドは薄く出す (ADR-0077)
-        let st = match (i == p.selected, item.enabled) {
+        let st = match (chosen, item.enabled) {
             (true, true) => picked,
             (true, false) => Style {
                 dim: true,
@@ -1445,8 +1523,15 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             (false, false) => disabled(scr, base),
         };
         scr.fill(y, x0, x1, st);
-        scr.add_hit(y, x0, x1, Hit::PaletteItem(i));
-        let key = item.key.clone().unwrap_or_default();
+        let hit = match child {
+            Some(c) => Hit::PaletteChild(i, c),
+            None => Hit::PaletteItem(i),
+        };
+        scr.add_hit(y, x0, x1, hit);
+        let key = match &item.key {
+            _ if !item.items.is_empty() => "▸".to_owned(),
+            k => k.clone().unwrap_or_default(),
+        };
         let kw = scr.text_width(&key);
         let label_end = x1.saturating_sub(kw + 2);
         // ファイル名で開く (05 §3.2.3) とシンボルは、名前の後ろに場所を薄く出す
@@ -1454,7 +1539,9 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             item.category.id.as_str(),
             "finder-folder" | "symbol-place" | "symbol-file"
         );
-        let cat = if file {
+        let cat = if child.is_some() {
+            " ".repeat(indent as usize)
+        } else if file || p.actions {
             String::new()
         } else {
             let c = format!("{}: ", tr.tr(&item.category));
@@ -1465,13 +1552,7 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
                 c
             }
         };
-        let x = scr.put_str(
-            x0 + 1,
-            y,
-            &cat,
-            if i == p.selected { st } else { hint },
-            label_end,
-        );
+        let x = scr.put_str(x0 + 1, y, &cat, if chosen { st } else { hint }, label_end);
         // 一致した文字を太く出す
         let label = tr.tr(&item.label);
         let mut x = x;
@@ -1488,31 +1569,33 @@ fn draw_palette(scr: &mut Screen, tr: &Translator, p: &PaletteModel, editor_rows
             let folder = tr.tr(&item.category);
             if !folder.is_empty() {
                 let x = scr.put_str(x, y, "  ", st, label_end);
-                scr.put_str(
-                    x,
-                    y,
-                    &folder,
-                    if i == p.selected { st } else { hint },
-                    label_end,
-                );
+                scr.put_str(x, y, &folder, if chosen { st } else { hint }, label_end);
             }
         }
         scr.put_str(x1.saturating_sub(kw + 1), y, &key, st, x1);
     }
-    let shown = p.items.len().min(max_rows);
-    scroll_marks(scr, x1.saturating_sub(1), first, shown, p.items.len(), hint);
+    let (shown, total) = (lines.len().min(max_rows), lines.len());
+    scroll_marks(scr, x1.saturating_sub(1), 1, first, shown, total, hint);
 }
 
 /// 一覧の上下に続きがあれば、右端に ▴ と ▾ を出す (メニューとパレット)。
-fn scroll_marks(scr: &mut Screen, x: u16, first: usize, shown: usize, total: usize, st: Style) {
+fn scroll_marks(
+    scr: &mut Screen,
+    x: u16,
+    top: u16,
+    first: usize,
+    shown: usize,
+    total: usize,
+    st: Style,
+) {
     if shown == 0 {
         return;
     }
     if first > 0 {
-        scr.put_str(x, 1, "▴", st, x + 1);
+        scr.put_str(x, top, "▴", st, x + 1);
     }
     if first + shown < total {
-        scr.put_str(x, shown as u16, "▾", st, x + 1);
+        scr.put_str(x, top + shown as u16 - 1, "▾", st, x + 1);
     }
 }
 

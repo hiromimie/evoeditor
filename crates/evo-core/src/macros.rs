@@ -622,6 +622,11 @@ impl Core {
                 self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
                 false
             }
+            Event::FieldPointer { kind, .. } if *kind != PointerKind::Press => false,
+            Event::FieldPointer { .. } => {
+                self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
+                false
+            }
             Event::Pointer(p) if p.kind == PointerKind::Press => {
                 self.macro_finish(Some(Message::new("notice-macro-interrupted")), env);
                 false
@@ -861,7 +866,7 @@ impl Core {
         }
         if why.is_some() && self.input.is_some() {
             // 途中で止まったら、手順で開いた検索の欄を残さない
-            self.input_command("input.cancel", env);
+            self.input_command("input.cancel", &evo_ui::Value::Null, env);
         }
         if self.cur_view().search_highlight {
             // 手順の間は数えていない

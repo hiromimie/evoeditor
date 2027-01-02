@@ -582,6 +582,44 @@ The text is made by `about` of evo-app. The executable passes the build informat
 - What is shown in lists, diff views and the tree does not change.
 - **Pasting in the terminal**: even in terminals that paste with a right click, the right click reaches evoeditor while it receives the mouse. Before, nothing happened. To paste with the terminal, use what the terminal provides, such as a right click while holding Shift.
 
+### 2.22 Submenus, and the boundary for window frontends (v0.7.1)
+
+**Confirmed** (ADR-0117. The details of the added types are **proposed**). Contract 0.11.
+
+| Added | Content | Use |
+|---|---|---|
+| `MenuItem::items` | The items of the submenu. If empty, the item runs when pressed. An item with a submenu has an empty `command` | Submenus |
+| `MenuModel::child` | The open submenu (`MenuChild { selected }`). It is the submenu of the chosen item. When `selected` is `None`, it is only shown and keys go to the parent | The same. A window shows a submenu when the mouse only moves over it |
+| `PaletteModel::actions` | True for a fixed list of operations (right click, Shift+F10, choosing the sort order and so on) | A window shows it as a menu at the place pressed |
+| `PaletteModel::child`, `PaletteItem::items`, `PaletteItem::separator` | Submenus and separator lines of the list of operations. The meaning is the same as in menus | The same |
+| `Event::FieldPointer` | The place pressed inside an input field or the palette's field (`field` is the number from the top, `pos` is the byte position in the text shown in the field). The kinds are those of `Pointer` | Moves the cursor to the place pressed. Dragging and Shift select. Two clicks select a word, three select everything |
+| `Effect::Command` | A command registered by the frontend was chosen | The frontend runs it |
+
+Commands for the mouse (the arguments are numbers; they are not shown in the key list):
+
+| Command | Arguments | What it does |
+|---|---|---|
+| `menu.select`, `palette.select` | `index`, `child` | Only chooses, without running. If there is a submenu, opens it to show it |
+| `menu.accept`, `palette.accept` | `index`, `child` | Chooses and runs. If there is a submenu, opens it and moves to its first item |
+| `menu.back`, `palette.back` | None | From a submenu, goes back to the parent. From the parent, closes (Esc) |
+| `input.accept` | `texts`, `replace` | With `texts`, replaces the text of the fields from the top before accepting. When `replace` is true, does not ask even if the file to save to exists (when the OS dialog has already asked) |
+| `search.replace_one` | None | Replaces the current match and moves to the next |
+| `search.find`, `search.replace` | As before | When called while the find or replace field is open, keeps the typed text and the place where the search started, and changes only the number of fields. If the text to find is already typed, the cursor moves to the field for the replacement. Inside the field, the same keys as in the text, Ctrl+F and Ctrl+H, call them (context `input`). Inside other input fields these keys do nothing |
+
+**Commands of the frontend**: `commands` of `AppOptions` (`Startup`) lists the ID (`pro.*` and so on), the default keys with their contexts, and the place in the menu (the heading, the submenu, and which item it goes before). The name is looked up with the same `cmd-…` ID as other commands, from the messages added to the translation (`Translator::add`). When a default key is already a default of the public side, the public side's is kept and a message says so. The same list is passed to `cli::launch`, so that `--keys` shows these keys too.
+
+### 2.23 Submenus of the list of operations (v0.7.1)
+
+**Confirmed** (ADR-0117). The list shown by a right click or Shift+F10 is grouped as follows. When only one item would be in a submenu, it is placed there directly instead. Typing characters narrows the list, including the items in submenus.
+
+| Place | Kept at the top | Submenus |
+|---|---|---|
+| A file in the tree | Open / Cut, Copy, Paste / Rename, Delete / Compare, Copy Path, Reveal in File Manager | Git (stage, unstage, discard changes), More (duplicate, move, info, open with the default app, new file, new folder, set as root, collapse all, refresh, more tree operations) |
+| A folder in the tree | The same, with New File and New Folder after Open | The same. More also has adding to the bookmarked folders and converting the encoding and line endings of the folder |
+| The text | Cut, Copy, Paste / Toggle comment / Go to definition, references, show information, rename / Find, replace, select all / Character information | Code (go to implementation, go to type definition, format, format the selection, code actions), Compare (saved content, another file, local history), Git (log of this file, blame) |
+
+- When each item is shown is as in the table of §2.21. What is shown in list tabs, diff views and the list of drives does not change.
+
 ## 3. Input (Event)
 
 ### 3.1 Input from the frontend (evo-ui)
@@ -590,6 +628,7 @@ The text is made by `about` of evo-app. The executable passes the build informat
 |---|---|---|
 | `Key` | Key, modifiers, typed character (if any) | The core resolves the keymap. The frontend does not interpret it |
 | `Ime` | `Preedit { text, cursor, target }` (`target` from v0.6.31. §2.19), `Commit { text }`, `Cancel` | Uncommitted text is not put into the text; it is inserted as virtual characters in the display model and shown with the `Preedit` decoration (§4.2, FR-304). Committing makes one edit |
+| `FieldPointer` (contract 0.11) | Kind, field number, position in the text of the field, modifiers | The place pressed inside an input field or the palette's field (§2.22) |
 | `Paste` | String, source (bracketed paste, clipboard) | The source is distinguished so that a terminal paste is not mistaken for keystrokes one by one (ADR-0034). Line breaks follow the document's line breaks (ADR-0036) |
 | `Pointer` | Press, release, move, button, modifiers, **hit logical position** | The frontend converts screen coordinates to logical positions using evo-layout. The core does not receive coordinates |
 | `Scroll` | Amount (lines or pixels), direction | Pixels only in the GUI. The core keeps the scroll anchor as a logical position (§4.3) |
@@ -637,7 +676,7 @@ The command registry (ADR-0040) holds each command's description and argument sc
 | Argument schema | A JSON Schema string (same as v0.1). If a required argument is missing, the run function asks for it in an input field |
 | Enable condition | AND of the conditions below. Commands that do not meet it are shown dimmed in the menu and palette; when called from the menu, palette or outside they are not run and this is reported. When called by a key they are run, leaving it to checks inside the command (such as the read-only notice) (changed in the 2026-12-17 implementation, to keep v0.1's key-operation notices) |
 | Shown in palette | Scene-specific commands such as `input.*`, `confirm.*`, `menu.*` are not shown |
-| Run | Built-in commands are functions (taking the core, arguments and `Env`, returning a result). Commands registered by extensions only carry a mark meaning "pass to evo-app" (ADR-0045) |
+| Run | Built-in commands are functions (taking the core, arguments and `Env`, returning a result). Commands registered by extensions only carry a mark meaning "pass to evo-app" (ADR-0045). Operations registered by the frontend are returned as `Effect::Command` (v0.7.1. §2.22) |
 | Result | One of three: success, failure (message ID and arguments for the reason), condition not met. This result is returned to external callers (ADR-0043) |
 
 Enable conditions (those used in v0.2; there is no expression language, only combinations of fixed conditions):
@@ -1391,6 +1430,7 @@ Returned by `Host::handle` and executed by the frontend.
 | `Redraw` | The ranges whose display needs updating (per view). evo-app combines them within one `handle`, and the frontend draws only once per frame (ADR-0035) |
 | `Clipboard` | Requests to write and read. The result of a read is returned as `Paste` (source: clipboard) |
 | `Notice` | A display to the user (message ID and arguments. The frontend translates, ADR-0012). Argument strings have the rules of §4.4 applied |
+| `Command` (contract 0.11) | The ID of an operation registered by the frontend. The frontend runs it (v0.7.1. §2.22) |
 | `Quit` | Quit. If there are unsaved documents, the core first shows a confirmation (Save / Don't save / Cancel), and does not issue `Quit` if saving fails. `Quit` is issued only after the confirmation (ADR-0036) |
 
 ### 6.2 For services (evo-core)
@@ -1447,6 +1487,52 @@ Added in v0.6.17 (ADR-0097. **Confirmed**): "Insert Snippet" and "Open Snippet S
 Added in v0.6.21 (ADR-0103. **Confirmed**): "Start/Stop Recording Macro", "Play Macro" and "Play Macro Multiple Times" in "Edit", and "Insert Table Column Right", "Insert Table Column Left", "Delete Table Column", "Go to Implementation" and "Go to Type Definition" in "View".
 
 Added in v0.6.22 (ADR-0104. **Confirmed**): "Convert to \uXXXX" and "Convert \uXXXX to Characters" in "Edit".
+
+Changed in v0.7.1 (ADR-0117. **Confirmed**): the contents of each heading are grouped into submenus, and one list holds at most 15 items. The orders written for each version above are replaced by the following tables. `/` is a separator line and ▸ is a submenu.
+
+| Heading | Order |
+|---|---|
+| File (F) | New, Open, Open Folder, Go to File, Recent Files / Save, Save As, Save All / ▸ Compare, ▸ Encoding and Line Endings, ▸ Reload and Editing / ▸ Settings, ▸ Trust and Sign-in / Close Tab, Quit |
+| Edit (E) | Undo, Redo / Cut, Copy, Paste, Select All / ▸ Selection and Cursors, ▸ Lines, ▸ Convert Characters, Toggle Comment / ▸ Code, ▸ Macro, Insert Snippet, Filter Through a Command |
+| Search and Go (S) | Find, Replace, Find Next, Find Previous, Replace All / Find in Project, ▸ Project Search Results, Extract Matching Lines / Go to Line, Go to Matching Bracket, Go back, Go forward / ▸ Definitions and References, ▸ Diagnostics |
+| View (V) | Command Palette, Show Messages / Toggle Word Wrap, Toggle Whitespace, Follow the End of the File On/Off, Set Language / ▸ Folding, ▸ Table (CSV, TSV), ▸ Diff, ▸ Characters / ▸ Tabs, ▸ Splits and Panes |
+| Tree (T) | Toggle File Tree, Reveal Active File / New File, New Folder, Rename, Delete (to Recycle Bin), Undo File Operation / ▸ Move and Copy, ▸ Marks, ▸ Inspect and Open Outside / ▸ Root Folder, ▸ View Options, Other Tree Commands… |
+| Run (R) | Run Task, Run a Command, Run Again, Stop the Running Task or Command / Task Output, Go to Next Place in Output, Go to Previous Place in Output / Open Tasks File (tasks.toml) |
+| Git (G) | Git Changes, Commit, Amend Last Commit / Fetch, Pull, Push / History, ▸ Branches, ▸ Stash / Continue Operation, Abort Operation / Other Git operations… |
+| Help (H) | Key Bindings, Export Key Bindings / Check for Updates, Version Information |
+
+| Submenu | Order |
+|---|---|
+| File ▸ Compare | Compare with Saved, Compare with Local History / Compare with File, Compare with Open Document, Compare with Clipboard |
+| File ▸ Encoding and Line Endings | Reopen with Encoding, Change Save Encoding, Change Line Ending / Convert Encoding and Line Endings in Folder |
+| File ▸ Reload and Editing | Reload, Cancel Loading, Enable Editing |
+| File ▸ Settings | Choose Color Theme / Open Settings File (config.toml), Open Key Bindings File (keymap.toml), Open Snippets File (snippets.toml), Open Tasks File (tasks.toml) / Reload Settings |
+| File ▸ Trust and Sign-in | Trust This Folder, Stop Trusting This Folder / Sign In to GitHub, Sign Out of GitHub |
+| Edit ▸ Selection and Cursors | Add Next Match to Selection, Select All Matches / Add Cursor Above, Add Cursor Below / Toggle Column Selection |
+| Edit ▸ Lines | Indent, Outdent / Move Lines Up, Move Lines Down, Duplicate Lines Up, Duplicate Lines Down / Delete Lines, Join Lines, Remove Duplicate Lines / Sort Lines Ascending, Sort Lines Descending |
+| Edit ▸ Convert Characters | Convert to Uppercase, Convert to Lowercase / Convert to Halfwidth Alphanumerics, Convert to Fullwidth Alphanumerics, Convert Halfwidth Katakana to Fullwidth / Convert Hiragana to Katakana, Convert Katakana to Hiragana / Convert to \uXXXX, Convert \uXXXX to Characters |
+| Edit ▸ Code | Show completions, Rename symbol / Format document, Format selection / Code Actions, Organize imports |
+| Edit ▸ Macro | Start/Stop Recording Macro, Play Macro, Play Macro Multiple Times |
+| Search and Go ▸ Project Search Results | Replace in Project, Apply Replace in Project, Stop Find in Project |
+| Search and Go ▸ Definitions and References | Go to definition, Go to Implementation, Go to Type Definition, Find references / Symbols in this document, Search symbols in the project / Show hover information, Show function parameters |
+| Search and Go ▸ Diagnostics | Go to Next Diagnostic, Go to Previous Diagnostic, List Diagnostics |
+| View ▸ Folding | Toggle Fold, Fold All, Unfold All |
+| View ▸ Table (CSV, TSV) | Toggle Table View / Insert Table Row Below, Insert Table Column Right, Insert Table Column Left, Delete Table Column / Next Row with a Different Column Count, Previous Row with a Different Column Count |
+| View ▸ Diff | Next Change, Previous Change / Take This Change, Revert This Change, Take Left into Right, Take Right into Left / Toggle Side-by-Side / Inline, Toggle Ignore Whitespace, Compare Again, Close Comparison |
+| View ▸ Characters | Character Info, Check Characters, Count Characters / Next Unencodable Character |
+| View ▸ Tabs | Next Tab, Previous Tab / Close Other Tabs, Reopen Closed Tab |
+| View ▸ Splits and Panes | Split Right, Split Down / Next Pane, Previous Pane, Close Pane / Make Pane Wider, Make Pane Narrower, Make Pane Taller, Make Pane Shorter, Equalize Pane Sizes |
+| Tree ▸ Move and Copy | Cut, Copy, Paste / Move, Duplicate, Rename Several / Stop File Operation |
+| Tree ▸ Marks | Toggle Mark, Mark All in Folder, Clear Marks |
+| Tree ▸ Inspect and Open Outside | Copy Path…, File Info, Compare / Reveal in File Manager, Open with Default App |
+| Tree ▸ Root Folder | Open Folder, Parent Folder, Set Selected Folder as Root, Drives / Bookmarked Folders, Add Folder to Bookmarks / Back to Previous Root, Forward to Next Root |
+| Tree ▸ View Options | Sort, Show/Hide Ignored Files, Show/Hide Hidden Files / Collapse All, Refresh |
+| Git ▸ Branches | Branches, Create Branch, Switch Branch, Merge Branch |
+| Git ▸ Stash | Stash, Stashes |
+
+- **Keys**: ↑↓ to choose. On an item with a submenu, → or Enter opens it and moves to its first item. ← or Esc goes back to the parent. → on an item without a submenu, and → inside a submenu, move to the next heading; ← in the parent moves to the previous heading. The initials F, E, S and so on move to the heading from inside a submenu too.
+- **Terminal screen**: a submenu is shown to the right of its parent; if it does not fit there, to the left; if it does not fit there either, over the parent, below or above the parent's row. It also opens with the mouse. In the list of operations, a submenu is shown indented under its item.
+- **Items that cannot be used**: shown dimmed, as before. When nothing in a submenu can be used, its name is dimmed too (it can still be opened).
 
 ### 7.2 Generic elements
 

@@ -71,6 +71,7 @@ impl Core {
                 key: None,
                 matched: Vec::new(),
                 enabled: true,
+                ..Default::default()
             })
             .collect()
     }

@@ -21,9 +21,9 @@ pub use host::{
 pub use message::{Message, MessageArg, Notice, Severity};
 pub use shell::{
     ConfirmModel, DriveKind, GitMark, HelpModel, HelpRow, InputField, InputKind, InputModel,
-    InputToggle, KeyTarget, MenuGroup, MenuItem, MenuModel, PaletteItem, PaletteModel, PaneId,
-    PaneModel, PopupItem, PopupKind, PopupLine, PopupModel, ShellModel, SignatureModel, SplitDir,
-    SplitModel, StatusItem, TabModel, TreeModel, TreeRow, TreeRowKind,
+    InputToggle, KeyTarget, MenuChild, MenuGroup, MenuItem, MenuModel, PaletteItem, PaletteModel,
+    PaneId, PaneModel, PopupItem, PopupKind, PopupLine, PopupModel, ShellModel, SignatureModel,
+    SplitDir, SplitModel, StatusItem, TabModel, TreeModel, TreeRow, TreeRowKind,
 };
 pub use value::Value;
 pub use view::{
@@ -41,9 +41,10 @@ pub use view::{
 /// 0.9: 引数の案内、折りたたみの印、ポインタの表示の桁 (v0.6.14。ADR-0094)。
 /// 0.10: 未確定の文字列の文節と入力欄、選択の始まり、キーの届く所、本文の読み取りと選択
 /// (v0.6.31。ADR-0114)。
+/// 0.11: 子のメニュー、欄の中を押した位置、画面の側の操作 (v0.7.1。ADR-0117)。
 pub const CONTRACT_VERSION: ContractVersion = ContractVersion {
     major: 0,
-    minor: 10,
+    minor: 11,
 };
 
 /// 契約の版番号。

@@ -92,6 +92,7 @@ impl Core {
                     key: (*name == self.settings.theme).then(|| self.label("theme-current")),
                     matched,
                     enabled: true,
+                    ..Default::default()
                 }
             })
             .collect()

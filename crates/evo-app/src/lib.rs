@@ -50,8 +50,10 @@ use evo_ui::{
 
 pub use product::Product;
 
+pub use evo_core::commands::Context;
 pub use evo_core::encoding::TextEncoding;
 pub use evo_core::jobs::{LoadRequest, SaveRequest};
+pub use evo_core::menu::{FrontCommand, MenuGroupId, MenuPlace};
 pub use evo_core::sanitize::sanitize;
 pub use evo_core::settings::{AmbiguousWidth, Settings, UiLanguage};
 pub use evo_core::split_goto;
@@ -84,11 +86,28 @@ pub struct AppOptions {
     pub clock: Clock,
     /// 文字の幅の測り方を設定から作る関数。`None` なら端末のセルの幅 (05 §2.2、ADR-0114)
     pub layout: Option<LayoutFactory>,
+    /// 画面の側が自分で行う操作 (05 §2.22)
+    pub commands: Vec<FrontCommand>,
 }
 
 /// 文字の幅の測り方を、設定から作る関数。起動のときと、設定を読み直したときと、
 /// [`App::reset_layout`] で呼ぶ。
 pub type LayoutFactory = Box<dyn FnMut(&Settings) -> Box<dyn LayoutQuery + Send> + Send>;
+
+/// 既定のキーに、画面の側の操作のキーと、利用者の割り当てを重ねる。
+fn make_keymap(
+    registry: &Registry,
+    commands: &[FrontCommand],
+    binds: &[UserBinding],
+    warnings: &mut Vec<Message>,
+) -> Keymap {
+    let mut keymap = Keymap::defaults();
+    let mut bad = keymap.add_front(commands);
+    bad.extend(keymap.apply_user(registry, binds));
+    let warn = |w| Message::new("config-bad-binding").arg("what", w);
+    warnings.extend(bad.into_iter().map(warn));
+    keymap
+}
 
 fn cell_layout(settings: &Settings) -> Box<dyn LayoutQuery + Send> {
     Box::new(CellLayout(settings.cell_measure()))
@@ -127,6 +146,7 @@ pub struct App {
     core: Core,
     layout: Box<dyn LayoutQuery + Send>,
     layout_factory: Option<LayoutFactory>,
+    commands: Vec<FrontCommand>,
     fs: Arc<dyn FileSystem>,
     dirs: Dirs,
     me: ProcessIdentity,
@@ -179,12 +199,7 @@ impl std::fmt::Debug for App {
 impl App {
     /// 作る。スワップのスレッドを起こす。
     pub fn new(opts: AppOptions) -> Self {
-        let mut keymap = Keymap::defaults();
         let mut warnings = opts.warnings;
-        let registry = Registry::new();
-        for w in keymap.apply_user(&registry, &opts.binds) {
-            warnings.push(Message::new("config-bad-binding").arg("what", w));
-        }
         let mut layout_factory = opts.layout;
         let layout = match layout_factory.as_mut() {
             Some(f) => f(&opts.settings),
@@ -204,7 +219,10 @@ impl App {
             evo_platform::os_secret_store(),
             std::env::current_exe().ok(),
         ));
-        let mut core = Core::new(opts.settings, keymap, opts.capabilities);
+        let mut core = Core::new(opts.settings, Keymap::default(), opts.capabilities);
+        core.add_front_commands(opts.commands.clone());
+        let keymap = make_keymap(core.registry(), &opts.commands, &opts.binds, &mut warnings);
+        core.set_keymap(keymap);
         core.set_product(opts.product.name, opts.product.version);
         core.schedule_update_check((opts.clock)());
         core.set_home_dir(
@@ -244,6 +262,7 @@ impl App {
             core,
             layout,
             layout_factory,
+            commands: opts.commands,
             fs: opts.fs,
             marks: Arc::new(swap::OpenMarks::new(opts.dirs.swap(), me)),
             dirs: opts.dirs,
@@ -346,10 +365,7 @@ impl App {
         if let Some(h) = self.on_settings.as_mut() {
             warnings.extend(h(&mut settings));
         }
-        let mut keymap = Keymap::defaults();
-        for w in keymap.apply_user(self.core.registry(), &binds) {
-            warnings.push(Message::new("config-bad-binding").arg("what", w));
-        }
+        let keymap = make_keymap(self.core.registry(), &self.commands, &binds, &mut warnings);
         self.make_layout(&settings);
         let _ = self
             .tx

@@ -960,12 +960,21 @@ pub fn parse_keymap(src: &str) -> (Vec<UserBinding>, Vec<Message>) {
 }
 
 /// 今効いているキーの割り当てを `keymap.toml` に貼れる形で返す (`evoeditor --keys`。ADR-0078)。
-/// 設定の場所には何も書かない。
-pub fn keymap_listing(fs: &dyn FileSystem, dir: &Path) -> String {
+/// 設定の場所には何も書かない。`commands` は画面の側の操作。
+pub fn keymap_listing(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    commands: &[evo_core::menu::FrontCommand],
+) -> String {
     let mut km = evo_core::commands::Keymap::defaults();
+    let mut registry = evo_core::commands::Registry::new();
+    for c in commands {
+        registry.add_front(c);
+    }
+    km.add_front(commands);
     if let Some(src) = read_text(fs, &dir.join(KEYMAP_FILE)) {
         let (b, _) = parse_keymap(&src);
-        km.apply_user(&evo_core::commands::Registry::new(), &b);
+        km.apply_user(&registry, &b);
     }
     km.to_toml()
 }
@@ -1938,6 +1947,23 @@ bind = [
                 .is_empty()
         );
         assert_eq!(km.to_toml(), listing);
+        // 画面の側の操作も並び、利用者の割り当てで替えられる
+        let fs = evo_testkit::FakeFs::new();
+        let dir = Path::new("/conf");
+        fs.put(
+            dir.join(KEYMAP_FILE),
+            b"[[bind]]\nkey = \"f12\"\ncommand = \"x.b\"\n",
+        );
+        let front = ["x.a", "x.b"].map(|id| evo_core::menu::FrontCommand {
+            id: id.into(),
+            menu: None,
+            keys: vec![("ctrl+0".into(), evo_core::commands::Context::Editor)],
+        });
+        let listing = keymap_listing(&fs, dir, &front);
+        for (key, id) in [("ctrl+0", "x.a"), ("f12", "x.b")] {
+            let line = listing.lines().find(|l| l.contains(&format!("{key:?}")));
+            assert!(line.is_some_and(|l| l.contains(id)), "{key}");
+        }
     }
 
     /// 選んだテーマは `display.theme` の1項目だけを書き換え、ほかの行とコメントと改行を残す。

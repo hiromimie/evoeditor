@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use evo_core::commands::UserBinding;
+use evo_core::menu::FrontCommand;
 use evo_platform::{Dirs, FileSystem};
 use evo_ui::{Capabilities, Host as _, Message};
 
@@ -64,6 +65,8 @@ pub struct Startup {
     pub warnings: Vec<Message>,
     /// 文字の幅の測り方を設定から作る関数。`None` なら端末のセルの幅 (ADR-0114)
     pub layout: Option<LayoutFactory>,
+    /// 画面の側が自分で行う操作 (05 §2.22)
+    pub commands: Vec<FrontCommand>,
     product: Product,
     pub(crate) fs: Arc<dyn FileSystem>,
     pub(crate) dirs: Dirs,
@@ -112,6 +115,7 @@ impl Startup {
             settings,
             warnings,
             layout: None,
+            commands: Vec::new(),
             product,
             fs,
             dirs,
@@ -154,6 +158,7 @@ impl Startup {
             capabilities,
             clock,
             layout: self.layout,
+            commands: self.commands,
         });
         (app, first)
     }

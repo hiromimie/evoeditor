@@ -220,8 +220,12 @@ pub enum Hit {
     Menu(usize),
     /// メニューの項目
     MenuItem(usize),
+    /// 子のメニューの項目 (親の番号と、子の番号)
+    MenuChild(usize, usize),
     /// パレットの候補
     PaletteItem(usize),
+    /// 操作の一覧の子の項目 (親の番号と、子の番号)
+    PaletteChild(usize, usize),
     /// 確認の選択肢
     Choice(usize),
     /// コマンド

@@ -226,7 +226,7 @@ fn a_window_can_be_built_from_the_api_alone() {
 /// 画面を出さない呼び出しは、この窓口だけで終わり、続けて開くときは開くものを返す。
 #[test]
 fn the_command_line_is_shared() {
-    let Launch { open, .. } = cli::launch(&PRODUCT, ["a.txt".into()]).expect("画面を出す");
+    let Launch { open, .. } = cli::launch(&PRODUCT, &[], ["a.txt".into()]).expect("画面を出す");
     assert_eq!(open.files, [PathBuf::from("a.txt")]);
-    assert!(cli::launch(&PRODUCT, ["--version".into()]).is_err());
+    assert!(cli::launch(&PRODUCT, &[], ["--version".into()]).is_err());
 }

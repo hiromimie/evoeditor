@@ -11,10 +11,11 @@ use evo_ui::{
     ViewCursor, ViewId, ViewModel, ViewRequest, WhitespaceKind,
 };
 
-use crate::commands::{Context, MenuGroupId, command_label_id};
+use crate::commands::{Context, command_label_id};
 use crate::core::{Core, Env};
 use crate::diff::LineKind;
 use crate::document::{DocState, Document};
+use crate::menu::MenuGroupId;
 use crate::sanitize::{sanitize, sanitize_with_cursor};
 
 /// 行と列 (どちらも 1 から。列は書記素単位。04 §1.2)。
@@ -1150,32 +1151,41 @@ fn enabled(core: &Core, id: &str) -> bool {
 }
 
 fn menu_model(core: &Core) -> Option<MenuModel> {
+    fn items(core: &Core, nodes: &[crate::menu::Node]) -> Vec<MenuItem> {
+        crate::menu::rows(nodes)
+            .into_iter()
+            .map(|r| {
+                let items = items(core, r.items);
+                let leaf = items.is_empty();
+                MenuItem {
+                    label: Message::new(crate::menu::item_label_id(r.id)),
+                    key: leaf.then(|| core.first_key(r.id)).filter(|k| !k.is_empty()),
+                    enabled: if leaf {
+                        enabled(core, r.id)
+                    } else {
+                        items.iter().any(|i| i.enabled)
+                    },
+                    separator: r.line,
+                    command: if leaf { r.id.to_owned() } else { String::new() },
+                    items,
+                }
+            })
+            .collect()
+    }
     let m = core.menu?;
     let groups = MenuGroupId::ALL
         .iter()
-        .map(|g| MenuGroup {
+        .zip(&core.menus)
+        .map(|(g, nodes)| MenuGroup {
             label: Message::new(g.label_id()),
-            items: core
-                .menu_items(*g)
-                .into_iter()
-                .map(|id| MenuItem {
-                    label: Message::new(command_label_id(&id)),
-                    key: core.display_keys(&id).into_iter().next(),
-                    enabled: enabled(core, &id),
-                    separator: if *g == MenuGroupId::Tree {
-                        crate::commands::TREE_SEPARATORS.contains(&id.as_str())
-                    } else {
-                        crate::commands::MENU_SEPARATORS.contains(&id.as_str())
-                    },
-                    command: id,
-                })
-                .collect(),
+            items: items(core, nodes),
         })
         .collect();
     Some(MenuModel {
         groups,
         open: m.open,
         selected: m.selected,
+        child: m.child,
     })
 }
 
@@ -1232,12 +1242,7 @@ impl Core {
 impl Core {
     /// キーの一覧の最後の行の番号 (これより先へは送らない)。
     pub(crate) fn help_last_row(&self) -> u32 {
-        let rows = self
-            .registry
-            .all()
-            .iter()
-            .filter(|s| s.listed && !s.extension)
-            .count();
+        let rows = self.registry.all().iter().filter(|s| s.listed).count();
         rows.saturating_sub(1) as u32
     }
 }
@@ -1248,7 +1253,7 @@ fn help_model(core: &Core) -> Option<HelpModel> {
         .registry
         .all()
         .iter()
-        .filter(|s| s.listed && !s.extension)
+        .filter(|s| s.listed)
         .map(|s| HelpRow {
             label: Message::new(command_label_id(&s.id)),
             command: s.id.clone(),
