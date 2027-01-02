@@ -345,3 +345,19 @@ fn replace_one_works_from_either_field() {
     assert_eq!(h.text(), "X X ab\n");
     assert!(h.core.shell().input.is_some());
 }
+
+/// 検索と置換を切り替えても、打った語は残る。
+#[test]
+fn switching_to_replace_keeps_the_typed_text() {
+    let mut h = H::opened(Settings::default(), "a.txt", "word ab\n");
+    h.cmd("search.find");
+    h.typ("zz");
+    let typed = |h: &H| h.core.shell().input.expect("欄").fields[0].text.clone();
+    for id in ["search.replace", "search.find"] {
+        h.cmd(id);
+        assert_eq!(typed(&h), "zz", "{id}");
+    }
+    press(&mut h, KeyCode::Esc);
+    h.cmd("search.find");
+    assert_ne!(typed(&h), "zz");
+}

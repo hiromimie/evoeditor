@@ -79,7 +79,14 @@ impl Core {
         }
         let sel = self.cur_view().selection.primary();
         let mut origin = sel.start();
-        if args.get("query").is_none()
+        // 検索と置換を切り替えるだけなら、打った語と、探し始めた所を変えない (05 §2.22)
+        let open = self
+            .input
+            .as_ref()
+            .is_some_and(|i| matches!(i.purpose, InputPurpose::Find | InputPurpose::Replace));
+        if open {
+            origin = self.cur_view().search_origin.unwrap_or(origin);
+        } else if args.get("query").is_none()
             && let Some(r) = self.search_seed()
         {
             self.search.query.pattern = self.cur_doc().text.slice_to_string(r.as_std());
