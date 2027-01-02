@@ -60,6 +60,12 @@ const SYNC_SEARCH: usize = 4 << 20;
 const RECOUNT_DELAY: Duration = Duration::from_millis(300);
 
 impl Core {
+    /// 検索か置換の欄を開いているか。
+    pub(crate) fn finding(&self) -> bool {
+        (self.input.as_ref())
+            .is_some_and(|i| matches!(i.purpose, InputPurpose::Find | InputPurpose::Replace))
+    }
+
     pub(crate) fn open_find(&mut self, replace: bool, args: &Value, env: &Env<'_>) {
         if let Some(q) = args.get("query").and_then(Value::as_str) {
             self.search.query.pattern = q.to_string();
@@ -80,11 +86,7 @@ impl Core {
         let sel = self.cur_view().selection.primary();
         let mut origin = sel.start();
         // 検索と置換を切り替えるだけなら、打った語と、探し始めた所を変えない (05 §2.22)
-        let open = self
-            .input
-            .as_ref()
-            .is_some_and(|i| matches!(i.purpose, InputPurpose::Find | InputPurpose::Replace));
-        if open {
+        if self.finding() {
             origin = self.cur_view().search_origin.unwrap_or(origin);
         } else if args.get("query").is_none()
             && let Some(r) = self.search_seed()

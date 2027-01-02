@@ -357,7 +357,21 @@ fn switching_to_replace_keeps_the_typed_text() {
         h.cmd(id);
         assert_eq!(typed(&h), "zz", "{id}");
     }
+    // 欄の中からも、本文と同じキーで切り替わる
+    for (key, fields) in [('h', 2), ('f', 1)] {
+        h.key(KeyCode::Char(key), Modifiers::CTRL);
+        assert_eq!(h.core.shell().input.expect("欄").fields.len(), fields);
+        assert_eq!(typed(&h), "zz");
+    }
     press(&mut h, KeyCode::Esc);
     h.cmd("search.find");
     assert_ne!(typed(&h), "zz");
+    press(&mut h, KeyCode::Esc);
+    // ほかの入力では、打ちかけの文字を消さない
+    h.cmd("cursor.goto_line");
+    h.typ("12");
+    for key in ['h', 'f'] {
+        h.key(KeyCode::Char(key), Modifiers::CTRL);
+        assert_eq!(typed(&h), "12");
+    }
 }

@@ -1447,6 +1447,8 @@ const DEFAULT_KEYS: &[(Context, &str, &str)] = &[
     (Context::Input, "ctrl+c", "edit.copy"),
     (Context::Input, "ctrl+x", "edit.cut"),
     (Context::Input, "ctrl+v", "edit.paste"),
+    (Context::Input, "ctrl+f", "search.find"),
+    (Context::Input, "ctrl+h", "search.replace"),
     (Context::Input, "f3", "search.next"),
     (Context::Input, "shift+f3", "search.previous"),
     (Context::Input, "ctrl+q", "app.quit"),
