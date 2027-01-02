@@ -1909,7 +1909,7 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Details (commands of the frontend)**: whoever makes the screen can register operations that it runs itself (such as the character size). Given a name, default keys and a place in the menu, they are listed in the menu, the palette and the key list, and their keys can be changed in `keymap.toml`. When one is chosen, its ID is returned as an effect, and the frontend runs it.
 - **Details (pressing inside a field)**: in input fields and the palette's field, the place pressed, dragging, and two and three clicks are accepted. The terminal screen does not use this.
 - **Details (replacing only the current match)**: in the replace fields, Enter finds the next match in the upper field and replaces in the lower field. So that a button can replace, the command `search.replace_one` replaces whichever field is active. It has no key.
-- **Behavior**: only the grouping of the menus and the list of operations changes on the terminal screen. Settings, keys and file formats do not change.
+- **Behavior**: on the terminal screen, only the grouping of the menus and the list of operations changes, and Ctrl+F and Ctrl+H switch between find and replace inside the find field too. Settings, other keys and file formats do not change.
 - Rejected alternatives: adding headings and keeping one level (the row of headings would not fit an 80-column terminal). Taking less used items out of the menu and leaving them only in the palette (fewer places can be reached with the keyboard alone). Keeping the current form only in the terminal (there would be two orders, which would drift apart).
 
 ## Open questions
