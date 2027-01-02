@@ -1951,7 +1951,7 @@ bind = [
         let fs = evo_testkit::FakeFs::new();
         let dir = Path::new("/conf");
         fs.put(
-            &dir.join(KEYMAP_FILE),
+            dir.join(KEYMAP_FILE),
             b"[[bind]]\nkey = \"f12\"\ncommand = \"x.b\"\n",
         );
         let front = ["x.a", "x.b"].map(|id| evo_core::menu::FrontCommand {
