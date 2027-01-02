@@ -13,7 +13,7 @@ use evo_platform::{Dirs, OsFs};
 use evo_ui::Message;
 
 use crate::startup::OpenArgs;
-use crate::{Product, TextEncoding, config, sanitize};
+use crate::{FrontCommand, Product, TextEncoding, config, sanitize};
 
 /// 画面を出すときに、実行ファイルが受け取るもの。
 #[derive(Debug, Clone)]
@@ -32,14 +32,16 @@ const BAD_USAGE: u8 = 2;
 const FAILED: u8 = 1;
 
 /// 引数を読み、画面を出さない呼び出しならここで済ませて、終了コードを `Err` で返す。
-/// `args` には、実行ファイルの名前を除いたものを渡す。
+/// `args` には実行ファイルの名前を除いたものを、`commands` には画面の側の操作を渡す (`--keys` に並べる)。
 pub fn launch(
     product: &Product,
+    commands: &[FrontCommand],
     args: impl IntoIterator<Item = OsString>,
 ) -> Result<Launch, ExitCode> {
     let lang = Lang::from_tag(evo_platform::system_language().as_deref());
     let mut cli = Cli {
         product,
+        commands,
         lang,
         dirs: Dirs::detect(product.name),
         stdin_is_terminal: std::io::stdin().is_terminal(),
@@ -124,6 +126,7 @@ fn usage(product: &Product, lang: Lang, config: &str) -> String {
 /// 出力の失敗 (相手が先に閉じた管など) は無視する。
 struct Cli<'a> {
     product: &'a Product,
+    commands: &'a [FrontCommand],
     lang: Lang,
     dirs: Option<Dirs>,
     stdin_is_terminal: bool,
@@ -187,7 +190,7 @@ impl Cli<'_> {
         }
         if args.keys {
             let dir = self.dirs.as_ref().map_or(Path::new(""), |d| &d.config);
-            let listing = config::keymap_listing(&OsFs::new(), dir);
+            let listing = config::keymap_listing(&OsFs::new(), dir, self.commands);
             let _ = self.out.write_all(listing.as_bytes());
             return Err(0);
         }
@@ -380,6 +383,7 @@ mod tests {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let r = Cli {
             product,
+            commands: &[],
             lang,
             dirs: Some(Dirs::at("conf", "state")),
             stdin_is_terminal: terminal,

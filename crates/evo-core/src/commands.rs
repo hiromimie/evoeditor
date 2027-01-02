@@ -1735,6 +1735,18 @@ impl Registry {
         Ok(())
     }
 
+    /// 画面の側の操作を登録する (05 §2.22)。同じ ID があれば、登録せずに偽を返す。
+    pub fn add_front(&mut self, c: &crate::menu::FrontCommand) -> bool {
+        let spec = CommandSpec {
+            id: c.id.clone(),
+            args_schema: None,
+            listed: true,
+            extension: true,
+            when: Conditions::NONE,
+        };
+        self.register(spec).is_ok()
+    }
+
     /// ID で探す。
     pub fn get(&self, id: &str) -> Option<&CommandSpec> {
         self.find(id).ok().map(|at| &self.specs[self.order[at]])

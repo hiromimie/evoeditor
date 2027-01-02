@@ -30,7 +30,7 @@ const BUILD: Build = Build {
 
 fn main() -> ExitCode {
     // 1. 引数。画面を出さない呼び出しは、ここで終わる
-    let launch = match cli::launch(&PRODUCT, std::env::args_os().skip(1)) {
+    let launch = match cli::launch(&PRODUCT, &[], std::env::args_os().skip(1)) {
         Ok(l) => l,
         Err(code) => return code,
     };

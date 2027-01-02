@@ -5,7 +5,7 @@ use evo_ui::{
     PaletteModel, Value,
 };
 
-use crate::commands::{CommandSpec, Conditions, command_label_id};
+use crate::commands::command_label_id;
 use crate::core::{Core, Env};
 use crate::field::{Field, FieldEdit};
 use crate::fold::{fold, fuzzy_match};
@@ -45,16 +45,7 @@ impl Core {
 
     /// フロントエンドが自分で行う操作を足す (05 §2.22)。同じ ID があれば、後のものは使わない。
     pub fn add_front_commands(&mut self, mut commands: Vec<FrontCommand>) {
-        commands.retain(|c| {
-            let spec = CommandSpec {
-                id: c.id.clone(),
-                args_schema: None,
-                listed: true,
-                extension: true,
-                when: Conditions::NONE,
-            };
-            self.registry.register(spec).is_ok()
-        });
+        commands.retain(|c| self.registry.add_front(c));
         self.menus = crate::menu::build(&self.registry, &commands);
     }
 

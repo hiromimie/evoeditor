@@ -605,7 +605,7 @@ Commands for the mouse (the arguments are numbers; they are not shown in the key
 | `input.accept` | `texts`, `replace` | With `texts`, replaces the text of the fields from the top before accepting. When `replace` is true, does not ask even if the file to save to exists (when the OS dialog has already asked) |
 | `search.replace_one` | None | Replaces the current match and moves to the next |
 
-**Commands of the frontend**: `commands` of `AppOptions` (`Startup`) lists the ID (`pro.*` and so on), the default keys with their contexts, and the place in the menu (the heading, the submenu, and which item it goes before). The name is looked up with the same `cmd-…` ID as other commands, from the messages added to the translation (`Translator::add`). When a default key is already a default of the public side, the public side's is kept and a message says so.
+**Commands of the frontend**: `commands` of `AppOptions` (`Startup`) lists the ID (`pro.*` and so on), the default keys with their contexts, and the place in the menu (the heading, the submenu, and which item it goes before). The name is looked up with the same `cmd-…` ID as other commands, from the messages added to the translation (`Translator::add`). When a default key is already a default of the public side, the public side's is kept and a message says so. The same list is passed to `cli::launch`, so that `--keys` shows these keys too.
 
 ### 2.23 Submenus of the list of operations (v0.8.0)
 
