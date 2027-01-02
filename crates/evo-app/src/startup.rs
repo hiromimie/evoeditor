@@ -217,6 +217,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use evo_ui::{CommandRequest, Event, Invoker, KeyCode, KeyEvent, Modifiers, Value};
 
     #[test]
     fn file_and_line() {
@@ -440,10 +441,64 @@ mod tests {
             Vec::new()
         }));
         fs.put(&conf, b"[pro.gui]\nfont = \"B\"\n");
-        app.reload_settings();
+        app.reload_settings(false);
         assert_eq!(rx.recv().unwrap()["gui"].get("font"), Some(&"B".into()));
         let _ = app.handle(Vec::new());
         assert_eq!(font(app.core().settings()), Some("B".into()));
+        // 画面から変えたときも同じ。ほかの行は変えず、反映したことは知らせない (ADR-0118)
+        let _ = app.handle(vec![]);
+        app.change_setting("pro.gui.font", Some(&"C".into()))
+            .unwrap();
+        assert_eq!(fs.get(&conf).unwrap(), b"[pro.gui]\nfont = \"C\"\n");
+        assert_eq!(rx.recv().unwrap()["gui"].get("font"), Some(&"C".into()));
+        app.change_setting("editor.tab_width", Some(&2.into()))
+            .unwrap();
+        let before = app.shell().notice;
+        let _ = app.handle(Vec::new());
+        assert_eq!(app.core().settings().tab_width, 2);
+        assert_eq!(app.shell().notice, before);
+        app.change_setting("editor.tab_width", None).unwrap();
+        let _ = app.handle(Vec::new());
+        assert_eq!(app.core().settings().tab_width, 4);
+        // 配色の試し見は、設定を変えない
+        let (tx, seen) = std::sync::mpsc::channel();
+        app.set_theme_hook(Box::new(move |name| {
+            let _ = tx.send(name.to_owned());
+            Vec::new()
+        }));
+        let kept = fs.get(&conf);
+        app.preview_theme(Some("light"));
+        app.preview_theme(None);
+        assert_eq!(seen.try_iter().collect::<Vec<_>>(), ["light", "default"]);
+        assert_eq!(fs.get(&conf), kept);
+        // 受けない値と知らないキーでは、ファイルを変えない
+        let kept = fs.get(&conf);
+        for (key, value) in [
+            ("editor.tab_width", Value::Int(99)),
+            ("editor.tab", 1.into()),
+        ] {
+            assert!(app.change_setting(key, Some(&value)).is_err());
+        }
+        assert_eq!(fs.get(&conf), kept);
+        // タブで編集の途中なら書かない
+        let run = |id: &str| Event::Command(CommandRequest::user(id, Invoker::Palette));
+        for ev in [
+            run("settings.open"),
+            Event::Key(KeyEvent::new(KeyCode::Esc, Modifiers::NONE)),
+            Event::Key(KeyEvent::char('#')),
+        ] {
+            let _ = app.handle(vec![ev]);
+            for _ in 0..20 {
+                let _ = app.handle(Vec::new());
+            }
+        }
+        let problem = app.settings_state().problem.unwrap();
+        let e = app.change_setting("editor.tab_width", Some(&2.into()));
+        assert_eq!(
+            (problem.id.as_str(), e),
+            ("setting-unsaved", Err(problem.clone()))
+        );
+        assert_eq!(fs.get(&conf), kept);
         // 表でない値は使わない
         let (s, w) = config::parse_config("pro = 1\n");
         assert!(s.pro.is_empty() && w.is_empty());

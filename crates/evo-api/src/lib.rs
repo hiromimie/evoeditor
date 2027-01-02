@@ -20,6 +20,11 @@ pub mod front {
         pub use evo_app::{Context, FrontCommand, MenuGroupId, MenuPlace};
     }
 
+    /// 設定の項目の一覧。画面から1項目ずつ変えるためのもの (`App::settings_state`、`App::change_setting`)。
+    pub mod settings {
+        pub use evo_app::{SettingItem, SettingKind, SettingStart, SettingsState};
+    }
+
     /// テーマ。
     pub use evo_theme as theme;
 
