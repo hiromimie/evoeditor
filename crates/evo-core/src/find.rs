@@ -86,7 +86,8 @@ impl Core {
         let sel = self.cur_view().selection.primary();
         let mut origin = sel.start();
         // 検索と置換を切り替えるだけなら、打った語と、探し始めた所を変えない (05 §2.22)
-        if self.finding() {
+        let switching = self.finding();
+        if switching {
             origin = self.cur_view().search_origin.unwrap_or(origin);
         } else if args.get("query").is_none()
             && let Some(r) = self.search_seed()
@@ -114,7 +115,12 @@ impl Core {
         } else {
             (InputKind::Find, InputPurpose::Find)
         };
-        self.open_input(InputState::new(kind, purpose, fields));
+        let mut input = InputState::new(kind, purpose, fields);
+        // 探す語をもう打ってあるなら、次に打つのは置換後の文字
+        if replace && switching && !self.search.query.pattern.is_empty() {
+            input.active = 1;
+        }
+        self.open_input(input);
         let v = self.cur_view_mut();
         v.search_origin = Some(origin);
         v.search_highlight = true;

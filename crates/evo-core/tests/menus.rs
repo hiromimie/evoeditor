@@ -360,7 +360,9 @@ fn switching_to_replace_keeps_the_typed_text() {
     // 欄の中からも、本文と同じキーで切り替わる
     for (key, fields) in [('h', 2), ('f', 1)] {
         h.key(KeyCode::Char(key), Modifiers::CTRL);
-        assert_eq!(h.core.shell().input.expect("欄").fields.len(), fields);
+        let input = h.core.shell().input.expect("欄");
+        // 探す語はもうあるので、置換後の欄へ移る
+        assert_eq!((input.fields.len(), input.active), (fields, fields - 1));
         assert_eq!(typed(&h), "zz");
     }
     press(&mut h, KeyCode::Esc);
