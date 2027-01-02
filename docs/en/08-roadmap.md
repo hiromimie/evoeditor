@@ -51,6 +51,7 @@ The scope of v0.1 is confirmed (ADR-0020). The scope of v0.2 is confirmed too (A
 | v0.6.30 | Update dependencies and use new features of Rust 1.101. Leave no build paths in the executable. Prevent leftover child processes on Windows (ADR-0113) | §6.10.26 | Confirmed |
 | v0.6.31 | Fixes with the paid version in view. Speed of drawing, wrapping, menus, and many lines and cursors. Memory of large paste and copy. The boundary the GUI lacks, and a shared crate for screen rules (ADR-0114) | §6.10.27 | Confirmed |
 | v0.7.0 | The six fixes left before the paid version. The entry-point crate evo-api, news of reloaded settings, right click in the text, shared startup arguments, the product name in messages, and the compatibility check (ADR-0116) | §6.10.28 | Confirmed (how to fix is proposed) |
+| v0.8.0 | Group the menus and the list of operations into submenus. What the boundary lacks for window frontends (ADR-0117) | §6.10.29 | Confirmed (details are proposed) |
 | First paid version | The GUI, with the same editing features as the free version | §7 | Confirmed |
 
 ## 2. M0 Preparation
@@ -626,6 +627,17 @@ Batch conversion of encoding and line endings per folder is deferred until after
 6. Add the compatibility check to CI (09 §4).
 
 **Exit criteria**: the existing tests pass with their expected values unchanged. A test that assembles a screen other than a terminal from evo-api alone passes. Texts of the free version such as `--help` are the same as in the previous version. The compatibility check finds a change that breaks compatibility on purpose.
+
+### 6.10.29 Contents of v0.8.0 (submenus)
+
+**Confirmed** (how the menus are grouped. Decided by the user on 2027-01-02). The details are proposed (ADR-0117).
+
+1. Group the eight headings of the menu into submenus (05 §7.1.1).
+2. Group the list of operations of the right click and Shift+F10 in the same way (05 §2.23).
+3. Let the frontend's own commands be added to the menu, the palette and the key list (05 §2.22).
+4. Accept the place pressed inside an input field (05 §2.22).
+
+**Done when**: every operation in the menu of the previous version is somewhere. No list has more than 15 items. Every item can be reached with the keyboard alone. Submenus can be read on terminals of 80 and 40 columns.
 
 ### 6.11 Assignment after v0.6
 

@@ -14,6 +14,7 @@ use evo_ui::{
 
 use crate::core::{Core, Env, JobPurpose, TimerPurpose};
 use crate::jobs::{DirListing, DriveInfo, FileOp, JobId, JobKind, JobOutcome};
+use crate::menu::{Node, Place};
 use crate::paths::{key, relative, same, within};
 use crate::sanitize::sanitize;
 use crate::ui::{ConfirmAction, ConfirmState, Field, InputPurpose, InputState};
@@ -1603,93 +1604,37 @@ impl Core {
 
     /// `tree.context_menu`: 選んでいる行で使える操作を、決まった並びで枠に出す (05 §2.7.1)。
     pub(crate) fn tree_context_menu(&mut self) {
-        let ids: &[&str] = if self.in_drives() {
-            &[
-                "tree.open",
-                "tree.add_bookmark",
-                "tree.remove_bookmark",
-                "tree.refresh",
-            ]
-        } else {
-            match self.tree_selected() {
-                Some((_, true)) => &[
-                    "tree.open",
-                    "tree.new_file",
-                    "tree.new_folder",
-                    "tree.cut",
-                    "tree.copy",
-                    "tree.paste",
-                    "tree.duplicate",
-                    "tree.rename",
-                    "tree.delete",
-                    "tree.move",
-                    "tree.copy_path",
-                    "tree.compare",
-                    "tree.info",
-                    "tree.reveal_in_os",
-                    "tree.add_bookmark",
-                    "tree.git_stage",
-                    "tree.git_unstage",
-                    "tree.git_discard",
-                    "tree.set_root",
-                    "file.convert_folder",
-                    "tree.collapse_all",
-                    "tree.refresh",
-                    "tree.more",
-                ],
-                Some((_, false)) => &[
-                    "tree.open",
-                    "tree.cut",
-                    "tree.copy",
-                    "tree.paste",
-                    "tree.duplicate",
-                    "tree.rename",
-                    "tree.delete",
-                    "tree.move",
-                    "tree.copy_path",
-                    "tree.compare",
-                    "tree.info",
-                    "tree.reveal_in_os",
-                    "tree.open_with_default",
-                    "tree.git_stage",
-                    "tree.git_unstage",
-                    "tree.git_discard",
-                    "tree.new_file",
-                    "tree.new_folder",
-                    "tree.set_root",
-                    "tree.collapse_all",
-                    "tree.refresh",
-                    "tree.more",
-                ],
-                None => &[
-                    "tree.new_file",
-                    "tree.new_folder",
-                    "tree.paste",
-                    "tree.refresh",
-                    "tree.more",
-                ],
-            }
+        let place = match self.tree_selected() {
+            _ if self.in_drives() => Place::TreeDrives,
+            Some((_, true)) => Place::TreeFolder,
+            Some((_, false)) => Place::TreeFile,
+            None => Place::TreeEmpty,
         };
-        let mut ids = ids.to_vec();
+        let mut nodes = crate::menu::actions(place, &|_| true);
         // 印が2つ以上なら、名前の変更はまとめて行う。操作の途中なら、やめるを先頭に出す (ADR-0090)
         if self.tree.as_ref().is_some_and(|t| t.marks.len() > 1) {
-            for id in ids.iter_mut().filter(|id| **id == "tree.rename") {
-                *id = "tree.rename_many";
+            for n in nodes.iter_mut().filter(|n| **n == Node::cmd("tree.rename")) {
+                *n = Node::cmd("tree.rename_many");
             }
         }
         if self.filer.ops.busy() {
-            ids.insert(0, "tree.stop");
+            nodes.splice(0..0, [Node::cmd("tree.stop"), Node::Line]);
         }
-        self.open_fixed_palette(&ids);
+        self.open_actions(nodes);
     }
 
     /// 決まったコマンドだけを並べた枠を開く。
     pub(crate) fn open_fixed_palette(&mut self, ids: &[&str]) {
+        self.open_actions(ids.iter().map(|id| Node::cmd(id)).collect());
+    }
+
+    /// 決まった操作の一覧を開く (子と区切り線つき。05 §2.23)。
+    pub(crate) fn open_actions(&mut self, nodes: Vec<Node>) {
         self.close_palette();
         self.menu = None;
         self.help = None;
         self.palette = Some(crate::palette::PaletteState {
-            fixed: Some(ids.iter().map(|s| (*s).to_owned()).collect()),
+            fixed: Some(nodes),
             ..Default::default()
         });
         self.redraw = true;

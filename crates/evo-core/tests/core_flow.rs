@@ -3223,7 +3223,9 @@ fn tree_filer_basics() {
     h.key(KeyCode::Char('k'), Modifiers::CTRL);
     h.key(KeyCode::Char('.'), Modifiers::NONE);
     let p = h.core.shell().palette.expect("文脈メニュー");
-    let ids: Vec<&str> = p.items.iter().map(|i| i.command.as_str()).collect();
+    let subs = p.items.iter().flat_map(|i| &i.items);
+    let all = p.items.iter().chain(subs);
+    let ids: Vec<&str> = all.map(|i| i.command.as_str()).collect();
     assert_eq!(ids[0], "tree.open");
     assert!(ids.contains(&"tree.duplicate"), "{ids:?}");
     assert!(ids.contains(&"tree.copy_path"), "{ids:?}");

@@ -22,6 +22,17 @@ pub enum Event {
     },
     /// マウス
     Pointer(PointerEvent),
+    /// 入力欄かパレットの欄の中を、左のボタンで押した (0.11。05 §2.22)
+    FieldPointer {
+        /// 種類
+        kind: PointerKind,
+        /// 上からの欄の番号 (パレットでは 0)
+        field: usize,
+        /// 欄に出している文字列の中の位置 (バイト)
+        pos: usize,
+        /// 修飾キー (Shift なら、選択を伸ばす)
+        mods: Modifiers,
+    },
     /// スクロール
     Scroll {
         /// 対象のビュー

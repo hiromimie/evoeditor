@@ -155,6 +155,7 @@ impl Run {
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
             layout: None,
+            commands: Vec::new(),
         });
         let (tx, rx) = mpsc::channel();
         app.set_waker(Arc::new(ChanWaker(Mutex::new(tx))));

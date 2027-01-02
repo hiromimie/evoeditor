@@ -62,6 +62,16 @@ impl Field {
         self.anchor = at;
     }
 
+    /// 選択を決める (`anchor` から `cursor` まで)。
+    pub fn select(&mut self, anchor: usize, cursor: usize) {
+        (self.anchor, self.cursor) = (anchor, cursor);
+    }
+
+    /// 選択の始まり。
+    pub fn anchor(&self) -> usize {
+        self.anchor
+    }
+
     /// 全体を選ぶ。
     pub fn select_all(&mut self) {
         self.anchor = 0;

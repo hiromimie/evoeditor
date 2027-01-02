@@ -287,6 +287,7 @@ impl Core {
                     key: None,
                     matched: matched.into_iter().map(|m| m + pad).collect(),
                     enabled: true,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -395,6 +396,7 @@ impl Core {
                         .pop()
                         .map_or_default(|(_, m)| m),
                     enabled: true,
+                    ..Default::default()
                 }
             })
             .collect()

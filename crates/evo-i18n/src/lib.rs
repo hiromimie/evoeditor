@@ -68,6 +68,20 @@ impl Translator {
         }
     }
 
+    /// 画面の側の文言を足す (日本語と英語の Fluent の文)。読めない文と、もうある ID は断る。
+    pub fn add(&mut self, ja: &str, en: &str) -> Result<(), String> {
+        let main = if self.fallback.is_some() { ja } else { en };
+        let texts = std::iter::once(main).chain([en]);
+        for (b, src) in std::iter::once(&mut self.main)
+            .chain(self.fallback.as_mut())
+            .zip(texts)
+        {
+            let res = FluentResource::try_new(src.to_owned()).map_err(|(_, e)| format!("{e:?}"))?;
+            b.add_resource(res).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(())
+    }
+
     /// 文言を作る。引数の文字列は表示の規則を当てた後のもの (05 §6.1)。
     pub fn tr(&self, m: &Message) -> String {
         let mut args = FluentArgs::new();
@@ -111,6 +125,21 @@ mod tests {
         assert_eq!(e.tr(&m), "Replaced 3 occurrences.");
         let s = t.tr(&Message::new("confirm-unsaved").arg("name", "a.txt"));
         assert!(!s.chars().any(|c| matches!(c, '\u{2066}'..='\u{2069}')));
+    }
+
+    #[test]
+    fn a_front_end_adds_messages() {
+        for (lang, want) in [(Lang::Ja, "大きく"), (Lang::En, "Bigger")] {
+            let mut t = Translator::new(lang);
+            t.add(
+                "cmd-x-big = 大きく\n",
+                "cmd-x-big = Bigger\ncmd-x-en = Only\n",
+            )
+            .unwrap();
+            assert_eq!(t.id("cmd-x-big"), want);
+            assert_eq!(t.id("cmd-x-en"), "Only");
+            assert!(t.add("cmd-x-big = a\n", "cmd-x-big = b\n").is_err());
+        }
     }
 
     #[test]

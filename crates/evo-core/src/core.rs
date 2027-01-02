@@ -277,6 +277,10 @@ pub struct Core {
     pub(crate) input: Option<InputState>,
     pub(crate) confirms: VecDeque<ConfirmState>,
     pub(crate) menu: Option<MenuState>,
+    /// メニューの中身 (見出しの順。05 §7.1.1)
+    pub(crate) menus: Vec<Vec<crate::menu::Node>>,
+    /// 入力欄かパレットの欄を、最後に押した所
+    pub(crate) field_mouse: Option<crate::mouse::FieldMouse>,
     pub(crate) help: Option<HelpState>,
     /// コマンドパレット (05 §3.2.2)
     pub(crate) palette: Option<crate::palette::PaletteState>,
@@ -373,9 +377,11 @@ pub struct Core {
 impl Core {
     /// 作る。新しい空の文書を1つ開いた状態にする (04 §8.1)。
     pub fn new(settings: Settings, keymap: Keymap, capabilities: Capabilities) -> Self {
+        let registry = Registry::new();
         let mut core = Self {
             caps: capabilities,
-            registry: Registry::new(),
+            menus: crate::menu::build(&registry, &[]),
+            registry,
             keymap,
             key_prefix: None,
             preedit: None,
@@ -389,6 +395,7 @@ impl Core {
             input: None,
             confirms: VecDeque::new(),
             menu: None,
+            field_mouse: None,
             help: None,
             palette: None,
             palette_recent: Vec::new(),
@@ -451,6 +458,11 @@ impl Core {
         core.layout = Split::Leaf(pane);
         core.focus = pane;
         core
+    }
+
+    /// キーの割り当てを替える。
+    pub fn set_keymap(&mut self, keymap: Keymap) {
+        self.keymap = keymap;
     }
 
     /// 設定。
@@ -1103,7 +1115,10 @@ impl Core {
                 self.redraw = true;
                 self.info("notice-key-prefix-ime");
             }
-            Event::Pointer(_) | Event::Select { .. } | Event::Paste { .. }
+            Event::Pointer(_)
+            | Event::FieldPointer { .. }
+            | Event::Select { .. }
+            | Event::Paste { .. }
                 if self.key_prefix.is_some() =>
             {
                 self.key_prefix = None;
@@ -1123,6 +1138,15 @@ impl Core {
                 self.tree_unfocus();
                 self.macro_pointer(p.kind);
                 self.pointer(p, env);
+            }
+            Event::FieldPointer {
+                kind,
+                field,
+                pos,
+                mods,
+            } => {
+                self.macro_pointer(kind);
+                self.field_pointer(kind, field, pos, mods.shift, env);
             }
             Event::Select { view, anchor, head } => self.select_in(view, anchor, head, env),
             Event::TreeResize { rows } => self.tree_resize(rows),
@@ -1492,8 +1516,9 @@ impl Core {
                 }
                 h(self, req, env);
             }
+            // フロントエンドが登録した操作は、フロントエンドが行う (05 §2.22)
+            None if self.registry.get(id).is_some() => self.emit_ui(Effect::Command(id.to_owned())),
             None => {
-                // 拡張が登録した ID の実行は evo-app に任せる (ADR-0045)。v0.2 にはまだない
                 self.warn(
                     Message::new("notice-unknown-command").arg("id", crate::sanitize::sanitize(id)),
                 );

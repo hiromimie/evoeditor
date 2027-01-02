@@ -467,6 +467,7 @@ impl Core {
                     key: None,
                     matched,
                     enabled: true,
+                    ..Default::default()
                 }
             })
             .collect()

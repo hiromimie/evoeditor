@@ -4,32 +4,7 @@ use crate::commands::Context;
 use crate::core::{Core, Env};
 use crate::document::DocRole;
 use crate::gitops::GitListKind;
-
-/// 編集の区画で出す操作 (並びはこのまま。使えないものは出さない)。
-const EDITOR_ACTIONS: &[&str] = &[
-    "edit.cut",
-    "edit.copy",
-    "edit.paste",
-    "lsp.format_selection",
-    "edit.toggle_comment",
-    "lsp.goto_definition",
-    "lsp.goto_implementation",
-    "lsp.goto_type_definition",
-    "lsp.references",
-    "lsp.rename",
-    "lsp.code_action",
-    "lsp.format",
-    "lsp.hover",
-    "search.find",
-    "search.replace",
-    "edit.select_all",
-    "diff.with_saved",
-    "diff.with_file",
-    "file.history",
-    "git.log_file",
-    "git.blame",
-    "view.char_info",
-];
+use crate::menu::{Node, Place};
 
 impl Core {
     /// 前に出ているビューが一覧のタブか。
@@ -122,11 +97,13 @@ impl Core {
                 }
             }
         }
+        let mut nodes: Vec<Node> = ids.iter().map(|id| Node::cmd(id)).collect();
         if !self.in_list() {
             let (name, server) = (self.name_here(), self.lsp_target().is_some());
-            ids.extend(EDITOR_ACTIONS.iter().filter(|id| {
-                self.command_enabled(id)
-                    && match **id {
+            let keep = |id: &str| {
+                !ids.contains(&id)
+                    && self.command_enabled(id)
+                    && match id {
                         "lsp.goto_definition" | "lsp.references" => {
                             name && (server || self.finds_by_name())
                         }
@@ -138,9 +115,11 @@ impl Core {
                         "search.replace" => self.cur_doc().is_editable(),
                         _ => true,
                     }
-            }));
+            };
+            nodes.push(Node::Line);
+            nodes.extend(crate::menu::actions(Place::Editor, &keep));
         }
-        self.open_fixed_palette(&ids);
+        self.open_actions(nodes);
     }
 
     /// `list.close` (Esc): 動いているものを止め、選択や強調を消し、どれもなければタブを閉じる。

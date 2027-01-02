@@ -312,6 +312,12 @@ impl Frontend {
                 Some(Hit::Menu(i)) => command("menu.open", [("index", int(i))]),
                 Some(Hit::MenuItem(i)) => command("menu.accept", [("index", int(i))]),
                 Some(Hit::PaletteItem(i)) => command("palette.accept", [("index", int(i))]),
+                Some(Hit::MenuChild(i, c)) => {
+                    command("menu.accept", [("index", int(i)), ("child", int(c))])
+                }
+                Some(Hit::PaletteChild(i, c)) => {
+                    command("palette.accept", [("index", int(i)), ("child", int(c))])
+                }
                 Some(Hit::Nothing) => Vec::new(),
                 // 外を押したら閉じる
                 _ if shell.menu.is_some() => command("menu.close", []),

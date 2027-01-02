@@ -155,6 +155,7 @@ impl Core {
                     key: None,
                     matched,
                     enabled: true,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -313,16 +314,6 @@ impl Core {
 
     /// `file.choose_encoding`。開き直すか、保存の文字コードを変えるかを選ぶ (状態表示を押したとき)。
     pub(crate) fn pick_encoding(&mut self) {
-        self.close_palette();
-        self.menu = None;
-        self.help = None;
-        self.palette = Some(crate::palette::PaletteState {
-            fixed: Some(vec![
-                "file.reopen_with_encoding".into(),
-                "file.set_save_encoding".into(),
-            ]),
-            ..Default::default()
-        });
-        self.redraw = true;
+        self.open_fixed_palette(&["file.reopen_with_encoding", "file.set_save_encoding"]);
     }
 }

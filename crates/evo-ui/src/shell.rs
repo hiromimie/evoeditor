@@ -96,13 +96,17 @@ pub struct PaletteModel {
     pub items: Vec<PaletteItem>,
     /// 選んでいる候補
     pub selected: usize,
+    /// その場所の操作の一覧 (右クリックや Shift+F10) か (0.11。05 §2.22)
+    pub actions: bool,
+    /// 選んでいる候補の、開いている子のメニュー (操作の一覧だけ。0.11)
+    pub child: Option<MenuChild>,
 }
 
 /// パレットの候補。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PaletteItem {
-    /// コマンド ID
+    /// コマンド ID (子のある候補では空)
     pub command: String,
     /// 名前
     pub label: Message,
@@ -114,6 +118,10 @@ pub struct PaletteItem {
     pub matched: Vec<usize>,
     /// 今使えるか (使えなければ薄く出す。選ぶとわけを知らせる。v0.6.0、ADR-0077)
     pub enabled: bool,
+    /// この候補の上に区切り線を引く (操作の一覧だけ。0.11)
+    pub separator: bool,
+    /// 子のメニューの候補 (操作の一覧だけ。0.11)
+    pub items: Vec<PaletteItem>,
 }
 
 /// 画面全体の構成。編集の領域 (区画とタブ)、ステータス、入力欄、確認、Notice、メニュー、ヘルプ。
@@ -579,6 +587,16 @@ pub struct MenuModel {
     pub open: usize,
     /// 選んでいる項目
     pub selected: usize,
+    /// 選んでいる項目の、開いている子のメニュー (0.11。05 §2.22)
+    pub child: Option<MenuChild>,
+}
+
+/// 開いている子のメニュー (0.11)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MenuChild {
+    /// 子の中で選んでいる項目。`None` なら、開いて見せているだけで、キーは親に届く
+    pub selected: Option<usize>,
 }
 
 /// メニューの見出し。
@@ -597,7 +615,7 @@ pub struct MenuGroup {
 pub struct MenuItem {
     /// 名前
     pub label: Message,
-    /// コマンド ID
+    /// コマンド ID (子のある項目では空)
     pub command: String,
     /// 今のキー割り当て (`Ctrl+S` など)
     pub key: Option<String>,
@@ -605,6 +623,8 @@ pub struct MenuItem {
     pub enabled: bool,
     /// この項目の上に区切り線を引く (v0.6.0。ADR-0077)
     pub separator: bool,
+    /// 子のメニューの項目 (0.11)。子の中に、さらに子はない
+    pub items: Vec<MenuItem>,
 }
 
 /// F1 のヘルプ。コマンドの登録簿とキー割り当てから作る (05 §7.1.1)。

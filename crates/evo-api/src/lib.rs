@@ -15,6 +15,11 @@ pub mod front {
     /// 文言の翻訳。
     pub use evo_i18n as i18n;
 
+    /// 画面の側が自分で行う操作の登録 (`App` に渡す。名前は文言の翻訳に足す)。
+    pub mod commands {
+        pub use evo_app::{Context, FrontCommand, MenuGroupId, MenuPlace};
+    }
+
     /// テーマ。
     pub use evo_theme as theme;
 

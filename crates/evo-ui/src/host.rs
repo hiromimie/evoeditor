@@ -59,6 +59,8 @@ pub enum Effect {
     Clipboard(ClipboardRequest),
     /// 利用者への表示 (ステータスの領域にも出る)
     Notice(Notice),
+    /// フロントエンドが登録したコマンドが選ばれた (ID。0.11。05 §2.22)
+    Command(String),
     /// 終了。確認を経た後にだけ出る (ADR-0036)
     Quit,
 }

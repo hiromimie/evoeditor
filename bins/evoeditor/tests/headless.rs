@@ -39,6 +39,7 @@ impl Harness {
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
             layout: None,
+            commands: Vec::new(),
         });
         app.disable_job_threads();
         app.set_language(&evo_tui::Translator::new(Lang::Ja));
@@ -86,6 +87,7 @@ impl Harness {
             capabilities: Capabilities::default(),
             clock: Box::new(Instant::now),
             layout: None,
+            commands: Vec::new(),
         });
         app.disable_job_threads();
         app.set_language(&evo_tui::Translator::new(lang));
@@ -207,6 +209,62 @@ fn menu_and_help_are_drawn_from_registry() {
     let all = h.all();
     assert!(all.contains("キーの一覧"), "{all}");
     assert!(all.contains("ctrl+s") || all.contains("Ctrl+S"), "{all}");
+}
+
+/// どの広さでも、子のメニューの項目が全部、画面の中に読める形で出る (ADR-0117)。
+#[test]
+fn every_submenu_fits_on_the_screen() {
+    let tr = evo_tui::Translator::new(Lang::Ja);
+    for (w, rows) in [(80, 24), (40, 24)] {
+        let mut h = Harness::new(Lang::Ja, w, rows);
+        h.key(Key::F(10), KeyMods::default());
+        let menu = h.app.shell().menu.unwrap();
+        for g in &menu.groups {
+            for item in &g.items {
+                if !item.items.is_empty() {
+                    h.key(Key::Enter, KeyMods::default());
+                    let all = h.all();
+                    if std::env::var_os("EVO_SHOW").is_some() {
+                        eprintln!("{all}\n");
+                    }
+                    for sub in &item.items {
+                        let label = tr.tr(&sub.label);
+                        assert!(all.contains(&label), "{w} {label}:\n{all}");
+                    }
+                    // とても狭い画面では、親の行に重なることがある
+                    let parent = tr.tr(&item.label);
+                    assert!(w < 80 || all.contains(&parent), "{parent}:\n{all}");
+                    h.key(Key::Left, KeyMods::default());
+                }
+                h.key(Key::Down, KeyMods::default());
+            }
+            h.key(Key::Left, KeyMods::default());
+            h.key(Key::Right, KeyMods::default());
+            h.key(Key::Right, KeyMods::default());
+        }
+    }
+}
+
+/// 子の項目をマウスで押すと、その操作が動く。親を押すと子が開く。
+#[test]
+fn submenus_open_and_run_with_the_mouse() {
+    let mut h = Harness::new(Lang::Ja, 80, 24);
+    h.typ("abc");
+    h.key(Key::Char('a'), KeyMods::CTRL);
+    let at = |h: &Harness, s: &str| {
+        let y = (0..24).find(|y| h.row(*y).contains(s)).expect(s);
+        let row = h.row(y);
+        let before = &row[..row.find(s).unwrap()];
+        (h.fe.screen().unwrap().text_width(before) + 1, y)
+    };
+    h.key(Key::F(10), KeyMods::default());
+    h.key(Key::Char('e'), KeyMods::default());
+    let (x, y) = at(&h, "文字の変換");
+    click(&mut h, x, y);
+    let (x, y) = at(&h, "大文字に");
+    click(&mut h, x, y);
+    assert!(h.app.shell().menu.is_none());
+    assert!(h.all().contains("ABC"), "{}", h.all());
 }
 
 /// ヘルプの「バージョン情報」(v0.6.6。ADR-0085)。
@@ -3170,7 +3228,12 @@ fn file_tree_hint_and_context_menu() {
     h.key(Key::Char('k'), KeyMods::CTRL);
     h.key(Key::Char('.'), KeyMods::default());
     let all = h.all();
-    assert!(all.contains("ツリーで複製"), "{all}");
+    assert!(all.contains("その他") && !all.contains("複製"), "{all}");
+    // 子は、その項目の下に開く (ADR-0117)
+    h.key(Key::Up, KeyMods::default());
+    h.key(Key::Right, KeyMods::default());
+    let all = h.all();
+    assert!(all.contains("複製"), "{all}");
     if std::env::var_os("EVO_SHOW").is_some() {
         eprintln!("{all}");
     }
@@ -3180,7 +3243,7 @@ fn file_tree_hint_and_context_menu() {
     h.key(Key::Char('t'), KeyMods::default());
     let all = h.all();
     assert!(all.contains("ツリー(T)"), "{all}");
-    assert!(all.contains("パスをコピー"), "{all}");
+    assert!(all.contains("根のフォルダ"), "{all}");
     if std::env::var_os("EVO_SHOW").is_some() {
         eprintln!("{all}");
     }
