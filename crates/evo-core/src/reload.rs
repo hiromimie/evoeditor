@@ -23,6 +23,8 @@ pub struct Reloaded {
     pub themes: Vec<String>,
     /// 読んだときの警告
     pub warnings: Vec<Message>,
+    /// 反映したことを知らせない (設定の画面から1項目ずつ変えたとき)
+    pub quiet: bool,
 }
 
 impl Core {
@@ -51,6 +53,7 @@ impl Core {
             keymap,
             themes,
             warnings,
+            quiet,
         } = r;
         // テーマは、読み直した側がもう画面に当てている
         self.user_themes = themes;
@@ -128,7 +131,9 @@ impl Core {
         for w in warnings {
             self.notify(Notice::warning(w));
         }
-        if restart.is_empty() {
+        if quiet {
+            // 変えた画面が、いつから効くかも出している
+        } else if restart.is_empty() {
             self.notice_info(Message::new("notice-settings-applied"));
         } else {
             self.warn(

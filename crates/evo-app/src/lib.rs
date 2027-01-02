@@ -15,10 +15,12 @@ pub mod load;
 pub mod logger;
 pub mod look;
 pub mod lsp;
+mod options;
 mod product;
 pub mod project;
 pub mod recent;
 pub mod recovery;
+mod rewrite;
 mod runner;
 pub mod save;
 pub mod session;
@@ -48,6 +50,7 @@ use evo_ui::{
     ViewModel, ViewRequest, Waker,
 };
 
+pub use options::{SettingItem, SettingKind, SettingStart, SettingsState};
 pub use product::Product;
 
 pub use evo_core::commands::Context;
@@ -341,12 +344,9 @@ impl App {
         self.notify(n);
     }
 
-    /// 設定、キー割り当て、テーマを読み直して Core に渡す。
-    fn reload_settings(&mut self) {
-        let root = self.core.workspace_root().map(|r| {
-            let trusted = config::is_trusted(self.core.trust_list(), &r);
-            (r, trusted)
-        });
+    /// 設定、キー割り当て、テーマを読み直して Core に渡す。`quiet` なら、反映したことを知らせない。
+    fn reload_settings(&mut self, quiet: bool) {
+        let root = self.root();
         let r = config::reload(
             self.fs.as_ref(),
             &self.dirs.config,
@@ -374,6 +374,7 @@ impl App {
                 keymap,
                 themes: config::user_themes(self.fs.as_ref(), &self.dirs.config),
                 warnings,
+                quiet,
             })));
         self.waker.wake();
     }
@@ -757,7 +758,7 @@ impl App {
                     ));
                 }
             }
-            ServiceEffect::ReloadConfig => self.reload_settings(),
+            ServiceEffect::ReloadConfig => self.reload_settings(false),
             ServiceEffect::ShowTheme(name) => {
                 let warnings = self.on_theme.as_mut().map(|h| h(&name));
                 for w in warnings.unwrap_or_default() {

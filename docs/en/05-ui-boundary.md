@@ -1411,8 +1411,8 @@ The style names of the screen parts are as follows (v0.6.21 adds the decoration 
 
 - `view.set_theme` (Ctrl+K Y, first in the "View" menu, the palette) lists the built-in themes and those in `themes\`. It starts at the current theme and shows "in use". The list can be narrowed by name or by description.
 - While choosing, the whole screen is shown in that theme. Enter decides, and Esc restores the previous one. However the box is closed, the previous theme is restored unless a decision was made.
-- Once decided, only the `display.theme` line of the user settings is rewritten. If there is none, it is added under `[display]`. If there is no file, it is made from the template. Comments, other lines, the kind of line ending, and the BOM do not change.
-- The content after writing is read first, and the file is replaced when only `display.theme` changes. When the way it is written does not allow that (such as `display = { … }`), the settings cannot be read, or the location cannot be written, the settings are left untouched and this is reported. The chosen theme takes effect only for that run.
+- Once decided, only `display.theme` of the user settings is rewritten. If there is none, it is added under `[display]` (the finer rules since v0.7.2 are in 06 §6.5.1). If there is no file, it is made from the template. Comments, other lines, the kind of line ending, and the BOM do not change.
+- The content after writing is read first, and the file is replaced when only `display.theme` changes. When the way it is written does not allow that (such as `display = { … }` without the item), the settings cannot be read, or the location cannot be written, the settings are left untouched and this is reported. The chosen theme takes effect only for that run.
 - When the settings of the open folder decide another theme, it is reported that that one will be used the next time it is opened.
 - On 16-color terminals, every theme comes out as `terminal`. This is reported when the box is opened.
 - It is not switched automatically by asking the terminal whether it is light or dark (startup would be slower in terminals that do not answer. ADR-0088).

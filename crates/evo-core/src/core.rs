@@ -555,6 +555,16 @@ impl Core {
         self.docs.values().any(Document::is_modified)
     }
 
+    /// そのファイルの文書を開いていて、保存していない変更があるか。
+    pub fn has_unsaved_file(&self, path: &std::path::Path) -> bool {
+        let here = |d: &Document| {
+            d.path
+                .as_deref()
+                .is_some_and(|p| crate::paths::same(p, path))
+        };
+        self.docs.values().any(|d| d.is_modified() && here(d))
+    }
+
     pub(crate) fn alloc(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;

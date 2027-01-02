@@ -260,7 +260,7 @@ On Windows, the portable version (zip) and, from v0.6.28, the installed version 
 | `lsp.signature_help` | true | Show the parameters of a function when `(` or `,` is typed (v0.6.14. 04 §11.3.1. Confirmed) |
 | `update.check_on_start` | false | Whether to check for updates at startup (v0.5. At most once a day. §6.9. ADR-0070) |
 
-- The file is written only for the first template and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.
+- The file is written only for the first template, for an item changed from a screen (§6.5.1), and for format migration. toml_edit is used when keeping comments during migration. Writing follows "How settings are written" in §6.1.
 - Rereading while running is in §6.5 (from v0.6.9. Before that, changes take effect after a restart).
 - Unknown keys produce a warning and are ignored (NFR-502). However, `pro.*` keys belong to the paid version and produce no warning.
 - The values of `pro.*` are put in `pro` of `Settings` without being interpreted, so that the caller (the paid version) can read them. When settings are reread, the new values are passed. The free version does not use them. `pro.*` written in a folder's settings (§6.5) is not passed, even for a trusted folder, so that a folder received from someone does not change how the program works (v0.6.27. **Proposed**, ADR-0109). The reloaded settings reach the caller through `App::follow_look`, together with the appearance (theme, character widths, display language) (v0.7.0. **Proposed**, ADR-0116).
@@ -305,6 +305,23 @@ display.wrap = true
 - The items used are `indent_style` (`tab`, `space`), `indent_size` (a number or `tab`), and `tab_width`. `unset` means not decided. Without `tab_width`, the number of `indent_size` is also used as the width of tabs. Numbers outside 1–16 and unreadable values are ignored.
 - Section names accept `*`, `**`, `?`, `[chars]`, `[!chars]`, `{a,b}`, and `{1..9}`. A name without `/` matches file names at any depth.
 - Up to 64 KB of each file and up to 64 levels upward are read. Files that cannot be read are treated as missing. It is read even in folders that are not trusted.
+
+### 6.5.1 Rewriting one item (v0.7.2)
+
+**Proposed** (ADR-0118). When a color scheme is chosen from the screen (05 §5.6), and when a frontend that has a settings screen changes an item, only that one item of the user's `config.toml` is rewritten. The folder settings and the per-language tables are not rewritten.
+
+| How it is written now | How it is rewritten |
+|---|---|
+| The item is written | Only the value is replaced. A comment on the same line stays |
+| Not written, but the section has a heading | Added on the line after the template's comment (`# tab_width = 4`) if there is one, otherwise on the line after the heading |
+| Not written, but another item of the section is written without a heading (`editor.auto_close = false`) | Added on the next line in the same form |
+| No such section | Added with the section at the end of the file |
+| No file | Made from the template |
+
+- To go back to the default, the line is removed. If the line has a comment, it is not removed; the whole line becomes a comment.
+- Other lines, comments, the order, the kind of line ending and the BOM do not change. The result is read before it is written, to confirm that only that item changes. If that cannot be confirmed, nothing is written (for example, when adding an item to a one-line table `editor = { … }`).
+- Nothing is written for a value that is not accepted, or to a file that is written incorrectly, is not UTF-8, or is open in a tab with unsaved changes. The reason is returned, and the screen reports it.
+- After writing, the same rereading as in §6.5 is done at once. Except when a color scheme is chosen, that it was applied is not reported (the screen that changed it shows it). The notice for color schemes is unchanged.
 
 ### 6.6 Workspace trust (v0.4)
 

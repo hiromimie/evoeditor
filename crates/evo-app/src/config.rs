@@ -13,8 +13,8 @@ use evo_text::Eol;
 use evo_ui::{Message, Value};
 use toml::{Table, Value as Toml};
 
-use crate::snippetlist;
 use crate::util::write_atomic;
+use crate::{rewrite, snippetlist};
 
 /// 設定ファイルの名前。
 pub const CONFIG_FILE: &str = "config.toml";
@@ -165,6 +165,20 @@ pub fn config_template(product: &str) -> String {
     CONFIG_TEMPLATE.replace("{product}", product)
 }
 
+/// 雛形の値の注釈を外したもの。
+#[cfg(test)]
+pub(crate) fn template_values() -> String {
+    let value = |l: &str| {
+        let rest = l.strip_prefix("# ")?;
+        let (key, _) = rest.split_once(" = ")?;
+        let plain = key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        plain.then(|| rest.to_owned())
+    };
+    let lines = CONFIG_TEMPLATE.lines();
+    let lines = lines.map(|l| value(l).unwrap_or_else(|| l.to_owned()));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// 最初の起動で書く `keymap.toml`。説明の中の名前は `product`。
 pub fn keymap_template(product: &str) -> String {
     KEYMAP_TEMPLATE.replace("{product}", product)
@@ -190,6 +204,13 @@ fn size(v: &Toml) -> Option<u64> {
     }
 }
 
+/// 大きさを、割り切れる一番大きい単位で書く。
+fn show_size(n: u64) -> String {
+    const UNITS: [(u64, &str); 3] = [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")];
+    let unit = UNITS.iter().find(|(u, _)| n >= *u && n.is_multiple_of(*u));
+    unit.map_or_else(|| format!("{n}B"), |(u, name)| format!("{}{name}", n / u))
+}
+
 /// `config.toml` の中身を読む。
 pub fn parse_config(src: &str) -> (Settings, Vec<Message>) {
     parse_onto(Settings::default(), src, CONFIG_FILE, Scope::User)
@@ -206,7 +227,7 @@ enum Scope {
 
 /// キーを書ける場所 (06 §6.4、§6.5。ADR-0072)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     /// ユーザーの設定と、信頼していないワークスペースの設定にも書ける (`editor`、`display`)
     Workspace,
     /// ワークスペースの設定には、信頼したときだけ書ける (外部のコマンドを動かす節。NFR-302)
@@ -218,46 +239,86 @@ enum Place {
     UserOnly,
 }
 
-/// 設定の1つのキー (06 §6.4。ADR-0072)。読み方、書ける場所、言語ごとの表に書けるかを
-/// ここだけで決める。
-struct KeyDef {
-    key: &'static str,
-    place: Place,
+/// 設定の1つのキー (06 §6.4。ADR-0072)。読み方、書ける場所、言語ごとの表に書けるか、画面で
+/// 変えるときの形を、ここだけで決める。
+pub(crate) struct KeyDef {
+    pub key: &'static str,
+    pub place: Place,
     /// `[language.<名前>]` に書けるか (06 §6.5)
     per_language: bool,
+    pub rule: Rule,
+}
+
+/// 受ける値の形と、読み書き。
+pub(crate) struct Rule {
+    pub form: Form,
+    /// 今の値。設定ファイルに書く形で返す
+    pub get: fn(&Settings) -> Value,
     /// 値を読んで当てる。値の形が不正なら偽 (既定の値のまま)
-    set: fn(&mut Settings, &Toml) -> bool,
+    pub set: fn(&mut Settings, &Toml) -> bool,
+}
+
+/// 受ける値の形。
+pub(crate) enum Form {
+    Flag,
+    Choice(&'static [&'static str]),
+    /// テーマの名前
+    Theme,
+    /// 下限と上限
+    Number(i64, Option<i64>),
+    /// 大きさ (`"64MB"`)。下限はバイト
+    Size(u64),
+    Text,
+    List,
 }
 
 /// 真偽のキー。
 macro_rules! flag {
     ($f:ident) => {
-        |s: &mut Settings, v: &Toml| v.as_bool().map(|b| s.$f = b).is_some()
-    };
-}
-
-/// 整数のキー。`$ok` は受ける値の範囲。
-macro_rules! number {
-    ($f:ident, $ty:ty, $ok:pat) => {
-        |s: &mut Settings, v: &Toml| match int(v) {
-            Some(n @ $ok) => {
-                s.$f = n as $ty;
-                true
-            }
-            _ => false,
+        Rule {
+            form: Form::Flag,
+            get: |s| Value::Bool(s.$f),
+            set: |s, v| v.as_bool().map(|b| s.$f = b).is_some(),
         }
     };
 }
 
-/// 大きさのキー (`"64MB"` か整数)。`$ok` は受けるバイト数の範囲。
+/// 整数のキー。後ろは受ける値の範囲。
+macro_rules! number {
+    (@ $f:ident, $ty:ty, $ok:pat, $min:literal, $max:expr) => {
+        Rule {
+            form: Form::Number($min, $max),
+            get: |s| Value::Int(i64::try_from(s.$f).unwrap_or(i64::MAX)),
+            set: |s, v| match int(v) {
+                Some(n @ $ok) => {
+                    s.$f = n as $ty;
+                    true
+                }
+                _ => false,
+            },
+        }
+    };
+    ($f:ident, $ty:ty, $min:literal..=$max:literal) => {
+        number!(@ $f, $ty, $min..=$max, $min, Some($max))
+    };
+    ($f:ident, $ty:ty, $min:literal..) => {
+        number!(@ $f, $ty, $min.., $min, None)
+    };
+}
+
+/// 大きさのキー (`"64MB"` か整数)。後ろは受けるバイト数の下限。
 macro_rules! bytes {
-    ($f:ident, $ok:pat) => {
-        |s: &mut Settings, v: &Toml| match size(v) {
-            Some(n @ $ok) => {
-                s.$f = n;
-                true
-            }
-            _ => false,
+    ($f:ident, $min:literal..) => {
+        Rule {
+            form: Form::Size($min),
+            get: |s| Value::String(show_size(s.$f)),
+            set: |s, v| match size(v) {
+                Some(n @ $min..) => {
+                    s.$f = n;
+                    true
+                }
+                _ => false,
+            },
         }
     };
 }
@@ -265,44 +326,69 @@ macro_rules! bytes {
 /// 文字列の列のキー。
 macro_rules! strings {
     ($f:ident) => {
-        |s: &mut Settings, v: &Toml| match v.as_array() {
-            Some(a) if a.iter().all(|x| x.is_str()) => {
-                s.$f = a
-                    .iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect();
-                true
-            }
-            _ => false,
+        Rule {
+            form: Form::List,
+            get: |s| Value::Array(s.$f.iter().cloned().map(Value::String).collect()),
+            set: |s, v| match v.as_array() {
+                Some(a) if a.iter().all(|x| x.is_str()) => {
+                    s.$f = a
+                        .iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect();
+                    true
+                }
+                _ => false,
+            },
         }
     };
 }
 
-const fn def(
-    key: &'static str,
-    place: Place,
-    per_language: bool,
-    set: fn(&mut Settings, &Toml) -> bool,
-) -> KeyDef {
+/// 決まった文字列から選ぶキー。
+macro_rules! choice {
+    ($f:ident, $($name:literal => $v:expr),+) => {
+        Rule {
+            form: Form::Choice(&[$($name),+]),
+            get: |s| {
+                let found = [$(($name, $v)),+].into_iter().find(|(_, v)| *v == s.$f);
+                Value::String(found.map_or("", |(n, _)| n).to_owned())
+            },
+            set: |s, v| match v.as_str() {
+                $(Some($name) => {
+                    s.$f = $v;
+                    true
+                })+
+                _ => false,
+            },
+        }
+    };
+}
+
+const fn def(key: &'static str, place: Place, per_language: bool, rule: Rule) -> KeyDef {
     KeyDef {
         key,
         place,
         per_language,
-        set,
+        rule,
     }
 }
 
+const EOL: Rule = choice!(eol_default, "crlf" => Eol::CrLf, "lf" => Eol::Lf, "cr" => Eol::Cr);
+
 /// 設定のキーの表 (06 §6.4)。`[lsp.<言語>]` の中は [`LSP_KEYS`]。
-const KEYS: &[KeyDef] = &[
-    def("editor.eol_default", Place::Workspace, true, |s, v| {
-        match v.as_str().map(str::to_ascii_lowercase).as_deref() {
-            Some("crlf") => s.eol_default = Eol::CrLf,
-            Some("lf") => s.eol_default = Eol::Lf,
-            Some("cr") => s.eol_default = Eol::Cr,
-            _ => return false,
-        }
-        true
-    }),
+pub(crate) const KEYS: &[KeyDef] = &[
+    def(
+        "editor.eol_default",
+        Place::Workspace,
+        true,
+        Rule {
+            // 大文字で書いてもよい
+            set: |s, v| {
+                let v = v.as_str().map(str::to_ascii_lowercase);
+                (EOL.set)(s, &Toml::String(v.unwrap_or_default()))
+            },
+            ..EOL
+        },
+    ),
     def(
         "editor.tab_width",
         Place::Workspace,
@@ -385,14 +471,7 @@ const KEYS: &[KeyDef] = &[
         "display.ambiguous_width",
         Place::Workspace,
         false,
-        |s, v| {
-            match v.as_str() {
-                Some("narrow") => s.ambiguous_width = AmbiguousWidth::Narrow,
-                Some("wide") => s.ambiguous_width = AmbiguousWidth::Wide,
-                _ => return false,
-            }
-            true
-        },
+        choice!(ambiguous_width, "narrow" => AmbiguousWidth::Narrow, "wide" => AmbiguousWidth::Wide),
     ),
     def(
         "display.show_bidi_controls",
@@ -439,15 +518,22 @@ const KEYS: &[KeyDef] = &[
         false,
         number!(table_max_column_width, u32, 8..=200),
     ),
-    def("display.theme", Place::Workspace, false, |s, v| {
-        match v.as_str() {
-            Some(name) if is_theme_name(name) => {
-                s.theme = name.to_owned();
-                true
-            }
-            _ => false,
-        }
-    }),
+    def(
+        "display.theme",
+        Place::Workspace,
+        false,
+        Rule {
+            form: Form::Theme,
+            get: |s| Value::String(s.theme.clone()),
+            set: |s, v| match v.as_str() {
+                Some(name) if is_theme_name(name) => {
+                    s.theme = name.to_owned();
+                    true
+                }
+                _ => false,
+            },
+        },
+    ),
     def("files.auto_reload", Place::User, false, flag!(auto_reload)),
     def(
         "session.restore",
@@ -465,12 +551,16 @@ const KEYS: &[KeyDef] = &[
         "history.max_versions",
         Place::User,
         false,
-        |s, v| match int(v) {
-            Some(n @ 1..) => {
-                s.history_max_versions = n.min(1000) as u32;
-                true
-            }
-            _ => false,
+        Rule {
+            // 大きすぎる値は、上限として受ける
+            set: |s, v| match int(v) {
+                Some(n @ 1..) => {
+                    s.history_max_versions = n.min(1000) as u32;
+                    true
+                }
+                _ => false,
+            },
+            ..number!(history_max_versions, u32, 1..=1000)
         },
     ),
     def(
@@ -542,25 +632,57 @@ const KEYS: &[KeyDef] = &[
         flag!(tree_show_hidden),
     ),
     def("tree.exclude", Place::User, false, strings!(tree_exclude)),
-    def("tree.sort", Place::User, false, |s, v| match v.as_str() {
-        Some(m) if evo_core::settings::valid_tree_sort(m) => {
-            s.tree_sort = m.to_owned();
-            true
-        }
-        _ => false,
-    }),
-    def("git.path", Place::UserOnly, false, |s, v| {
-        v.as_str().map(|p| s.git_path = p.to_string()).is_some()
-    }),
-    def("git.pull_divergent", Place::User, false, |s, v| {
-        match v.as_str() {
-            Some(m @ ("ask" | "merge" | "rebase")) => {
-                s.git_pull_divergent = m.to_owned();
-                true
-            }
-            _ => false,
-        }
-    }),
+    def(
+        "tree.sort",
+        Place::User,
+        false,
+        Rule {
+            form: Form::Choice(&[
+                "name",
+                "name-desc",
+                "kind",
+                "kind-desc",
+                "modified",
+                "modified-desc",
+                "size",
+                "size-desc",
+            ]),
+            get: |s| Value::String(s.tree_sort.clone()),
+            set: |s, v| match v.as_str() {
+                Some(m) if evo_core::settings::valid_tree_sort(m) => {
+                    s.tree_sort = m.to_owned();
+                    true
+                }
+                _ => false,
+            },
+        },
+    ),
+    def(
+        "git.path",
+        Place::UserOnly,
+        false,
+        Rule {
+            form: Form::Text,
+            get: |s| Value::String(s.git_path.clone()),
+            set: |s, v| v.as_str().map(|p| s.git_path = p.to_string()).is_some(),
+        },
+    ),
+    def(
+        "git.pull_divergent",
+        Place::User,
+        false,
+        Rule {
+            form: Form::Choice(&["ask", "merge", "rebase"]),
+            get: |s| Value::String(s.git_pull_divergent.clone()),
+            set: |s, v| match v.as_str() {
+                Some(m @ ("ask" | "merge" | "rebase")) => {
+                    s.git_pull_divergent = m.to_owned();
+                    true
+                }
+                _ => false,
+            },
+        },
+    ),
     def(
         "git.blame_width",
         Place::User,
@@ -603,15 +725,12 @@ const KEYS: &[KeyDef] = &[
         false,
         flag!(update_check_on_start),
     ),
-    def("ui.language", Place::User, false, |s, v| {
-        match v.as_str() {
-            Some("auto") => s.ui_language = UiLanguage::Auto,
-            Some("ja") => s.ui_language = UiLanguage::Ja,
-            Some("en") => s.ui_language = UiLanguage::En,
-            _ => return false,
-        }
-        true
-    }),
+    def(
+        "ui.language",
+        Place::User,
+        false,
+        choice!(ui_language, "auto" => UiLanguage::Auto, "ja" => UiLanguage::Ja, "en" => UiLanguage::En),
+    ),
 ];
 
 /// `[lsp.<言語>]` の中のキーと、書ける場所 (04 §11.1)。
@@ -622,7 +741,7 @@ const LSP_KEYS: &[(&str, Place)] = &[
     ("initialization_options", Place::Trusted),
 ];
 
-fn key_def(key: &str) -> Option<&'static KeyDef> {
+pub(crate) fn key_def(key: &str) -> Option<&'static KeyDef> {
     KEYS.iter().find(|d| d.key == key)
 }
 
@@ -755,7 +874,7 @@ fn apply(s: &mut Settings, key: &str, v: &Toml, w: &mut Vec<Message>) -> bool {
     let Some(d) = key_def(key) else {
         return false;
     };
-    if !(d.set)(s, v) {
+    if !(d.rule.set)(s, v) {
         w.push(warn_bad(key));
     }
     true
@@ -1017,124 +1136,50 @@ fn theme_of(t: &Table) -> Option<&str> {
     t.get("display")?.as_table()?.get("theme")?.as_str()
 }
 
-/// `config.toml` の `display.theme` だけを書き換える (05 §5.6)。ほかの行、コメント、改行は変えない。
-/// なければ雛形から作る。書いた結果を読み直して、ほかの設定が変わるなら書かない。
-/// `product` は、雛形の説明に書く製品の名前。
+/// `config.toml` の `display.theme` だけを書き換える (05 §5.6)。
 pub fn write_theme(
     fs: &dyn FileSystem,
     dir: &Path,
     product: &str,
     name: &str,
 ) -> Result<(), Message> {
-    let path = dir.join(CONFIG_FILE);
-    let fail = |reason: String| {
+    let value = Toml::String(name.to_owned());
+    write_key(fs, dir, product, "display.theme", Some(&value)).map_err(|reason| {
         Message::new("notice-theme-not-saved")
             .arg("theme", name)
-            .arg("file", path.display().to_string())
-            .arg("reason", evo_core::sanitize::sanitize(&reason))
-    };
+            .arg("file", dir.join(CONFIG_FILE).display().to_string())
+            .arg("reason", reason)
+    })
+}
+
+/// `config.toml` の1つの項目だけを書き換える (06 §6.5.1、ADR-0118)。`None` なら消して既定に戻す。
+/// ほかの行、コメント、改行は変えない。ファイルがなければ雛形から作る。書いた結果を読み直して、
+/// ほかの設定が変わるなら書かない。`product` は、雛形の説明に書く製品の名前。
+pub(crate) fn write_key(
+    fs: &dyn FileSystem,
+    dir: &Path,
+    product: &str,
+    key: &str,
+    value: Option<&Toml>,
+) -> Result<(), String> {
+    let path = dir.join(CONFIG_FILE);
     let src = if fs.exists(&path) {
         // 読めないもの (UTF-8 でないものも) は、壊さないように書かない
         read_small(fs, &path)
             .and_then(|b| String::from_utf8(b).ok())
-            .ok_or_else(|| fail("UTF-8".into()))?
+            .ok_or_else(|| "UTF-8".to_owned())?
     } else {
         config_template(product)
     };
-    let new = with_theme(&src, name).map_err(fail)?;
+    let new = match value {
+        Some(v) => rewrite::put(&src, key, v),
+        None => rewrite::remove(&src, key),
+    }
+    .map_err(|e| evo_core::sanitize::sanitize(&e))?;
     if new == src {
         return Ok(());
     }
-    write_atomic(fs, &path, new.as_bytes(), false, false).map_err(|e| fail(e.message))
-}
-
-/// 本文の `display.theme` を書き換えたもの。
-fn with_theme(src: &str, name: &str) -> Result<String, String> {
-    let parse = |s: &str| {
-        let s = s.trim_prefix('\u{feff}');
-        s.parse::<Table>().map_err(|e| e.to_string())
-    };
-    let old = parse(src)?;
-    if theme_of(&old) == Some(name) {
-        return Ok(src.to_owned());
-    }
-    let eol = if src.contains("\r\n") { "\r\n" } else { "\n" };
-    let line = format!("theme = \"{name}\"");
-    let mut out: Vec<String> = src.split_inclusive('\n').map(str::to_owned).collect();
-    let mut inside = false;
-    // 書き換える行か、足す場所 (雛形のコメントの行の後ろ、なければ見出しの後ろ)
-    let (mut hit, mut after, mut commented) = (None, None, false);
-    for (i, l) in out.iter().enumerate() {
-        let t = l.trim_start_matches('\u{feff}').trim();
-        if t.starts_with('[') {
-            let head = t.split('#').next().unwrap_or(t).trim();
-            inside = head
-                .strip_circumfix('[', ']')
-                .is_some_and(|h| h.trim() == "display");
-            if inside && after.is_none() {
-                after = Some(i);
-            }
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        let is_theme = |s: &str| {
-            s.strip_prefix("theme")
-                .is_some_and(|r| r.trim_start().starts_with('='))
-        };
-        if is_theme(t) {
-            hit = Some(i);
-            break;
-        }
-        if !commented
-            && t.strip_prefix('#')
-                .is_some_and(|r| is_theme(r.trim_start()))
-        {
-            after = Some(i);
-            commented = true;
-        }
-    }
-    if let Some(i) = hit {
-        // 後ろのコメントは残す
-        let l = &out[i];
-        let body = l.trim_end_matches(['\r', '\n']);
-        let end = &l[body.len()..];
-        let indent = &body[..body.len() - body.trim_start().len()];
-        let value = body.split_once('=').map_or("", |(_, v)| v).trim_start();
-        let rest = match value.chars().next() {
-            Some(q @ ('"' | '\'')) => value[1..].split_once(q).map_or("", |(_, r)| r),
-            _ => value.find('#').map_or("", |i| &value[i..]),
-        };
-        let gap = if rest.starts_with('#') { "  " } else { "" };
-        out[i] = format!("{indent}{line}{gap}{rest}{end}");
-    } else {
-        if let Some(last) = out.last_mut()
-            && !last.ends_with('\n')
-        {
-            last.push_str(eol);
-        }
-        match after {
-            Some(i) => out.insert(i + 1, format!("{line}{eol}")),
-            None => out.push(format!("{eol}[display]{eol}{line}{eol}")),
-        }
-    }
-    let new = out.concat();
-    // 確かめ: 変わったのがテーマだけか
-    let without = |mut t: Table| {
-        if let Some(d) = t.get_mut("display").and_then(Toml::as_table_mut) {
-            d.remove("theme");
-            if d.is_empty() {
-                t.remove("display");
-            }
-        }
-        t
-    };
-    let table = parse(&new)?;
-    if theme_of(&table) != Some(name) || without(table) != without(old) {
-        return Err("display.theme".into());
-    }
-    Ok(new)
+    write_atomic(fs, &path, new.as_bytes(), false, false).map_err(|e| e.message)
 }
 
 /// テーマの読み込みの結果 (05 §5.3)。
@@ -1969,43 +2014,19 @@ bind = [
     /// 選んだテーマは `display.theme` の1項目だけを書き換え、ほかの行とコメントと改行を残す。
     #[test]
     fn theme_is_written_in_place() {
-        for (src, want) in [
-            // 雛形のコメントの行のすぐ後ろ
-            (
-                "[display]\n# theme = \"default\"\n# x = 1\n[git]\n",
-                "[display]\n# theme = \"default\"\ntheme = \"mist\"\n# x = 1\n[git]\n",
-            ),
-            // ある行は値だけ。後ろのコメントは残す
-            (
-                "[display]\r\n  theme = 'light' # 昼用\r\nline_numbers = false\r\n",
-                "[display]\r\n  theme = \"mist\" # 昼用\r\nline_numbers = false\r\n",
-            ),
-            // 節がない、最後に改行がない、BOM がある
-            ("", "\n[display]\ntheme = \"mist\"\n"),
-            (
-                "\u{feff}[editor]\ntab_width = 2",
-                "\u{feff}[editor]\ntab_width = 2\n\n[display]\ntheme = \"mist\"\n",
-            ),
-            // ほかの節の theme は触らない
-            (
-                "[pro]\ntheme = \"a\"\n[ display ] # 表示\n",
-                "[pro]\ntheme = \"a\"\n[ display ] # 表示\ntheme = \"mist\"\n",
-            ),
-            // もう同じなら変えない
-            ("display.theme = \"mist\"\n", "display.theme = \"mist\"\n"),
-        ] {
-            assert_eq!(with_theme(src, "mist").as_deref(), Ok(want), "{src:?}");
-        }
-        // 1行では直せない書き方と、壊れた設定は、書かずに知らせる
-        for src in [
-            "display.theme = \"light\"\n",
-            "display = { theme = \"light\" }\n",
-            "[display]\ntheme = \"\"\"\nlight\"\"\"\n",
-            "[display\n",
-        ] {
-            assert!(with_theme(src, "mist").is_err(), "{src:?}");
-        }
-        let (s, w) = parse_config(&with_theme(CONFIG_TEMPLATE, "mist").unwrap());
+        let fs = evo_testkit::FakeFs::new();
+        let dir = Path::new("C:\\cfg");
+        fs.mkdir(dir);
+        fs.put(dir.join(CONFIG_FILE), CONFIG_TEMPLATE.as_bytes());
+        write_theme(&fs, dir, "evoeditor", "mist").unwrap();
+        let new = String::from_utf8(fs.get(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        // 雛形のコメントの行のすぐ後ろに、1行だけ足す
+        let added: Vec<&str> = (new.lines())
+            .filter(|l| !CONFIG_TEMPLATE.contains(l))
+            .collect();
+        assert_eq!(added, ["theme = \"mist\""]);
+        assert_eq!(new.replace("theme = \"mist\"\n", ""), CONFIG_TEMPLATE);
+        let (s, w) = parse_config(&new);
         assert!(w.is_empty(), "{w:?}");
         assert_eq!(
             s,

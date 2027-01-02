@@ -129,6 +129,7 @@ Status legend: **Confirmed** (decided by the user), **Provisionally confirmed** 
 | [ADR-0115](#adr-0115-choose-gpui-for-the-gui-of-the-paid-version-and-list-the-fixes-left-on-the-public-side) | Choose GPUI for the GUI of the paid version, and list the fixes left on the public side | Confirmed (for the fixes, see ADR-0116) | 2027-01-01 |
 | [ADR-0116](#adr-0116-make-the-six-fixes-left-before-the-paid-version-v070) | Make the six fixes left before the paid version (v0.7.0) | Confirmed (details of how to fix are proposed) | 2027-01-01 |
 | [ADR-0117](#adr-0117-group-the-menus-into-submenus-and-add-what-the-boundary-lacks-for-window-frontends-v071) | Group the menus into submenus, and add what the boundary lacks for window frontends (v0.7.1) | Confirmed (details are proposed) | 2027-01-02 |
+| [ADR-0118](#adr-0118-add-a-way-to-change-settings-one-at-a-time-v072) | Add a way to change settings one at a time (v0.7.2) | Confirmed (details are proposed) | 2027-01-02 |
 
 ## ADR-0001 Build from scratch in a new repository
 
@@ -1912,6 +1913,21 @@ Until now the keys followed common Windows editors, and other keys were added fo
 - **Details (replacing only the current match)**: in the replace fields, Enter finds the next match in the upper field and replaces in the lower field. So that a button can replace, the command `search.replace_one` replaces whichever field is active. It has no key.
 - **Behavior**: on the terminal screen, only the grouping of the menus and the list of operations changes, and Ctrl+F and Ctrl+H switch between find and replace inside the find field too. Settings, other keys and file formats do not change.
 - Rejected alternatives: adding headings and keeping one level (the row of headings would not fit an 80-column terminal). Taking less used items out of the menu and leaving them only in the palette (fewer places can be reached with the keyboard alone). Keeping the current form only in the terminal (there would be two orders, which would drift apart).
+
+## ADR-0118 Add a way to change settings one at a time (v0.7.2)
+
+**Confirmed** (that settings can be changed from a screen. Decided by the user on 2027-01-02). The "details" below and the version number are **proposed**.
+
+- **Reason**: a frontend that is not a terminal should be able to list the settings and change them one by one. The names, types, ranges and allowed places of the keys exist only in the table of evo-app (ADR-0072). If the frontend had its own table, the two would drift apart each time a key is added. The rule of keeping comments when rewriting (ADR-0089) should also be kept in one place.
+- **Decision (list)**: return a list of the settings. Each item has the key, the form of value it accepts (true or false, a choice, a number and its range, a size, text, a list of text), the default value, the value in the user settings, whether it is written there, the value of the open folder's settings when that one wins, and when it takes effect (at once, from the next document opened, from the next start). Names and descriptions are not included. Each frontend has its own, to suit how it lays them out.
+- **Decision (rewriting one item)**: extend the rewriting done when a color scheme is chosen (ADR-0089) to every item. Only that item of the user's `config.toml` is rewritten, and it is applied at once. It can also be removed to go back to the default. The rules are in 06 §6.5.1.
+- **Details (how it is written)**: the place of the value is found by reading the TOML. Values written as `display.theme = "light"` or `display = { theme = "light" }`, which were refused until now, can be rewritten too. No dependency is added.
+- **Details (when it is refused)**: if the settings file is written incorrectly, is open in a tab with unsaved changes, or has no place the item can go, the file is left untouched and the reason is returned.
+- **Details (`pro.*`)**: `pro.*` is still not interpreted (06 §6.4), so it is written without checking the value, and the list passes its contents as they are.
+- **Details (previewing a color scheme)**: while a color scheme is being picked from a list, it can be shown without changing the settings (the same way as the box in 05 §5.6).
+- **Details (boundary)**: `App::settings_state`, `App::change_setting` and `App::preview_theme`. The types are used from `front::settings` of evo-api. This only adds; the boundary contract (0.11) and the existing types do not change.
+- **Behavior**: the terminal screen of the free version does not change.
+- Options not taken: using toml_edit (one more dependency; to replace one value, knowing its place is enough). Letting Core hold the display model of a settings screen (the terminal screen does not use it, so the free version would carry a large part for nothing).
 
 ## Open questions
 
